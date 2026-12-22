@@ -493,7 +493,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
         delegatorUserId: '', delegateUserId: '', scope: 'ALL',
         startsAt: '', endsAt: '', reason: '',
       });
-    }}><PlusOutlined aria-hidden /> {VIEW_TABS.find((t) => t.view === view)?.label.slice(0, -1)}</button>
+    }}><PlusOutlined aria-hidden /> {tr(view === 'units' ? 'org.unitOne' : view === 'positions' ? 'org.positionOne' : view === 'users' ? 'org.userOne' : 'org.delegateOne')}</button>
   );
 
   return (

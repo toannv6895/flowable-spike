@@ -1,4 +1,5 @@
 import { formatDateTime as formatDateTimeIntl, t as tr } from '../../i18n';
+import { DS_PRIMARY } from '../../designSystem';
 // Logic thuần cho Hub phase 1: quyền, section, nhãn trạng thái,
 // action khả dụng theo loại instance/job. Test ở logic.test.ts.
 
@@ -226,7 +227,7 @@ export const INSTANCE_TYPES: { value: InstanceType; label: string }[] = [
 ];
 
 export const INSTANCE_STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: '', get label() { return tr('common.status'); } },
+  { value: '', get label() { return `${tr('common.status')}: ${tr('common.all')}`; } },
   { value: 'running', get label() { return tr('common.running'); } },
   { value: 'suspended', get label() { return tr('common.suspended'); } },
   { value: 'assigned', get label() { return tr('common.assigned'); } },
@@ -286,7 +287,7 @@ export function shortId(value?: string | null): string {
 
 export function statusColor(status?: string | null): string {
   switch (status) {
-    case 'running': case 'assigned': return 'blue';
+    case 'running': case 'assigned': return DS_PRIMARY; // DC-4 teal duy nhất
     case 'suspended': case 'unassigned': return 'gold';
     case 'completed': return 'green';
     case 'terminated': case 'deleted': return 'red';

@@ -11,6 +11,7 @@ import {
 } from '../api/modeling';
 import { Identity } from '../api/types';
 import { describeError, FormApiError } from '../formspike/api';
+import { modelingProblemText } from './errorText';
 import { Hint, IconBtn, toastError, toastSuccess } from './ui';
 
 /** Tải XML xuống máy (export) không cần backend. */
@@ -29,7 +30,13 @@ export function readFileText(file: File): Promise<string> {
   return file.text();
 }
 
-/** Danh sách problems từ validate backend + kiểm tra nhanh phía client. */
+/**
+ * Danh sách problems từ validate backend + kiểm tra nhanh phía client.
+ * Chỉ hiện tiếng người theo locale: không raw problem code, message
+ * backend nguyên văn, UUID/HTTP hay badge severity thô (sổ tay §2/§13,
+ * REG-RAWCODE). Editor có graph dùng problemText riêng để nêu tên
+ * phần tử; tầng chung này là hàng rào cho mọi caller còn lại.
+ */
 export function ProblemsList({ problems, local }: {
   problems: ModelingProblem[];
   local: string[];
@@ -39,16 +46,21 @@ export function ProblemsList({ problems, local }: {
     <ul className="modeling-problems" aria-label={tr('common.problems')}>
       {local.map((message) => (
         <li key={`local-${message}`} className="warning">
-          <span className="badge">client</span> {message}
+          <span className="badge">{tr('common.warning')}</span> {message}
         </li>
       ))}
-      {problems.map((problem, index) => (
-        <li key={`${problem.id}-${index}`}
-          className={problem.severity?.toLowerCase() === 'error' ? 'error' : 'warning'}>
-          <span className="badge">{problem.severity || 'problem'}</span>{' '}
-          {problem.id && <code>{problem.id}</code>} {problem.message}
-        </li>
-      ))}
+      {problems.map((problem, index) => {
+        const isError = problem.severity?.toLowerCase() === 'error';
+        return (
+          <li key={`${problem.id}-${index}`}
+            className={isError ? 'error' : 'warning'}>
+            <span className="badge">
+              {isError ? tr('common.error') : tr('common.warning')}
+            </span>{' '}
+            {modelingProblemText(problem)}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -318,6 +330,7 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd,
           </button>
         </div>
       )}
+      {hint && <div className="bpmn-palette-hint"><Hint text={hint} /></div>}
     </div>
   );
 }

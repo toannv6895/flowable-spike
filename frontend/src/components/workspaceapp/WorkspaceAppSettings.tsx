@@ -7,7 +7,7 @@ import { Drawer, Switch } from 'antd';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { resolveLabel } from '../../formspike/schema';
-import { IconBtn, toastError, toastSuccess } from '../ui';
+import { EditorLoading, IconBtn, toastError, toastSuccess } from '../ui';
 import {
   workspaceAppApi, WorkspaceAppConfig, WorkspaceAppPageMount,
 } from './api';
@@ -136,14 +136,14 @@ export function WorkspaceAppSettings(props: {
       title={`Workspace App · ${props.appName}`}
       open={open}
       onClose={props.onClose}
-      width={840}
+      size="min(840px, 100vw)"
       extra={(
         <IconBtn label={tr('common.save')} disabled={!config || saving} onClick={() => void save()}>
           <SaveOutlined />
         </IconBtn>
       )}
     >
-      {!config && <p className="muted">{tr('common.loading01fc')}</p>}
+      {!config && <EditorLoading centered />}
       {config && (
         <div className="workspace-app-settings">
           <div className="field row" style={{ gap: 10, alignItems: 'center' }}>
@@ -244,7 +244,7 @@ export function WorkspaceAppSettings(props: {
               <select aria-label={tr('common.page')} title={tr('common.page')} value={addKey}
                 onChange={(e) => setAddKey(e.target.value)}>
                 <option value="">{resolveLabel(
-                  { vi: 'Chọn page', en: 'Select page' }, 'vi')}</option>
+                  { vi: 'Chọn trang mẫu', en: 'Select page' }, 'vi')}</option>
                 {available.map((model) => (
                   <option key={model.key} value={model.refKey || model.key}>
                     {model.name} ({model.refKey || model.key})

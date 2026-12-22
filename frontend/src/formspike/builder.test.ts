@@ -11,6 +11,7 @@ import {
   isComplexCondition,
   localizedValue,
   moveComponent,
+  patchSection,
   PALETTE,
   parseSimpleCondition,
   removeComponent,
@@ -570,5 +571,77 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
       .toEqual([panel.id, inner.id]);
     expect(componentBreadcrumb(tree, null)).toEqual([]);
     expect(componentBreadcrumb(tree, 'khong-co')).toEqual([]);
+  });
+});
+
+import { canvasDisplayText } from './builder';
+
+describe('wave2 form-page: canvas binding + locale VI palette', () => {
+  it('canvas không lộ biến hệ thống thô, hiện người dùng hiện tại', () => {
+    expect(canvasDisplayText('Vận hành — {{$currentUser.id}}', 'olivia'))
+      .toBe('Vận hành — olivia');
+    expect(canvasDisplayText('Tổng {{amount}}', 'olivia')).toBe('Tổng …');
+    expect(canvasDisplayText('Không binding', 'olivia')).toBe('Không binding');
+  });
+  it('nhãn ngắn VI không còn tiếng Anh ngoài thuật ngữ chuẩn', () => {
+    const english = ['Palette', 'Canvas', 'Rich text', 'Badge', 'Subform',
+      'Tabs', 'Wizard', 'Query table', 'User event', 'Expression',
+      'Datasource', 'Validation', 'Checkbox', 'Radio', 'Panel', 'Modal',
+      'Accordion', 'Iframe', 'Master-detail', 'Work action'];
+    for (const item of PALETTE) {
+      expect(english).not.toContain(shortPaletteLabel(item, 'vi'));
+    }
+  });
+});
+
+// ui-3 (FP-EDITOR-GAP): editor điều kiện từng section tabs/wizard/accordion.
+describe('wave2 form-page ui-3: patchSection section condition editor', () => {
+  const tabs: FormComponent = {
+    id: 't1', type: 'tabs', label: 'Tabs',
+    tabs: [
+      { label: 'Một', components: [text('a', 'flag')] },
+      { label: 'Hai', components: [text('b', 'note')],
+        visibleWhen: { op: 'eq', variable: 'flag', value: true } },
+    ],
+  };
+  it('sets visibleWhen/enabledWhen/disabled on one tab only, no mutation', () => {
+    const patch = patchSection(tabs, 0, {
+      visibleWhen: { op: 'eq', variable: 'flag', value: true },
+      enabledWhen: { op: 'notEmpty', variable: 'note' },
+      disabled: true,
+    });
+    expect(patch?.tabs?.[0]).toMatchObject({
+      visibleWhen: { op: 'eq', variable: 'flag', value: true },
+      enabledWhen: { op: 'notEmpty', variable: 'note' },
+      disabled: true,
+    });
+    expect(patch?.tabs?.[1].visibleWhen)
+      .toEqual({ op: 'eq', variable: 'flag', value: true });
+    expect(tabs.tabs?.[0].visibleWhen).toBeUndefined();
+    expect(patch?.steps).toBeUndefined();
+    expect(patch?.sections).toBeUndefined();
+  });
+  it('clears a condition back to undefined and works for wizard/accordion', () => {
+    const cleared = patchSection(tabs, 1, { visibleWhen: undefined });
+    expect(cleared?.tabs?.[1].visibleWhen).toBeUndefined();
+    const wizard: FormComponent = {
+      id: 'w1', type: 'wizard', label: 'W',
+      steps: [{ label: 'Bước', components: [] }],
+    };
+    expect(patchSection(wizard, 0, { disabled: true })?.steps?.[0].disabled)
+      .toBe(true);
+    const acc: FormComponent = {
+      id: 'ac1', type: 'accordion', label: 'A',
+      sections: [{ label: 'Mục', components: [] }],
+    };
+    expect(patchSection(acc, 0, {
+      enabledWhen: { op: 'eq', variable: 'flag', value: false },
+    })?.sections?.[0].enabledWhen)
+      .toEqual({ op: 'eq', variable: 'flag', value: false });
+  });
+  it('returns null for non-section component or bad index', () => {
+    expect(patchSection(text('x', 'v'), 0, { disabled: true })).toBeNull();
+    expect(patchSection(tabs, 5, { disabled: true })).toBeNull();
+    expect(patchSection(tabs, -1, { disabled: true })).toBeNull();
   });
 });

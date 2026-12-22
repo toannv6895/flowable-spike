@@ -88,7 +88,13 @@ export function useModelEditor<T extends { key: string; name: string }>(
     try {
       const saved = await modelTypesApi.deploy<T>(
         identity, type, modelKey,
-        { ...content, key: modelKey, name: content.name.trim() || modelKey });
+        {
+          ...content, key: modelKey,
+          name: content.name.trim() || modelKey,
+          // Decision service PUT is version-checked server-side.
+          ...(type === 'decisionService'
+            ? { expectedVersion: view?.version ?? 0 } : {}),
+        } as T);
       setView(saved);
       setContentState({ ...saved.content, key: modelKey });
       markDirty(false);
@@ -99,7 +105,7 @@ export function useModelEditor<T extends { key: string; name: string }>(
     } finally {
       setSaving(false);
     }
-  }, [identity, type, modelKey, content, markDirty]);
+  }, [identity, type, modelKey, content, markDirty, view]);
 
   useSaveAllRegistration(saveTabId, modelName, dirty, save);
 

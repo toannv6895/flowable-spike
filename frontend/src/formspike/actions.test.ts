@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { FormAction, FormComponent } from './schema';
 import {
   applyDefaultValues, componentActions, computeComputedValues,
-  hasButtonPermission, OnChangeGuard, runActionChain, safeNavigationUrl,
+  detailActionScope, hasButtonPermission, isDetailActionComponent,
+  OnChangeGuard, runActionChain, safeNavigationUrl,
 } from './actions';
 
 describe('componentActions legacy compatibility', () => {
@@ -150,5 +151,31 @@ describe('defaultValue / computed', () => {
     ];
     const diff = computeComputedValues(circular, { a: 0, b: 0 });
     expect(typeof diff.a).toBe('number');
+  });
+});
+
+// adv-4 (FP-EDITOR-GAP): action thật trong masterDetail detail.
+describe('wave2 form-page adv-4: masterDetail detail action', () => {
+  it('classifies only action button types as runnable in detail', () => {
+    for (const type of ['button', 'actionButton', 'serviceButton',
+      'expressionButton', 'createInstanceButton', 'userEventListenerButton',
+      'work-action'] as const) {
+      expect(isDetailActionComponent(
+        { id: 'd', type, label: 'Go' })).toBe(true);
+    }
+    for (const type of ['text', 'number', 'heading', 'badge', 'link',
+      'checkbox', 'masterDetail', 'panel'] as const) {
+      expect(isDetailActionComponent(
+        { id: 'd', type, label: 'X' })).toBe(false);
+    }
+  });
+  it('detail scope overlays selected row on form values without mutation', () => {
+    const form = { amount: 10, channel: 'branch' };
+    const row = { amount: 99, loanId: 'L-1' };
+    expect(detailActionScope(form, row))
+      .toEqual({ amount: 99, channel: 'branch', loanId: 'L-1' });
+    expect(form).toEqual({ amount: 10, channel: 'branch' });
+    expect(detailActionScope(form, null)).toEqual(form);
+    expect(detailActionScope(form, undefined)).toEqual(form);
   });
 });

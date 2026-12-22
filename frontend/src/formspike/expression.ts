@@ -602,6 +602,37 @@ function evaluateConditionNode(
  * trần) và biểu thức an toàn đầy đủ (amount > 100 && channel == 'web').
  * Chuỗi không parse được trả `fallback` thay vì đoán.
  */
+/** Biến mà một điều kiện đọc (cây hoặc chuỗi biểu thức), cho dependencies
+ *  revalidate chéo: sửa biến nguồn thì lỗi trường phụ thuộc cập nhật. */
+export function conditionVariables(
+  condition: Condition | undefined,
+): string[] {
+  if (condition === undefined || condition === null || condition === '') {
+    return [];
+  }
+  if (typeof condition !== 'string') {
+    const found = new Set<string>();
+    const visit = (node: ConditionNode): void => {
+      if (node.op === 'and' || node.op === 'or') {
+        node.conditions.forEach(visit);
+      } else if (node.op === 'not') {
+        visit(node.condition);
+      } else if ('variable' in node) {
+        found.add(node.variable.split('.')[0]);
+      }
+    };
+    visit(condition);
+    return [...found];
+  }
+  let text = condition.trim();
+  if (text.startsWith('${') && text.endsWith('}')) {
+    text = text.slice(2, -1).trim();
+  }
+  const flw = /^flw\.(?:isEmpty|isNotEmpty)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(text);
+  if (flw) return [flw[1]];
+  return expressionVariables(text);
+}
+
 export function evaluateCondition(
   condition: Condition | undefined,
   values: Record<string, unknown>,

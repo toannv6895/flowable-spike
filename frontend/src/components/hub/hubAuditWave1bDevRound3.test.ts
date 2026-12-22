@@ -35,7 +35,7 @@ describe('hub/audit tag AA (ui-7 round3)', () => {
     // [preset colour, antd light background]
     ['green', '#f6ffed'],
     ['gold', '#fffbe6'],
-    ['blue', '#e6f4ff'],
+    ['blue', '#e6f2f5'], // DC-4: preset blue render teal trên tint
   ];
 
   it.each(cases)('%s tag selector outranks antd preset, text AA',
@@ -44,7 +44,7 @@ describe('hub/audit tag AA (ui-7 round3)', () => {
         + '.ant-tag-filled:not(.ant-tag-disabled)';
       const rule = new RegExp(
         `${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
-        + '\\{color:(#[0-9a-f]{6})\\}');
+        + '\\{color:(#[0-9a-f]{6})[;}]');
       const match = styles.match(rule);
       expect(match, selector).not.toBeNull();
       // 5 classes > antd preset's 4, order-independent.

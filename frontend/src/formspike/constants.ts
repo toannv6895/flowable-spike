@@ -44,7 +44,12 @@ export const WORK_TASKS_URL = `${WORK_API_BASE}/tasks`;
 export const IDENTITY_USERS_URL = `${IDENTITY_API_BASE}/users`;
 export const IDENTITY_GROUPS_URL = `${IDENTITY_API_BASE}/groups`;
 
-export const FORM_DEFINITIONS_URL = FORM_API_BASE;
+// List definition có paging (GF-3): picker xin size tối đa backend
+// cho phép (500) để không bị cắt ở mặc định 100; response
+// {items,total,page,size,start} summary nhẹ, normalize đã nhận dạng này.
+export const DEFINITION_LIST_MAX_SIZE = 500;
+export const FORM_DEFINITIONS_URL =
+  `${FORM_API_BASE}?size=${DEFINITION_LIST_MAX_SIZE}`;
 export const formDefinitionUrl = (formKey: string): string =>
   `${FORM_API_BASE}/${encodeURIComponent(formKey)}`;
 export const formValidateUrl = (formKey: string): string =>
@@ -65,7 +70,8 @@ export const caseInstanceFormUrl = (instanceId: string): string =>
   `${FORM_API_BASE}/case-instances/${encodeURIComponent(instanceId)}`;
 export const caseInstanceSubmitUrl = (instanceId: string): string =>
   `${caseInstanceFormUrl(instanceId)}/submit`;
-export const PAGE_DEFINITIONS_URL = PAGE_API_BASE;
+export const PAGE_DEFINITIONS_URL =
+  `${PAGE_API_BASE}?size=${DEFINITION_LIST_MAX_SIZE}`;
 export const pageValidateUrl = (pageKey: string): string =>
   `${pageDefinitionUrl(pageKey)}/validate`;
 export const workTasksUrl = (mine: boolean): string =>

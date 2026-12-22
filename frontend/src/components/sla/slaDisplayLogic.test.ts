@@ -23,11 +23,12 @@ describe('formatViDateTime', () => {
 
 describe('scopeLabel / definitionLabel', () => {
   it('ẩn UUID thô, giữ id ngắn đọc được', () => {
-    expect(scopeLabel('task', UUID)).toBe('Task');
-    expect(scopeLabel('case', UUID)).toBe('Case');
-    expect(scopeLabel('processInstance', UUID)).toBe('Process');
-    expect(scopeLabel('task', 'task-42')).toBe('Task · task-42');
-    expect(scopeLabel('task', null)).toBe('Task');
+    expect(scopeLabel('task', UUID)).toBe('Việc');
+    expect(scopeLabel('case', UUID)).toBe('Hồ sơ');
+    expect(scopeLabel('caseInstance', UUID)).toBe('Hồ sơ');
+    expect(scopeLabel('processInstance', UUID)).toBe('Quy trình');
+    expect(scopeLabel('task', 'task-42')).toBe('Việc · task-42');
+    expect(scopeLabel('task', null)).toBe('Việc');
   });
   it('ưu tiên tên definition, không có thì key', () => {
     const defs = [

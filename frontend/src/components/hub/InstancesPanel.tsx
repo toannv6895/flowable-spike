@@ -293,9 +293,10 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
           onChange={(date) => {
             setTo(date ? date.format('YYYY-MM-DD') : ''); setPage(0);
           }} />
-        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
-          <ReloadOutlined aria-hidden />
-        </IconBtn>
+        <button type="button" className="btn secondary hub-refresh"
+          onClick={() => setNonce((n) => n + 1)}>
+          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
+        </button>
       </div>
       <HubError error={error} />
       {!readOnly && items.length > 0 && (
@@ -427,7 +428,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
             {(detail.currentActivities?.length ?? 0) > 0 && (
               <MetaRow label={tr('common.current')}>
                 {detail.currentActivities!.map((name) => (
-                  <Tag key={name} color="blue">{activityLabel(name)}</Tag>
+                  <Tag key={name} color="#0e7490">{activityLabel(name)}</Tag>
                 ))}
               </MetaRow>
             )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paletteFor } from './builder';
+import { paletteFor, shortPaletteLabel } from './builder';
 import { normalizeUnifiedPageDefinition } from './normalize';
 import {
   legacyPageToUnified, PageContext, resolveExpression, resolveParameters,
@@ -23,6 +23,22 @@ describe('page unify', () => {
     expect(page).toContain('datatable');
     expect(page).toContain('kpi');
     expect(form).not.toContain('datatable');
+    // work-action ở cả hai palette [own-decision placement],
+    // chốt nhãn 59/61 (form-page-qa-ui-4).
+    expect(form).toContain('work-action');
+    expect(page).toContain('work-action');
+  });
+
+  it('nhãn ngắn palette không gãy giữa từ (adversarial-4)', () => {
+    for (const item of paletteFor('page')) {
+      const label = shortPaletteLabel(item, 'vi');
+      // Một từ đơn quá dài sẽ gãy giữa từ trong ô palette hẹp.
+      for (const word of label.split(/[\s/]+/)) {
+        expect(word.length, `${item.type}: ${label}`).toBeLessThanOrEqual(10);
+      }
+    }
+    const rich = paletteFor('form').find((i) => i.type === 'richText');
+    expect(rich && shortPaletteLabel(rich, 'vi')).toBe('Định dạng');
   });
 
   it('resolves $temp/$currentUser/$route expressions safely', () => {

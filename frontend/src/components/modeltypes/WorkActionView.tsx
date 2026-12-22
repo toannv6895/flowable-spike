@@ -10,9 +10,12 @@ import { useActionExecutor } from './WorkActions';
 // Renderer component work-action trong form/page: nút chạy action model
 // theo actionKey / actiondefinitionkey.key, form + confirm theo action.
 
-export function WorkActionView({ identity, component, locale, values }: {
+export function WorkActionView({ identity, component, locale, values,
+  componentRef }: {
   identity: Identity; component: FormComponent; locale: Locale;
   values: Record<string, unknown>;
+  componentRef?: { definitionKey: string; modelType: string;
+    componentId: string };
 }) {
   const actionKey = component.actionKey
     ?? component.actiondefinitionkey?.key ?? '';
@@ -53,7 +56,7 @@ export function WorkActionView({ identity, component, locale, values }: {
         type={component.variant === 'primary' ? 'primary' : 'default'}
         danger={component.variant === 'danger'}
         size={component.size}
-        onClick={() => { if (action) void run(action, scope); }}>
+        onClick={() => { if (action) void run(action, scope, componentRef); }}>
         {label}
       </Button>
       {formModal}

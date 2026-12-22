@@ -141,6 +141,7 @@ export function legacyPageToUnified(page: PageSchema): UnifiedPageSchema {
     ...(page.favorite ? { favorite: true } : {}),
     ...(page.scopeType ? { scopeType: page.scopeType } : {}),
     ...(page.scopeFormKey ? { scopeFormKey: page.scopeFormKey } : {}),
+    ...(typeof page.version === 'number' ? { version: page.version } : {}),
   };
 }
 

@@ -3,7 +3,7 @@ import type { Holiday, SlaDefinition } from '../../api/types';
 // Hiển thị SLA: ngày giờ theo locale app (VI dd/MM/yyyy, EN MM/dd/yyyy),
 // UUID thô gập sau details, holidays sửa từng ngày nhưng
 // round-trip nguyên dữ liệu backend (import JSON, không qua CSV trần).
-import { getLocale } from '../../i18n';
+import { getLocale, t as tr } from '../../i18n';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -26,20 +26,23 @@ export function isUuidLike(value?: string | null): boolean {
   return Boolean(value && UUID_RE.test(value.trim()));
 }
 
-const SCOPE_LABELS: Record<string, string> = {
-  task: 'Task',
-  case: 'Case',
-  process: 'Process',
-  processInstance: 'Process',
-  caseInstance: 'Case',
-};
+function scopeTypeLabel(scopeType: string): string {
+  switch (scopeType) {
+    case 'task': return tr('common.task');
+    case 'case':
+    case 'caseInstance': return tr('common.case');
+    case 'process':
+    case 'processInstance': return tr('common.process');
+    default: return scopeType;
+  }
+}
 
 /**
  * Nhãn scope thân thiện: UUID không hiện ở bề mặt thường (nằm trong
  * details), id ngắn/đọc được thì giữ kèm để phân biệt.
  */
 export function scopeLabel(scopeType: string, scopeId?: string | null): string {
-  const label = SCOPE_LABELS[scopeType] ?? scopeType;
+  const label = scopeTypeLabel(scopeType);
   if (!scopeId || isUuidLike(scopeId)) return label;
   return `${label} · ${scopeId}`;
 }

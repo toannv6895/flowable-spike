@@ -1,4 +1,4 @@
-import { t as tr } from '../../i18n';
+import { getLocale, t as tr } from '../../i18n';
 import type { ReportResult, SearchItem, WorkItemType } from './api';
 
 // Logic thuần cho Reports + global search: preset ngày, group-by theo
@@ -12,13 +12,23 @@ export const REPORT_KEYS = [
 
 export type ReportKey = typeof REPORT_KEYS[number];
 
+function localized(vi: string, en: string): string {
+  return getLocale() === 'vi' ? vi : en;
+}
+
+// Getter để nhãn theo locale hiện tại (chuẩn Case = Hồ sơ), không
+// đóng băng tiếng Anh lúc import module.
 export const REPORT_LABELS: Record<string, string> = {
-  'case-instance-count': 'Case count',
-  'case-instances': 'Case instances',
-  'process-instance-count': 'Process count',
-  'process-instances': 'Process instances',
-  'heat-map': 'Heat map',
-  'human-tasks': 'Human tasks',
+  get 'case-instance-count'() { return localized('Số hồ sơ', 'Case count'); },
+  get 'case-instances'() { return tr('modelTypes.caseInstances'); },
+  get 'process-instance-count'() {
+    return localized('Số quy trình', 'Process count');
+  },
+  get 'process-instances'() {
+    return localized('Lượt chạy quy trình', 'Process instances');
+  },
+  get 'heat-map'() { return localized('Bản đồ nhiệt', 'Heat map'); },
+  get 'human-tasks'() { return localized('Việc người dùng', 'Human tasks'); },
 };
 
 export function isInstancesReport(key: string): boolean {
@@ -84,7 +94,8 @@ export function statusLabel(status?: string | null): string {
 }
 
 export function typeLabel(type: WorkItemType): string {
-  return type === 'case' ? 'Case' : type === 'process' ? 'Process' : 'Task';
+  return type === 'case' ? tr('common.case')
+    : type === 'process' ? tr('common.process') : tr('common.task');
 }
 
 /** Tên hiển thị: không bao giờ rơi xuống UUID thô. */

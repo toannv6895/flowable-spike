@@ -81,6 +81,9 @@ describe('hub logic', () => {
     expect(statusLabel('running')).toBe('Đang chạy');
     expect(statusLabel(null)).toBe('—');
     expect(statusColor('terminated')).toBe('red');
+    // DC-4: đang chạy/đã giao là teal primary, không blue.
+    expect(statusColor('running')).toBe('#0e7490');
+    expect(statusColor('assigned')).toBe('#0e7490');
     expect(formatBytes(512)).toBe('512 B');
     expect(formatBytes(2048)).toBe('2.0 KB');
     expect(pageCount(41, 20)).toBe(3);

@@ -147,6 +147,8 @@ export function normalizeFormDefinition(
       ? { scopeType: record.scopeType as 'case' | 'process' | 'none' } : {}),
     ...(asString(record.scopeFormKey)
       ? { scopeFormKey: asString(record.scopeFormKey) } : {}),
+    ...(typeof record.version === 'number'
+      ? { version: record.version } : {}),
   };
 }
 
@@ -203,6 +205,13 @@ function normalizePageColumn(raw: unknown): PageColumn | null {
     ...(isRecord(raw.badgeColors)
       ? { badgeColors: Object.fromEntries(Object.entries(raw.badgeColors)
           .filter(([, v]) => typeof v === 'string')) as Record<string, string> }
+      : {}),
+    ...(isRecord(raw.valueLabels)
+      ? { valueLabels: Object.fromEntries(Object.entries(raw.valueLabels)
+          .flatMap(([k, v]) => {
+            const label = asLocalizedText(v);
+            return label ? [[k, label]] : [];
+          })) as Record<string, LocalizedText> }
       : {}),
     ...(asString(raw.template) ? { template: asString(raw.template) } : {}),
   };
@@ -600,7 +609,7 @@ export function normalizeFileValue(value: unknown, multiple = false): unknown {
     ...base,
     fileId: ref.fileId,
     id: ref.fileId,
-    name: ref.name ?? ref.fileId,
+    name: ref.name ?? 'File',
     ...(ref.size !== undefined ? { size: ref.size } : {}),
     ...(ref.contentType ? { contentType: ref.contentType } : {}),
     ...(ref.definitionId ? { definitionId: ref.definitionId } : {}),
@@ -652,6 +661,10 @@ export function normalizeInitialVariables(
             applyTo(component.components ?? [], copy);
             return copy;
           });
+        } else if (isRecord(rows)) {
+          const copy = { ...rows };
+          applyTo(component.components ?? [], copy);
+          target[component.variable] = copy;
         }
       }
     }
@@ -810,6 +823,13 @@ function normalizeUnifiedComponent(raw: unknown): FormComponent | null {
         .filter(isRecord)
         .map((section) => ({
           label: asLocalizedText(section.label) ?? '',
+          // Giữ điều kiện section: backend tôn trọng khi submit, strip
+          // ở đây làm runtime hiện mục đáng lẽ ẩn (mất dữ liệu lặng lẽ).
+          ...(section.visibleWhen !== undefined
+            ? { visibleWhen: section.visibleWhen } : {}),
+          ...(section.enabledWhen !== undefined
+            ? { enabledWhen: section.enabledWhen } : {}),
+          ...(section.disabled === true ? { disabled: true } : {}),
           components: (Array.isArray(section.components) ? section.components : [])
             .map(normalizeUnifiedComponent)
             .filter((c): c is FormComponent => c !== null),
@@ -856,5 +876,7 @@ export function normalizeUnifiedPageDefinition(
       ? { scopeType: record.scopeType as 'case' | 'process' | 'none' } : {}),
     ...(asString(record.scopeFormKey)
       ? { scopeFormKey: asString(record.scopeFormKey) } : {}),
+    ...(typeof record.version === 'number'
+      ? { version: record.version } : {}),
   };
 }

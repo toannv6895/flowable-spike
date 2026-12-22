@@ -10,7 +10,7 @@ import { describeError, FormApiError } from '../../formspike/api';
 import { normalizeUnifiedPageDefinition } from '../../formspike/normalize';
 import { Locale, UnifiedPageSchema } from '../../formspike/schema';
 import { AntdFormView } from '../AntdFormView';
-import { IconBtn, toastError } from '../ui';
+import { EditorLoading, IconBtn, toastError } from '../ui';
 import {
   ResolvedWorkspacePage, workspaceAppApi, WorkspaceAppList, WorkspaceAppRef,
 } from './api';
@@ -234,7 +234,7 @@ export function WorkspaceAppWork(props: {
                 )}
               </span>
             </div>
-            {loadingPage && <p className="muted">{tr('common.loading01fc')}</p>}
+            {loadingPage && <EditorLoading centered />}
             {pageError && (
               <div className="alert error" style={{ marginTop: 12 }}>
                 {pageError}{' '}

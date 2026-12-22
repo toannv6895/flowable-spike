@@ -22,6 +22,8 @@ export function useActionExecutor(identity: Identity, locale: Locale,
   const [busy, setBusy] = useState(false);
   const valuesRef = useRef<Record<string, unknown>>({});
   const scopeRef = useRef<{ scopeType?: string; scopeId?: string }>({});
+  const componentRefRef = useRef<{ definitionKey: string;
+    modelType: string; componentId: string } | undefined>(undefined);
 
   const execute = useCallback(async (action: WorkAction,
     scope: { scopeType?: string; scopeId?: string },
@@ -29,7 +31,8 @@ export function useActionExecutor(identity: Identity, locale: Locale,
     setBusy(true);
     try {
       const result = await modelTypesApi.executeAction(
-        identity, action.key, { ...scope, formValues });
+        identity, action.key,
+        { ...scope, formValues, componentRef: componentRefRef.current });
       toastSuccess(actionDisplayName(action, locale));
       onExecuted?.(result);
       return result;
@@ -42,8 +45,11 @@ export function useActionExecutor(identity: Identity, locale: Locale,
   }, [identity, locale, onExecuted]);
 
   const run = useCallback(async (action: WorkAction,
-    scope: { scopeType?: string; scopeId?: string } = {}) => {
+    scope: { scopeType?: string; scopeId?: string } = {},
+    componentRef?: { definitionKey: string; modelType: string;
+      componentId: string }) => {
     scopeRef.current = scope;
+    componentRefRef.current = componentRef;
     if (action.form?.key) {
       try {
         const raw = await workApi.getFormDefinition(identity, action.form.key);

@@ -248,9 +248,18 @@ describe('wave1b fresh vote (work-tasks)', () => {
 describe('wave1b vote fix (work-tasks)', () => {
   const ui = readFileSync(new URL('./ui.tsx', import.meta.url), 'utf8');
 
-  it('ui-3: ScrollCue fade bật khi còn nội dung, kể cả chip=false', () => {
-    expect(ui).toContain("more ? ' has-more' : ''");
-    expect(ui).not.toContain('more && chip');
+  it('ui-3: ScrollCue fade chỉ khi more && chip, một mục không bị che', () => {
+    // Oracle hợp nhất (conflict-shell-locale, bản đợt 2): fade + chip là
+    // một cue; nơi chip=false đã có pager/tải thêm + scrollbar riêng nên
+    // không thêm fade đè card cuối. Một mục (more=false, scrollH=clientH)
+    // không có has-more nên fade tắt hẳn (§8.1).
+    expect(ui).toContain("more && chip ? ' has-more' : ''");
+    expect(ui).toContain('{chip && more && (');
+    expect(styles).toContain('.scroll-cue-wrap::after{display:none}');
+    expect(styles).toContain(
+      '.scroll-cue-wrap.has-more::after{display:block}');
+    expect(styles).toContain('.scroll-cue-wrap::after{opacity:0;');
+    expect(styles).toContain('.scroll-cue-wrap.has-more::after{opacity:1}');
   });
 
   it('ui-4: --muted đạt WCAG AA trên nền trắng', () => {

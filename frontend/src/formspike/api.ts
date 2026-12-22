@@ -229,7 +229,12 @@ export const workApi = {
     identity: Identity, page: PageSchema | UnifiedPageSchema,
   ) => requestJson<unknown>(identity, pageDefinitionUrl(page.key), {
     method: 'PUT',
-    body: JSON.stringify(unifiedPagePayload(page)),
+    // expectedVersion = phiên bản đã tải (0 khi tạo mới): lưu đè bản
+    // người khác vừa sửa bị server chặn 409 thay vì ghi đè lặng lẽ.
+    body: JSON.stringify({
+      ...unifiedPagePayload(page),
+      expectedVersion: page.version ?? 0,
+    }),
   }),
 
   // Builder: danh sách definition, validate, deploy version mới (PUT).
@@ -245,7 +250,9 @@ export const workApi = {
   deployFormDefinition: (identity: Identity, schema: FormSchema) =>
     requestJson<unknown>(identity, formDefinitionUrl(schema.key), {
       method: 'PUT',
-      body: JSON.stringify(schema),
+      body: JSON.stringify({
+        ...schema, expectedVersion: schema.version ?? 0,
+      }),
     }),
 
   // Work form scope theo process/case instance.

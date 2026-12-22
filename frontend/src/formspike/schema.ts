@@ -113,12 +113,20 @@ export interface ComponentStyle {
 export interface FormTab {
   label: LocalizedText;
   components: FormComponent[];
+  /** Điều kiện hiện tab (backend tôn trọng khi submit: ẩn = loại biến con). */
+  visibleWhen?: Condition;
+  /** Bật khi điều kiện đúng; sai thì con chỉ đọc, không bắt required. */
+  enabledWhen?: Condition;
+  disabled?: boolean;
 }
 
 /** Một bước wizard / một mục accordion: biến con phẳng ở cấp form. */
 export interface FormStepSection {
   label: LocalizedText;
   components: FormComponent[];
+  visibleWhen?: Condition;
+  enabledWhen?: Condition;
+  disabled?: boolean;
 }
 
 /** Một rule validation cấu hình trên component (ngoài required/type-check
@@ -233,7 +241,12 @@ export function resolveLabel(label: LocalizedText | undefined, locale: Locale): 
  *  {items: [{label, value}]}; static giữ options ngay trong definition. */
 export type Datasource =
   | { type: 'static'; options: { label: LocalizedText; value: string }[] }
-  | { type: 'masterData'; collectionKey: string; labelField?: string; valueField?: string }
+  | {
+      type: 'masterData'; collectionKey: string; labelField?: string;
+      valueField?: string;
+      /** Tham số lọc theo biến form ({{...}}), như serviceRegistry. */
+      parameters?: Record<string, unknown>;
+    }
   | {
       type: 'serviceRegistry';
       serviceKey: string;
@@ -247,12 +260,16 @@ export type Datasource =
       definitionKey: string;
       labelField?: string;
       valueField?: string;
+      parameters?: Record<string, unknown>;
     };
 
 /** Định dạng cũ ({kind: ...}) còn trong definition đã deploy trước đây. */
 export type LegacyDatasource =
   | { kind: 'static'; options: { label: LocalizedText; value: string }[] }
-  | { kind: 'masterData'; collectionKey: string; labelField?: string; valueField?: string };
+  | {
+      kind: 'masterData'; collectionKey: string; labelField?: string;
+      valueField?: string; parameters?: Record<string, unknown>;
+    };
 
 /** userPicker lấy từ /api/identity/users, /api/identity/groups, hoặc cả hai. */
 export type PickerKind = 'user' | 'group' | 'userGroup';
@@ -320,6 +337,12 @@ export interface FormComponent {
   data?: ChartPoint[];
   /** image: URL/data URL ảnh; label là alt text. */
   src?: string;
+  /** imageGallery: nhiều URL ảnh tĩnh (backend validate cùng items). */
+  srcs?: string[];
+  /** serviceButton/serviceModelTable: key trần (contract backend nhận
+   *  ngoài action/datasource); renderer suy ra action/datasource. */
+  serviceKey?: string;
+  operationKey?: string;
   /** badge/alert: nội dung hiển thị + mức độ. */
   text?: LocalizedText;
   level?: BadgeLevel;
@@ -497,6 +520,8 @@ export interface FormSchema {
   favorite?: boolean;
   scopeType?: 'none' | 'case' | 'process';
   scopeFormKey?: string;
+  /** Phiên bản đã tải; gửi kèm expectedVersion khi lưu để chống ghi đè. */
+  version?: number;
 }
 
 /** Page hợp nhất: FormSchema + metadata page, outcomes luôn rỗng. */
@@ -528,6 +553,8 @@ export interface PageColumn {
   format?: string;
   /** badge/custom: map giá trị -> màu antd (vd completion=green). */
   badgeColors?: Record<string, string>;
+  /** Map giá trị thô -> nhãn hiển thị theo locale (vd completion -> Hoàn thành). */
+  valueLabels?: Record<string, LocalizedText>;
   /** custom: template an toàn {{ $item.field }} (không HTML/eval). */
   template?: string;
 }
@@ -615,6 +642,7 @@ export interface PageSchema {
   favorite?: boolean;
   scopeType?: 'none' | 'case' | 'process';
   scopeFormKey?: string;
+  version?: number;
 }
 
 export const loanForm: FormSchema = {

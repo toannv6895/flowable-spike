@@ -108,7 +108,7 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
         )}
       </div>
       <div className="gsearch-foot muted">
-        {loading ? 'Loading…' : `${total} · ${type === 'all' ? 'Case · Process · Task' : typeLabel(type as SearchItem['type'])}`}
+        {loading ? 'Loading…' : `${total} · ${type === 'all' ? `${typeLabel('case')} · ${typeLabel('process')} · ${typeLabel('task')}` : typeLabel(type as SearchItem['type'])}`}
       </div>
     </Modal>
   );

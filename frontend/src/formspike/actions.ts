@@ -43,11 +43,44 @@ export function componentActions(component: FormComponent): FormAction[] {
           responseMapping: component.responseMapping,
         }];
       }
+      // Key trần trên component (contract backend validate nhận).
+      if (component.serviceKey?.trim() && component.operationKey?.trim()) {
+        return [{
+          kind: 'service',
+          serviceKey: component.serviceKey.trim(),
+          operationKey: component.operationKey.trim(),
+          parameters: component.parameters,
+          responseMapping: component.responseMapping,
+        }];
+      }
       return [];
     }
     default:
       return component.action ? [component.action] : [];
   }
+}
+
+/**
+ * adv-4: loại component nút được chạy action thật trong detail của
+ * masterDetail (cùng tập nút ở cấp form thường). Component còn lại
+ * trong detail render chỉ đọc theo dòng đang chọn.
+ */
+export function isDetailActionComponent(component: FormComponent): boolean {
+  return [
+    'button', 'actionButton', 'serviceButton', 'expressionButton',
+    'createInstanceButton', 'userEventListenerButton', 'work-action',
+  ].includes(component.type);
+}
+
+/**
+ * adv-4: scope cho action trong detail = biến form phủ bởi field của
+ * dòng đang chọn (dòng thắng khi trùng tên), không mutate input.
+ */
+export function detailActionScope(
+  formValues: Record<string, unknown>,
+  row: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  return row ? { ...formValues, ...row } : { ...formValues };
 }
 
 export interface ActionChainResult {
@@ -152,64 +185,183 @@ export function flatFormComponents(components: FormComponent[]): FormComponent[]
   return out;
 }
 
+type Scope = Record<string, unknown>;
+
+function isPlainRecord(value: unknown): value is Scope {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function deepClone<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(deepClone) as T;
+  if (isPlainRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, deepClone(v)])) as T;
+  }
+  return value;
+}
+
+function childListsOf(component: FormComponent): FormComponent[][] {
+  if (component.type === 'panel' || component.type === 'modal') {
+    return [component.components ?? []];
+  }
+  const sections = component.type === 'tabs' ? component.tabs
+    : component.type === 'wizard' ? component.steps
+      : component.type === 'accordion' ? component.sections : undefined;
+  return sections ? sections.map((s) => s.components) : [];
+}
+
 /**
- * Áp defaultValue cho field chưa có giá trị (undefined) lúc khởi tạo.
- * Chuỗi {{expr}} resolve theo scope (giá trị hiện có + $temp/$currentUser/
- * $route do caller đưa vào extraScope). Không ghi đè giá trị đã có.
+ * Áp defaultValue cho field chưa có giá trị (undefined) lúc khởi tạo,
+ * kể cả field con trong subform (repeat theo dòng / non-repeat object)
+ * và container lồng trong subform. Chuỗi {{expr}} resolve theo scope
+ * (biến ngoài + dòng hiện tại + $temp/$currentUser/$route). Không ghi
+ * đè giá trị đã có, không mutate input.
  */
 export function applyDefaultValues(
   components: FormComponent[],
   values: Record<string, unknown>,
   extraScope: ExprScope = {},
 ): Record<string, unknown> {
-  const result = { ...values };
-  for (const component of flatFormComponents(components)) {
-    if (!component.variable || component.defaultValue === undefined) continue;
-    if (isDisplayComponent(component.type)) continue;
-    if (result[component.variable] !== undefined) continue;
-    const scope: ExprScope = {
-      ...extraScope, ...result, $temp: result,
-    };
-    const resolved = resolveTemplateValue(component.defaultValue, scope);
-    if (resolved !== undefined) result[component.variable] = resolved;
-  }
+  const result = deepClone(values);
+  const applyTo = (
+    list: FormComponent[], target: Scope, outer: Scope,
+  ): void => {
+    for (const component of list) {
+      if (component.ignored) continue;
+      const flatLists = childListsOf(component);
+      if (flatLists.length > 0) {
+        flatLists.forEach((childList) => applyTo(childList, target, outer));
+        continue;
+      }
+      if (!component.variable || isDisplayComponent(component.type)) continue;
+      if (target[component.variable] === undefined
+        && component.defaultValue !== undefined) {
+        const scope: ExprScope = {
+          ...extraScope, ...outer, ...target, $temp: target,
+        };
+        const resolved = resolveTemplateValue(component.defaultValue, scope);
+        if (resolved !== undefined) {
+          target[component.variable] = deepClone(resolved);
+        }
+      }
+      if (component.type === 'subform') {
+        const raw = target[component.variable];
+        const rowOuter = { ...outer, ...target };
+        if (component.repeat && Array.isArray(raw)) {
+          raw.forEach((row) => {
+            if (isPlainRecord(row)) {
+              applyTo(component.components ?? [], row, rowOuter);
+            }
+          });
+        } else if (!component.repeat && isPlainRecord(raw)) {
+          applyTo(component.components ?? [], raw, rowOuter);
+        }
+      }
+    }
+  };
+  applyTo(components, result, {});
   return result;
 }
 
+/** Dòng subform mới: defaultValue + computed của field con áp ngay. */
+export function newSubformRow(
+  component: FormComponent,
+  outerValues: Record<string, unknown> = {},
+  extraScope: ExprScope = {},
+): Record<string, unknown> {
+  const wrapped = applyDefaultValues(
+    [{ ...component, repeat: true, variable: '__row' }],
+    { ...outerValues, __row: [{}] }, extraScope);
+  const rows = wrapped.__row as Record<string, unknown>[];
+  const withComputed = computeComputedValues(
+    [{ ...component, repeat: true, variable: '__row' }],
+    { ...outerValues, __row: rows }, extraScope);
+  const finalRows = (withComputed.__row as Record<string, unknown>[]
+    | undefined) ?? rows;
+  return finalRows[0] ?? {};
+}
+
 /**
- * Tính lại mọi field computed theo giá trị hiện tại. Lặp tối đa
- * (số field computed + 1) vòng để chuỗi computed phụ thuộc nhau hội tụ;
- * vòng lặp phụ thuộc vòng tròn dừng ở giới hạn, không treo. Chỉ trả
- * biến thực sự đổi so với values.
+ * Tính lại mọi field computed theo giá trị hiện tại, kể cả trong dòng
+ * subform và container lồng. Lặp tối đa (số field computed + 2) vòng để
+ * chuỗi phụ thuộc hội tụ; vòng tròn dừng ở giới hạn. Chia cho 0/rỗng
+ * cho null (khớp expression + backend) và null được ghi vào diff.
+ * Chỉ trả biến cấp form thực sự đổi so với values.
  */
 export function computeComputedValues(
   components: FormComponent[],
   values: Record<string, unknown>,
   extraScope: ExprScope = {},
 ): Record<string, unknown> {
-  const computed = flatFormComponents(components).filter(
-    (c) => c.variable && c.computed && !isDisplayComponent(c.type));
-  if (computed.length === 0) return {};
-  const working = { ...values };
-  for (let pass = 0; pass <= computed.length; pass += 1) {
-    let changed = false;
-    for (const component of computed) {
-      const variable = component.variable as string;
-      const scope: ExprScope = { ...extraScope, ...working, $temp: working };
-      const next = tryEvaluateExpression(
-        component.computed as string, scope, undefined);
-      if (next !== undefined && !Object.is(working[variable], next)) {
-        working[variable] = next;
-        changed = true;
+  let computedCount = 0;
+  const countComputed = (list: FormComponent[]): void => {
+    for (const component of list) {
+      if (component.variable && component.computed
+        && !isDisplayComponent(component.type)) computedCount += 1;
+      childListsOf(component).forEach(countComputed);
+      if (component.type === 'subform') {
+        countComputed(component.components ?? []);
       }
     }
-    if (!changed) break;
+  };
+  countComputed(components);
+  if (computedCount === 0) return {};
+
+  const working = deepClone(values);
+  const affectedTop = new Set<string>();
+
+  const applyPass = (
+    list: FormComponent[], target: Scope, outer: Scope, topVariable?: string,
+  ): boolean => {
+    let changed = false;
+    for (const component of list) {
+      if (component.ignored) continue;
+      const flatLists = childListsOf(component);
+      if (flatLists.length > 0) {
+        for (const childList of flatLists) {
+          changed = applyPass(childList, target, outer, topVariable) || changed;
+        }
+        continue;
+      }
+      if (!component.variable || isDisplayComponent(component.type)) continue;
+      const top = topVariable ?? component.variable;
+      if (component.computed) {
+        const scope: ExprScope = {
+          ...extraScope, ...outer, ...target, $temp: target,
+        };
+        const next = tryEvaluateExpression(component.computed, scope, undefined);
+        if (next !== undefined
+          && !Object.is(target[component.variable], next)) {
+          target[component.variable] = next;
+          affectedTop.add(top);
+          changed = true;
+        }
+      }
+      if (component.type === 'subform') {
+        const raw = target[component.variable];
+        const rowOuter = { ...outer, ...target };
+        if (component.repeat && Array.isArray(raw)) {
+          raw.forEach((row) => {
+            if (isPlainRecord(row)) {
+              changed = applyPass(
+                component.components ?? [], row, rowOuter, top) || changed;
+            }
+          });
+        } else if (!component.repeat && isPlainRecord(raw)) {
+          changed = applyPass(
+            component.components ?? [], raw, rowOuter, top) || changed;
+        }
+      }
+    }
+    return changed;
+  };
+
+  for (let pass = 0; pass <= computedCount + 1; pass += 1) {
+    if (!applyPass(components, working, {})) break;
   }
   const diff: Record<string, unknown> = {};
-  for (const component of computed) {
-    const variable = component.variable as string;
-    if (!Object.is(values[variable], working[variable])
-      && working[variable] !== undefined) {
+  for (const variable of affectedTop) {
+    if (JSON.stringify(values[variable]) !== JSON.stringify(working[variable])) {
       diff[variable] = working[variable];
     }
   }

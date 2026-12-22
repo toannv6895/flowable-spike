@@ -51,6 +51,8 @@ export const modelTypesApi = {
     scopeType?: string; scopeId?: string;
     variables?: Record<string, unknown>;
     formValues?: Record<string, unknown>;
+    componentRef?: { definitionKey: string; modelType: string;
+      componentId: string };
   }) => requestJson<Record<string, unknown>>(
     identity,
     `/api/platform-api/action-models/${encodeURIComponent(key)}/execute`,

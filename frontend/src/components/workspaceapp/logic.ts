@@ -92,8 +92,9 @@ export interface WorkspaceTheme {
 }
 
 export const WORKSPACE_THEMES: readonly WorkspaceTheme[] = [
-  { name: 'default', accent: '#1677ff', menuBg: 'transparent', headerBg: 'transparent', activeBg: 'rgba(22,119,255,0.14)' },
-  { name: 'light', accent: '#1677ff', menuBg: '#f0f5ff', headerBg: '#f0f5ff', activeBg: 'rgba(22,119,255,0.16)' },
+  // Mặc định theo primary duy nhất của app (teal), không phải màu thứ hai.
+  { name: 'default', accent: '#0e7490', menuBg: 'transparent', headerBg: 'transparent', activeBg: 'rgba(14,116,144,0.14)' },
+  { name: 'light', accent: '#0e7490', menuBg: '#ecfeff', headerBg: '#ecfeff', activeBg: 'rgba(14,116,144,0.16)' },
   { name: 'dark', accent: '#69b1ff', menuBg: '#141414', headerBg: '#1f1f1f', activeBg: 'rgba(105,177,255,0.22)' },
   { name: 'green', accent: '#389e0d', menuBg: '#f6ffed', headerBg: '#f6ffed', activeBg: 'rgba(56,158,13,0.14)' },
   { name: 'purple', accent: '#722ed1', menuBg: '#f9f0ff', headerBg: '#f9f0ff', activeBg: 'rgba(114,46,209,0.14)' },

@@ -1,6 +1,8 @@
 import { subscribeLocale, t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, message, notification, Spin, Tooltip } from 'antd';
+import { App as AntdApp, Button, message, notification, Spin, Tooltip } from 'antd';
+import type { MessageInstance } from 'antd/es/message/interface';
+import type { NotificationInstance } from 'antd/es/notification/interface';
 import type { Locale } from '../formspike/schema';
 import {
   CloseOutlined, CodeOutlined, DragOutlined, EllipsisOutlined,
@@ -110,7 +112,7 @@ export function ScrollCue({ className = '', total, children, label,
     };
   }, [check, children]);
   return (
-    <div className={`scroll-cue-wrap${more ? ' has-more' : ''}`}>
+    <div className={`scroll-cue-wrap${more && chip ? ' has-more' : ''}`}>
       <div ref={ref} className={`scroll-cue ${className}`}
         role={label ? 'region' : undefined} aria-label={label}
         tabIndex={0} onScroll={check}>
@@ -252,6 +254,28 @@ export function StatusDot({ dirty, deployedVersion }: {
 message.config({ top: 72, maxCount: 3 });
 notification.config({ top: 72, maxCount: 3 });
 
+// Toast qua App context (theme/locale đúng, hết warning static
+// "can not consume context" — finding form-page-qa-ui-7): App shell
+// bọc <AntdApp> + <ToastHost/> đăng ký instance vào đây; helper module
+// dùng instance đã đăng ký, chưa có host (test) mới rơi về static.
+let toastMessage: MessageInstance | null = null;
+let toastNotification: NotificationInstance | null = null;
+export function ToastHost() {
+  const { message: hostMessage, notification: hostNotification } =
+    AntdApp.useApp();
+  useEffect(() => {
+    toastMessage = hostMessage;
+    toastNotification = hostNotification;
+    return () => {
+      if (toastMessage === hostMessage) toastMessage = null;
+      if (toastNotification === hostNotification) toastNotification = null;
+    };
+  }, [hostMessage, hostNotification]);
+  return null;
+}
+const msg = (): MessageInstance => toastMessage ?? message;
+const notify = (): NotificationInstance => toastNotification ?? notification;
+
 // Toast là UI thường: không lộ errorCode/HTTP status/UUID thô dù nơi gọi
 // truyền describeError(e) nguyên văn. Bản gốc vào console để debug.
 function toastText(text: string): string {
@@ -274,13 +298,17 @@ function toastOnce(kind: string, text: string): string | null {
 // Toast/notification đang hiện viết theo locale cũ: đổi VI/EN thì tắt
 // ngay thay vì để chữ ngôn ngữ cũ treo trên màn hình mới.
 subscribeLocale(() => {
+  recentToasts.clear();
+  // Môi trường không DOM (vitest node/SSR): antd message.destroy()
+  // chạm document và ném ReferenceError khi đổi locale — không có
+  // toast nào đang hiện ở đó nên bỏ qua (REG-RAWCODE merged).
+  if (typeof document === 'undefined') return;
   message.destroy();
   notification.destroy();
-  recentToasts.clear();
 });
 export function toastSuccess(text: string) {
   const content = toastOnce('success', text);
-  if (content) void message.success({ content, duration: 3.5 });
+  if (content) void msg().success({ content, duration: 3.5 });
 }
 /** Success toast with one follow-up action (e.g. open the started
  *  case in Work instead of leaving the user to hunt for it). */
@@ -288,11 +316,11 @@ export function toastSuccessAction(
   text: string, actionLabel: string, onAction: () => void,
 ) {
   const key = `action:${text}`;
-  notification.success({
+  notify().success({
     key, message: toastText(text), duration: 8,
     btn: (
       <Button type="link" size="small" onClick={() => {
-        notification.destroy(key);
+        notify().destroy(key);
         onAction();
       }}>{actionLabel}</Button>
     ),
@@ -300,15 +328,15 @@ export function toastSuccessAction(
 }
 export function toastInfo(text: string) {
   const content = toastOnce('info', text);
-  if (content) void message.info({ content, duration: 3.5 });
+  if (content) void msg().info({ content, duration: 3.5 });
 }
 export function toastWarning(text: string, duration = 5) {
   const content = toastOnce('warning', text);
-  if (content) void message.warning({ content, duration });
+  if (content) void msg().warning({ content, duration });
 }
 export function toastError(text: string) {
   const content = toastOnce('error', text);
-  if (content) void message.error({ content, duration: 6 });
+  if (content) void msg().error({ content, duration: 6 });
 }
 
 /** Toast lỗi từ exception: message thân thiện, chi tiết kỹ thuật ở console. */
@@ -362,13 +390,13 @@ export function toastActionError(
   text: string, actionLabel: string, onAction: () => void,
 ) {
   const key = `toast-action-${Date.now()}`;
-  notification.error({
+  notify().error({
     key,
     message: toastText(text),
     duration: 8,
     btn: (
       <Button size="small" type="primary" onClick={() => {
-        notification.destroy(key);
+        notify().destroy(key);
         onAction();
       }}>
         {actionLabel}

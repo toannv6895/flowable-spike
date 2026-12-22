@@ -198,9 +198,9 @@ export function JobsPanel({ identity }: { identity: Identity }) {
           }}>
           {tr('hub.exception')}
         </Checkbox>
-        <IconBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)}>
-          <ReloadOutlined aria-hidden />
-        </IconBtn>
+        <button type="button" className="btn secondary hub-refresh" onClick={() => setNonce((n) => n + 1)}>
+          <ReloadOutlined aria-hidden /> {tr('hub.reload')}
+        </button>
       </div>
       <HubError error={error} />
       {items.length > 0 && (
@@ -292,7 +292,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
         {detail && (
           <div className="hub-detail">
             <div className="hub-detail-head">
-              <Tag color={detail.kind === 'deadletter' ? 'red' : 'blue'}>
+              <Tag color={detail.kind === 'deadletter' ? 'red' : '#0e7490'}>
                 {JOB_KIND_LABELS[detail.kind] ?? detail.kind}
               </Tag>
               <span className="muted">{detail.engine.toUpperCase()}</span>

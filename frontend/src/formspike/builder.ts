@@ -5,6 +5,7 @@ import {
   ConditionNode,
   FormComponent,
   FormOutcome,
+  FormTab,
   FormSchema,
   isContainerComponent,
   isDisplayComponent, isPageOnlyComponent,
@@ -31,68 +32,72 @@ export const PALETTE: PaletteItem[] = [
   { type: 'textarea', label: { vi: 'Văn bản dài', en: 'Textarea' }, variableBase: 'textarea' },
   { type: 'number', label: { vi: 'Số', en: 'Number' }, variableBase: 'number' },
   { type: 'date', label: { vi: 'Ngày', en: 'Date' }, variableBase: 'date' },
-  { type: 'select', label: { vi: 'Chọn một (select)', en: 'Select' }, variableBase: 'select' },
-  { type: 'radio', label: { vi: 'Radio', en: 'Radio' }, variableBase: 'radio' },
-  { type: 'checkbox', label: { vi: 'Checkbox', en: 'Checkbox' }, variableBase: 'checkbox' },
+  { type: 'select', label: { vi: 'Chọn một', en: 'Select' }, variableBase: 'select' },
+  { type: 'radio', label: { vi: 'Nút chọn', en: 'Radio' }, variableBase: 'radio' },
+  { type: 'checkbox', label: { vi: 'Ô chọn', en: 'Checkbox' }, variableBase: 'checkbox' },
   { type: 'switch', label: { vi: 'Công tắc', en: 'Switch' }, variableBase: 'switch' },
   { type: 'file', label: { vi: 'Tệp đính kèm', en: 'File' }, variableBase: 'file' },
   { type: 'userPicker', label: { vi: 'Chọn người/nhóm', en: 'User picker' }, variableBase: 'user' },
-  { type: 'subform', label: { vi: 'Subform / lặp', en: 'Subform / repeat' }, variableBase: 'items' },
-  { type: 'richText', label: { vi: 'Văn bản giàu (rich text)', en: 'Rich text' }, variableBase: 'richText' },
+  { type: 'subform', label: { vi: 'Biểu mẫu phụ / lặp', en: 'Subform / repeat' }, variableBase: 'items' },
+  { type: 'richText', label: { vi: 'Văn bản giàu', en: 'Rich text' }, variableBase: 'richText' },
   { type: 'signature', label: { vi: 'Chữ ký', en: 'Signature' }, variableBase: 'signature' },
-  { type: 'slider', label: { vi: 'Thanh trượt (slider)', en: 'Slider' }, variableBase: 'slider' },
+  { type: 'slider', label: { vi: 'Thanh trượt', en: 'Slider' }, variableBase: 'slider' },
   { type: 'password', label: { vi: 'Mật khẩu', en: 'Password' }, variableBase: 'password' },
-  { type: 'checkboxGroup', label: { vi: 'Nhóm checkbox', en: 'Checkbox group' }, variableBase: 'choices' },
-  { type: 'multiSelect', label: { vi: 'Chọn nhiều (multi-select)', en: 'Multi-select' }, variableBase: 'selection' },
-  { type: 'groupOfPeople', label: { vi: 'Nhóm người (group of people)', en: 'Group of people' }, variableBase: 'groups' },
-  { type: 'panel', label: { vi: 'Panel (nhóm)', en: 'Panel' } },
-  { type: 'tabs', label: { vi: 'Tabs', en: 'Tabs' } },
-  { type: 'wizard', label: { vi: 'Wizard (các bước)', en: 'Wizard' } },
-  { type: 'accordion', label: { vi: 'Accordion (gập/mở)', en: 'Accordion' } },
-  { type: 'modal', label: { vi: 'Modal (dialog)', en: 'Modal' } },
-  { type: 'alert', label: { vi: 'Cảnh báo (alert)', en: 'Alert' } },
+  { type: 'checkboxGroup', label: { vi: 'Nhóm ô chọn', en: 'Checkbox group' }, variableBase: 'choices' },
+  { type: 'multiSelect', label: { vi: 'Chọn nhiều', en: 'Multi-select' }, variableBase: 'selection' },
+  { type: 'groupOfPeople', label: { vi: 'Nhóm người', en: 'Group of people' }, variableBase: 'groups' },
+  { type: 'panel', label: { vi: 'Khung nhóm', en: 'Panel' } },
+  { type: 'tabs', label: { vi: 'Thẻ', en: 'Tabs' } },
+  { type: 'wizard', label: { vi: 'Các bước', en: 'Wizard' } },
+  { type: 'accordion', label: { vi: 'Gập/mở', en: 'Accordion' } },
+  { type: 'modal', label: { vi: 'Hộp thoại', en: 'Modal' } },
+  { type: 'alert', label: { vi: 'Cảnh báo', en: 'Alert' } },
   { type: 'actionButton', label: { vi: 'Nút hành động', en: 'Action button' } },
   { type: 'chart', label: { vi: 'Biểu đồ', en: 'Chart' } },
-  { type: 'validationPanel', label: { vi: 'Panel lỗi validation', en: 'Validation panel' } },
-  { type: 'taskList', label: { vi: 'Danh sách task', en: 'Task list' } },
-  { type: 'processList', label: { vi: 'Danh sách process', en: 'Process list' } },
-  { type: 'caseList', label: { vi: 'Danh sách case', en: 'Case list' } },
-  { type: 'queryTable', label: { vi: 'Bảng truy vấn (query table)', en: 'Query table' } },
-  { type: 'masterDetail', label: { vi: 'Master-detail', en: 'Master-detail' } },
+  { type: 'validationPanel', label: { vi: 'Panel lỗi kiểm tra', en: 'Validation panel' } },
+  { type: 'taskList', label: { vi: 'Danh sách Task', en: 'Task list' } },
+  { type: 'processList', label: { vi: 'Danh sách quy trình', en: 'Process list' } },
+  { type: 'caseList', label: { vi: 'Danh sách hồ sơ', en: 'Case list' } },
+  { type: 'queryTable', label: { vi: 'Bảng truy vấn', en: 'Query table' } },
+  { type: 'masterDetail', label: { vi: 'Danh sách – chi tiết', en: 'Master-detail' } },
   { type: 'documentGallery', label: { vi: 'Thư viện tài liệu', en: 'Document gallery' } },
   { type: 'pdfViewer', label: { vi: 'Xem PDF', en: 'PDF viewer' } },
-  { type: 'textDisplay', label: { vi: 'Hiển thị text', en: 'Text display' } },
-  { type: 'textList', label: { vi: 'Danh sách text', en: 'Text list' } },
+  { type: 'textDisplay', label: { vi: 'Hiển thị chữ', en: 'Text display' } },
+  { type: 'textList', label: { vi: 'Danh sách chữ', en: 'Text list' } },
   { type: 'blankSpace', label: { vi: 'Khoảng trống', en: 'Blank space' } },
-  { type: 'iframe', label: { vi: 'Iframe (nhúng trang)', en: 'Iframe' } },
+  { type: 'iframe', label: { vi: 'Nhúng trang', en: 'Iframe' } },
   { type: 'image', label: { vi: 'Ảnh', en: 'Image' } },
-  { type: 'badge', label: { vi: 'Badge', en: 'Badge' } },
+  { type: 'badge', label: { vi: 'Nhãn trạng thái', en: 'Badge' } },
   { type: 'progress', label: { vi: 'Tiến độ', en: 'Progress' } },
   { type: 'heading', label: { vi: 'Tiêu đề', en: 'Heading' } },
-  { type: 'label', label: { vi: 'Nhãn / đoạn text', en: 'Label' } },
+  { type: 'label', label: { vi: 'Nhãn / đoạn chữ', en: 'Label' } },
   { type: 'divider', label: { vi: 'Đường kẻ', en: 'Divider' } },
-  { type: 'person', label: { vi: 'Người (person)', en: 'Person' }, variableBase: 'person' },
-  { type: 'dataObjectSelect', label: { vi: 'Chọn data object', en: 'Data object select' }, variableBase: 'dataObject' },
-  { type: 'serviceModelSelect', label: { vi: 'Chọn service model', en: 'Service model select' }, variableBase: 'serviceModel' },
-  { type: 'button', label: { vi: 'Nút (button)', en: 'Button' } },
-  { type: 'link', label: { vi: 'Liên kết (link)', en: 'Link' } },
-  { type: 'list', label: { vi: 'Danh sách (list)', en: 'List' } },
-  { type: 'createInstanceButton', label: { vi: 'Nút tạo instance', en: 'Create instance button' } },
-  { type: 'userEventListenerButton', label: { vi: 'Nút user event listener', en: 'User event listener button' } },
-  { type: 'expressionButton', label: { vi: 'Nút expression', en: 'Expression button' } },
-  { type: 'serviceButton', label: { vi: 'Nút gọi service', en: 'Service button' } },
-  { type: 'dataObjectTable', label: { vi: 'Bảng data object', en: 'Data object table' } },
-  { type: 'serviceModelTable', label: { vi: 'Bảng service model', en: 'Service model table' } },
+  { type: 'person', label: { vi: 'Người', en: 'Person' }, variableBase: 'person' },
+  { type: 'dataObjectSelect', label: { vi: 'Chọn đối tượng dữ liệu', en: 'Data object select' }, variableBase: 'dataObject' },
+  { type: 'serviceModelSelect', label: { vi: 'Chọn dịch vụ', en: 'Service model select' }, variableBase: 'serviceModel' },
+  { type: 'button', label: { vi: 'Nút', en: 'Button' } },
+  { type: 'link', label: { vi: 'Liên kết', en: 'Link' } },
+  { type: 'list', label: { vi: 'Danh sách', en: 'List' } },
+  { type: 'createInstanceButton', label: { vi: 'Nút tạo hồ sơ', en: 'Create instance button' } },
+  { type: 'userEventListenerButton', label: { vi: 'Nút sự kiện', en: 'User event listener button' } },
+  { type: 'expressionButton', label: { vi: 'Nút biểu thức', en: 'Expression button' } },
+  { type: 'serviceButton', label: { vi: 'Nút gọi dịch vụ', en: 'Service button' } },
+  { type: 'dataObjectTable', label: { vi: 'Bảng đối tượng dữ liệu', en: 'Data object table' } },
+  { type: 'serviceModelTable', label: { vi: 'Bảng dịch vụ', en: 'Service model table' } },
   { type: 'attachmentList', label: { vi: 'Danh sách đính kèm', en: 'Attachment list' } },
   { type: 'imageGallery', label: { vi: 'Thư viện ảnh', en: 'Image gallery' } },
   { type: 'datatable', label: { vi: 'Bảng dữ liệu', en: 'Data table' }, pageOnly: true },
   { type: 'kpi', label: { vi: 'KPI', en: 'KPI' }, pageOnly: true },
-  { type: 'scopeDetail', label: { vi: 'Chi tiết scope', en: 'Scope detail' }, pageOnly: true },
-  { type: 'work-action', label: { vi: 'Work action', en: 'Work action' } },
+  { type: 'scopeDetail', label: { vi: 'Chi tiết hồ sơ', en: 'Scope detail' }, pageOnly: true },
+  { type: 'work-action', label: { vi: 'Thao tác Work', en: 'Work action' } },
 ];
 
-/** Palette theo model type: Form trừ pageOnly; Page trừ
- *  userEventListenerButton (như Enterprise [observed-demo]). */
+/** Palette theo model type: Form 59, Page 61. Page trừ
+ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
+ *  pageOnly datatable/kpi/scopeDetail. work-action có ở cả hai:
+ *  component [observed], đặt ở cả hai palette là [own-decision]
+ *  (chốt nhãn 2026-12-21, finding form-page-qa-ui-4; số 58/60 cũ là
+ *  trước khi work-action vào palette). */
 export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
   return PALETTE.filter((item) => modelType === 'page'
     ? item.type !== 'userEventListenerButton'
@@ -100,14 +105,14 @@ export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
 }
 
 
-/** Nhóm palette theo mục đích để editor thân thiện (58 type không còn một danh sách dài). */
+/** Nhóm palette theo mục đích để editor thân thiện (59/61 type không còn một danh sách dài). */
 export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
 export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
 export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
-  { id: 'container', label: { vi: 'Container', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail'] },
+  { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail'] },
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
 ];
@@ -115,44 +120,61 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
 const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: string }>> = {
   text: { vi: 'Văn bản', en: 'Text' }, textarea: { vi: 'Đoạn dài', en: 'Textarea' },
   number: { vi: 'Số', en: 'Number' }, date: { vi: 'Ngày', en: 'Date' },
-  password: { vi: 'Mật khẩu', en: 'Password' }, richText: { vi: 'Rich text', en: 'Rich text' },
+  password: { vi: 'Mật khẩu', en: 'Password' }, richText: { vi: 'Định dạng', en: 'Rich text' },
   signature: { vi: 'Chữ ký', en: 'Signature' }, slider: { vi: 'Thanh trượt', en: 'Slider' },
   file: { vi: 'Tệp', en: 'File' }, userPicker: { vi: 'Người/nhóm', en: 'User picker' },
   person: { vi: 'Người', en: 'Person' }, groupOfPeople: { vi: 'Nhóm người', en: 'People group' },
-  select: { vi: 'Chọn một', en: 'Select' }, radio: { vi: 'Radio', en: 'Radio' },
-  checkbox: { vi: 'Checkbox', en: 'Checkbox' }, switch: { vi: 'Công tắc', en: 'Switch' },
+  select: { vi: 'Chọn một', en: 'Select' }, radio: { vi: 'Nút chọn', en: 'Radio' },
+  checkbox: { vi: 'Ô chọn', en: 'Checkbox' }, switch: { vi: 'Công tắc', en: 'Switch' },
   checkboxGroup: { vi: 'Nhóm chọn', en: 'Checkbox grp' },
   multiSelect: { vi: 'Chọn nhiều', en: 'Multi-select' },
-  dataObjectSelect: { vi: 'Data object', en: 'Data object' },
-  serviceModelSelect: { vi: 'Service', en: 'Service' },
+  dataObjectSelect: { vi: 'Đối tượng', en: 'Data object' },
+  serviceModelSelect: { vi: 'Dịch vụ', en: 'Service' },
   heading: { vi: 'Tiêu đề', en: 'Heading' }, label: { vi: 'Nhãn', en: 'Label' },
   divider: { vi: 'Đường kẻ', en: 'Divider' }, blankSpace: { vi: 'Khoảng trống', en: 'Blank space' },
-  image: { vi: 'Ảnh', en: 'Image' }, badge: { vi: 'Badge', en: 'Badge' },
+  image: { vi: 'Ảnh', en: 'Image' }, badge: { vi: 'Trạng thái', en: 'Badge' },
   progress: { vi: 'Tiến độ', en: 'Progress' }, alert: { vi: 'Cảnh báo', en: 'Alert' },
-  textDisplay: { vi: 'Text', en: 'Text' }, textList: { vi: 'List text', en: 'Text list' },
+  textDisplay: { vi: 'Hiển thị', en: 'Text' }, textList: { vi: 'Danh sách chữ', en: 'Text list' },
   list: { vi: 'Danh sách', en: 'List' }, chart: { vi: 'Biểu đồ', en: 'Chart' },
-  validationPanel: { vi: 'Panel lỗi', en: 'Validation' }, iframe: { vi: 'Iframe', en: 'Iframe' },
-  panel: { vi: 'Panel', en: 'Panel' }, tabs: { vi: 'Tabs', en: 'Tabs' },
-  wizard: { vi: 'Wizard', en: 'Wizard' }, accordion: { vi: 'Accordion', en: 'Accordion' },
-  modal: { vi: 'Modal', en: 'Modal' }, subform: { vi: 'Subform', en: 'Subform' },
-  masterDetail: { vi: 'Master-detail', en: 'Master-detail' },
-  taskList: { vi: 'Task', en: 'Tasks' }, processList: { vi: 'Process', en: 'Processes' },
-  caseList: { vi: 'Case', en: 'Cases' }, queryTable: { vi: 'Query table', en: 'Query table' },
-  dataObjectTable: { vi: 'Bảng data', en: 'Data table' },
-  serviceModelTable: { vi: 'Bảng service', en: 'Service table' },
+  validationPanel: { vi: 'Lỗi kiểm tra', en: 'Validation' }, iframe: { vi: 'Nhúng trang', en: 'Iframe' },
+  panel: { vi: 'Khung', en: 'Panel' }, tabs: { vi: 'Thẻ', en: 'Tabs' },
+  wizard: { vi: 'Các bước', en: 'Wizard' }, accordion: { vi: 'Gập/mở', en: 'Accordion' },
+  modal: { vi: 'Hộp thoại', en: 'Modal' }, subform: { vi: 'Biểu mẫu phụ', en: 'Subform' },
+  masterDetail: { vi: 'Chi tiết', en: 'Master-detail' },
+  taskList: { vi: 'Task', en: 'Tasks' }, processList: { vi: 'Quy trình', en: 'Processes' },
+  caseList: { vi: 'Hồ sơ', en: 'Cases' }, queryTable: { vi: 'Bảng truy vấn', en: 'Query table' },
+  dataObjectTable: { vi: 'Bảng đối tượng', en: 'Data table' },
+  serviceModelTable: { vi: 'Bảng dịch vụ', en: 'Service table' },
   documentGallery: { vi: 'Tài liệu', en: 'Documents' }, pdfViewer: { vi: 'PDF', en: 'PDF' },
   attachmentList: { vi: 'Đính kèm', en: 'Attachments' },
-  imageGallery: { vi: 'Gallery ảnh', en: 'Image gallery' },
+  imageGallery: { vi: 'Thư viện ảnh', en: 'Image gallery' },
   button: { vi: 'Nút', en: 'Button' }, link: { vi: 'Liên kết', en: 'Link' },
   actionButton: { vi: 'Hành động', en: 'Action' },
-  createInstanceButton: { vi: 'Tạo instance', en: 'Create instance' },
-  userEventListenerButton: { vi: 'User event', en: 'User event' },
-  expressionButton: { vi: 'Expression', en: 'Expression' },
-  serviceButton: { vi: 'Gọi service', en: 'Service call' },
+  createInstanceButton: { vi: 'Tạo hồ sơ', en: 'Create instance' },
+  userEventListenerButton: { vi: 'Sự kiện', en: 'User event' },
+  expressionButton: { vi: 'Biểu thức', en: 'Expression' },
+  serviceButton: { vi: 'Gọi dịch vụ', en: 'Service call' },
   datatable: { vi: 'Bảng dữ liệu', en: 'Data table' }, kpi: { vi: 'KPI', en: 'KPI' },
-  scopeDetail: { vi: 'Scope', en: 'Scope' },
-  'work-action': { vi: 'Work action', en: 'Work action' },
+  scopeDetail: { vi: 'Chi tiết hồ sơ', en: 'Scope' },
+  'work-action': { vi: 'Thao tác', en: 'Work action' },
 };
+/**
+ * Chữ hiển thị trên canvas: binding {{...}} được thay bằng giá trị mẫu
+ * như preview/runtime (người dùng hiện tại), không bao giờ lộ biến hệ
+ * thống thô (sổ tay §2/§4, finding form-page-qa-ui-2). Binding chưa biết
+ * giá trị mẫu thì hiện "…" thay cho biểu thức.
+ */
+export function canvasDisplayText(text: string, currentUser?: string): string {
+  return text.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_match, expr: string) => {
+    const e = expr.trim();
+    if (e === '$currentUser.id' || e === '$currentUser.name'
+      || e === '$currentUser.username') {
+      return currentUser || '…';
+    }
+    return '…';
+  });
+}
+
 export function shortPaletteLabel(item: PaletteItem, locale: Locale): string {
   return PALETTE_SHORT_LABELS[item.type]?.[locale] ?? item.label[locale];
 }
@@ -197,6 +219,26 @@ export function sectionListKey(component: FormComponent): SectionListKey | null 
   if (component.type === 'wizard') return 'steps';
   if (component.type === 'accordion') return 'sections';
   return null;
+}
+
+/**
+ * ui-3: patch một mục tabs/wizard/accordion (label/visibleWhen/
+ * enabledWhen/disabled/components) trả patch cho onPatch của builder;
+ * null khi component không có section hoặc index ngoài phạm vi.
+ * Không mutate input; field patch = undefined nghĩa là xoá điều kiện.
+ */
+export function patchSection(
+  component: FormComponent, index: number, patch: Partial<FormTab>,
+): Partial<FormComponent> | null {
+  const key = sectionListKey(component);
+  const sections = key ? component[key] : undefined;
+  if (!key || !sections || index < 0 || index >= sections.length) {
+    return null;
+  }
+  return {
+    [key]: sections.map((section, i) => (i === index
+      ? { ...section, ...patch } : section)),
+  } as Partial<FormComponent>;
 }
 
 /** Mọi danh sách con trực tiếp của một component (panel/subform/modal:
@@ -428,7 +470,7 @@ export function createComponent(
         break;
       case 'caseList':
         component.columns = [
-          { name: 'id', label: { vi: 'Case instance', en: 'Case instance' } },
+          { name: 'id', label: { vi: 'Lượt chạy hồ sơ', en: 'Case instance' } },
           { name: 'caseDefinitionKey', label: { vi: 'Định nghĩa', en: 'Definition' } },
           { name: 'name', label: { vi: 'Tên', en: 'Name' } },
           { name: 'startTime', label: { vi: 'Bắt đầu', en: 'Start time' } },
@@ -921,12 +963,35 @@ export function duplicateComponent(
   }
   const original = found.list[found.index];
   const clone = cloneWithNewIds(original, components);
-  if (clone.variable && !isDisplayComponent(clone.type)) {
-    const scope = found.parent?.type === 'subform'
-      || found.parent?.type === 'masterDetail'
-      ? found.list : components;
-    clone.variable = uniqueVariable(scope, `${clone.variable}Copy`);
-  }
+  // Đổi variable duy nhất cho gốc và mọi field con phẳng: nhân bản
+  // container không được trùng variable con với bản gốc. Con của
+  // subform giữ tên (scope dòng riêng của bản sao), detail của
+  // masterDetail giữ tên (field của dòng master).
+  const inRowScope = found.parent?.type === 'subform'
+    || found.parent?.type === 'masterDetail';
+  const taken = new Set(inRowScope
+    ? collectVariables(found.list)
+    : collectVariables(components));
+  const renameUnique = (node: FormComponent): void => {
+    if (node.variable && !isDisplayComponent(node.type)) {
+      let candidate = `${node.variable}Copy`;
+      let n = 2;
+      while (taken.has(candidate)) {
+        candidate = `${node.variable}Copy${n}`;
+        n += 1;
+      }
+      node.variable = candidate;
+      taken.add(candidate);
+    }
+  };
+  const renameTree = (node: FormComponent): void => {
+    renameUnique(node);
+    if (node.type === 'subform' || node.type === 'masterDetail') return;
+    for (const list of childLists(node)) {
+      list.forEach(renameTree);
+    }
+  };
+  renameTree(clone);
   const nextList = insertComponent(found.list, clone, found.index + 1);
   return {
     components: applyList(

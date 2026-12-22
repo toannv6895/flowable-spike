@@ -5,7 +5,7 @@
 import type {
   InspectConnector, InspectDiagramElement, InspectVariable,
 } from './api';
-import { intlLocale, parseServerDate, t as tr } from '../../i18n';
+import { formatDateTime, t as tr } from '../../i18n';
 
 export function canAccessInspect(groups: string): boolean {
   const set = new Set(groups.split(',').map((g) => g.trim()).filter(Boolean));
@@ -331,17 +331,20 @@ export function diagramViewBox(
   return { x, y, w, h, text: `${x} ${y} ${w} ${h}` };
 }
 
-/** Giờ địa phương dễ đọc thay ISO UTC thô. */
+/**
+ * Giờ địa phương dễ đọc thay ISO UTC thô. Delegate to the shared
+ * i18n formatter (same as Work/Hub): it parses naive server
+ * timestamps as UTC and renders VI in Asia/Ho_Chi_Minh regardless
+ * of the browser zone — a local Intl format without timeZone
+ * showed UTC on a UTC browser while Work/Hub showed VN time for
+ * the same case (GF-4).
+ */
 export function formatLocalTime(value?: string | null): string {
   if (!value) return '—';
-  const date = parseServerDate(value);
-  if (Number.isNaN(date.getTime())) return value;
-  // App locale, not browser locale: VI must not render 12/21/2026
-  // (wave1b ui-4).
-  return new Intl.DateTimeFormat(intlLocale(), {
+  return formatDateTime(value, {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit',
-  }).format(date);
+  });
 }
 
 /** Như formatLocalTime nhưng có giây: phân biệt phiên cùng tên
@@ -350,12 +353,10 @@ export function formatLocalTimeWithSeconds(
   value?: string | null,
 ): string {
   if (!value) return '—';
-  const date = parseServerDate(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(intlLocale(), {
+  return formatDateTime(value, {
     day: '2-digit', month: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).format(date);
+  });
 }
 
 export const VARIABLE_PREVIEW_CHARS = 160;

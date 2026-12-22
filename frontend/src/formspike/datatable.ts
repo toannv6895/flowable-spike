@@ -181,6 +181,13 @@ export function expandableVisible(
 export function rowKeyOf(row: Row, index: number): string {
   const id = row.id ?? row.key ?? row.taskId ?? row.caseInstanceId
     ?? row.processInstanceId;
-  return id !== undefined && id !== null && id !== ''
-    ? `${cellText(id)}` : `row-${index}`;
+  if (id !== undefined && id !== null && id !== '') return `${cellText(id)}`;
+  // Không id: khoá theo nội dung + vị trí (antd bỏ tham số index của
+  // rowKey nên nơi gọi tự tính index qua indexOf).
+  let hash = 0;
+  const text = JSON.stringify(row);
+  for (let i = 0; i < text.length; i++) {
+    hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  }
+  return `row-${index}-${hash}`;
 }

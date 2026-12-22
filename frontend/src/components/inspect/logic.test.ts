@@ -182,6 +182,24 @@ describe('inspect wave1b logic', () => {
     const text = formatLocalTime('2026-12-21T03:00:00Z');
     expect(text).toContain('21/12/2026');
   });
+
+  it('GF-4: VI renders Asia/Ho_Chi_Minh, not browser/UTC zone', () => {
+    // General-final case: 08:15:24 UTC = 15:15 VN, matching
+    // Work/Hub for the same case even on a UTC browser.
+    const text = formatLocalTime('2026-12-22T08:15:24Z');
+    expect(text).toContain('22/12/2026');
+    expect(text).toContain('15:15');
+    expect(text).not.toContain('08:15');
+    const withSeconds =
+      formatLocalTimeWithSeconds('2026-12-22T08:15:24Z');
+    expect(withSeconds).toContain('15:15:24');
+    // vi-VN day/month without year renders "22-12" (unchanged
+    // format; only the zone was wrong).
+    expect(withSeconds).toContain('22-12');
+    // Naive server timestamp (no offset) is UTC, same rendering.
+    expect(formatLocalTime('2026-12-22T08:15:24'))
+      .toContain('15:15');
+  });
 });
 
 import {
