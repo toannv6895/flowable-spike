@@ -73,8 +73,29 @@ export interface WorkTask {
   formKey?: string | null;
   delegationState?: string | null;
   sla?: WorkTaskSla | null;
+  /** Mức khẩn SLA, chỉ có khi sort=urgency (row.urgency). */
+  urgency?: TaskUrgency | null;
   candidateUsers: string[];
   candidateGroups: string[];
+}
+
+export interface TaskUrgency {
+  score: number | null;
+  breakdown: { code: string; points: number }[];
+  suspended?: boolean;
+}
+
+export function normalizeTaskUrgency(value: unknown): TaskUrgency | null {
+  if (!isRecord(value)) return null;
+  return {
+    score: typeof value.score === 'number' ? value.score : null,
+    breakdown: Array.isArray(value.breakdown)
+      ? value.breakdown.filter(isRecord).map((part) => ({
+        code: typeof part.code === 'string' ? part.code : '',
+        points: typeof part.points === 'number' ? part.points : 0,
+      })) : [],
+    suspended: value.suspended === true,
+  };
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -480,6 +501,7 @@ export function normalizeWorkTasks(payload: unknown): WorkTask[] {
     candidateUsers: asStringList(item.candidateUsers ?? item.candidateUserIds),
     candidateGroups: asStringList(item.candidateGroups ?? item.candidateGroupIds),
     sla: normalizeWorkSla(item.sla),
+    urgency: normalizeTaskUrgency(item.urgency),
   })).filter((task) => task.taskId !== '');
 }
 

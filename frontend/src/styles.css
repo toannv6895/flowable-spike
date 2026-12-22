@@ -3625,6 +3625,9 @@ button.entry.bpmn-pad:focus-visible{outline:2px solid var(--accent);outline-offs
   --ds-danger:#b42318; --ds-danger-hover:#912018;
   --ds-danger-bg:#fff5f5; --ds-danger-border:#f0b4b4;
   --ds-success:#157347;
+  /* Badge warning AA: #92400e trên #fffbeb = 6.84:1 (cũ #ffb84f trên
+     surface-2 chỉ 1.63:1). Token chung cho mọi .badge.warning. */
+  --ds-warning:#92400e; --ds-warning-bg:#fffbeb; --ds-warning-border:#f0d48a;
   --ds-control-h:32px; --ds-control-h-sm:28px; --ds-control-h-lg:36px; --ds-radius:6px;
   --ds-font:13px; --ds-font-sm:12px; --ds-font-xs:11px; --ds-font-md:14px; --ds-font-lg:16px;
   --ds-placeholder:#52616c; --ds-primary-tint-solid:#e6f2f5;
@@ -3830,6 +3833,8 @@ body .ant-modal-title{font-size:14px;font-weight:700;color:var(--text)}
 .inspect-chip.suspended{background:#fff4d6;color:#7a5f00}
 .badge.error,.badge.danger{color:var(--ds-danger);background:var(--ds-danger-bg);
   border-color:var(--ds-danger-border)}
+.badge.warning{color:var(--ds-warning);background:var(--ds-warning-bg);
+  border-color:var(--ds-warning-border)}
 /* Mobile: touch target lớn hơn token desktop, không tràn ngang. */
 @media (max-width:900px){
   .work-chip,.hub-chip{min-height:36px;padding:6px 12px}
@@ -3945,7 +3950,7 @@ body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
 .hub-filters .hub-filter{flex:0 1 150px;min-width:132px}
 .hub-filters .hub-search{flex:1 1 180px;min-width:150px}
 .hub-filters .hub-date{flex:0 1 140px;min-width:124px}
-.hub-filters .hub-refresh{flex:0 0 auto;margin-left:auto;
+.hub-filters .refresh-btn{flex:0 0 auto;margin-left:auto;
   min-height:var(--ds-control-h)}
 .hub-bulk-bar .ant-checkbox-wrapper{min-height:var(--ds-control-h)}
 
@@ -3973,7 +3978,7 @@ body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
     height:40px;min-height:40px}
   .hub-filters .hub-filter,.hub-filters .hub-date{flex:1 1 140px}
   .hub-filters .hub-search{flex:1 1 100%}
-  .hub-filters .hub-refresh{margin-left:0}
+  .hub-filters .refresh-btn{margin-left:0}
   .org-toolbar .org-search{margin-left:0}
   .org-search input{width:150px}
 }
@@ -4058,3 +4063,878 @@ body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
 .builder-properties label:has(>input[type="radio"]){
   display:flex;align-items:center;gap:8px;
   min-height:var(--ds-control-h-sm);cursor:pointer}
+
+/* Bình luận cộng tác (comments): token --ds-* chung, một màu teal,
+   thụt cấp có trần (component giới hạn depth) để mobile không tràn. */
+.comments-panel{display:flex;flex-direction:column;gap:10px;min-width:0}
+.comments-status{display:flex;align-items:center;gap:6px;
+  font-size:var(--ds-font-sm)}
+.comments-live{width:8px;height:8px;border-radius:50%;
+  background:var(--ds-placeholder);flex:0 0 auto}
+.comments-live.on{background:var(--ds-primary)}
+.comments-loading{display:flex;align-items:center;gap:8px;
+  padding:16px 0;font-size:var(--ds-font)}
+.comments-empty{padding:12px 0}
+.comments-list{list-style:none;margin:0;padding:0;
+  display:flex;flex-direction:column;gap:10px;min-width:0}
+.comments-node{min-width:0}
+.comments-node>.comments-list{margin-top:10px}
+.comments-item{display:flex;gap:8px;min-width:0;
+  border-left:2px solid var(--ds-primary-tint-solid);padding-left:8px}
+.comments-avatar{background:var(--ds-primary);color:#fff;
+  font-size:var(--ds-font-xs);font-weight:700;flex:0 0 auto}
+.comments-body{flex:1 1 auto;min-width:0;display:flex;
+  flex-direction:column;gap:4px}
+.comments-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  font-size:var(--ds-font);min-height:var(--ds-control-h-sm)}
+.comments-head .muted{font-size:var(--ds-font-sm)}
+.comments-head-spacer{flex:1 1 auto}
+.comments-edited{border:none;background:none;padding:0;cursor:pointer;
+  font:inherit;font-size:var(--ds-font-sm);color:var(--ds-placeholder);
+  text-decoration:underline}
+.comments-edited:hover{color:var(--ds-primary)}
+.comments-text{margin:0;font-size:var(--ds-font);line-height:1.5;
+  white-space:pre-wrap;overflow-wrap:anywhere}
+.comments-mention-chip{color:var(--ds-primary);font-weight:600}
+.comments-actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.comments-reaction{display:inline-flex;align-items:center;gap:4px;
+  min-height:var(--ds-control-h-sm);padding:2px 8px;cursor:pointer;
+  border:1px solid var(--ds-border,#dde3e6);border-radius:999px;background:#fff;
+  font:inherit;font-size:var(--ds-font-sm)}
+.comments-reaction:hover:not(:disabled){border-color:var(--ds-primary)}
+.comments-reaction.active{background:var(--ds-primary-tint);
+  border-color:var(--ds-primary);color:var(--ds-primary);font-weight:600}
+.comments-reaction:disabled{cursor:default;opacity:.75}
+.comments-reaction-picker{display:flex;gap:2px}
+.comments-reaction-picker button{border:none;background:none;cursor:pointer;
+  font-size:18px;line-height:1;padding:6px;border-radius:var(--ds-radius)}
+.comments-reaction-picker button:hover{background:var(--ds-primary-tint)}
+.comments-attachments,.comments-file-chips{list-style:none;margin:0;
+  padding:0;display:flex;flex-direction:column;gap:4px;min-width:0}
+.comments-attachment{display:flex;align-items:center;gap:6px;max-width:100%;
+  min-height:var(--ds-control-h-sm);padding:3px 8px;cursor:pointer;
+  border:1px solid var(--ds-border,#dde3e6);border-radius:var(--ds-radius);
+  background:#fff;font:inherit;font-size:var(--ds-font-sm);
+  color:var(--ds-primary);text-align:left}
+.comments-attachment:hover{border-color:var(--ds-primary)}
+.comments-attachment span{overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.comments-composer{display:flex;flex-direction:column;gap:6px;min-width:0}
+.comments-composer-box{position:relative;min-width:0}
+.comments-composer-actions{display:flex;align-items:center;gap:6px;
+  flex-wrap:wrap}
+.comments-composer-spacer{flex:1 1 auto}
+.comments-file-chips li{display:flex;align-items:center;gap:6px;
+  font-size:var(--ds-font-sm);min-width:0}
+.comments-file-chips li>span{overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.comments-mentions{position:absolute;left:0;right:auto;top:100%;z-index:20;
+  min-width:min(280px,100%);max-width:100%;list-style:none;margin:4px 0 0;
+  padding:4px;background:#fff;border:1px solid var(--ds-border,#dde3e6);
+  border-radius:var(--ds-radius);box-shadow:0 6px 20px rgba(0,0,0,.14)}
+.comments-mentions button{display:flex;align-items:center;gap:8px;
+  width:100%;min-height:var(--ds-control-h);padding:4px 8px;cursor:pointer;
+  border:none;border-radius:var(--ds-radius);background:none;font:inherit;
+  font-size:var(--ds-font);text-align:left;min-width:0}
+.comments-mentions button.active{background:var(--ds-primary-tint)}
+.comments-mentions button>span{overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.comments-mention-id{color:var(--ds-placeholder);
+  font-size:var(--ds-font-sm)}
+.comments-history{margin:0;padding-left:18px;display:flex;
+  flex-direction:column;gap:12px}
+@media (max-width:560px){
+  .comments-item{padding-left:6px}
+  .comments-head{gap:6px}
+}
+
+/* ===== Score-9 design critic 2026-12-22: baseline quang học =====
+   Tag/chip/badge là inline-flex cao hơn line-height chữ kề bên; nếu để
+   vertical-align baseline mặc định, tâm quang học lệch khỏi ngày/chữ
+   kế bên (finding mẫu tag Hồ sơ ở Work). Căn giữa quang học ở lớp
+   chung, icon không tự tạo baseline riêng. */
+.badge,.task-badge,.inspect-chip,body .ant-tag{vertical-align:middle}
+.badge .anticon,.task-badge .anticon,.inspect-chip .anticon,
+body .ant-tag .anticon{display:inline-flex;align-items:center;
+  justify-content:center;line-height:0;flex:0 0 auto}
+.badge .anticon svg,.task-badge .anticon svg,.inspect-chip .anticon svg,
+body .ant-tag .anticon svg{display:block}
+.work-listcard>span{display:flex;align-items:center;gap:6px;
+  min-height:24px;line-height:18px}
+.work-listcard>span .badge,.work-listcard>span .task-badge{flex:0 0 auto}
+.work-listcard>span>.anticon{display:inline-flex;align-items:center;
+  line-height:0;flex:0 0 auto}
+.work-listcard>span>.anticon svg{display:block}
+
+/* ===== SLA fix round 2026-12-22 (QA3/DC-SLA/TR-SLA) =====
+   Lớp chung: badge success AA, disclosure >=24, bảng/alert dùng
+   chung, chip SLA một hệ token, badge dài xuống dòng mobile,
+   tab editor có cue cuộn ngang. */
+:root{
+  --ds-success-bg:#eef7f1; --ds-success-border:#a3cbb2;
+}
+.badge.success{color:var(--ds-success);background:var(--ds-success-bg);
+  border-color:var(--ds-success-border)}
+details.ds-disclosure>summary{display:flex;align-items:center;gap:8px;
+  min-height:var(--ds-control-h);padding:4px 0;cursor:pointer;
+  font-size:var(--ds-font);font-weight:600;color:var(--text);
+  list-style-position:outside}
+details.ds-disclosure>summary:hover{color:var(--ds-primary)}
+.ds-table{width:100%;border-collapse:collapse;font-size:var(--ds-font)}
+.ds-table th{font-size:var(--ds-font-sm);font-weight:600;
+  color:var(--ds-placeholder);text-align:left;padding:8px 12px;
+  background:var(--surface-2);border-bottom:1px solid var(--border);
+  white-space:nowrap}
+.ds-table td{padding:8px 12px;border-bottom:1px solid var(--border);
+  vertical-align:top}
+.ds-alert{display:flex;align-items:flex-start;gap:8px;padding:8px 12px;
+  border-radius:var(--ds-radius);font-size:var(--ds-font);line-height:1.45}
+.ds-alert.warning{color:var(--ds-warning);background:var(--ds-warning-bg);
+  border:1px solid var(--ds-warning-border)}
+.ds-alert .anticon{flex:0 0 auto;margin-top:2px}
+/* Chip SLA + task-badge một hệ token với .badge (DC-SLA-6). */
+.sla-chip{border-radius:999px;font-size:12px;font-weight:600;
+  line-height:18px;min-height:22px;padding:1px 8px;gap:4px}
+.sla-chip.onTrack{color:var(--ds-primary);
+  border-color:#b7d8e0;background:var(--ds-primary-tint-solid)}
+.sla-chip.atRisk,.task-badge-overdue{color:var(--ds-warning);
+  border-color:var(--ds-warning-border);background:var(--ds-warning-bg)}
+.sla-chip.breached{color:var(--ds-danger);
+  border-color:var(--ds-danger-border);background:var(--ds-danger-bg)}
+.sla-chip.suspended{color:var(--ds-placeholder);
+  border-color:var(--border);background:var(--surface-2)}
+.sla-chip.completed,.task-badge-completed{color:var(--ds-success);
+  border-color:var(--ds-success-border);background:var(--ds-success-bg)}
+/* Badge dài (mốc giờ/cơ quan quản lý) không cắt ở mép thẻ. */
+.sla-clock-badges{min-width:0;max-width:100%}
+.sla-clock-badges .badge,.badge.sla-badge-wrap{max-width:100%;
+  white-space:normal;overflow-wrap:anywhere;text-align:left}
+/* Tab editor SLA: cuộn ngang có scrollbar + bóng mép phải làm cue,
+   không fade chữ (tab ngoài màn hình vẫn đoán được còn tab). */
+.sla-editor-tabs .ant-tabs-nav-wrap{overflow-x:auto;overflow-y:hidden;
+  scrollbar-width:thin;
+  box-shadow:inset -16px 0 12px -12px rgba(36,49,58,.35)}
+.sla-editor-tabs .ant-tabs-nav-list{flex:none}
+.sla-editor-tabs .ant-tabs-nav-more{display:none}
+@media (max-width:640px){
+  .badge{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  .work-listcard .badge{white-space:normal}
+  details.ds-disclosure>summary{min-height:40px}
+}
+.badge,.task-badge,.inspect-chip,.org-count{height:20px;min-height:20px;
+  padding-top:0;padding-bottom:0;line-height:1;box-sizing:border-box}
+.org-tree-label code{line-height:1;align-self:center}
+.inspect-view-tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;
+  scrollbar-width:none;max-width:100%}
+.inspect-view-tabs::-webkit-scrollbar{display:none}
+.inspect-view-tabs button{height:28px;min-height:28px;display:inline-flex;
+  align-items:center;white-space:nowrap;flex:0 0 auto}
+@media (max-width:640px){
+  .identity-admin-actions .btn{min-height:40px}
+}
+.work-list-filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+  padding-bottom:2px;
+  mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}
+.work-list-filters::-webkit-scrollbar{display:none}
+.work-chip{flex:0 0 auto;padding-inline:8px}
+.work-chip-count{font-variant-numeric:tabular-nums;opacity:.75}
+.work-chip.active .work-chip-count{opacity:.85}
+.work-detail-meta{gap:8px 16px}
+.work-meta-item{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.work-meta-item .anticon{display:inline-flex;align-items:center;
+  line-height:0;flex:0 0 auto}
+.work-meta-item .anticon svg{display:block}
+.work-listcard .work-meta-text{min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.work-sidebar,.work-listcol{padding:12px}
+.work-detailcol>.card{padding:16px}
+.work-listcard{padding:8px 12px;gap:4px}
+.design-home-grid{gap:12px}
+.design-home-tile{min-height:88px;height:88px;padding:16px;gap:4px;
+  box-sizing:border-box}
+.design-home-tile small{min-height:16px;line-height:16px}
+.design-recent-models{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.design-recent-models button{min-height:56px;height:56px;box-sizing:border-box}
+button.bpmn-palette-title{min-height:28px;height:28px;font-size:11px;
+  display:flex;align-items:center;gap:4px}
+.bpmn-palette-title .anticon{font-size:11px}
+.lifecycle-add-stage{height:32px;min-height:32px;padding:0 12px;
+  display:inline-flex;align-items:center;justify-content:center}
+.builder-palette-tile{min-height:64px;height:64px;box-sizing:border-box}
+.builder-palette-tile-label{white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:100%;line-height:16px}
+@media (max-width:760px){
+  .design-home-tile{min-height:88px;height:88px}
+  .design-recent-models{grid-template-columns:1fr}
+  .lifecycle-add-stage{height:40px;min-height:40px}
+}
+
+/* Score-9 round2 Work/Design/editor (W9-4/5/6 + editor chrome/panel).
+   Chỉ Work/Design/editor; không đổi rule SLA/comment/auth/hub/inspect/org. */
+/* W9-4: tab phụ cấp bậc thấp hơn tab chính, count 0 đã ẩn ở component. */
+.work-detail-tabs .work-tab-secondary{color:var(--muted,#6b7280);font-size:12px}
+.work-detail-tabs .ant-tabs-tab-active .work-tab-secondary{color:inherit;font-weight:600}
+.work-detail-tabs .ant-tabs-tab{padding:8px 4px}
+.work-detail-tabs .ant-tabs-nav{margin-bottom:12px}
+/* Empty-state chung editor/design: icon + một dòng + hành động chính. */
+.editor-empty-state{display:flex;flex-direction:column;align-items:flex-start;gap:8px;
+  padding:16px;border:1px dashed var(--border,#d1d5db);border-radius:8px;
+  background:var(--surface-2,#f8fafc)}
+.editor-empty-state p{margin:0}
+.editor-empty-icon{font-size:28px;color:var(--muted,#9ca3af);line-height:1}
+.builder-properties-empty.editor-empty-state{align-items:flex-start}
+.design-recent-empty{grid-column:1/-1;display:flex;align-items:center;gap:12px;
+  flex-wrap:wrap;padding:16px;border:1px dashed var(--border,#d1d5db);
+  border-radius:8px;background:var(--surface-2,#f8fafc)}
+.design-recent-empty p{margin:0;flex:1 1 auto;min-width:0}
+.design-recent-empty .btn{min-height:36px;height:36px;background:var(--accent,#0e7490);color:#fff;flex:0 0 auto}
+/* Design home: tile căn giữa dọc (hết chết nửa dưới), một recent kéo hết lưới. */
+.design-home-tile{justify-content:center}
+.design-recent-models:has(>button:first-child:last-child){grid-template-columns:minmax(0,1fr)}
+/* W9-6: rỗng không kéo ba khung cao hết viewport. */
+.work-columns:has(.work-listcol .work-empty-state) .work-listcol{height:auto;max-height:none}
+.work-detailcol>.card.work-empty-detail{flex:0 1 auto;min-height:280px}
+.work-empty-detail .work-empty-state{gap:12px}
+/* Editor toolbar: một thang 32 desktop, gap trong cụm 8; spacer tách cụm. */
+.modeling-toolbar{gap:8px;align-items:center}
+.modeling-toolbar .icon-btn{width:32px;height:32px}
+.modeling-toolbar .btn.builder-mini{height:32px;min-height:32px}
+.modeling-toolbar-spacer{flex:1 1 auto;min-width:16px}
+/* DMN header: một baseline, gear cụm phải cố định, add-col cùng hàng. */
+.dmn-editor .dmn-table thead th{vertical-align:middle;padding:8px}
+.dmn-col-head{display:flex;align-items:center;gap:4px;min-height:32px}
+.dmn-col-head .ant-input{flex:1 1 auto;min-width:0;height:32px;line-height:32px;padding:0 4px}
+.dmn-col-head .icon-btn{width:28px;height:28px;flex:0 0 auto}
+.dmn-col-expr{padding:0 4px;line-height:16px}
+.dmn-editor .dmn-table thead th.dmn-add-col{vertical-align:top;text-align:center;padding-top:8px}
+.dmn-editor .dmn-add-col .btn.builder-mini{height:32px;min-height:32px;
+  display:inline-flex;align-items:center;gap:4px;min-width:max-content}
+.dmn-editor .dmn-table-wrap{border:1px solid var(--border,#e5e7eb);border-radius:8px}
+/* Panel phải BPMN rỗng: section gọn, không trắng chết không cấu trúc. */
+.bpmn-properties .editor-empty-state{margin-top:12px}
+@media (max-width:900px){
+  /* W9-5: mobile nav một hàng cuộn ngang có cue, không lưới ăn màn hình.
+     Ghi đè rule grid/wrap phía trên (cùng specificity, sau thắng). */
+  .work-sidebar{display:flex;align-items:center;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+    max-height:none;padding:8px;scrollbar-width:none;
+    mask-image:linear-gradient(90deg,#000 calc(100% - 24px),transparent)}
+  .work-sidebar::-webkit-scrollbar{display:none}
+  .work-sidebar .work-create{flex:0 0 auto;width:auto;height:40px;min-height:40px;margin-bottom:0}
+  .work-sidebar .work-nav{flex:0 0 auto;width:auto;height:40px;min-height:40px;
+    padding:0 12px;white-space:nowrap;border-left:none;border-bottom:3px solid transparent}
+  .work-sidebar .work-nav.active{border-bottom-color:var(--accent,#0e7490)}
+  .work-sidebar .work-nav-group{display:none}
+  .work-sidebar-searchrow{display:contents}
+  .work-list-sortrow{flex-wrap:nowrap}
+  .work-list-sortrow .work-refresh{flex:0 0 auto;height:40px;min-height:40px}
+  .work-detailcol>.card.work-empty-detail{min-height:200px}
+  .modeling-toolbar .icon-btn{width:40px;height:40px}
+  .modeling-toolbar .btn.builder-mini{height:40px;min-height:40px}
+  .dmn-editor .dmn-add-col .btn.builder-mini{min-width:40px;justify-content:center}
+}
+
+/* ===== UI-army dev fix 2026-12-22 (QA-verify accept, lop chung) =====
+   Mot he pill/baseline, cue cuon co dieu kien (TabScrollCue trong
+   ui.tsx), token AA/thang 4/radius/vien, empty-state/khung it muc,
+   mobile control 40 + nav mot hang, bang mobile khong cat lang,
+   editor chrome/palette mobile, Design home, CMMN chevron, DMN
+   sticky, Work chip/tab, Hub/Inspect, Tong quan, SLA bang/cue/mau
+   khan (chi CSS chung, khong dung file component SLA), comments,
+   governance select tran. Khong sua taste/disputed cho Olivia. */
+:root{
+  --ds-space-1:4px; --ds-space-2:8px; --ds-space-3:12px;
+  --ds-space-4:16px; --ds-space-6:24px;
+  --ds-radius-sm:4px; --ds-radius-lg:8px;
+  --ds-border:#8496a1; --ds-border-strong:#64748b;
+  --ds-frame:1px solid var(--ds-border);
+  --ds-text-muted:#52616c;
+  --ds-warning-strong:#92400e; --ds-success-strong:#157347;
+}
+.row{gap:var(--ds-space-2)}
+.card{padding:var(--ds-space-4)}
+/* Mot he pill 20px + baseline quang hoc cho moi badge/tag/chip trang thai. */
+.badge,.task-badge,.inspect-chip,.org-count,.sla-chip,.hub-badge,
+.identity-sync-count,.org-chip,.lifecycle-chip,.problem-badge,
+body .ant-tag{display:inline-flex;align-items:center;gap:4px;
+  height:20px;min-height:20px;padding:0 8px;line-height:1;
+  vertical-align:middle;border-radius:999px;font-size:12px;
+  font-weight:600;box-sizing:border-box;white-space:nowrap}
+.inspect-var-name .inspect-chip{display:inline-flex}
+.badge .anticon,body .ant-tag .anticon,.sla-chip .anticon{
+  display:inline-flex;align-items:center;line-height:0;flex:0 0 auto}
+/* Mau trang thai AA: cham >=3:1, chu badge >=4.5:1, mot primary teal. */
+.status-dot.clean{background:var(--ds-success-strong)}
+.status-dot.dirty{background:#b45309}
+.status-dot.new{background:var(--ds-danger)}
+.bpmn-diff-badge.add{background:var(--ds-success-strong);color:#fff}
+.bpmn-diff-badge.change{background:var(--ds-warning-strong);color:#fff}
+.bpmn-canvas .djs-element.diff-change .djs-visual>*{stroke:#b45309!important}
+.work-chip-count{opacity:1;font-variant-numeric:tabular-nums}
+.work-chip.active .work-chip-count{opacity:1;color:#fff}
+/* Cue cuon ngang CO DIEU KIEN: TabScrollCue gan has-left/has-right
+   theo scroll that; bo mask/shadow vo dieu kien o cac hang cu. */
+.tab-scroll-cue{position:relative;min-width:0;max-width:100%}
+.tab-scroll-cue-inner{overflow-x:auto;overflow-y:hidden;
+  scrollbar-width:thin;scroll-behavior:smooth}
+.tab-scroll-cue::before,.tab-scroll-cue::after{content:'';
+  position:absolute;top:0;bottom:0;width:24px;pointer-events:none;
+  opacity:0;transition:opacity .15s;z-index:2}
+.tab-scroll-cue::before{left:0;
+  background:linear-gradient(90deg,rgba(36,49,58,.28),transparent)}
+.tab-scroll-cue::after{right:0;
+  background:linear-gradient(270deg,rgba(36,49,58,.28),transparent)}
+.tab-scroll-cue.has-left::before{opacity:1}
+.tab-scroll-cue.has-right::after{opacity:1}
+.work-list-filters{mask-image:none;-webkit-mask-image:none;
+  scrollbar-width:thin;padding-bottom:4px}
+.work-list-filters::-webkit-scrollbar{display:block;height:8px}
+.sla-editor-tabs .ant-tabs-nav-wrap{box-shadow:none}
+.dmn-editor .dmn-table-wrap{box-shadow:none}
+.inspect-view-tabs{scrollbar-width:thin}
+.inspect-view-tabs::-webkit-scrollbar{display:block;height:8px}
+.inspect-view-tabs button{height:32px;min-height:32px}
+/* Disclosure co chevron ro, xoay theo [open] (SLA + moi noi dung). */
+details.ds-disclosure>summary{list-style:none}
+details.ds-disclosure>summary::-webkit-details-marker{display:none}
+details.ds-disclosure>summary::after{content:'';flex:0 0 auto;
+  width:8px;height:8px;margin-left:auto;
+  border-right:2px solid var(--ds-text-muted);
+  border-bottom:2px solid var(--ds-text-muted);
+  transform:rotate(-45deg);transition:transform .15s}
+details.ds-disclosure[open]>summary::after{transform:rotate(45deg)}
+/* Empty-state mot pattern + khung it muc khong keo het viewport. */
+.empty-state,.hub-empty-state,.work-empty-state,.lifecycle-empty-state{
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:8px;text-align:center;
+  padding:24px 16px;min-height:160px;box-sizing:border-box}
+.empty-state p,.hub-empty-state p,.work-empty-state p{margin:0}
+.hub-shell{min-height:0;align-items:start}
+.doc-list-scroll{min-height:0}
+.hub-list>.hub-empty-state{padding:24px 16px}
+/* Bang: so can phai tabular, header dinh, mobile khong cat lang. */
+.ds-table th.num,.ds-table td.num{text-align:right;
+  font-variant-numeric:tabular-nums}
+.ds-table-wrap{overflow-x:auto;max-width:100%;scrollbar-width:thin}
+.dmn-editor .dmn-table thead th{position:sticky;top:0;z-index:3;
+  background:var(--surface-2,#f1f5f9);vertical-align:top}
+.dmn-editor .dmn-table-wrap{max-height:min(70dvh,720px);overflow:auto}
+.dmn-col-head{align-items:flex-start}
+/* Modal: control khong tran (governance select minWidth cung). */
+body .ant-modal .ant-select,body .ant-modal .ant-input,
+body .ant-modal .ant-picker,body .ant-modal .ant-input-number{
+  min-width:0!important;max-width:100%}
+body .ant-segmented{min-height:32px}
+body .ant-segmented .ant-segmented-item-label{min-height:28px;
+  line-height:28px;padding:0 12px}
+/* Vung cham phu >=24 (switch/clear/checkbox/input-number). */
+body .ant-switch{min-height:24px;min-width:44px}
+body .ant-select-clear{width:24px;height:24px;
+  display:inline-flex;align-items:center;justify-content:center}
+body .ant-checkbox-wrapper,body .ant-radio-wrapper{padding:4px 0}
+body .ant-input-number-handler-wrap{width:24px}
+/* Design home: tile mot baseline, gutter hai luoi bang nhau. */
+.design-home-tile{align-items:flex-start;text-align:left;
+  justify-content:center}
+.design-home-tile small{min-height:16px}
+.design-home-grid,.design-recent-models{scrollbar-gutter:stable}
+/* CMMN: board co theo noi dung; chevron cung hang cot cua no. */
+.lifecycle-board{height:auto;min-height:0;
+  max-height:min(650px,calc(100dvh - 250px))}
+.lifecycle-chevron{height:32px;min-height:32px}
+.lifecycle-add-stage{height:32px;min-height:32px}
+/* Hub/Inspect: selected teal tint, vien mot token nhin thay. */
+.hub-nav.active{background:var(--ds-primary-tint)}
+.hub-panel,.inspect-panel{border-color:var(--ds-border)}
+/* Comments: mention la chip that, reaction/attachment de cham. */
+.comments-mention-chip{display:inline-flex;align-items:center;
+  min-height:20px;padding:0 6px;border-radius:999px;
+  background:var(--ds-primary-tint);color:var(--ds-primary);
+  font-weight:600;vertical-align:middle}
+@media (max-width:900px){
+  /* Nav Hub mot hang cuon ngang (nhu Work), meta khong an. */
+  .hub-sidebar{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;
+    overflow-y:hidden;max-height:none;scrollbar-width:thin}
+  .hub-nav{flex:0 0 auto;width:auto;min-height:40px;white-space:nowrap;
+    border-left:none;border-bottom:3px solid transparent}
+  .hub-nav.active{border-bottom-color:var(--ds-primary)}
+  .hub-row-meta{display:block}
+  .work-sidebar{mask-image:none;-webkit-mask-image:none;
+    scrollbar-width:thin}
+  .work-sidebar::-webkit-scrollbar{display:block;height:8px}
+  /* Design home mobile: khong cuon long cat tile. */
+  .design-home-grid{max-height:none;overflow:visible}
+}
+@media (max-width:760px){
+  /* CMMN mobile: giu chevron tren dung cot, cuon ngang ca board
+     co scrollbar cue thay vi ep 1 cot tach chevron khoi cot. */
+  .lifecycle-board{overflow-x:auto;overflow-y:auto}
+  .lifecycle-board-inner{width:max-content;min-width:640px}
+  .lifecycle-chevrons,.lifecycle-cols{
+    grid-template-columns:repeat(auto-fit,minmax(200px,1fr))!important}
+  /* Form/Page mobile: palette khong chan canvas (thu gon chieu cao,
+     cuon trong co cue), canvas len truoc panel thuoc tinh. */
+  .builder-palette{max-height:40dvh;overflow-y:auto;scrollbar-width:thin}
+  .builder-layout>.builder-canvas-wrap{order:-1}
+  .lifecycle-add-stage{height:40px;min-height:40px}
+  .lifecycle-chevron{height:40px;min-height:40px}
+}
+@media (max-width:640px){
+  /* Control chinh mobile 40 mot rule token. */
+  .btn,.ui-btn,body .ant-btn{min-height:40px}
+  body .ant-btn-sm{min-height:36px}
+  .icon-btn{width:40px;height:40px}
+  input:not([type="checkbox"]):not([type="radio"]),select,textarea,
+  body .ant-input,body .ant-select-selector,body .ant-picker{
+    min-height:40px}
+  .work-chip,.hub-chip,.inspect-view-tabs button,
+  .comments-reaction,.comments-attachment{min-height:40px}
+  .hub-nav{min-height:40px}
+  /* Bang mobile: chu/padding gon, header wrap, khong cat cot lang. */
+  .ds-table{font-size:12px}
+  .ds-table th{white-space:normal;padding:6px 8px}
+  .ds-table td{padding:6px 8px;overflow-wrap:anywhere}
+  .empty-state,.hub-empty-state,.work-empty-state{min-height:120px;
+    padding:16px 12px}
+  .dmn-editor .dmn-add-col .btn.builder-mini{min-width:40px;
+    min-height:40px}
+}
+
+/* ===== Score-9 round3 Work/Design/editor 2026-12-22 =====
+   Work detail: viec tiep theo (hanh dong chinh) + tom tat ho so
+   that thay nua duoi trang; tab phu vao menu "Them tab" co nhan.
+   Editor: breadcrumb + tab model + meta model mot dai chrome.
+   Bieu mau: overlay luoi cung hinh hoc cot/gutter voi item,
+   so cot chi hien khi hover/keo. */
+.work-next-task{display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  padding:16px;border:1px solid var(--accent,#0e7490);border-radius:8px;
+  background:color-mix(in srgb,var(--accent,#0e7490) 6%,#fff);margin-bottom:8px}
+.work-next-task-main{display:flex;flex-direction:column;gap:4px;flex:1 1 220px;min-width:0}
+.work-next-task-main strong{font-size:16px;line-height:22px;overflow-wrap:anywhere}
+.work-next-task-main span{color:var(--muted,#52616c);font-size:13px}
+.work-next-task-cta{flex:0 0 auto;min-height:40px;padding:0 20px}
+.work-case-summary{display:grid;gap:8px;margin-top:16px;
+  grid-template-columns:repeat(3,minmax(0,1fr))}
+.work-open-tasks-pane{display:flex;flex-direction:column;flex:1;min-height:0}
+.work-open-tasks-pane .work-case-summary{margin-top:auto;padding-top:16px}
+.work-case-summary-item{display:flex;flex-direction:column;align-items:flex-start;
+  gap:4px;padding:12px;border:1px solid var(--border,#d7dee3);border-radius:8px;
+  background:var(--surface-2,#f8fafc);font:inherit;color:inherit;text-align:left;
+  min-width:0;box-sizing:border-box}
+button.work-case-summary-item{cursor:pointer}
+button.work-case-summary-item:hover{border-color:var(--accent,#0e7490)}
+.work-case-summary-label{font-size:11px;font-weight:700;letter-spacing:.04em;
+  text-transform:uppercase;color:var(--muted,#52616c)}
+.work-case-summary-item strong{font-size:14px;line-height:20px;
+  overflow-wrap:anywhere}
+.work-progress{display:block;width:100%;height:6px;border-radius:999px;
+  background:var(--border,#d7dee3);overflow:hidden}
+.work-progress i{display:block;height:100%;border-radius:999px;
+  background:var(--accent,#0e7490)}
+.work-tabs-more-btn{margin-left:8px;white-space:nowrap}
+.work-tabs-more-btn.active{color:var(--accent,#0e7490);
+  border-color:var(--accent,#0e7490);font-weight:600}
+/* Chrome editor mot dai: breadcrumb gon + tab model cuon rieng +
+   meta/actions model dang chon + cum luu/so sanh/tim nhanh. */
+.design-editor-chrome{position:relative}
+.design-editor-chrome .design-model-tabs{display:flex;align-items:center;
+  gap:4px;flex-wrap:nowrap;overflow:visible;margin-bottom:6px}
+.design-breadcrumb-inline{display:inline-flex;align-items:center;gap:2px;
+  flex:0 0 auto;min-width:0}
+.design-breadcrumb-inline button{background:none;border:0;color:var(--muted,#52616c);
+  cursor:pointer;font:inherit;font-size:13px;padding:4px;white-space:nowrap;
+  max-width:160px;overflow:hidden;text-overflow:ellipsis}
+.design-breadcrumb-inline button:hover{color:var(--text,#24313a)}
+.design-model-tablist{display:inline-flex;align-items:center;gap:0;
+  flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;
+  scrollbar-width:thin}
+.design-model-tablist>*{flex:0 0 auto}
+.editor-shell-inline{display:inline-flex;align-items:center;flex:0 0 auto}
+.design-editor-chrome .editor-shell-header{display:inline-flex;align-items:center;
+  gap:8px;padding:0 4px;margin:0;border-bottom:0;flex-wrap:nowrap}
+.design-editor-chrome .editor-shell-details{position:absolute;top:calc(100% + 6px);
+  right:0;z-index:30;width:min(560px,94vw);max-height:70dvh;overflow:auto;
+  box-shadow:0 12px 32px rgba(36,49,58,.22);margin:0}
+/* Luoi Bieu mau: overlay dung cung track/gutter 8px + padding canvas
+   nhu item (span s = s track + (s-1) gutter) nen mep cot trung mep
+   item; so cot 1-12 chi hien khi hover canvas hoac dang keo/resize. */
+.builder-grid-overlay{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));
+  gap:8px;padding:inherit;box-sizing:border-box;background-image:none}
+.builder-grid-column{border-left:1px dashed color-mix(in srgb,var(--border,#d7dee3) 80%,transparent);
+  border-right:1px dashed color-mix(in srgb,var(--border,#d7dee3) 80%,transparent)}
+.builder-grid-label{opacity:0;transition:opacity .12s}
+.builder-canvas:hover .builder-grid-label,
+.builder-nested:hover .builder-grid-label,
+.builder-grid-column.highlighted .builder-grid-label{opacity:.9}
+@media (max-width:900px){
+  .design-breadcrumb-inline .design-crumb-seg{display:none}
+  .design-editor-chrome .editor-shell-type{display:none}
+  .work-next-task-cta{width:100%}
+  .work-case-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* UI-army round3 editor: toolbar gon <=14 cum, menu tran, icon mot
+   nghia, palette Form khong ellipsis. Chi block nay, khong sua rule cu. */
+/* Menu tran can thoat khoi toolbar: bo cuon ngang (clip menu), cho
+   wrap khi hep — so control da giam nen desktop mot hang, mobile
+   toi da hai hang thay vi ba hang + cuon khong cue. */
+.modeling-toolbar{flex-wrap:wrap;overflow:visible;row-gap:8px}
+.toolbar-separator{flex:0 0 auto;width:1px;height:20px;margin:0 2px;
+  background:var(--ds-border,#dde3e6)}
+.toolbar-overflow-wrap{position:relative;display:inline-flex;flex:0 0 auto}
+.toolbar-overflow-menu{position:absolute;top:calc(100% + 4px);z-index:40;
+  display:grid;min-width:232px;max-width:min(320px,calc(100vw - 24px));
+  padding:4px;background:var(--bg,#fff);border:1px solid var(--border);
+  border-radius:8px;box-shadow:0 8px 24px rgba(36,49,58,.16)}
+.toolbar-overflow-menu.align-right{right:0}
+.toolbar-overflow-menu.align-left{left:0}
+.toolbar-overflow-menu button{display:flex;align-items:center;gap:8px;
+  min-height:32px;padding:6px 8px;border:0;border-radius:6px;
+  background:none;color:var(--text);font:inherit;font-size:13px;
+  text-align:left;cursor:pointer}
+.toolbar-overflow-menu button:hover:not(:disabled){
+  background:var(--surface-2,#f7f9fa)}
+.toolbar-overflow-menu button:disabled{opacity:.45;cursor:default}
+.toolbar-overflow-menu button.danger{color:var(--danger,#b42318)}
+.toolbar-overflow-menu button .anticon{flex:0 0 auto;font-size:16px}
+.toolbar-overflow-check{flex:0 0 16px;width:16px;display:inline-flex;
+  align-items:center;justify-content:center;color:var(--accent)}
+/* Icon palette SVG: mot tam quang hoc, cung co, khong baseline glyph. */
+.bpmn-palette-glyph{display:inline-flex;align-items:center;
+  justify-content:center;width:20px;height:20px;flex:0 0 20px;
+  font-size:16px;line-height:1}
+.bpmn-palette-glyph .anticon{display:inline-flex;line-height:0}
+.bpmn-search-results button .anticon{vertical-align:-2px;margin-right:2px}
+/* FP-01: palette Form 2 cot (tile ~110px thay 72px), nhan day du
+   toi 2 dong, khong nowrap ellipsis; tile cao theo nhan. */
+.builder-palette-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.builder-palette-tile{height:auto;min-height:64px;padding:8px 6px}
+.builder-palette-tile-label{white-space:normal;overflow:hidden;
+  text-overflow:clip;display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow-wrap:break-word;
+  line-height:16px;max-width:100%}
+@media (max-width:640px){
+  .toolbar-overflow-menu button{min-height:40px}
+  .toolbar-separator{display:none}
+}
+
+/* ===== Score-9 round4 Work/Design/editor 2026-12-22 =====
+   Work mot muc: panel giua (tien trinh ke hoach + tai lieu/nguoi
+   that) lap khoang trong hero<->tom tat, hero/tom tat can hai dau.
+   Design home: danh sach Workspace/Ung dung that o nua duoi.
+   Editor mobile: cum actions icon-only (title/aria giu nghia). */
+.work-case-middle{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);
+  gap:12px;flex:0 1 auto;min-height:0;margin-top:12px;align-content:start}
+.work-case-side{display:grid;gap:12px;align-content:start;min-width:0}
+.work-case-panel{border:1px solid var(--border,#d7dee3);border-radius:8px;
+  background:var(--surface-2,#f8fafc);padding:10px 12px;min-width:0;box-sizing:border-box}
+.work-case-panel-head{display:flex;align-items:center;justify-content:space-between;
+  gap:8px;width:100%;padding:2px 0 8px;border:0;background:none;font:inherit;
+  font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+  color:var(--muted,#52616c);cursor:pointer;text-align:left}
+.work-case-panel-head:hover{color:var(--accent,#0e7490)}
+.work-plan-progress,.work-case-mini-list{list-style:none;margin:0;padding:0;
+  display:grid;gap:2px}
+.work-plan-progress li{display:flex;align-items:center;gap:8px;min-height:36px;
+  padding:4px 6px;border-radius:6px;min-width:0}
+.work-plan-progress li.child{padding-left:26px}
+.work-plan-progress li:nth-child(odd){background:color-mix(in srgb,var(--border,#d7dee3) 22%,transparent)}
+.work-plan-progress-icon{flex:0 0 auto;color:var(--accent,#0e7490);display:inline-flex}
+.work-plan-progress-name{flex:1 1 auto;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.work-case-mini-list li{min-height:28px;display:flex;align-items:center;gap:6px;
+  font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.work-open-tasks-pane .work-case-summary{margin-top:12px;padding-top:0}
+.work-next-task{padding:20px 16px}
+.design-home-lower{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:16px;margin-top:20px}
+.design-home-panel{min-width:0}
+.design-home-panel .design-empty-label{display:flex;align-items:center;gap:6px}
+.design-home-panel .design-empty-label .muted{margin-left:auto;font-weight:400}
+.design-home-list{grid-template-columns:minmax(0,1fr)}
+@media (max-width:900px){
+  .work-case-middle{grid-template-columns:minmax(0,1fr)}
+  .work-case-side{display:none}
+  .design-home-lower{grid-template-columns:minmax(0,1fr)}
+  .design-editor-chrome .editor-shell-action-label{display:none}
+  .design-editor-chrome .editor-shell-action{min-width:36px;justify-content:center}
+  .design-editor-chrome .design-model-tablist{min-width:72px}
+}
+
+/* UI-army round4 phần C: FP-03 nhãn lưới, CMMN DOM stage (UI-CMMN-01),
+   sidebar Work mobile cue điều kiện, tint nhánh hiện tại Governance
+   (UI-GOV-20). Chỉ append, không sửa rule cũ. */
+/* FP-03: số cột 1-12 >=11px, chỉ hiện khi hover/canh (opacity ở rule
+   lưới phía trên); lưới mặc định tắt ở FormBuilder. */
+.builder-grid-label{font-size:11px}
+/* CMMN: một stage một khối chevron+cột. Desktop lưới cột như cũ
+   (template inline lifecycleStageColumns), chevron sticky trong
+   khối của nó; mobile xếp dọc chevron kề ngay trên cột, +Stage cuối. */
+.lifecycle-stages{display:grid;gap:12px;justify-content:start;
+  align-items:start;padding-top:16px}
+.lifecycle-stage{display:flex;flex-direction:column;gap:14px;min-width:0}
+.lifecycle-stages .lifecycle-chevron{width:auto;position:sticky;top:0;
+  z-index:6;clip-path:polygon(0 0,calc(100% - 13px) 0,100% 50%,
+  calc(100% - 13px) 100%,0 100%,13px 50%);padding-left:24px;
+  border-radius:0}
+.lifecycle-stages .lifecycle-chevron.first{
+  clip-path:polygon(0 0,calc(100% - 13px) 0,100% 50%,
+  calc(100% - 13px) 100%,0 100%);padding-left:14px;
+  border-radius:8px 0 0 8px}
+.lifecycle-stage .lifecycle-col{width:auto}
+.lifecycle-stage-add .lifecycle-add-stage{width:120px;min-height:38px}
+@media (max-width:760px){
+  .lifecycle-board-inner{width:100%;min-width:0!important}
+  .lifecycle-stages{grid-template-columns:minmax(0,1fr)!important;
+    padding-top:12px}
+  .lifecycle-stage{gap:8px}
+  .lifecycle-stages .lifecycle-chevron{position:static;width:100%;
+    height:40px;min-height:40px}
+  .lifecycle-stage .lifecycle-col{min-height:0}
+  .lifecycle-stage-add .lifecycle-add-stage{width:100%;height:40px;
+    min-height:40px}
+}
+/* Sidebar Work: TabScrollCue bọc ngoài. Desktop cột dọc như cũ
+   (cue tắt, cuộn dọc trả lại, wrapper sticky thay aside), mobile
+   một hàng cuộn ngang với bóng mép có điều kiện has-left/has-right. */
+.work-shell>.tab-scroll-cue{position:sticky;top:56px;min-width:0}
+.work-shell>.tab-scroll-cue>.work-sidebar{position:static;
+  overflow-x:hidden;overflow-y:auto}
+@media (min-width:901px){
+  .work-shell>.tab-scroll-cue::before,
+  .work-shell>.tab-scroll-cue::after{display:none}
+}
+@media (max-width:900px){
+  .work-shell>.tab-scroll-cue{position:static}
+  .work-shell>.tab-scroll-cue>.work-sidebar{overflow-x:auto;
+    overflow-y:hidden}
+}
+/* Governance UI-GOV-20: nhánh hiện tại = trạng thái tint teal,
+   không primary, không disabled xám. */
+.gov-branch-current.ant-btn{background:var(--ds-primary-tint-solid,#e6f2f5);
+  border-color:var(--ds-primary,#0e7490);color:var(--ds-primary,#0e7490);
+  font-weight:600}
+.gov-branch-current.ant-btn:hover:not(:disabled){
+  background:var(--ds-primary-tint-solid,#e6f2f5);
+  border-color:var(--ds-primary,#0e7490);color:var(--ds-primary,#0e7490)}
+
+/* UI-army round4 editor (phan B): shell editor toi da 3 dai +
+   discoverability Mo phong/Chay thu + panel phai khong chet.
+   Dai 1: topbar app. Dai 2: .design-editor-chrome (breadcrumb +
+   tab model + meta/actions mot hang, round3). Dai 3: toolbar
+   editor (.modeling-toolbar / .builder-topbar). Khong dai rieng
+   cho breadcrumb/meta nua; block nay nen chieu cao 3 dai khi dang
+   mo editor (:has chrome) de canvas len cao hon, khong doi layout
+   cac man khac. */
+.app:has(.design-editor-chrome) .topbar{min-height:44px}
+.app:has(.design-editor-chrome) .topbar .tab{height:44px}
+.app:has(.design-editor-chrome) .design-editor-chrome
+  .design-model-tabs{margin-bottom:2px;min-height:36px}
+.app:has(.design-editor-chrome) .design-model-tab button{
+  padding:6px 10px}
+.app:has(.design-editor-chrome) .design-editor .modeling-editor{
+  padding:6px 8px}
+.app:has(.design-editor-chrome) .modeling-toolbar{margin-bottom:6px}
+.app:has(.design-editor-chrome) .builder-topbar{
+  min-height:40px;padding:4px 8px;margin-bottom:6px}
+/* Nut chay thu/mo phong co nhan: gon, trang thai mo ro (aria-pressed
+   di kem mau + vien, khong chi mau). */
+.modeling-toolbar .toolbar-run-btn{padding:0 10px;gap:6px;
+  display:inline-flex;align-items:center;white-space:nowrap}
+.modeling-toolbar .toolbar-run-btn.active{
+  color:var(--accent,#0e7490);border-color:var(--accent,#0e7490);
+  background:var(--ds-primary-tint,#e6f2f5);font-weight:600}
+/* Panel phai BPMN: cot flex, empty-state gian het phan con lai va
+   can giua thay vi khoi trang chet duoi noi dung ngan; CTA mo
+   phong/chay thu ngay trong panel. */
+.bpmn-properties{display:flex;flex-direction:column}
+.bpmn-properties>*{flex:none}
+.bpmn-properties>.bpmn-properties-empty{flex:1 1 auto}
+.bpmn-properties-empty{flex:1 1 auto;justify-content:center;
+  align-items:flex-start}
+.bpmn-properties-actions{display:flex;gap:8px;flex-wrap:wrap}
+.bpmn-properties-actions .btn{min-height:32px}
+@media (max-width:640px){
+  /* Mobile: 3 dai van giu (topbar wrap la ngoai le cua app shell),
+     toolbar wrap toi da 2 hang nho nut run gon + search da an san. */
+  .modeling-toolbar .toolbar-run-btn{padding:0 8px;min-height:40px}
+  .app:has(.design-editor-chrome) .design-editor .modeling-editor{
+    padding:4px}
+}
+/* Score-9 round4 tinh chinh chieu cao: hang/panel that cao hon de
+   khung Work mot muc can tren-duoi, Design home bot trang duoi. */
+.work-plan-progress li{min-height:42px}
+.work-case-mini-list li{min-height:32px}
+.work-case-summary-item{min-height:76px}
+.work-open-tasks-pane .work-case-summary{margin-top:auto;padding-top:12px}
+.design-home .design-home-tile{min-height:100px;height:100px}
+.design-home .design-recent-models button{min-height:64px;height:64px}
+
+/* ===== Score-9 round5 Work/Design/editor 2026-12-22 =====
+   Work nhieu muc: panel giua hien o moi so viec, pane cuon doc
+   thay vi ep/clip panel; the le cuoi hang keo het hang.
+   Work rong: khung dut net co cau truc, hai cot can day.
+   Work mobile: hang tab wrap 2 hang, khong cat "Binh luan".
+   Design: khu Gan day + danh sach dong khung mot panel; tenant
+   rong co 3 buoc bat dau that (buoc 1 bam duoc).
+   Editor: toolbar khong ep nut mat nhan; mobile ten tab doc duoc.
+   Bieu mau: so cot luoi nam tren dai rieng, khong de nhan truong;
+   mobile truong xep doc het chieu ngang. */
+.work-open-tasks-pane{overflow-y:auto;scrollbar-width:thin;padding-right:2px}
+.work-open-tasks-pane>*{flex:none}
+@media (max-width:1680px){
+  .work-open-tasks .work-listcard:last-child:nth-child(odd){grid-column:1/-1}
+}
+.work-detailcol>.card.work-empty-detail{min-height:364px}
+.work-empty-detail .work-empty-state{border:1px dashed var(--border,#d7dee3);
+  background:var(--surface-2,#f8fafc);border-radius:8px;width:100%;
+  max-width:520px;min-height:260px;box-sizing:border-box}
+.work-listcol .work-empty-state{min-height:200px}
+.design-home .design-empty-section{border:1px solid var(--border,#d7dee3);
+  border-radius:12px;background:#fff;padding:16px;margin-top:16px}
+.design-home .design-home-lower{margin-top:16px}
+.design-home-panel{display:flex;flex-direction:column}
+.design-home-start{margin-top:16px}
+.design-home-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.design-home-steps li{display:flex;align-items:center;gap:12px;min-height:64px;
+  padding:10px 12px;border:1px solid transparent;border-radius:7px;
+  background:var(--surface-2,#f8fafc);box-sizing:border-box}
+.design-home-steps li[aria-disabled="true"]{opacity:.55}
+.design-home-step-num{width:34px;height:34px;flex:0 0 34px;display:grid;
+  place-items:center;border-radius:50%;border:1px solid var(--accent,#0e7490);
+  color:var(--accent,#0e7490);font-weight:700;background:#fff}
+.design-home-steps .btn{min-height:40px;flex:0 0 auto}
+.modeling-toolbar>*{flex:none}
+.modeling-toolbar .btn{white-space:nowrap}
+.builder-canvas.grid-on,.builder-nested.grid-on{padding-top:30px}
+.builder-grid-label{top:-24px}
+@media (max-width:900px){
+  .work-detail-tabs .ant-tabs-nav{flex-wrap:wrap;align-items:flex-start}
+  .work-detail-tabs .ant-tabs-nav-wrap{overflow:visible!important;
+    flex:1 1 0;min-width:0}
+  .work-detail-tabs .ant-tabs-nav-list{flex-wrap:wrap}
+  .work-detail-tabs .ant-tabs-tab{margin:0 10px 0 0;padding:8px 2px;
+    min-height:40px;font-size:13px}
+  .work-detail-tabs .ant-tabs-extra-content{flex:0 0 auto}
+  .work-detailcol>.card.work-empty-detail{min-height:240px}
+  .work-empty-detail .work-empty-state{min-height:180px}
+  .work-listcol .work-empty-state{min-height:140px}
+  .design-editor-chrome .design-model-tablist{min-width:112px}
+  .design-editor-chrome .editor-shell-action{min-width:32px;padding:0 6px}
+  .design-editor-chrome .icon-btn{width:36px;height:36px;flex:0 0 36px}
+  .design-breadcrumb-inline button{padding:2px}
+}
+@media (max-width:640px){
+  .builder-canvas.grid-on,.builder-nested.grid-on{padding-top:12px}
+  .builder-grid-overlay{display:none}
+  .builder-canvas>.builder-item,.builder-nested>.builder-item{
+    flex:1 1 100%!important;max-width:100%}
+  .design-home-steps .btn{padding:0 10px}
+}
+/* Score-9 round5b: panel giua gon khi nhieu viec (ke hoach 2 cot,
+   tom tat van trong khung); mobile an ban gon (da co o tom tat +
+   tab Muc con) de trang khong dai them. Editor mobile an breadcrumb
+   icon (seg da an san) nhuong cho ten tab doc du. */
+.work-case-middle--compact{grid-template-columns:minmax(0,1fr)}
+.work-case-middle--compact .work-case-panel{padding:8px 12px}
+.work-plan-progress--compact{grid-template-columns:repeat(2,minmax(0,1fr));
+  column-gap:16px}
+.work-plan-progress--compact li{min-height:32px}
+@media (max-width:900px){
+  .work-case-middle--compact{display:none}
+  .design-breadcrumb-inline{display:none}
+  .design-editor-chrome .design-model-tablist{min-width:148px}
+}
+/* Score-9 round5c: chrome editor mobile vua khung 390, icon cuoi
+   khong bi cat mep phai sau khi ten tab du cho. */
+@media (max-width:900px){
+  .design-editor-chrome .design-model-tabs{gap:2px}
+  .design-editor-chrome .icon-btn{width:32px;height:36px;flex-basis:32px}
+  .design-editor-chrome .editor-shell-action{min-width:30px;padding:0 4px}
+  .design-editor-chrome .editor-shell-header{gap:2px;padding:0}
+}
+
+/* Refresh icon-only toàn hệ: tooltip + aria-label, không chữ.
+   Việc tiếp theo là primary duy nhất của hàng lọc, nhãn ngắn +
+   mũi tên, icon/chữ cùng tâm quang học, mobile một hàng. */
+.refresh-btn{width:36px;height:36px;flex:0 0 36px}
+.refresh-btn .anticon{display:inline-flex;line-height:1}
+.work-get-next{white-space:nowrap;flex:0 0 auto;min-height:36px;
+  padding:0 14px;gap:6px;align-items:center;justify-content:center}
+.work-get-next .anticon{display:inline-flex;line-height:1;font-size:13px}
+@media (max-width:900px){
+  .work-list-sortrow{flex-wrap:wrap}
+  .work-list-sortrow .work-list-sort:first-child{order:1;flex:1 1 140px;min-width:0}
+  .work-list-sortrow .work-sla-filter{order:2;flex:1 1 140px;min-width:0}
+  .work-list-sortrow .work-get-next{order:3;flex:1 1 auto;min-height:40px}
+  .work-list-sortrow .work-refresh{order:4;width:40px;height:40px;flex-basis:40px}
+}
+
+/* ===== Score-9 round6 Work/Design/editor 2026-12-22 =====
+   Work rong desktop: hinh hoc shell giong khi co muc (sidebar/list/
+   detail cung day), thay W9-6 o desktop; mobile giu xep doc gon.
+   Design mobile: tile 2 cot, bo cap cuon trong de Gan day vao khung.
+   Editor desktop: canvas/palette/properties theo dvh, het trang duoi.
+   Work nhieu mobile: chip/the/CTA gon, chi tiet len som hon.
+   Luoi Bieu mau: dai cot chon nhe hon, nhan cot co nen doc ro. */
+@media (min-width:901px){
+  .work-columns:has(.work-empty-detail){align-items:stretch}
+  .work-columns:has(.work-empty-detail) .work-listcol{
+    height:calc(100dvh - 72px);max-height:calc(100dvh - 72px)}
+  .work-detailcol>.card.work-empty-detail{flex:1 1 auto;
+    min-height:calc(100dvh - 72px)}
+  .work-empty-detail .work-empty-state{
+    min-height:min(420px,calc(100dvh - 280px))}
+  .bpmn-layout .bpmn-canvas{height:max(480px,calc(100dvh - 168px))}
+  .bpmn-layout>.bpmn-palette,.bpmn-layout>.bpmn-properties{
+    height:max(484px,calc(100dvh - 164px));
+    max-height:max(484px,calc(100dvh - 164px))}
+}
+@media (max-width:900px){
+  .work-list-filters .work-chip{min-height:36px;padding:6px 10px}
+  .work-next-task{padding:14px;gap:10px}
+  .work-next-task-cta{width:auto;min-width:112px;flex:0 0 auto}
+  .work-open-tasks .work-listcard{padding:8px 10px}
+}
+@media (max-width:640px){
+  .design-home .design-home-grid{grid-template-columns:repeat(2,minmax(0,1fr));
+    max-height:none;overflow:visible;gap:8px}
+  .design-home .design-home-tile{min-height:84px;height:auto;padding:12px;gap:3px}
+  .design-home .design-home-tile .anticon{font-size:20px}
+  .design-home .design-home-tile>span{font-size:13px;line-height:1.25}
+  .design-home .design-home-tile small{font-size:11px;line-height:14px;min-height:14px}
+}
+.builder-grid-column.highlighted{
+  background:color-mix(in srgb,var(--accent,#0e7490) 9%,transparent)}
+.builder-grid-label{background:var(--surface,#fff);border-radius:4px;
+  padding:0 4px;line-height:16px}
+/* Score-9 round6b: khung rong danh sach lap cot + can giua noi dung;
+   sidebar Work mobile gon hon, them muc nav vao khung dau. */
+@media (min-width:901px){
+  .work-columns:has(.work-empty-detail) .work-listcol .work-empty-state{
+    flex:1 1 auto;align-items:center;justify-content:center;text-align:center}
+}
+@media (max-width:900px){
+  .work-sidebar{gap:6px;padding:8px}
+  .work-sidebar .work-nav{padding:6px 8px;min-height:36px}
+  .work-sidebar .work-create{min-height:36px;padding:0 12px}
+}
+
+/* Score9 round6 (Hub/Inspect/Org/Identity): chan nhin thay, scoped.
+   Inspect: tab ngu canh vua cot, khong cuon ngang/cat tab cuoi. */
+.inspect-context .inspect-view-tabs{flex-wrap:nowrap;overflow:visible;scrollbar-width:none}
+.inspect-context .inspect-view-tabs::-webkit-scrollbar{display:none}
+.inspect-context .inspect-view-tabs button{flex:1 1 0;min-width:0;height:auto;min-height:32px;
+  padding:2px 4px;font-size:12px;line-height:1.25;white-space:normal;
+  text-align:center;justify-content:center}
+@media (max-width:640px){
+  .hub-filters{gap:6px;margin-bottom:8px}
+  .hub-filters .ant-segmented-item-label{padding:0 8px}
+  .hub-bulk-bar{margin-bottom:6px}
+  .org-tabs .tab{padding:0 8px;gap:4px;font-size:13px}
+  .org-tabs .tab .anticon{display:none}
+  .org-tabs .org-count{padding:0 5px}
+  .org-toolbar{gap:6px;margin-bottom:8px}
+  .org-source{font-size:0;gap:0}
+  .identity-admin-head{gap:6px;margin-bottom:8px}
+  .identity-admin-fields{gap:8px 12px}
+}

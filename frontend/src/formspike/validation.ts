@@ -326,3 +326,23 @@ export function validationDependencies(
   found.delete('value');
   return [...found];
 }
+
+/**
+ * Chữ ký lỗi cho modal tự mở lại khi submit lỗi (ui-4): gồm cả lần nộp
+ * (attempt) vì nộp lại cùng một lỗi phải mở modal lại lần nữa — chỉ
+ * dựa vào tên trường thì lần nộp thứ hai không đổi chữ ký và modal
+ * ở yên đóng, người dùng không được dẫn tới trường lỗi.
+ */
+export function modalReopenKey(
+  errors: { name: string }[], attempt: number,
+): string {
+  return `${attempt}:${errors.map((e) => e.name).join(',')}`;
+}
+
+/** Lỗi submit có chạm trường trong modal không (kể cả trường con lồng). */
+export function errorsTouchFields(
+  errors: { name: string }[], innerNames: string[],
+): boolean {
+  return errors.some((e) => innerNames.some(
+    (name) => e.name === name || e.name.startsWith(`${name}.`)));
+}
