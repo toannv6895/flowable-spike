@@ -327,7 +327,10 @@ export function AssignmentTargetPicker({
               const org = /^User (.+) has no org profile; assigned as-is$/.exec(warning);
               const text = org ? tr('assignment.noOrgProfile', [org[1]])
                 : /target requires key/.test(warning)
-                  ? tr('assignment.targetRequiresKey') : warning;
+                  ? tr('assignment.targetRequiresKey')
+                  : /user not found|no target resolved/i.test(warning)
+                    ? tr('assignment.userNotFound')
+                    : tr('assignment.warningGeneric');
               return (
               <span key={warning} className="badge warning assignment-warning">
                 <WarningOutlined aria-hidden /> {text}

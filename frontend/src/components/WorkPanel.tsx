@@ -1,10 +1,10 @@
 import { formatDateTime, t as tr } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ApartmentOutlined, AppstoreOutlined, BarChartOutlined,
+  ApartmentOutlined, AppstoreOutlined, ArrowRightOutlined, BarChartOutlined,
   CalendarOutlined, CheckSquareOutlined, CloseOutlined,
   DashboardOutlined, FolderOutlined, HomeOutlined,
-  InboxOutlined, PlusOutlined, ReloadOutlined, RocketOutlined,
+  InboxOutlined, PlusOutlined, RocketOutlined,
   SearchOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { Input, Tabs } from 'antd';
@@ -17,8 +17,10 @@ import { describeError, workApi } from '../formspike/api';
 import type { DocumentItem } from '../formspike/api';
 import { FormHandlers, SubmitResult } from '../formspike/env';
 import {
-  FileRef, isRecord, normalizeWorkSla, WorkInstance, WorkTask,
+  FileRef, isRecord, normalizeTaskUrgency, normalizeWorkSla,
+  WorkInstance, WorkTask,
 } from '../formspike/normalize';
+import { breakdownLabel } from './sla-multilevel/multilevelLogic';
 import { Locale } from '../formspike/schema';
 import { CaseViewPanel } from './CaseViewPanel';
 import { CreateNewModal } from './CreateNewModal';
@@ -30,11 +32,12 @@ import { GlobalSearch } from './reports/GlobalSearch';
 import { ReportsPanel } from './reports/ReportsPanel';
 import type { SearchItem } from './reports/api';
 import { SlaChip, SlaDetail } from './sla/SlaIndicator';
+import { slaClient } from '../api/slaClient';
 import {
   SLA_FILTER_OPTIONS, SlaStatusFilter,
 } from './sla/slaIndicator';
 import { TaskDetailPanel } from './TaskDetailPanel';
-import { EditorLoading, IconBtn, InlineError, Pager, ScrollCue, tabsMoreProps, toastError, toastSuccess, toastWarning } from './ui';
+import { cueTabBar, EditorLoading, IconBtn, InlineError, Pager, RefreshBtn, ScrollCue, TabScrollCue, tabsMoreProps, toastError, toastSuccess, toastWarning } from './ui';
 import { AuditTrailPanel } from './audittrail/AuditTrailPanel';
 import { HistoryPanel } from './audittrail/HistoryPanel';
 import type { AuditTarget } from './audittrail/logic';
@@ -315,6 +318,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       const items = Array.isArray(body.items)
         ? (body.items as WorkTask[]).map((t) => ({
           ...t, sla: normalizeWorkSla(t.sla),
+          urgency: normalizeTaskUrgency(t.urgency),
         })) : [];
       setTasks((current) => append
         ? [...current, ...items.filter(
@@ -344,7 +348,11 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     try {
       const page = await workApi.listInstances(
         identity, workPage * WORK_PAGE_SIZE, WORK_PAGE_SIZE,
-        workDebouncedSearch, listSort, slaFilter, workFilter);
+        workDebouncedSearch,
+        // sort=urgency chỉ hợp lệ cho Việc; Hồ sơ/Quy trình dùng
+        // hạn SLA gần nhất thay vì gửi urgency gây 400.
+        listSort === 'urgency' ? 'slaDue' : listSort,
+        slaFilter, workFilter);
       setWorkInstances(page.items);
       setInstanceTotal(page.total);
       setInstanceCounts(page.counts ?? null);
@@ -397,6 +405,33 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     setForceTaskSelection(true);
     setTaskAutoSuppressed(false);
   }, []);
+
+  // Lấy việc tiếp theo theo mức khẩn SLA (pha 1): mở đúng việc khẩn
+  // nhất qua deep-link; không có việc/lỗi thì nói rõ, không đoán.
+  const [gettingNext, setGettingNext] = useState(false);
+  const getNextWork = useCallback(async () => {
+    setGettingNext(true);
+    try {
+      const next = await slaClient.getNextWork(identity);
+      if (!next?.taskId) {
+        toastWarning(tr('work.getNextEmpty'));
+        return;
+      }
+      const reason = breakdownLabel(next.breakdown);
+      toastSuccess([
+        tr('work.getNextClaimed', [next.taskName ?? tr('common.task')]),
+        next.urgencyScore != null
+          ? tr('sla.urgencyLabel', [next.urgencyScore]) : null,
+        reason ? `${tr('sla.urgencyWhy')}: ${reason}` : null,
+      ].filter(Boolean).join(' · '));
+      setSection('tasks');
+      window.location.hash = taskHash('open', next.taskId);
+    } catch {
+      toastError(tr('work.getNextFailed'));
+    } finally {
+      setGettingNext(false);
+    }
+  }, [identity]);
 
   // Detail thật đã tải: đồng bộ mọi bề mặt đang giữ object task
   // (detail + grid tóm tắt, card ghim đầu list, hàng list) để
@@ -796,7 +831,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       onNavigate={navigateHash}
     >
     <div className="work-shell">
-      <aside className="work-sidebar" aria-label={tr('common.work')}>
+      {/* Sidebar: desktop cột dọc, mobile một hàng cuộn ngang —
+          TabScrollCue cho cue bóng mép CÓ ĐIỀU KIỆN theo scroll thật
+          ở mobile (CSS round4 tắt cue + trả cuộn dọc ở desktop). */}
+      <TabScrollCue className="work-sidebar" label={tr('common.work')}>
         <button type="button" className="btn work-create"
           onClick={() => setCreateOpen(true)}>
           <PlusOutlined aria-hidden /> {tr('work.createNew')}
@@ -873,7 +911,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
               {icon} {label}
             </button>
           ))}
-      </aside>
+      </TabScrollCue>
       <div className="work-main">
         <CreateNewModal identity={identity} locale={locale} open={createOpen}
           apps={apps} handlers={handlers}
@@ -948,7 +986,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 onChange={(e) => setListSearch(e.target.value)} />
             </div>
             {section === 'work' && (
-            <div className="work-list-filters">
+            <TabScrollCue className="work-list-filters">
               {([['mine', tr('common.forMe')],
                  ['open', tr('common.open')],
                  ['completed', tr('common.completed')],
@@ -960,22 +998,26 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                   onClick={() => setWorkFilter(value)}>
                   {/* Cùng pattern chip+count như Tasks (wave1b ui-3). */}
                   {label}{instanceFilterCounts
-                    ? ` (${instanceFilterCounts[value]})` : ''}
+                    ? <span className="work-chip-count">
+                        ({instanceFilterCounts[value]})</span> : ''}
                 </button>
               ))}
-            </div>
+            </TabScrollCue>
             )}
             {section === 'tasks' && (
-            <div className="work-list-filters">
+            <TabScrollCue className="work-list-filters">
               {TASK_FILTERS.map((filter) => (
                 <button key={filter.value} type="button"
                   className={`work-chip${taskFilter === filter.value ? ' active' : ''}`}
                   aria-pressed={taskFilter === filter.value}
                   onClick={() => changeTaskFilter(filter.value)}>
-                  {filter.label}{(taskTotalCounts ?? taskCounts) ? ` (${(taskTotalCounts ?? taskCounts)?.[filter.value] ?? 0})` : ''}
+                  {filter.label}{(taskTotalCounts ?? taskCounts)
+                    ? <span className="work-chip-count">
+                        ({(taskTotalCounts ?? taskCounts)?.[filter.value] ?? 0})
+                      </span> : ''}
                 </button>
               ))}
-            </div>
+            </TabScrollCue>
             )}
             <div className="work-list-sortrow">
               <select value={listSort}
@@ -986,7 +1028,17 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 <option value="oldest">{tr('work.sortByOldest')}</option>
                 <option value="name">{tr('work.sortByName')}</option>
                 <option value="slaDue">{tr('work.sortBySLADue')}</option>
+                <option value="urgency">{tr('work.sortByUrgency')}</option>
               </select>
+              {section === 'tasks' && (
+                <button type="button" className="btn work-get-next"
+                  disabled={gettingNext} aria-label={tr('work.getNext')}
+                  title={tr('work.getNext')}
+                  onClick={() => void getNextWork()}>
+                  <span>{tr('work.getNextShort')}</span>
+                  <ArrowRightOutlined aria-hidden />
+                </button>
+              )}
               <select value={slaFilter}
                 onChange={(e) => setSlaFilter(e.target.value as SlaStatusFilter)}
                 className="work-list-sort work-sla-filter" aria-label={tr('work.filterSLA')} title={tr('work.filterSLA')}>
@@ -994,14 +1046,9 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </select>
-              {/* Refresh ở cuối hàng lọc + nhãn chữ: đoán được
-                  không cần hover, không kẹp giữa hai select
-                  (wave1 adversarial-2, sổ tay §5.3/§8). */}
-              <button type="button" className="btn secondary work-refresh"
-                onClick={() => { void refreshTasks(); void refreshInstances(); }}>
-                <ReloadOutlined spin={loadingTasks || loadingInstances} />
-                {' '}{tr('common.refresh')}
-              </button>
+              <RefreshBtn className="work-refresh"
+                loading={loadingTasks || loadingInstances}
+                onClick={() => { void refreshTasks(); void refreshInstances(); }} />
             </div>
             {taskError && section === 'tasks' && (
               <InlineError error={visibleTasks.length > 0
@@ -1035,25 +1082,45 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       <strong title={t.name}>{t.name}</strong>
                       {t.rootName && <span>{t.rootName}</span>}
                       <span>
-                        <CalendarOutlined aria-hidden /> {formatDate(t.createTime)}
-                        {isCompletedTask(t)
-                          ? ` · ${t.state === 'abandoned'
-                              ? tr('work.abandonedState')
-                              : tr('common.completed')} ${formatDate(t.endTime)}`
-                          : t.dueDate
-                            ? ` · ${tr('work.due')} ${formatDate(t.dueDate)}`
-                            : ` · ${tr('work.noDueDate')}`}
+                        <CalendarOutlined aria-hidden />
+                        <span className="work-meta-text">
+                          {formatDate(t.createTime)}
+                          {isCompletedTask(t)
+                            ? ` · ${t.state === 'abandoned'
+                                ? tr('work.abandonedState')
+                                : tr('common.completed')} ${formatDate(t.endTime)}`
+                            : t.dueDate
+                              ? ` · ${tr('work.due')} ${formatDate(t.dueDate)}`
+                              : ` · ${tr('work.noDueDate')}`}
+                        </span>
                       </span>
                       <span>
                         <span className={`task-badge task-badge-${taskBadge(t).toLowerCase()}`}>
                           {taskBadgeLabel(taskBadge(t))}
                         </span>
                         {!isCompletedTask(t) && (
-                          <> · <UserOutlined aria-hidden />
-                            {' '}{assigneeDisplayLabel(t, userOptions)}</>
+                          <span className="work-meta-text">
+                            · <UserOutlined aria-hidden />
+                            {' '}{assigneeDisplayLabel(t, userOptions)}
+                          </span>
                         )}
                       </span>
                       {t.sla && <span><SlaChip sla={t.sla} /></span>}
+                      {t.urgency?.score != null && (
+                        <span>
+                          <span className={t.urgency.score >= 65
+                            ? 'badge danger' : t.urgency.score >= 25
+                              ? 'badge warning' : 'badge'}>
+                            {tr('sla.urgencyLabel', [t.urgency.score])}
+                          </span>
+                          {breakdownLabel(t.urgency.breakdown) && (
+                            <span className="muted">
+                              {' '}· {tr('sla.urgencyWhy')}:{' '}
+                              {breakdownLabel(t.urgency.breakdown)}
+                            </span>
+                          )}
+                        </span>
+                      )}
                     </button>))
                 : pagedWorkItems.map((i, cardIndex) => (
                     <button key={`${i.kind}-${i.id}`} type="button"
@@ -1072,11 +1139,14 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                           {i.kind === 'Case'
                             ? tr('work.kindCase') : tr('work.kindProcess')}
                         </span>
-                        {' '}<CalendarOutlined aria-hidden /> {formatDate(i.startTime)}
-                        {i.endTime
-                          ? ` · ${tr('common.completed')} ${formatDate(i.endTime)}`
-                          : ''}
-                        {i.businessKey ? ` · ${i.businessKey}` : ''}
+                        <CalendarOutlined aria-hidden />
+                        <span className="work-meta-text">
+                          {formatDate(i.startTime)}
+                          {i.endTime
+                            ? ` · ${tr('common.completed')} ${formatDate(i.endTime)}`
+                            : ''}
+                          {i.businessKey ? ` · ${i.businessKey}` : ''}
+                        </span>
                       </span>
                       {i.sla && <span><SlaChip sla={i.sla} /></span>}
                     </button>))}
@@ -1491,12 +1561,14 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     <RocketOutlined aria-hidden /> {tr('work.kindProcess')}
                   </span>
                   {displayPersonName(selectedProcess.startedBy) !== '—' && (
-                    <span title={tr('work.startedBy')}>
+                    <span className="work-meta-item"
+                      title={tr('work.startedBy')}>
                       <UserOutlined aria-hidden />
                       {' '}{displayPersonName(selectedProcess.startedBy)}
                     </span>
                   )}
-                  <span title={tr('common.started')}>
+                  <span className="work-meta-item"
+                    title={tr('common.started')}>
                     <CalendarOutlined aria-hidden />
                     {' '}{formatDate(selectedProcess.startTime)}
                   </span>
@@ -1510,7 +1582,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                   </div>
                 )}
                 <SlaDetail sla={selectedProcess.sla} />
-                <Tabs className="work-detail-tabs"
+                <Tabs className="work-detail-tabs" renderTabBar={cueTabBar}
                   locale={{ dropdownAriaLabel: tr('work.tabsMore') }}
                   more={tabsMoreProps(tr('work.tabsMore'))} items={[
                   { key: 'form', label: tr('common.form'), children: (

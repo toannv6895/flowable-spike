@@ -50,6 +50,7 @@ import {
   ImportOutlined, FileTextOutlined, SnippetsOutlined, NumberOutlined,
   InfoCircleOutlined, BarChartOutlined, BellOutlined, SwapOutlined,
   UserOutlined, ExperimentOutlined,
+  DownloadOutlined, UploadOutlined, StopOutlined,
 } from '@ant-design/icons';
 import {
   EditorLoading, Hint, IconBtn, InlineError, toastApiError, toastError,
@@ -510,6 +511,85 @@ export function DesignShell({ identity, utility, onUtilityChange,
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  // DES-04/EVT-05: export/import zip + undeploy, cùng nhóm nút package.
+  const importFileRef = useRef<HTMLInputElement | null>(null);
+  const refreshPackageInfo = async () => {
+    if (!appKey) return;
+    const info = await designApi.getAppPackage(
+      identity, appKey, workspaceKey || undefined).catch(() => null);
+    if (info) setPackageInfo(info);
+  };
+  const exportPackageZip = async () => {
+    if (!appKey || packageBusy) return;
+    setPackageBusy(true);
+    try {
+      await designApi.exportAppPackage(
+        identity, appKey, workspaceKey || undefined);
+      toastSuccess(tr('design.appPackageExported'));
+    } catch (e) {
+      toastError(describe(e));
+    } finally {
+      setPackageBusy(false);
+    }
+  };
+  const importPackageZip = async (file: File) => {
+    if (packageBusy) return;
+    setPackageBusy(true);
+    try {
+      let result;
+      try {
+        result = await designApi.importAppPackage(identity, file, false);
+      } catch (e) {
+        // App đã tồn tại: chỉ ghi đè khi người dùng xác nhận rõ ràng.
+        if (e instanceof FormApiError && e.status === 409
+          && e.errorCode === 'DESIGN_PACKAGE_ARCHIVE_CONFLICT'
+          && window.confirm(tr('design.confirmImportOverwrite'))) {
+          result = await designApi.importAppPackage(identity, file, true);
+        } else {
+          throw e;
+        }
+      }
+      if (result.status === 'DEPLOYED') {
+        toastSuccess(tr('design.appPackageImportedV',
+          [result.packageVersion]));
+      } else {
+        toastError(tr('design.packageDeployShort')
+          + `: ${result.status ?? ''}`);
+      }
+      await refresh();
+      await refreshPackageInfo();
+    } catch (e) {
+      toastError(describe(e));
+    } finally {
+      setPackageBusy(false);
+    }
+  };
+  const undeployPackage = async () => {
+    if (!appKey || packageBusy) return;
+    if (!window.confirm(
+      tr('design.confirmUndeployAppPackage', [appKey]))) return;
+    setPackageBusy(true);
+    try {
+      const result = await designApi.undeployAppPackage(
+        identity, appKey, workspaceKey) as {
+          packageVersion: number; idempotent?: boolean;
+        };
+      toastSuccess(result.idempotent
+        ? tr('design.appPackageAlreadyUndeployed')
+        : tr('design.appPackageUndeployedV', [result.packageVersion]));
+      await refreshPackageInfo();
+    } catch (e) {
+      if (e instanceof FormApiError && e.status === 403) {
+        toastError(tr('design.noPermission',
+          [tr('design.packageUndeployShort')]) + `: ${e.message}`);
+      } else {
+        toastError(describe(e));
+      }
+    } finally {
+      setPackageBusy(false);
+    }
+  };
+
   const visibleApps = useMemo(
     () => apps.filter((a) => !workspaceKey || a.workspaceKey === workspaceKey),
     [apps, workspaceKey],
@@ -717,7 +797,8 @@ export function DesignShell({ identity, utility, onUtilityChange,
           open={governanceOpen}
           onClose={() => setGovernanceOpen(false)}
         />
-        {screen !== 'home' && showBreadcrumb([
+        {screen !== 'home' && !(screen === 'editor' && openTabs.length > 0)
+          && showBreadcrumb([
           { key: 'home', label: tr('common.home') },
           { key: 'workspace', label: workspaces.find((w) => w.key === workspaceKey)?.name ?? workspaceKey },
           ...((screen === 'app' || screen === 'editor')
@@ -778,19 +859,23 @@ export function DesignShell({ identity, utility, onUtilityChange,
               <button type="button" className="design-home-tile"
                 onClick={() => setUtility('org')}>
                 <ApartmentOutlined aria-hidden /><span>{tr('common.organization')}</span>
+                <small>{tr('design.tileOrgSub')}</small>
               </button>
               <button type="button" className="design-home-tile"
                 onClick={() => setUtility('identity')}>
                 <SafetyCertificateOutlined aria-hidden /><span>{tr('common.identity')}</span>
+                <small>{tr('design.tileIdentitySub')}</small>
               </button>
               <button type="button" className="design-home-tile"
                 onClick={() => setUtility('logs')}>
                 <UnorderedListOutlined aria-hidden /><span>{tr('common.logs')}</span>
+                <small>{tr('design.tileLogsSub')}</small>
               </button>
               <button type="button" className="design-home-tile"
                 title={tr('common.createServiceFromOpenAPI')}
                 onClick={() => setUtility('import')}>
                 <ImportOutlined aria-hidden /><span>{tr('design.importOpenAPI')}</span>
+                <small>{tr('design.tileImportSub')}</small>
               </button>
               <button type="button" className="design-home-tile"
                 onClick={() => setQuickOpen(true)}>
@@ -826,9 +911,105 @@ export function DesignShell({ identity, utility, onUtilityChange,
                   </button>
                 ))}
                 {recent.length === 0 && recentModels.length === 0 && (
-                  <p className="muted">{loading ? tr('common.loading01fc') : tr('common.noItemsYet')}</p>
+                  <div className="design-recent-empty" role="status">
+                    <ClockCircleOutlined aria-hidden className="editor-empty-icon" />
+                    <p className="muted">{loading ? tr('common.loading01fc') : tr('common.noItemsYet')}</p>
+                    {/* Không CTA ở đây: nút tạo không gian đã có ở
+                        đầu trang (và bước 1 khi tenant rỗng) —
+                        một hành động một lối vào. */}
+                  </div>
                 )}
               </div>
+            {(workspaces.length > 0 || apps.length > 0) && (
+              <div className="design-home-lower">
+                <section className="design-home-panel"
+                  aria-label={tr('design.workspace')}>
+                  <div className="design-empty-label">
+                    <AppstoreOutlined aria-hidden /> {tr('design.workspace')}
+                    <span className="muted">{workspaces.length}</span>
+                  </div>
+                  <div className="design-recent-models design-home-list">
+                    {workspaces.slice(0, 8).map((w) => (
+                      <button key={w.key} type="button" title={w.name}
+                        onClick={() => void selectWorkspace(w.key)}>
+                        <span className="design-recent-icon" aria-hidden>
+                          <AppstoreOutlined /></span>
+                        <span className="design-recent-main">
+                          <strong>{w.name}</strong>
+                          <span>{apps.filter(
+                            (a) => a.workspaceKey === w.key).length}
+                            {' '}{tr('design.application').toLowerCase()}</span>
+                        </span>
+                        <RightOutlined aria-hidden />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+                <section className="design-home-panel"
+                  aria-label={tr('design.application')}>
+                  <div className="design-empty-label">
+                    <LayoutOutlined aria-hidden /> {tr('design.application')}
+                    <span className="muted">{apps.length}</span>
+                  </div>
+                  <div className="design-recent-models design-home-list">
+                    {apps.slice(0, 8).map((a) => (
+                      <button key={a.key} type="button" title={a.name}
+                        onClick={() => void selectApp(a.key, a.workspaceKey)}>
+                        <span className="design-recent-icon" aria-hidden>
+                          <LayoutOutlined /></span>
+                        <span className="design-recent-main">
+                          <strong>{a.name}</strong>
+                          <span>{workspaces.find(
+                            (w) => w.key === a.workspaceKey)?.name
+                            ?? a.workspaceKey}</span>
+                        </span>
+                        <RightOutlined aria-hidden />
+                      </button>
+                    ))}
+                    {apps.length === 0 && (
+                      <p className="muted">{tr('design.noApplicationsYet')}</p>
+                    )}
+                  </div>
+                </section>
+              </div>
+            )}
+            {!loading && workspaces.length === 0 && apps.length === 0 && (
+              <section className="design-home-start"
+                aria-label={tr('common.start')}>
+                <div className="design-empty-label">
+                  <RocketOutlined aria-hidden /> {tr('common.start')}
+                </div>
+                <ol className="design-home-steps">
+                  <li>
+                    <span className="design-home-step-num" aria-hidden>1</span>
+                    <span className="design-recent-main">
+                      <strong>{tr('design.create', [tr('design.workspace')])}</strong>
+                    </span>
+                    <button type="button" className="btn"
+                      onClick={() => {
+                        setScreen('scope');
+                        setCreatingScope('workspace');
+                        setScopeKey(''); setScopeName('');
+                      }}>
+                      <PlusOutlined aria-hidden /> {tr('design.workspace')}
+                    </button>
+                  </li>
+                  <li aria-disabled="true">
+                    <span className="design-home-step-num" aria-hidden>2</span>
+                    <span className="design-recent-main">
+                      <strong>{tr('design.create', [tr('design.application')])}</strong>
+                    </span>
+                  </li>
+                  <li aria-disabled="true">
+                    <span className="design-home-step-num" aria-hidden>3</span>
+                    <span className="design-recent-main">
+                      <strong>{tr('design.create', [tr('design.model')])}</strong>
+                      <span>{tr('design.missingWorkspaceAppKey')}</span>
+                    </span>
+                  </li>
+                </ol>
+              </section>
+            )}
             </div>
           </section>
         )}
@@ -1015,6 +1196,33 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <RollbackOutlined aria-hidden />
                 {tr('design.packageRollbackShort')}</button>
               <button type="button" className="btn secondary builder-mini"
+                title={tr('design.exportAppPackage')}
+                disabled={!appKey || packageBusy}
+                onClick={() => void exportPackageZip()}>
+                <DownloadOutlined aria-hidden />
+                {tr('design.packageExportShort')}</button>
+              <button type="button" className="btn secondary builder-mini"
+                title={tr('design.importAppPackage')}
+                disabled={packageBusy}
+                onClick={() => importFileRef.current?.click()}>
+                <UploadOutlined aria-hidden />
+                {tr('design.packageImportShort')}</button>
+              <input ref={importFileRef} type="file" accept=".zip"
+                aria-label={tr('design.importAppPackage')}
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) void importPackageZip(file);
+                }} />
+              <button type="button" className="btn secondary builder-mini"
+                title={tr('design.undeployAppPackage')}
+                disabled={!appKey || packageBusy
+                  || packageInfo?.status !== 'DEPLOYED'}
+                onClick={() => void undeployPackage()}>
+                <StopOutlined aria-hidden />
+                {tr('design.packageUndeployShort')}</button>
+              <button type="button" className="btn secondary builder-mini"
                 title={tr('gov.title')}
                 disabled={!appKey}
                 onClick={() => {
@@ -1032,9 +1240,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
               <span className="muted" role="status">
                 {packageInfo == null
                   ? tr('common.loading01fc')
-                  : packageInfo.currentVersion != null
-                    ? `v${packageInfo.currentVersion}`
-                    : tr('design.notDeployed')}
+                  : packageInfo.status === 'UNDEPLOYED'
+                    ? `${tr('design.packageUndeployedStatus')} v${packageInfo.currentVersion}`
+                    : packageInfo.currentVersion != null
+                      ? `v${packageInfo.currentVersion}`
+                      : tr('design.notDeployed')}
               </span>
               <Hint text={tr('design.deployAllAppModelsAsOnePackage')} />
             </div>
@@ -1114,20 +1324,29 @@ export function DesignShell({ identity, utility, onUtilityChange,
           </section>
         )}
         {screen === 'editor' && !linkNotFound && openTabs.length > 0 && (
-          <div className="design-model-tabs" role="tablist" aria-label={tr('design.openModels')}>
-            <IconBtn
-              label={`${tr('design.saveAllDirty', [registeredDirty.length])}${unregisteredDirty.length ? tr('design.unsupportedTabs', [unregisteredDirty.length]) : ''}`}
-              disabled={savingAll || registeredDirty.length === 0}
-              onClick={() => void onSaveAll()}>
-              <SaveOutlined />
-            </IconBtn>
-            <IconBtn label={tr('gov.diff')} disabled={!selected}
-              onClick={() => {
-                setGovernanceModel(selected);
-                setGovernanceOpen(true);
-              }}>
-              <HistoryOutlined />
-            </IconBtn>
+          <div className="design-editor-chrome">
+          <div className="design-model-tabs">
+            <span className="design-breadcrumb-inline"
+              aria-label={tr('design.breadcrumb')}>
+              <button type="button" aria-label={tr('common.home')}
+                title={tr('common.home')}
+                onClick={() => setScreen('home')}>
+                <HomeOutlined aria-hidden />
+              </button>
+              <span aria-hidden className="design-crumb-seg">/</span>
+              <button type="button" className="design-crumb-seg"
+                onClick={() => setScreen('scope')}>
+                {workspaceLabel(workspaces.find(
+                  (w) => w.key === workspaceKey)?.name ?? workspaceKey)}
+              </button>
+              <span aria-hidden className="design-crumb-seg">/</span>
+              <button type="button" className="design-crumb-seg"
+                onClick={() => setScreen('app')}>
+                {apps.find((a) => a.key === appKey)?.name ?? appKey}
+              </button>
+            </span>
+            <span className="design-model-tablist" role="tablist"
+              aria-label={tr('design.openModels')}>
             {openTabs.map((model) => (
               <span key={tabId(model)}
                 className={`design-model-tab${selected && tabId(selected) === tabId(model) ? ' active' : ''}`}>
@@ -1145,6 +1364,31 @@ export function DesignShell({ identity, utility, onUtilityChange,
                   onClick={() => closeTab(model)}><CloseOutlined aria-hidden /></button>
               </span>
             ))}
+            </span>
+            {selected && (
+              <EditorShellHeader key={tabId(selected)} identity={identity}
+                model={selected} models={models}
+                appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
+                onOpen={openModel} />
+            )}
+            <IconBtn
+              label={`${tr('design.saveAllDirty', [registeredDirty.length])}${unregisteredDirty.length ? tr('design.unsupportedTabs', [unregisteredDirty.length]) : ''}`}
+              disabled={savingAll || registeredDirty.length === 0}
+              onClick={() => void onSaveAll()}>
+              <SaveOutlined />
+            </IconBtn>
+            <IconBtn label={tr('gov.diff')} disabled={!selected}
+              onClick={() => {
+                setGovernanceModel(selected);
+                setGovernanceOpen(true);
+              }}>
+              <HistoryOutlined />
+            </IconBtn>
+            <IconBtn label={tr('design.quickSearchCtrlK')}
+              onClick={() => setQuickOpen(true)}>
+              <SearchOutlined />
+            </IconBtn>
+          </div>
           </div>
         )}
         {/* Editor giữ mounted (ẩn ngoài màn hình editor) để không mất bản sửa dở. */}
@@ -1153,9 +1397,6 @@ export function DesignShell({ identity, utility, onUtilityChange,
             {openTabs.length > 0 ? openTabs.map((model) => (
               <div key={`${tabId(model)}/${identity.tenant}`}
                 hidden={!selected || tabId(selected) !== tabId(model)}>
-                <EditorShellHeader identity={identity} model={model} models={models}
-                  appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
-                  onOpen={openModel} />
                 <ModelEditor identity={identity} model={model} models={models}
                   active={Boolean(selected && tabId(selected) === tabId(model))}
                   onOpenModel={openModel}
@@ -1339,8 +1580,8 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
       ? [['Ref key', model.refKey] as [string, string]] : []),
   ];
   return (
-    <>
-      <div className="editor-shell-header">
+    <span className="editor-shell-inline">
+      <span className="editor-shell-header">
         <span className="editor-shell-icon" aria-hidden
           title={TYPE_LABEL.get(model.type) ?? model.type}>
           {TYPE_ICON[model.type] ?? <AppstoreOutlined />}
@@ -1354,26 +1595,29 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
         <span className="editor-shell-actions">
           <button type="button" className="editor-shell-action"
             aria-label={tr('design.whereUsedTrongApp')}
+            title={tr('design.whereUsedTrongApp')}
             aria-pressed={whereUsed !== null}
             disabled={panelBusy !== null}
             onClick={() => void loadWhereUsed()}>
-            <LinkOutlined aria-hidden /> {tr('design.whereUsedShort')}
+            <LinkOutlined aria-hidden /> <span className="editor-shell-action-label">{tr('design.whereUsedShort')}</span>
           </button>
           <button type="button" className="editor-shell-action"
             aria-label={tr('common.versions')}
+            title={tr('common.versions')}
             aria-pressed={versions !== null}
             disabled={panelBusy !== null}
             onClick={() => void loadVersions()}>
-            <HistoryOutlined aria-hidden /> {tr('common.versions')}
+            <HistoryOutlined aria-hidden /> <span className="editor-shell-action-label">{tr('common.versions')}</span>
           </button>
           <button type="button" className="editor-shell-action"
             aria-label={tr('design.modelDetails')}
+            title={tr('design.modelDetails')}
             aria-pressed={detailsOpen}
             onClick={() => setDetailsOpen((open) => !open)}>
-            <InfoCircleOutlined aria-hidden /> {tr('design.detailsShort')}
+            <InfoCircleOutlined aria-hidden /> <span className="editor-shell-action-label">{tr('design.detailsShort')}</span>
           </button>
         </span>
-      </div>
+      </span>
       {detailsOpen && (
         <section className="card editor-shell-details" aria-label={tr('design.modelDetails')}>
           <div className="props-grid">
@@ -1446,7 +1690,7 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
           </div>
         </section>
       )}
-    </>
+    </span>
   );
 }
 

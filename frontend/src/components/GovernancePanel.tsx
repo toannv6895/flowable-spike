@@ -1,7 +1,7 @@
 import { t as tr } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button, Checkbox, Input, Modal, Select, Switch, Tabs, Tag,
+  Button, Checkbox, Input, Modal, Segmented, Select, Switch, Tabs, Tag,
 } from 'antd';
 import {
   BranchesOutlined, CheckOutlined, CloseOutlined, CloudDownloadOutlined,
@@ -20,7 +20,7 @@ import {
   canDecide, changeMark, diffSummary, humanizeSegment, isInternalChange,
   revisionLabel, summarizeChanges,
 } from './governanceLogic';
-import { IconBtn, toastApiError, toastSuccess } from './ui';
+import { cueTabBar, IconBtn, toastApiError, toastSuccess } from './ui';
 
 const FIELD_LABEL_KEYS: Record<string, string> = {
   name: 'gov.fieldName', label: 'gov.fieldLabel',
@@ -272,6 +272,13 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
     label: revisionLabel(r, sourceLabel),
   }));
 
+  // UI-GOV-20: mỗi tab đúng MỘT primary. Tab Duyệt primary là hành
+  // động kế tiếp: Duyệt khi có yêu cầu mình quyết được, còn lại
+  // Gửi duyệt; nút kia hạ default, giữ nguyên chức năng.
+  const approvalsPrimary = selectedApproval
+    && canDecide(selectedApproval, identity.user, myPermissions)
+    ? 'approve' : 'submit';
+
   const decide = (approve: boolean) => {
     if (!selectedApproval) return;
     void run(async () => {
@@ -290,7 +297,8 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
       width="min(920px, calc(100vw - 24px))" className="gov-modal"
       title={<span><SafetyCertificateOutlined aria-hidden />{' '}
         {tr('gov.title')} · {appName ?? appKey}</span>}>
-      <Tabs activeKey={tab} onChange={setTab} items={[
+      <Tabs activeKey={tab} onChange={setTab} renderTabBar={cueTabBar}
+        items={[
         {
           key: 'diff',
           label: <span><DiffOutlined aria-hidden /> {tr('gov.diff')}</span>,
@@ -320,15 +328,15 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                     setToSeq(value);
                     if (model) void run(() => loadDiff(model, fromSeq, value));
                   }} />
-                <IconBtn label={tr('gov.capture')} disabled={busy || !model
-                  || !can('edit')}
+                <Button type="primary" icon={<HistoryOutlined />}
+                  loading={busy} disabled={!model || !can('edit')}
                   onClick={() => model && void run(async () => {
                     await governanceApi.capture(identity, appKey,
                       workspaceKey, model.type, model.key);
                     await loadDiff(model);
                   })}>
-                  <HistoryOutlined />
-                </IconBtn>
+                  {tr('gov.capture')}
+                </Button>
                 {diff && <Tag>{diffSummary(diff)}</Tag>}
               </div>
               {diff && <DiffView changes={diff.changes} />}
@@ -355,7 +363,9 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                 <Input aria-label={tr('gov.reason')} value={reason}
                   placeholder={tr('gov.reason')} style={{ maxWidth: 280 }}
                   onChange={(e) => setReason(e.target.value)} />
-                <Button icon={<SendOutlined />} loading={busy}
+                <Button type={approvalsPrimary === 'submit'
+                    ? 'primary' : 'default'}
+                  icon={<SendOutlined />} loading={busy}
                   disabled={!can('deploy')}
                   onClick={() => void run(async () => {
                     const result = await governanceApi.submitApproval(
@@ -368,23 +378,18 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                   {tr('gov.submit')}
                 </Button>
               </div>
-              <div className="row" role="group"
-                aria-label={tr('gov.approvals')}>
-                {([
-                  ['outstanding', tr('gov.outstanding')],
-                  ['historic', tr('gov.historic')],
-                  ['all', tr('gov.allRequests')],
-                ] as [string, string][]).map(([key, label]) => (
-                  <Button key={key} size="small"
-                    type={scope === key ? 'primary' : 'default'}
-                    aria-pressed={scope === key}
-                    onClick={() => {
-                      setScope(key);
-                      void run(() => loadAll(key));
-                    }}>
-                    {label}
-                  </Button>
-                ))}
+              <div className="row">
+                <Segmented size="small" value={scope}
+                  aria-label={tr('gov.approvals')}
+                  options={[
+                    { value: 'outstanding', label: tr('gov.outstanding') },
+                    { value: 'historic', label: tr('gov.historic') },
+                    { value: 'all', label: tr('gov.allRequests') },
+                  ]}
+                  onChange={(value) => {
+                    setScope(value);
+                    void run(() => loadAll(value));
+                  }} />
               </div>
               <div className="row">
                 <span className="muted">
@@ -432,7 +437,9 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                     <span className="muted">
                       {tr('gov.requester')}: {selectedApproval.requester}
                     </span>
-                    <Button icon={<CheckOutlined />} loading={busy}
+                    <Button type={approvalsPrimary === 'approve'
+                        ? 'primary' : 'default'}
+                      icon={<CheckOutlined />} loading={busy}
                       disabled={!canDecide(selectedApproval, identity.user,
                         myPermissions)}
                       title={selectedApproval.requester === identity.user
@@ -607,8 +614,8 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                   placeholder={tr('gov.commitMessage')}
                   style={{ maxWidth: 320 }} value={commitMessage}
                   onChange={(e) => setCommitMessage(e.target.value)} />
-                <Button icon={<PlusOutlined />} loading={busy}
-                  disabled={!can('edit')}
+                <Button type="primary" icon={<PlusOutlined />}
+                  loading={busy} disabled={!can('edit')}
                   onClick={() => void run(async () => {
                     const result = await governanceApi.gitCommit(identity,
                       appKey, workspaceKey, commitMessage || undefined);
@@ -629,13 +636,15 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                 </span>
                 {branches.map((branch) => (
                   <Button key={branch.name} size="small"
-                    type={branch.current ? 'primary' : 'default'}
+                    className={branch.current
+                      ? 'gov-branch-current' : undefined}
+                    icon={branch.current ? <CheckOutlined /> : undefined}
                     aria-pressed={branch.current}
                     title={branch.current
                       ? tr('gov.currentBranch')
                       : tr('gov.switchBranch')}
-                    disabled={busy || branch.current || !can('edit')}
-                    onClick={() => void run(async () => {
+                    disabled={busy || !can('edit')}
+                    onClick={() => !branch.current && void run(async () => {
                       const result = await governanceApi
                         .gitSwitchBranch(identity, appKey, workspaceKey,
                           branch.name, false);
@@ -768,8 +777,8 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                       label: permissionLabel(permission),
                     }))}
                   onChange={(values) => setRolePerms(values as string[])} />
-                <Button icon={<PlusOutlined />} loading={busy}
-                  disabled={!can('admin') || !roleKey}
+                <Button type="primary" icon={<PlusOutlined />}
+                  loading={busy} disabled={!can('admin') || !roleKey}
                   onClick={() => void run(async () => {
                     await governanceApi.saveRole(identity, appKey,
                       workspaceKey, {

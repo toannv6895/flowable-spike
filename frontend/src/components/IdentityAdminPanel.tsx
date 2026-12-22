@@ -1,5 +1,5 @@
 import { formatDateTime, t as tr } from '../i18n';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   ApiOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined,
   KeyOutlined, LinkOutlined, LoadingOutlined, ReloadOutlined, RetweetOutlined,
@@ -83,6 +83,12 @@ const FIELDS: { key: string; label: string; ph?: string }[] = [
   { key: 'emailDomains', get label() { return tr('identity.emailDomains'); }, ph: 'company.com, corp.vn' },
   { key: 'orgHandle', get label() { return tr('identity.orgHandle'); }, ph: 'acme' },
 ];
+// Nhóm trường: mặc định chỉ thấy kết nối cơ bản; URI kỹ thuật +
+// claims nằm trong mục Nâng cao gập lại (S9-O4).
+const BASIC_FIELD_KEYS = new Set([
+  'issuerUri', 'discoveryUri', 'clientId', 'clientSecretRef',
+  'redirectUri', 'scopes', 'defaultTenant',
+]);
 const DIRECTORY_TYPES = ['', 'local', 'microsoft-graph', 'wso2-scim', 'ldap',
   'scim', 'keycloak', 'okta', 'cognito'];
 interface GroupMapping {
@@ -149,6 +155,14 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   const [dryClaims, setDryClaims] = useState(
     '{"sub":"u1","preferred_username":"u1","groups":["admin"],"tenant_id":"default","acr":"mfa","amr":["mfa"]}');
   const [dryResult, setDryResult] = useState<Record<string, unknown> | null>(null);
+  const [narrow, setNarrow] = useState(
+    () => window.matchMedia('(max-width: 640px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = () => setNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -270,10 +284,18 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
         <h2><SafetyCertificateOutlined aria-hidden /> {tr('common.identity')}</h2>
         <span className="org-count" title={tr('common.active')}>
           <span aria-hidden className="status-dot clean" />
-          {String(active.preset ?? 'generic')} · {String(active.mode ?? 'dev-header')}
-          {' · '}{view.source} v{view.version}
+          {String(active.preset ?? 'generic') === 'generic'
+            ? tr('identity.presetGeneric')
+            : String(active.preset)}
+          {' · '}{String(active.mode ?? 'dev-header') === 'oidc'
+            ? 'OIDC' : String(active.mode ?? 'dev-header')}
+          {' · v'}{view.version}
         </span>
-        <span className="identity-admin-actions">
+        <span className="identity-admin-actions" style={{
+          display: 'inline-flex', gap: 6, alignItems: 'center',
+          flexWrap: 'nowrap', marginLeft: 'auto',
+          flex: '1 1 320px', justifyContent: 'flex-end', minWidth: 0,
+        }}>
           <IconBtn label={tr('common.refresh')} disabled={busy}
             onClick={() => { void load(); void loadSync(); }}>
             <ReloadOutlined spin={busy} />
@@ -284,6 +306,8 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             }));
           })}><SaveOutlined /></IconBtn>
           <button type="button" className="btn secondary" disabled={busy || !oidc}
+            style={{ whiteSpace: 'nowrap', flex: '0 1 auto', minWidth: 0,
+              overflow: 'hidden', textOverflow: 'ellipsis' }}
             onClick={() => void run('Test xong', async () => {
               const result = await call<{ ok: boolean; checks: Check[] }>(
                 identity, '/test',
@@ -294,6 +318,8 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             <ApiOutlined aria-hidden /> {tr('common.test')}
           </button>
           <button type="button" className="btn" disabled={busy}
+            style={{ whiteSpace: 'nowrap', flex: '0 1 auto', minWidth: 0,
+              overflow: 'hidden', textOverflow: 'ellipsis' }}
             onClick={() => void run(tr('identity.activated'), async () => {
               const next = await call<View & { test?: { checks: Check[] } }>(
                 identity, '/activate',
@@ -320,7 +346,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               <select aria-label={tr('common.mode')} value={String(form.mode ?? 'dev-header')}
                 onChange={(e) => set('mode', e.target.value)}>
                 <option value="dev-header">{tr('identity.devHeader')}</option>
-                <option value="oidc">oidc</option>
+                <option value="oidc">OIDC</option>
               </select>
             </label>
             <label>{tr('identity.preset')}
@@ -344,33 +370,60 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               {tr('identity.opaqueIntrospection')}
             </label>
           </div>
-          <div className="identity-admin-fields">
-            {FIELDS.map((f) => (
-              <label key={f.key}>{f.label}
+          <h3 style={{ marginTop: 0 }}>
+            <SafetyCertificateOutlined aria-hidden />{' '}
+            {tr('identity.identityProvider')}
+          </h3>
+          <div className="identity-admin-fields" style={narrow ? {
+            gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: '10px 12px',
+          } : undefined}>
+            {FIELDS.filter((f) => BASIC_FIELD_KEYS.has(f.key)).map((f) => (
+              <label key={f.key} style={narrow && [
+                'issuerUri', 'discoveryUri', 'redirectUri', 'scopes',
+              ].includes(f.key) ? { gridColumn: '1 / -1' } : undefined}>
+                {f.label}
                 <input aria-label={f.label} placeholder={f.ph ?? ''}
                   value={String(form[f.key] ?? '')}
                   onChange={(e) => set(f.key, e.target.value)} />
               </label>
             ))}
           </div>
-          <h3><KeyOutlined aria-hidden /> {tr('identity.claims')}</h3>
-          <div className="identity-admin-fields claims">
-            {CLAIMS.map((f) => (
-              <label key={f.key}>{f.label}
-                <input aria-label={`${f.label} claim`}
-                  placeholder="preset"
-                  value={String(form[f.key] ?? '')}
-                  onChange={(e) => set(f.key, e.target.value)} />
-              </label>
-            ))}
-          </div>
+          <details className="ds-disclosure" style={{ marginTop: 12 }}>
+            <summary>{tr('common.advanced')}</summary>
+            <div className="identity-admin-fields" style={{ marginTop: 8 }}>
+              {FIELDS.filter((f) => !BASIC_FIELD_KEYS.has(f.key)).map((f) => (
+                <label key={f.key}>{f.label}
+                  <input aria-label={f.label} placeholder={f.ph ?? ''}
+                    value={String(form[f.key] ?? '')}
+                    onChange={(e) => set(f.key, e.target.value)} />
+                </label>
+              ))}
+            </div>
+            <h3><KeyOutlined aria-hidden /> {tr('identity.claims')}</h3>
+            <div className="identity-admin-fields claims">
+              {CLAIMS.map((f) => (
+                <label key={f.key}>{f.label}
+                  <input aria-label={`${f.label} claim`}
+                    placeholder="preset"
+                    value={String(form[f.key] ?? '')}
+                    onChange={(e) => set(f.key, e.target.value)} />
+                </label>
+              ))}
+            </div>
+          </details>
         </div>
 
         <div className="identity-admin-side">
           <div className="card">
             <h3>{tr('common.test')}</h3>
             {checks.length === 0
-              ? <p className="muted">—</p>
+              ? (
+                <div className="empty-state" role="status"
+                  style={{ padding: '12px', gap: 6 }}>
+                  <ApiOutlined aria-hidden />
+                  <span className="muted">{tr('common.noData')}</span>
+                </div>
+              )
               : checks.map((c, i) => (
                 <p key={`${c.name}-${i}`} className="identity-admin-checkrow">
                   {c.ok
@@ -383,9 +436,12 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
           </div>
           <div className="card" aria-label={tr('identity.dryRunLogin')}>
             <h3><ApiOutlined aria-hidden /> {tr('identity.dryRun')}</h3>
-            <textarea aria-label={tr('identity.sampleClaims')} rows={3} value={dryClaims}
-              onChange={(e) => setDryClaims(e.target.value)}
-              style={{ width: '100%' }} />
+            <details className="ds-disclosure">
+              <summary>{tr('identity.sampleClaims')}</summary>
+              <textarea aria-label={tr('identity.sampleClaims')} rows={3} value={dryClaims}
+                onChange={(e) => setDryClaims(e.target.value)}
+                style={{ width: '100%', boxSizing: 'border-box' }} />
+            </details>
             <button type="button" className="btn secondary" disabled={busy}
               onClick={() => void run('Dry-run xong', async () => {
                 setDryResult(await call<Record<string, unknown>>(
@@ -397,10 +453,37 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                     }),
                   }));
               })}><ApiOutlined aria-hidden /> {tr('common.preview')}</button>
-            {dryResult && (
-              <pre className="access-pre">{JSON.stringify(
-                dryResult.identity ?? dryResult, null, 1)}</pre>
-            )}
+            {dryResult && (() => {
+              const result = (dryResult.identity ?? dryResult) as
+                Record<string, unknown>;
+              return (
+                <>
+                  <dl style={{
+                    display: 'grid', gap: '4px 12px', margin: '10px 0',
+                    gridTemplateColumns: 'auto minmax(0,1fr)',
+                    fontSize: 13,
+                  }}>
+                    {Object.entries(result).slice(0, 8).map(([k, v]) => (
+                      <Fragment key={k}>
+                        <dt className="muted">{k}</dt>
+                        <dd style={{
+                          margin: 0, overflowWrap: 'anywhere',
+                        }}>
+                          {Array.isArray(v) ? v.join(', ')
+                            : typeof v === 'object' && v !== null
+                              ? JSON.stringify(v) : String(v ?? '—')}
+                        </dd>
+                      </Fragment>
+                    ))}
+                  </dl>
+                  <details className="ds-disclosure">
+                    <summary>{tr('common.details')}</summary>
+                    <pre className="access-pre">{JSON.stringify(
+                      result, null, 1)}</pre>
+                  </details>
+                </>
+              );
+            })()}
             {Array.isArray(dryResult?.diff)
               && (dryResult.diff as unknown[]).length > 0 && (
               <p className="muted" title={JSON.stringify(dryResult.diff)}>
@@ -409,7 +492,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               </p>
             )}
           </div>
-          <div className="card">
+          <div className="card" style={{ minWidth: 0, overflowX: 'auto' }}>
             <AuditPanel identity={identity} />
           </div>
           <div className="card identity-sync" aria-label={tr('identity.directorySync')}>
@@ -477,7 +560,13 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               </p>
             )}
             {syncRuns.length === 0
-              ? <p className="muted">—</p>
+              ? (
+                <div className="empty-state" role="status"
+                  style={{ padding: '12px', gap: 6 }}>
+                  <SyncOutlined aria-hidden />
+                  <span className="muted">{tr('common.noData')}</span>
+                </div>
+              )
               : syncRuns.slice(0, 5).map((r) => (
                 <p key={r.id} className="identity-sync-run"
                   title={`${r.status}${r.error ? ` · ${r.error}` : ''}`}>
@@ -505,7 +594,13 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               </IconBtn>
             </div>
             {mappings.length === 0
-              ? <p className="muted">—</p>
+              ? (
+                <div className="empty-state" role="status"
+                  style={{ padding: '12px', gap: 6 }}>
+                  <TeamOutlined aria-hidden />
+                  <span className="muted">{tr('common.noData')}</span>
+                </div>
+              )
               : <div className="identity-mapping-list">{mappings.map((m) => (
                 <p key={m.id} className="identity-mapping-row"
                   title={`${m.source} · ${m.externalId}`}>

@@ -6,7 +6,7 @@ import {
 import dayjs from 'dayjs';
 import {
   CalendarOutlined, CheckOutlined, CloseOutlined, DeleteOutlined,
-  DownloadOutlined, EditOutlined, FlagOutlined, MoreOutlined,
+  DownOutlined, DownloadOutlined, FlagOutlined, MoreOutlined,
   PlusOutlined, SaveOutlined, UploadOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
@@ -23,6 +23,7 @@ import {
   taskBadge, taskBadgeLabel, taskHistoryDetail, taskHistoryLabel,
 } from './taskLogic';
 import { EditorLoading, IconBtn, tabsMoreProps, toastApiError, toastError, toastSuccess } from './ui';
+import { CommentsPanel } from './comments/CommentsPanel';
 
 type Row = Record<string, unknown>;
 const rows = (v: unknown): Row[] => Array.isArray(v) ? v.filter(isRecord) : [];
@@ -67,8 +68,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
   const [detailFor, setDetailFor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('form');
-  const [comment, setComment] = useState('');
-  const [editingComment, setEditingComment] = useState<string | null>(null);
+  const [commentCount, setCommentCount] = useState<number | null>(null);
   const [subName, setSubName] = useState('');
   const [subAssignee, setSubAssignee] = useState<string | undefined>();
   const [subDue, setSubDue] = useState('');
@@ -158,7 +158,6 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
   const detailTask = isRecord(detail?.task) ? detail.task : {};
   const people = isRecord(detail?.people) ? detail.people : {};
   const subtasks = rows(detail?.subtasks);
-  const comments = rows(detail?.comments);
   const documents = rows(detail?.documents);
   const history = rows(detail?.history);
   const permissions = list(detail?.permissions);
@@ -381,55 +380,22 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       children: detailFor !== task.taskId
         ? <EditorLoading /> : formContent },
     ...(can('task.comment.view') ? [{
-      key: 'comments', label: tr('work.comments', [comments.length]),
+      key: 'comments',
+      label: !commentCount ? tr('work.comment')
+        : tr('work.comments', [commentCount]),
       children: (
-        <div>
-          {comments.map((c) => (
-            <p key={text(c.id)}>
-              <b>{personLabel(text(c.userId), userOptions)}</b>
-            {' · '}{text(c.message)}
-              <span className="muted"> {fmt(c.time)}</span>
-              {!completed && text(c.userId) === identity.user && (
-                <>
-                  {' '}
-                  <IconBtn label={tr('work.editComment')} onClick={() => {
-                    setEditingComment(text(c.id));
-                    setComment(text(c.message));
-                  }}><EditOutlined /></IconBtn>
-                  <IconBtn label={tr('work.deleteComment')} danger onClick={() => void guard(async () => {
-                    await workApi.deleteTaskComment(
-                      identity, task.taskId, text(c.id));
-                    await load();
-                  })}><DeleteOutlined /></IconBtn>
-                </>
-              )}
-            </p>
-          ))}
-          {comments.length === 0 && !loading && (
-            <p className="muted work-empty">{tr('work.thereAreNoCommentsYet')}</p>
-          )}
-          {can('task.comment.create') && (
-            <div className="row">
-              <Input value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                placeholder={tr('work.typeYourCommentHere')}
-                aria-label={tr('work.comment')} />
-              <Button icon={<PlusOutlined />} disabled={!comment.trim()}
-                onClick={() => void guard(async () => {
-                  if (editingComment) {
-                    await workApi.editTaskComment(
-                      identity, task.taskId, editingComment, comment);
-                    setEditingComment(null);
-                  } else {
-                    await workApi.addTaskComment(
-                      identity, task.taskId, comment);
-                  }
-                  setComment('');
-                  await load();
-                })}>{editingComment ? tr('common.save') : tr('work.submit')}</Button>
-            </div>
-          )}
-        </div>
+        <CommentsPanel showHeading={false} identity={identity} scopeType="TASK"
+          scopeId={task.taskId}
+          readOnly={completed || !can('task.comment.create')}
+          participants={[
+            ...userOptions.map((o) => ({ id: o.value, label: o.label })),
+            ...[assignee, text(people.owner),
+              ...list(people.candidateUsers),
+              ...list(people.participants ?? people.watchers)]
+              .filter((id): id is string => Boolean(id) && id !== '—')
+              .map((id) => ({ id, label: personLabel(id, userOptions) })),
+          ]}
+          onCountChange={setCommentCount} />
       ),
     }] : []),
     ...(can('task.identitylink.view') ? [{
@@ -480,7 +446,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       ),
     }] : []),
     {
-      key: 'subtasks', label: tr('work.subItemsCount', [subtasks.length]),
+      key: 'subtasks', label: <span className="work-tab-secondary">{subtasks.length ? tr('work.subItemsCount', [subtasks.length]) : tr('work.subItems')}</span>,
       children: (
         <div>
           {subtasks.map((s) => (
@@ -543,7 +509,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       ),
     },
     ...(can('task.document.view') ? [{
-      key: 'documents', label: `${tr('common.documents')} (${documents.length})`,
+      key: 'documents', label: <span className="work-tab-secondary">{documents.length ? `${tr('common.documents')} (${documents.length})` : tr('common.documents')}</span>,
       children: (
         <div>
           <div className="row" style={{ marginBottom: 8 }}>
@@ -608,7 +574,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       ),
     }] : []),
     {
-      key: 'history', label: tr('common.history'), children: (
+      key: 'history', label: <span className="work-tab-secondary">{tr('common.history')}</span>, children: (
         <div>
           {history.map((h, i) => (
             <p key={i}>
@@ -624,6 +590,23 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       ),
     },
   ];
+
+  // IA tab như case detail: Biểu mẫu/Bình luận/Người luôn hiện;
+  // Mục con/Tài liệu/Lịch sử gom vào menu "Thêm tab" có nhãn, tab
+  // phụ đang mở hiện thành tab thật cạnh menu.
+  const moreTabItems = [
+    { key: 'subtasks', label: subtasks.length
+      ? tr('work.subItemsCount', [subtasks.length]) : tr('work.subItems') },
+    ...(can('task.document.view') ? [{
+      key: 'documents', label: documents.length
+        ? `${tr('common.documents')} (${documents.length})`
+        : tr('common.documents'),
+    }] : []),
+    { key: 'history', label: tr('common.history') },
+  ];
+  const activeMoreTab = moreTabItems.find((item) => item.key === activeTab);
+  const visibleTabItems = tabItems.filter((item) => item.key === activeTab
+    || !moreTabItems.some((more) => more.key === item.key));
 
   // Card detail giãn hết cột tới cùng mốc đáy với sidebar/list
   // như case detail (wave1b runtime-1, sổ tay §5.3/§8.3): không
@@ -776,9 +759,23 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
       <SlaDetail sla={sla} hideCompletionDue />
       {loading && !detail && activeTab !== 'form' && <EditorLoading />}
       <Tabs className="work-detail-tabs" activeKey={activeTab}
+        tabBarExtraContent={{ right: (
+          <Dropdown trigger={['click']} placement="bottomRight" menu={{
+            items: moreTabItems,
+            selectedKeys: activeMoreTab ? [activeMoreTab.key] : [],
+            onClick: ({ key }) => setActiveTab(key),
+          }}>
+            <Button size="small"
+              className={`work-tabs-more-btn${activeMoreTab ? ' active' : ''}`}
+              aria-haspopup="menu">
+              {activeMoreTab ? activeMoreTab.label : tr('work.tabsMore')}
+              {' '}<DownOutlined aria-hidden />
+            </Button>
+          </Dropdown>
+        ) }}
         locale={{ dropdownAriaLabel: tr('work.tabsMore') }}
         more={tabsMoreProps(tr('work.tabsMore'))}
-        onChange={setActiveTab} items={tabItems} />
+        onChange={setActiveTab} items={visibleTabItems} />
       <Modal centered open={prompt != null} title={prompt?.title}
         onCancel={() => setPrompt(null)}
         onOk={() => void submitPrompt()}

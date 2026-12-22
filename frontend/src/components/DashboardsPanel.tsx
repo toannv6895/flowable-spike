@@ -1,6 +1,6 @@
 import { t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Drawer, Input, Modal, Select, Space, Tooltip, message } from 'antd';
+import { Button, Drawer, Input, Modal, Select, Space, Tooltip } from 'antd';
 import {
   BarChartOutlined, CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined,
   ReloadOutlined, StarFilled, StarOutlined,
@@ -8,8 +8,9 @@ import {
 import { Identity } from '../api/types';
 import { identityHeaders } from '../formspike/api';
 import { csrfHeaders } from '../api/identitySession';
-import { IconBtn } from './ui';
+import { IconBtn, Pager, toastApiError } from './ui';
 import { SlaOverviewPanel } from './sla-phase1/SlaOverviewPanel';
+import { SlaMultilevelPanel } from './sla-multilevel/SlaMultilevelPanel';
 
 export interface DashboardWidget {
   id: string;
@@ -27,6 +28,18 @@ export interface Dashboard {
   key: string; name: string; owner: string; mine: boolean; favorite: boolean;
   sharedGroups: string[]; widgets: DashboardWidget[];
 }
+
+const STATUS_KEYS: Record<string, string> = {
+  running: 'common.running', active: 'common.active',
+  completed: 'common.completed', suspended: 'common.suspended',
+  terminated: 'common.terminated', deleted: 'common.deleted',
+  open: 'common.open',
+};
+const statusText = (value: unknown): string => {
+  const raw = String(value ?? '');
+  const key = STATUS_KEYS[raw.toLowerCase()];
+  return key ? tr(key as Parameters<typeof tr>[0]) : raw;
+};
 
 const SOURCES = [
   { value: 'cases', get label() { return tr('common.case'); } }, { value: 'processes', get label() { return tr('common.process'); } },
@@ -54,16 +67,17 @@ async function api(identity: Identity, path: string, init?: RequestInit) {
   return res.status === 204 ? null : res.json();
 }
 
-function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite, editing, onRemove }: {
-  identity: Identity; dashboard: Dashboard; widget: DashboardWidget; refreshKey: number;
+function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite, editing, onRemove, narrow }: {
+  identity: Identity; dashboard: Dashboard; widget: DashboardWidget; refreshKey: number; narrow?: boolean;
   onToggleFavorite: () => void; editing: boolean; onRemove: () => void;
 }) {
   const [data, setData] = useState<any>(null);
   const [keyword, setKeyword] = useState('');
   const [sort, setSort] = useState<string | undefined>();
   const [visibleCols, setVisibleCols] = useState<string[] | undefined>();
+  const [page, setPage] = useState(0);
   const load = useCallback(async () => {
-    const q = new URLSearchParams({ perPage: '10' });
+    const q = new URLSearchParams({ perPage: '10', page: String(page + 1) });
     if (keyword) q.set('keyword', keyword);
     if (sort) q.set('sorts', sort);
     try {
@@ -73,8 +87,8 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
           { method: 'POST', body: JSON.stringify({ perPage: 10 }) })
         : await api(identity,
           `/api/dashboards/${dashboard.key}/widgets/${widget.id}/data?${q}`));
-    } catch (e) { message.error(String(e)); }
-  }, [identity, dashboard.key, widget.id, widget.type, keyword, sort]);
+    } catch (e) { toastApiError(e); }
+  }, [identity, dashboard.key, widget.id, widget.type, keyword, sort, page]);
   useEffect(() => { void load(); }, [load, refreshKey]);
 
   const items: any[] = data?.items ?? [];
@@ -85,7 +99,7 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
   const max = Math.max(1, ...points.map((p) => p.value));
 
   return (
-    <div className="card" style={{ gridColumn: `span ${widget.span}`, minWidth: 0, overflow: 'hidden' }}>
+    <div className="card" style={{ gridColumn: narrow ? '1 / -1' : `span ${widget.span}`, minWidth: 0, overflow: 'hidden', padding: 14 }}>
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
         <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {widget.title}</strong>
@@ -103,7 +117,9 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
       {(widget.type === 'kpi'
         || (widget.type === 'component'
           && (data?.type ?? widget.componentType) === 'value')) && (
-        <div style={{ fontSize: 36, fontWeight: 700 }}>{data?.value ?? '—'}</div>)}
+        <div style={{
+          fontSize: 32, fontWeight: 700, lineHeight: 1.15, marginTop: 4,
+        }}>{data?.value ?? '—'}</div>)}
       {widget.type === 'component'
         && (data?.type ?? widget.componentType) === 'pieChart'
         && <PiePoints points={points} />}
@@ -113,22 +129,27 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
       {(widget.type === 'chart'
         || (widget.type === 'component'
           && (data?.type ?? widget.componentType) === 'barChart'))
-        && points.map((p) => (
+        && (points.length === 0 && data
+          ? <p className="muted" style={{ margin: '6px 0 0' }}>
+              {tr('common.noData')}</p>
+          : points.map((p) => (
         <div key={p.label} className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-          <span style={{ width: 110, overflow: 'hidden', textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap' }}>{p.label}</span>
-          <span style={{ height: 14, background: 'var(--accent, #1677ff)',
+          <span style={{ flex: '0 1 110px', minWidth: 56, overflow: 'hidden',
+            textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{statusText(p.label)}</span>
+          <span style={{ height: 14, background: 'var(--ds-primary, #0e7490)',
             width: `${Math.max(2, (p.value / max) * 55)}%` }} />
           <span>{p.value}</span>
-        </div>))}
+        </div>)))}
       {(widget.type === 'datatable' || widget.type === 'list'
         || (widget.type === 'component'
           && (data?.type ?? widget.componentType) === 'table')) && (
         <>
           <div className="row" style={{ gap: 6, marginBottom: 8 }}>
-            <Input.Search size="small" placeholder={tr('common.filter')} style={{ width: 150 }}
+            <Input.Search size="small" placeholder={tr('common.filter')}
+              style={{ flex: '1 1 130px', minWidth: 0, maxWidth: 220 }}
               onSearch={setKeyword} allowClear />
-            <Select size="small" placeholder={tr('common.sort')} style={{ width: 150 }} allowClear
+            <Select size="small" placeholder={tr('common.sort')}
+              style={{ flex: '1 1 130px', minWidth: 0, maxWidth: 220 }} allowClear
               options={allCols.flatMap((c) => [
                 { value: `${c.field}:asc`, label: `${c.label} ↑` },
                 { value: `${c.field}:desc`, label: `${c.label} ↓` }])}
@@ -140,24 +161,43 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
           </div>
           <div style={{ overflowX: 'auto' }}>
             {widget.type === 'list' ? items.map((row, i) => (
-              <div key={i} style={{ padding: '4px 0', borderBottom: '1px solid var(--border, #eee)' }}>
-                {String(row.name ?? row.key ?? row.id ?? '')}
-                <span className="muted"> {String(row.status ?? row.definitionKey ?? '')}</span>
+              <div key={i} style={{
+                padding: '5px 0', display: 'flex', gap: 12,
+                alignItems: 'baseline',
+                borderBottom: '1px solid var(--border, #eee)',
+              }}>
+                <span style={{
+                  flex: '1 1 auto', minWidth: 0, overflow: 'hidden',
+                  textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                }}>{String(row.name ?? row.key ?? row.id ?? '')}</span>
+                <span className="muted" style={{
+                  flex: '0 0 auto', whiteSpace: 'nowrap', fontSize: 12.5,
+                }}>{row.status
+                  ? statusText(row.status)
+                  : String(row.definitionKey ?? '')}</span>
               </div>)) : (
-              <table><thead><tr>{cols.map((c) => <th key={c.field}>{c.label}</th>)}</tr></thead>
+              <table className="ds-table"><thead><tr>{cols.map((c) => <th key={c.field}>{c.label}</th>)}</tr></thead>
                 <tbody>{items.map((row, i) => (
                   <tr key={i}>{cols.map((c) => (
-                    <td key={c.field}>{String(row[c.field] ?? '—')}</td>))}</tr>))}
+                    <td key={c.field}>{c.field === 'status'
+                      ? statusText(row[c.field])
+                      : String(row[c.field] ?? '—')}</td>))}</tr>))}
                 </tbody></table>)}
           </div>
-          <div className="muted">{data?.total ?? 0} {tr('common.rows')}</div>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="muted">{data?.total ?? 0} {tr('common.rows')}</span>
+            {widget.type !== 'component' && (
+              <Pager page={page} perPage={10} total={data?.total ?? 0}
+                onPage={setPage} />)}
+          </div>
         </>)}
     </div>
   );
 }
 
-const PIE_COLORS = ['#0f766e', '#2563eb', '#d97706', '#dc2626', '#7c3aed',
-  '#0891b2', '#65a30d', '#db2777'];
+// Series bắt đầu từ teal chính, không xanh dương primary cũ (S9-D4).
+const PIE_COLORS = ['#0e7490', '#d97706', '#65a30d', '#7c3aed',
+  '#dc2626', '#0891b2', '#db2777', '#52616c'];
 
 function PiePoints({ points }: {
   points: { label: string; value: number }[];
@@ -190,7 +230,7 @@ function PiePoints({ points }: {
       <div>
         {slices.map((slice) => (
           <div key={slice.label} className="row" style={{ gap: 6 }}>
-            <span style={{ width: 10, height: 10, background: slice.color }} />
+            <span style={{ width: 10, height: 10, borderRadius: 2, flex: '0 0 auto', background: slice.color }} />
             <span>{slice.label}</span><strong>{slice.value}</strong>
           </div>))}
       </div>
@@ -211,7 +251,7 @@ function LinePoints({ points }: {
     <div>
       <svg viewBox="0 0 100 60" width="100%" height={110}
         preserveAspectRatio="none" role="img" aria-label={tr('dashboards.lineChart')}>
-        <polyline points={coords} fill="none" stroke="#0f766e"
+        <polyline points={coords} fill="none" stroke="#0e7490"
           strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -236,6 +276,15 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
     { type: 'kpi', source: 'cases', span: 4, title: '' });
   const [catalog, setCatalog] = useState<
     { key: string; name: string; type: string }[]>([]);
+  // Mobile: widget một cột toàn ngang thay vì span/12 bị bóp nhỏ.
+  const [narrow, setNarrow] = useState(
+    () => window.matchMedia('(max-width: 640px)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = () => setNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   useEffect(() => {
     if (!widgetOpen) return;
     api(identity, '/api/platform-api/dashboard-component-definitions')
@@ -248,7 +297,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
       const list: Dashboard[] = await api(identity, '/api/dashboards');
       setDashboards(list);
       setSelectedKey((k) => k && list.some((d) => d.key === k) ? k : list[0]?.key);
-    } catch (e) { message.error(String(e)); }
+    } catch (e) { toastApiError(e); }
   }, [identity]);
   useEffect(() => { void load(); }, [load]);
 
@@ -261,12 +310,22 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
 
   return (
     <>
-    <SlaOverviewPanel identity={identity} />
     <section className="card" style={{ marginBottom: 16 }}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0 }}><BarChartOutlined /> {tr('dashboards.dashboards')}</h2>
-        <Space wrap>
-          <Select showSearch optionFilterProp="label" style={{ minWidth: 200, maxWidth: '100%' }} value={selectedKey} placeholder={tr('dashboards.selectADashboard')}
+      <div className="row" style={{
+        justifyContent: 'space-between', flexWrap: 'wrap', gap: 8,
+      }}>
+        <h2 style={{
+          margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8,
+        }}><BarChartOutlined aria-hidden /> {tr('dashboards.myDashboards')}</h2>
+        {dashboards.length > 0 && (
+        <Space style={{
+          display: 'flex', flexWrap: 'nowrap', flex: '1 1 300px',
+          justifyContent: 'flex-end', minWidth: 0,
+        }}>
+          <Select showSearch optionFilterProp="label"
+            aria-label={tr('dashboards.selectADashboard')}
+            style={{ flex: '1 1 140px', minWidth: 0, maxWidth: 260 }}
+            value={selectedKey} placeholder={tr('dashboards.selectADashboard')}
             options={dashboards.map((d) => ({
               value: d.key, label: `${d.favorite ? '★ ' : ''}${d.name}` }))}
             onChange={setSelectedKey} />
@@ -293,22 +352,50 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
               }} /></Tooltip>}
           </>}
         </Space>
+        )}
       </div>
 
-      {!selected && <p className="muted">{tr('dashboards.noDashboardsYetClickToCreate')}</p>}
+      {!selected && (
+        <div className="empty-state" role="status">
+          <BarChartOutlined aria-hidden />
+          <span className="muted">
+            {tr('common.noData')}
+          </span>
+          <Button type="primary" icon={<PlusOutlined aria-hidden />}
+            onClick={() => setCreateOpen(true)}>
+            {tr('dashboards.newDashboard')}
+          </Button>
+        </div>
+      )}
       {selected && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0,1fr))',
+        <div style={{ display: 'grid',
+          gridTemplateColumns: narrow
+            ? 'minmax(0,1fr)' : 'repeat(12, minmax(0,1fr))',
           gap: 12, marginTop: 12 }}>
           {selected.widgets.map((w) => (
-            <WidgetView key={w.id} identity={identity} dashboard={selected} widget={w}
+            <WidgetView key={w.id} identity={identity} dashboard={selected} widget={w} narrow={narrow}
               refreshKey={refreshKey} editing={editing && selected.mine}
               onToggleFavorite={() => void save({ ...selected, widgets: selected.widgets.map(
                 (x) => x.id === w.id ? { ...x, favorite: !x.favorite } : x) })}
               onRemove={() => void save({ ...selected,
                 widgets: selected.widgets.filter((x) => x.id !== w.id) })} />
           ))}
+          {selected.widgets.length === 0 && !editing && (
+            <div className="empty-state" role="status"
+              style={{ gridColumn: '1 / -1' }}>
+              <BarChartOutlined aria-hidden />
+              <span className="muted">{tr('common.noData')}</span>
+              {selected.mine && (
+                <Button type="primary" icon={<PlusOutlined aria-hidden />}
+                  onClick={() => { setEditing(true); setWidgetOpen(true); }}>
+                  {tr('dashboards.widget')}
+                </Button>
+              )}
+            </div>
+          )}
           {editing && selected.mine && (
-            <Button type="dashed" icon={<PlusOutlined />} style={{ gridColumn: 'span 4', minHeight: 90 }}
+            <Button type="dashed" icon={<PlusOutlined />}
+              style={{ gridColumn: narrow ? '1 / -1' : 'span 4', minHeight: 90 }}
               onClick={() => setWidgetOpen(true)}>{tr('dashboards.widget')}</Button>)}
         </div>)}
 
@@ -387,6 +474,20 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
           }}>{tr('common.add9b1c')}</Button>
         </Space>
       </Drawer>
+    </section>
+    <section aria-label="SLA">
+      <h2 style={{
+        margin: '0 0 12px', display: 'flex', alignItems: 'center',
+        gap: 8, fontSize: 16,
+      }}>SLA</h2>
+      <div style={{
+        display: 'grid', gap: 16, alignItems: 'start',
+        gridTemplateColumns: narrow
+          ? 'minmax(0,1fr)' : 'repeat(2, minmax(0,1fr))',
+      }}>
+        <SlaOverviewPanel identity={identity} />
+        <SlaMultilevelPanel identity={identity} variant="overview" />
+      </div>
     </section>
     </>
   );

@@ -1,4 +1,4 @@
-import { t as tr } from '../i18n';
+import { intlLocale, t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, DatePicker, Input, Select, Switch, Tabs } from 'antd';
 import dayjs from 'dayjs';
@@ -32,6 +32,63 @@ import {
   holidaysToImportContent, invalidHolidayRows, isRecurringHoliday,
   newHoliday, scopeLabel, withHolidayDate, withHolidayRecurring,
 } from './sla/slaDisplayLogic';
+
+/* Score-9 vòng 2: cue cuộn tab panel, cột số bảng căn phải tabular,
+   meta lượt chạy nhãn:giá trị không gãy mobile. Component-local. */
+const LOCAL_CSS = `
+.sla9-panel{min-width:0;max-width:100%}
+.sla9-panel .sla-panel-tabs .ant-tabs-nav-wrap{overflow-x:auto;
+  scrollbar-width:thin;scroll-padding-inline:16px;
+}
+@media (max-width:900px){
+  .sla9-panel .sla-panel-tabs .ant-tabs-nav-wrap{
+    box-shadow:inset -20px 0 14px -12px rgba(36,49,58,.45)}
+}
+.sla9-panel .ds-table th:not(:first-child),
+.sla9-panel .ds-table td:not(:first-child){text-align:right;
+  font-variant-numeric:tabular-nums}
+.sla9-panel .sla-instance-meta{font-variant-numeric:tabular-nums}
+@media (max-width:640px){
+  .sla9-panel .sla-panel-tabs .ant-tabs-nav-wrap{overflow:visible;
+    box-shadow:none}
+  .sla9-panel .sla-panel-tabs .ant-tabs-nav-list{flex-wrap:wrap;
+    width:100%}
+  .sla9-panel .ant-tabs-tab{flex:1 1 auto;justify-content:center;
+    margin:0;padding:8px 6px;min-height:40px}
+  .sla9-panel .sla-panel-tabs .ant-tabs-ink-bar{display:none}
+  .sla9-panel .sla-panel-tabs .ant-tabs-tab-active{box-shadow:inset 0 -2px 0 #0e7490}
+  /* Bảng theo định nghĩa mobile: thẻ nhãn:giá trị, header không gãy. */
+  .sla9-panel .sla9-bydef{width:100%;min-width:0}
+  .sla9-panel .sla9-bydef thead{display:none}
+  .sla9-panel .sla9-bydef,.sla9-panel .sla9-bydef tbody{display:block}
+  .sla9-panel .sla9-bydef tr{display:grid;gap:6px 16px;
+    grid-template-columns:1fr 1fr;padding:10px 0;
+    border-bottom:1px solid var(--border)}
+  .sla9-panel .sla9-bydef td{display:flex;justify-content:space-between;
+    align-items:baseline;gap:12px;padding:0;border:0;font-size:13px;
+    text-align:right;white-space:nowrap}
+  .sla9-panel .sla9-bydef td::before{content:attr(data-label);
+    font-size:11px;font-weight:600;letter-spacing:.04em;
+    text-transform:uppercase;color:var(--muted);white-space:normal;
+    text-align:left}
+  .sla9-panel .sla9-bydef td:first-child{grid-column:1/-1;
+    font-size:14px;font-weight:600;text-align:left;white-space:normal}
+  .sla9-panel .sla9-bydef td:first-child::before{content:none}
+  .sla9-panel .sla-instance-meta{display:grid;gap:4px}
+  .sla9-panel .sla-instance-actions .ant-btn,
+  .sla9-panel .sla-action-row .btn{min-height:40px}
+}
+`;
+
+/* Vòng 3: chip lịch lễ không hiện mã thô vn-holidays. */
+function holidayCalendarLabel(key: string, name?: string | null): string {
+  if (name?.trim()) return name;
+  if (key !== 'vn-holidays') return key;
+  try {
+    const region = new Intl.DisplayNames([intlLocale()], { type: 'region' }).of('VN');
+    return `${tr('sla.holidayCalendar')} · ${region}`;
+  } catch { return tr('sla.holidayCalendar'); }
+}
 
 const SAMPLE_DEFINITION: SlaDoc = {
   key: 'loanApplicationSLA',
@@ -300,7 +357,14 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   const dashboardTab = loading && !dashboard ? <EditorLoading /> : !dashboard ? (
     <p className="muted">{tr('sla.noDataYet')}</p>
   ) : (
-    <section aria-label={tr('sla.sLADashboard')} className="sla-dashboard">
+    <section aria-label={tr('sla.dashboard')} className="sla-dashboard">
+      {dashboard.scanTruncated && (
+        <p style={{ margin: '0 0 8px' }}>
+          <span className="badge warning">
+            <WarningOutlined aria-hidden /> {tr('sla.scanTruncated')}
+          </span>
+        </p>
+      )}
       <div className="sla-kpis">
         {slaKpiCards(dashboard).map((card) => (
           <div key={card.key} className={`sla-kpi ${card.tone}`} title={card.label}>
@@ -312,12 +376,12 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
         <div className="sla-kpi neutral" title={tr('sla.breachRate')}>
           <span className="sla-kpi-icon"><WarningOutlined /></span>
           <span className="sla-kpi-value">{dashboard.kpis.breachRatePercent}%</span>
-          <span className="sla-kpi-label">{tr('sla.breach')}</span>
+          <span className="sla-kpi-label">{tr('sla.breachRate')}</span>
         </div>
       </div>
       {dashboard.byDefinition.length > 0 && (
         <div className="sla-table-wrap">
-          <table aria-label={tr('sla.sLAByDefinition')}>
+          <table className="ds-table sla9-bydef" aria-label={tr('sla.sLAByDefinition')}>
             <thead>
               <tr><th>SLA</th><th>{tr('common.total')}</th><th>{tr('common.active')}</th><th>{tr('common.atRisk')}</th><th>{tr('common.breached')}</th><th>{tr('common.done')}</th></tr>
             </thead>
@@ -327,8 +391,11 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
                   <td title={row.definitionKey}>
                     {definitionLabel(definitions, row.definitionKey)}
                   </td>
-                  <td>{row.total}</td><td>{row.active}</td>
-                  <td>{row.atRisk}</td><td>{row.breached}</td><td>{row.completed}</td>
+                  <td data-label={tr('common.total')}>{row.total}</td>
+                  <td data-label={tr('common.active')}>{row.active}</td>
+                  <td data-label={tr('common.atRisk')}>{row.atRisk}</td>
+                  <td data-label={tr('common.breached')}>{row.breached}</td>
+                  <td data-label={tr('common.done')}>{row.completed}</td>
                 </tr>
               ))}
             </tbody>
@@ -368,15 +435,16 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
               className={`sla-calendar-chip${c.key === holidayKey ? ' active' : ''}`}
               aria-pressed={c.key === holidayKey}
               onClick={() => selectCalendar(c)}>
-              {c.name?.trim() ? c.name : c.key}
+              {holidayCalendarLabel(c.key, c.name)}
               <span className="muted">v{c.version} · {c.holidays.length} {tr('sla.days')}</span>
             </button>
           ))}
         </div>
       )}
       <div className="sla-toolbar">
-        <Input aria-label={tr('sla.calendarKey')} className="sla-calendar-key"
-          value={holidayKey} placeholder={tr('sla.vnHolidays')}
+        <span className="muted">{tr('sla.holidayCalendar')}</span>
+        <Input aria-label={tr('sla.holidayCalendar')} className="sla-calendar-key"
+          value={holidayKey} placeholder={tr('sla.holidayCalendar')}
           onChange={(e) => {
             holidayTouched.current = true;
             setHolidayKey(e.target.value);
@@ -517,7 +585,8 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
     );
 
   return (
-    <div className="panel sla-panel">
+    <div className="panel sla-panel sla9-panel">
+      <style>{LOCAL_CSS}</style>
       {loadError && (
         <InlineError error={loadError} onRetry={() => void load()}
           onDismiss={() => setLoadError(null)} />
@@ -543,7 +612,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
             key: 'instances',
             label: (
               <span>
-                <UnorderedListOutlined aria-hidden /> {tr('common.instances')}
+                <UnorderedListOutlined aria-hidden /> {tr('sla.instancesLabel')}
                 {instances.length > 0 && (
                   <span className="sla-tab-count">{instances.length}</span>
                 )}

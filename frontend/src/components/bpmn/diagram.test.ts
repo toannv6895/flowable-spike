@@ -35,3 +35,14 @@ describe('starterBpmnGraph (ui-4)', () => {
     expect(xml).not.toContain('loanDetails');
   });
 });
+
+describe('text-anchor nhãn canvas (score9 design critic)', () => {
+  it('setAttribute trực tiếp, không qua svgAttr (tiny-svg nuốt text-anchor)', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const file of ['components/bpmn/diagram.ts', 'components/cmmn/diagram.ts']) {
+      const src = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+      expect(src).toContain("setAttribute('text-anchor'");
+      expect(src).not.toMatch(/svgAttr\(el, \{[^}]*'text-anchor'/);
+    }
+  });
+});

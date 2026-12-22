@@ -186,8 +186,11 @@ export function FormBuilder({
   const dragRef = useRef<DragPayload | null>(null);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [collapsedPaletteGroups, setCollapsedPaletteGroups] = useState<Set<string>>(new Set());
-  // Lưới nét đứt canh cột/hàng: mặc định bật khi sửa, preview không có lưới.
-  const [showGrid, setShowGrid] = useState(true);
+  // FP-03: lưới 12 cột mặc định TẮT (canvas như form thật, khớp
+  // preview/runtime); chỉ tự hiện khi kéo/thả/resize để canh, hoặc
+  // khi người dùng bật tay bằng nút lưới. Số cột chỉ hiện khi hover/
+  // canh (CSS .builder-grid-label).
+  const [showGrid, setShowGrid] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [canvasZoom, setCanvasZoom] = useState<CanvasZoom>('fit');
@@ -836,15 +839,16 @@ export function FormBuilder({
                         <button key={item.type} type="button" className="builder-palette-tile"
                           draggable
                           aria-label={resolveLabel(item.label, locale)}
-                          title={tr('formBuilder.dragOrClickToAdd', [resolveLabel(item.label, locale), item.type])}
+                          title={resolveLabel(item.label, locale)}
                           onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })}
                           onDragEnd={endDrag}
                           onClick={() => addFromPalette(item.type)}>
                           <span className="builder-palette-tile-icon" aria-hidden>
                             <PaletteTypeIcon type={item.type} />
                           </span>
-                          <span className="builder-palette-tile-label">
-                            {shortPaletteLabel(item, locale)}
+                          <span className="builder-palette-tile-label"
+                            title={resolveLabel(item.label, locale)}>
+                            {resolveLabel(item.label, locale)}
                           </span>
                         </button>
                       ))}
@@ -924,7 +928,8 @@ export function FormBuilder({
               onDragEnd={endDrag}
               onDragOverTarget={setDropTarget}
               onDropTarget={onDropAt}
-              showGrid={showGrid}
+              showGrid={showGrid || dragPayload !== null
+                || dropTarget !== null || gridHighlight !== null}
               gridHighlight={gridHighlight}
               onGridHighlight={setGridHighlight}
               onResize={(id, span) => applyComponents(updateComponent(
@@ -971,7 +976,8 @@ export function FormBuilder({
                 onPatch={patchSelected}
               />
             </>) : (
-              <div className="builder-properties-empty">
+              <div className="builder-properties-empty editor-empty-state">
+                <SettingOutlined aria-hidden className="editor-empty-icon" />
                 <p className="muted">{tr('formBuilder.selectAComponent')}</p>
                 {schema.components.length > 0 && (
                   <button type="button" className="btn secondary builder-mini"

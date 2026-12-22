@@ -1,13 +1,31 @@
 import { t as tr, useLocale } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AimOutlined, AlertOutlined, ApiOutlined, ApartmentOutlined,
+  AppstoreAddOutlined, ArrowUpOutlined, AuditOutlined,
+  BlockOutlined, BorderHorizontalOutlined, BorderOuterOutlined,
+  BranchesOutlined, CarryOutOutlined, CheckCircleOutlined,
+  ClockCircleOutlined, CloseCircleOutlined, CloseOutlined,
+  ClusterOutlined, CodeOutlined, ColumnWidthOutlined, CompassOutlined,
+  ContactsOutlined, ContainerOutlined, DatabaseOutlined,
+  DeleteOutlined, DeploymentUnitOutlined, DiffOutlined,
+  DisconnectOutlined, DownloadOutlined, ExclamationCircleOutlined,
+  ExpandOutlined, ExportOutlined, FieldTimeOutlined, FileOutlined,
+  FilterOutlined, ForkOutlined, FunnelPlotOutlined, GatewayOutlined,
+  GroupOutlined, HighlightOutlined, HistoryOutlined, ImportOutlined,
+  InboxOutlined, LayoutOutlined, LinkOutlined, LoginOutlined,
+  LogoutOutlined, MailOutlined, MessageOutlined, MinusCircleOutlined,
+  NodeIndexOutlined, NotificationOutlined, PartitionOutlined,
+  PauseCircleOutlined, PhoneOutlined, PlayCircleOutlined,
+  ProfileOutlined, RadarChartOutlined, RollbackOutlined,
+  SendOutlined, SlidersOutlined, SolutionOutlined, StopOutlined,
+  SubnodeOutlined, SwapOutlined, SyncOutlined, TableOutlined,
+  TeamOutlined, ThunderboltOutlined, UngroupOutlined, WarningOutlined,
+  UpCircleOutlined, UserOutlined, WifiOutlined,
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
-  CheckCircleOutlined, CloseOutlined, ColumnWidthOutlined, DeleteOutlined,
-  DownloadOutlined,
-  ExpandOutlined, LayoutOutlined, PauseCircleOutlined, PlayCircleOutlined,
-  EditOutlined, MinusOutlined, PlusOutlined, RedoOutlined, RocketOutlined,
-  SaveOutlined, SearchOutlined, SwapOutlined,
-  SelectOutlined, StepForwardOutlined, UndoOutlined, UploadOutlined,
+  EditOutlined, MinusOutlined, PlusOutlined, RedoOutlined,
+  RocketOutlined, SaveOutlined, SearchOutlined, SelectOutlined,
+  StepForwardOutlined, UndoOutlined, UploadOutlined,
   VerticalAlignMiddleOutlined, ZoomInOutlined, ZoomOutOutlined,
 } from '@ant-design/icons';
 import 'diagram-js/assets/diagram-js.css';
@@ -25,6 +43,7 @@ import { usePublishEditorVersion } from '../editorVersion';
 import { registerSaveHandler } from '../saveAll';
 import {
   CanvasXmlToggle, ModelingEditMode, ModelingLockButton, ModelingPalette,
+  ToolbarOverflowMenu, ToolbarSeparator,
   XmlCodeEditor,
   describeError, downloadText, parseVariables, readFileText,
 } from '../modelingShared';
@@ -57,70 +76,72 @@ import { SlaDefinitionPicker } from '../sla/SlaDefinitionPicker';
 import { api as serviceApi, slaApi } from '../../api/client';
 import { workApi } from '../../formspike/api';
 
-const PALETTE_GLYPH: Record<BpmnNodeType, string> = {
-  startEvent: '○',
-  messageStart: '✉',
-  intermediateMessage: '✉',
-  boundaryTimer: '◷',
-  boundaryError: '⚡',
-  boundaryMessage: '✉',
-  endEvent: '◉',
-  userTask: '▭',
-  serviceTask: '⚙',
-  scriptTask: '≡',
-  dmnTask: '▦',
-  auditTask: '☰',
-  callActivity: '⧉',
-  exclusiveGateway: '◇',
-  parallelGateway: '✚',
-  subProcess: '▣',
-  adHocSubProcess: '~',
-  pool: '▤',
-  lane: '☰',
-  timerStart: '◷',
-  intermediateTimer: '◷',
-  boundaryCompensation: '↩',
-  errorEnd: '⚡',
-  terminateEnd: '●',
-  compensateEnd: '↩',
-  sendTask: '✉',
-  receiveTask: '✉',
-  manualTask: '✋',
-  inclusiveGateway: '◎',
-  eventGateway: '⊕',
-  dataObject: '▱',
-  textAnnotation: '❝',
-  signalStart: '△',
-  signalCatch: '△',
-  signalThrow: '▲',
-  boundarySignal: '△',
-  escalationStart: '⌃',
-  boundaryEscalation: '⌃',
-  escalationThrow: '⌃',
-  conditionalStart: '≣',
-  conditionalCatch: '≣',
-  boundaryConditional: '≣',
-  linkCatch: '⇥',
-  linkThrow: '⇤',
-  complexGateway: '✳',
-  dataStore: '◍',
-  dataInput: '⤵',
-  dataOutput: '⤴',
-  group: '▢',
-  task: '□',
-  businessRuleTask: '▤',
-  boundaryCancel: '⊗',
-  cancelEnd: '⊗',
-  multipleStart: '⬠',
-  multipleCatch: '⬠',
-  parallelMultipleCatch: '⬟',
-  multipleBoundary: '⬠',
-  choreographyTask: '⇄',
-  subChoreography: '▩',
-  callChoreography: '⇆',
-  conversation: '⬡',
-  subConversation: '⬢',
-  callConversation: '⬡',
+/** Icon palette mot nghia (UI-army round3): antd SVG, moi loai mot
+ * icon rieng, khong glyph Unicode/emoji trung. */
+const PALETTE_GLYPH: Record<BpmnNodeType, React.ReactNode> = {
+  startEvent: <PlayCircleOutlined aria-hidden />,
+  messageStart: <MailOutlined aria-hidden />,
+  intermediateMessage: <MessageOutlined aria-hidden />,
+  boundaryTimer: <ClockCircleOutlined aria-hidden />,
+  boundaryError: <ThunderboltOutlined aria-hidden />,
+  boundaryMessage: <NotificationOutlined aria-hidden />,
+  endEvent: <StopOutlined aria-hidden />,
+  userTask: <UserOutlined aria-hidden />,
+  serviceTask: <ApiOutlined aria-hidden />,
+  scriptTask: <CodeOutlined aria-hidden />,
+  dmnTask: <TableOutlined aria-hidden />,
+  auditTask: <AuditOutlined aria-hidden />,
+  callActivity: <DeploymentUnitOutlined aria-hidden />,
+  exclusiveGateway: <GatewayOutlined aria-hidden />,
+  parallelGateway: <BranchesOutlined aria-hidden />,
+  subProcess: <BlockOutlined aria-hidden />,
+  adHocSubProcess: <UngroupOutlined aria-hidden />,
+  pool: <BorderOuterOutlined aria-hidden />,
+  lane: <BorderHorizontalOutlined aria-hidden />,
+  timerStart: <HistoryOutlined aria-hidden />,
+  intermediateTimer: <FieldTimeOutlined aria-hidden />,
+  boundaryCompensation: <RollbackOutlined aria-hidden />,
+  errorEnd: <CloseCircleOutlined aria-hidden />,
+  terminateEnd: <MinusCircleOutlined aria-hidden />,
+  compensateEnd: <SyncOutlined aria-hidden />,
+  sendTask: <SendOutlined aria-hidden />,
+  receiveTask: <InboxOutlined aria-hidden />,
+  manualTask: <CarryOutOutlined aria-hidden />,
+  inclusiveGateway: <NodeIndexOutlined aria-hidden />,
+  eventGateway: <AimOutlined aria-hidden />,
+  dataObject: <FileOutlined aria-hidden />,
+  textAnnotation: <HighlightOutlined aria-hidden />,
+  signalStart: <WifiOutlined aria-hidden />,
+  signalCatch: <RadarChartOutlined aria-hidden />,
+  signalThrow: <AlertOutlined aria-hidden />,
+  boundarySignal: <ExclamationCircleOutlined aria-hidden />,
+  escalationStart: <UpCircleOutlined aria-hidden />,
+  boundaryEscalation: <ArrowUpOutlined aria-hidden />,
+  escalationThrow: <ForkOutlined aria-hidden />,
+  conditionalStart: <FilterOutlined aria-hidden />,
+  conditionalCatch: <FunnelPlotOutlined aria-hidden />,
+  boundaryConditional: <SlidersOutlined aria-hidden />,
+  linkCatch: <LoginOutlined aria-hidden />,
+  linkThrow: <LogoutOutlined aria-hidden />,
+  complexGateway: <PartitionOutlined aria-hidden />,
+  dataStore: <DatabaseOutlined aria-hidden />,
+  dataInput: <ImportOutlined aria-hidden />,
+  dataOutput: <ExportOutlined aria-hidden />,
+  group: <GroupOutlined aria-hidden />,
+  task: <ProfileOutlined aria-hidden />,
+  businessRuleTask: <SolutionOutlined aria-hidden />,
+  boundaryCancel: <DisconnectOutlined aria-hidden />,
+  cancelEnd: <CloseOutlined aria-hidden />,
+  multipleStart: <AppstoreAddOutlined aria-hidden />,
+  multipleCatch: <ClusterOutlined aria-hidden />,
+  parallelMultipleCatch: <ApartmentOutlined aria-hidden />,
+  multipleBoundary: <SubnodeOutlined aria-hidden />,
+  choreographyTask: <SwapOutlined aria-hidden />,
+  subChoreography: <ContainerOutlined aria-hidden />,
+  callChoreography: <LinkOutlined aria-hidden />,
+  conversation: <TeamOutlined aria-hidden />,
+  subConversation: <ContactsOutlined aria-hidden />,
+  callConversation: <PhoneOutlined aria-hidden />,
 };
 
 
@@ -466,7 +487,6 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
   }, [lockError]);
   const [search, setSearch] = useState('');
   const [showMinimap, setShowMinimap] = useState(true);
-  const [showAlignMenu, setShowAlignMenu] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
   const [choreoOnly, setChoreoOnly] = useState(false);
   const savedGraph = useMemo<BpmnGraph | null>(() => {
@@ -929,53 +949,51 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
 
   return (
     <section className="card modeling-editor bpmn-editor">
+      {/* UI-army round3: toolbar 14 cum thay duoc (toggle, undo, redo,
+          zoom-fit/in/out, can-chinh, tim, xoa, lock, luu, kiem tra,
+          trien khai, tran) + StatusDot chi bao; hanh dong phu vao menu
+          tran co nhan chu, separator tach cum. */}
       <div className="modeling-toolbar">
         <CanvasXmlToggle mode={editMode} onMode={switchMode} />
+        <ToolbarSeparator />
         <IconBtn label={tr('common.undo')} disabled={!canUndoRedo.undo || editMode === 'xml'}
           onClick={() => editorRef.current?.undo()}><UndoOutlined /></IconBtn>
         <IconBtn label={tr('common.redo')} disabled={!canUndoRedo.redo}
           onClick={() => editorRef.current?.redo()}><RedoOutlined /></IconBtn>
+        <ToolbarSeparator />
         <IconBtn label={tr('common.zoomFit')}
           onClick={() => editorRef.current?.zoomFit()}><ExpandOutlined /></IconBtn>
         <IconBtn label={tr('common.zoomIn')}
           onClick={() => editorRef.current?.zoomBy(1.2)}><ZoomInOutlined /></IconBtn>
         <IconBtn label={tr('common.zoomOut')}
           onClick={() => editorRef.current?.zoomBy(1 / 1.2)}><ZoomOutOutlined /></IconBtn>
-        <IconBtn label={tr('bpmn.deleteSelectedElement')} danger disabled={!selection}
-          onClick={() => editorRef.current?.removeSelected()}><DeleteOutlined /></IconBtn>
-        <span className="bpmn-align-menu-wrap toolbar-secondary">
-          <button type="button" className="btn secondary builder-mini"
-            aria-haspopup="menu" aria-expanded={showAlignMenu}
-            onClick={() => setShowAlignMenu((v) => !v)}>
-            <AlignLeftOutlined aria-hidden /> {tr('bpmn.alignMenu')}
-          </button>
-          {showAlignMenu && (
-            <span className="bpmn-align-menu" role="menu">
-              {([
-                [tr('bpmn.lassoMultiSelect'), <SelectOutlined key="i" aria-hidden />,
-                  () => editorRef.current?.startLasso()],
-                [tr('bpmn.alignLeftSelect2'), <AlignLeftOutlined key="i" aria-hidden />,
-                  () => editorRef.current?.alignSelected('left')],
-                [tr('bpmn.alignMiddleVertically'), <AlignCenterOutlined key="i" aria-hidden />,
-                  () => editorRef.current?.alignSelected('center')],
-                [tr('common.alignRight'), <AlignRightOutlined key="i" aria-hidden />,
-                  () => editorRef.current?.alignSelected('right')],
-                [tr('common.alignCenterHorizontally'), <VerticalAlignMiddleOutlined key="i" aria-hidden />,
-                  () => editorRef.current?.alignSelected('middle')],
-                [tr('bpmn.distributeEvenlyHorizontallySelect3'), <ColumnWidthOutlined key="i" aria-hidden />,
-                  () => editorRef.current?.distributeSelected('x')],
-              ] as [string, React.ReactNode, () => void][]).map(
-                ([label, icon, action]) => (
-                  <button key={label} type="button" role="menuitem"
-                    onClick={() => { setShowAlignMenu(false); action(); }}>
-                    {icon} {label}
-                  </button>
-                ))}
-            </span>
-          )}
-        </span>
-        <IconBtn className="toolbar-secondary" label={tr('common.autoLayout')} onClick={() => editorRef.current?.autoLayout()}>
-          <LayoutOutlined /></IconBtn>
+        <ToolbarSeparator />
+        <ToolbarOverflowMenu label={tr('bpmn.alignMenu')} align="left"
+          trigger={<><AlignLeftOutlined aria-hidden /> {tr('bpmn.alignMenu')}</>}
+          items={[
+            { key: 'lasso', label: tr('bpmn.lassoMultiSelect'),
+              icon: <SelectOutlined aria-hidden />,
+              onClick: () => editorRef.current?.startLasso() },
+            { key: 'left', label: tr('bpmn.alignLeftSelect2'),
+              icon: <AlignLeftOutlined aria-hidden />,
+              onClick: () => editorRef.current?.alignSelected('left') },
+            { key: 'center', label: tr('bpmn.alignMiddleVertically'),
+              icon: <AlignCenterOutlined aria-hidden />,
+              onClick: () => editorRef.current?.alignSelected('center') },
+            { key: 'right', label: tr('common.alignRight'),
+              icon: <AlignRightOutlined aria-hidden />,
+              onClick: () => editorRef.current?.alignSelected('right') },
+            { key: 'middle', label: tr('common.alignCenterHorizontally'),
+              icon: <VerticalAlignMiddleOutlined aria-hidden />,
+              onClick: () => editorRef.current?.alignSelected('middle') },
+            { key: 'distribute',
+              label: tr('bpmn.distributeEvenlyHorizontallySelect3'),
+              icon: <ColumnWidthOutlined aria-hidden />,
+              onClick: () => editorRef.current?.distributeSelected('x') },
+            { key: 'autoLayout', label: tr('common.autoLayout'),
+              icon: <LayoutOutlined aria-hidden />,
+              onClick: () => editorRef.current?.autoLayout() },
+          ]} />
         <span className="bpmn-search">
           <SearchOutlined aria-hidden />
           <input value={search} aria-label={tr('common.searchElements')} placeholder={tr('bpmn.searchInDiagram')}
@@ -1008,15 +1026,9 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
             </span>
           )}
         </span>
-        <IconBtn className="toolbar-secondary" label={tr('common.minimap')} active={showMinimap}
-          onClick={() => setShowMinimap((v) => !v)}><ExpandOutlined /></IconBtn>
-        {hasChoreography && (
-          <IconBtn label={tr('bpmn.separateChoreographyDiagramFiltersChoreographyConver')}
-            active={choreoOnly}
-            onClick={() => setChoreoOnly((v) => !v)}><SwapOutlined /></IconBtn>
-        )}
-        <IconBtn className="toolbar-secondary" label={tr('bpmn.diffSavedVersion', [diff.length])} active={showDiff}
-          onClick={() => setShowDiff((v) => !v)}><ColumnWidthOutlined /></IconBtn>
+        <ToolbarSeparator />
+        <IconBtn label={tr('bpmn.deleteSelectedElement')} danger disabled={!selection}
+          onClick={() => editorRef.current?.removeSelected()}><DeleteOutlined /></IconBtn>
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         <ModelingLockButton lock={lock} me={identity.user || 'anonymous'}
@@ -1038,21 +1050,42 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
           disabled={busy || loading || !active} aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
           <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
-        <button type="button" className="btn secondary builder-mini"
-          aria-label={tr('bpmn.testStartProcess')} aria-pressed={showStart}
-          onClick={() => setShowStart((v) => !v)}>
-          <PlayCircleOutlined aria-hidden /> {tr('bpmn.startTest')}</button>
-        <button type="button" className="btn secondary builder-mini"
-          aria-label={tr('bpmn.tokenSimulation')} aria-pressed={showSim}
+        {/* Round4 discoverability: Mo phong/Chay thu co nhan chu
+            ngoai menu tran (carry-over round3 #5), aria-pressed khi
+            panel dang mo; handler giu nguyen. */}
+        <button type="button"
+          className={`btn secondary builder-mini toolbar-run-btn${showSim ? ' active' : ''}`}
+          aria-label={tr('bpmn.simulate')} aria-pressed={showSim}
           onClick={() => {
             setShowSim((v) => !v);
             if (!showSim && !simRef.current) resetSim();
           }}>
           <StepForwardOutlined aria-hidden /> {tr('bpmn.simulate')}</button>
-        <IconBtn className="toolbar-keep" label={tr('bpmn.exportBPMNXML')} disabled={busy}
-          onClick={() => void onExport()}><DownloadOutlined /></IconBtn>
-        <IconBtn className="toolbar-keep" label={tr('bpmn.importBPMNXML')}
-          onClick={() => fileRef.current?.click()}><UploadOutlined /></IconBtn>
+        <button type="button"
+          className={`btn secondary builder-mini toolbar-run-btn${showStart ? ' active' : ''}`}
+          aria-label={tr('bpmn.startTest')} aria-pressed={showStart}
+          onClick={() => setShowStart((v) => !v)}>
+          <PlayCircleOutlined aria-hidden /> {tr('bpmn.startTest')}</button>
+        <ToolbarOverflowMenu label={tr('work.moreActions')} items={[
+          { key: 'minimap', label: tr('common.minimap'), active: showMinimap,
+            icon: <CompassOutlined aria-hidden />,
+            onClick: () => setShowMinimap((v) => !v) },
+          ...(hasChoreography ? [{
+            key: 'choreo',
+            label: tr('bpmn.separateChoreographyDiagramFiltersChoreographyConver'),
+            active: choreoOnly, icon: <SwapOutlined aria-hidden />,
+            onClick: () => setChoreoOnly((v) => !v),
+          }] : []),
+          { key: 'diff', label: tr('bpmn.diffSavedVersion', [diff.length]),
+            active: showDiff, icon: <DiffOutlined aria-hidden />,
+            onClick: () => setShowDiff((v) => !v) },
+          { key: 'export', label: tr('bpmn.exportBPMNXML'), disabled: busy,
+            icon: <DownloadOutlined aria-hidden />,
+            onClick: () => void onExport() },
+          { key: 'import', label: tr('bpmn.importBPMNXML'),
+            icon: <UploadOutlined aria-hidden />,
+            onClick: () => fileRef.current?.click() },
+        ]} />
         <input ref={fileRef} type="file" accept=".bpmn,.xml" hidden
           aria-label={tr('bpmn.importBPMNXML')}
           onChange={(e) => {
@@ -1075,7 +1108,7 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
                 disabled={!item.nodeId}
                 onClick={() => item.nodeId
                   && editorRef.current?.focusDiffElement(item.nodeId)}>
-                ⚠ {item.message}
+                <WarningOutlined aria-hidden /> {item.message}
               </button>
             </li>
           ))}
@@ -1089,7 +1122,7 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
                   disabled={!elementId}
                   onClick={() => elementId
                     && editorRef.current?.focusDiffElement(elementId)}>
-                  {isError ? '⛔' : '⚠'}{' '}
+                  {isError ? <CloseCircleOutlined aria-hidden /> : <WarningOutlined aria-hidden />}{' '}
                   <span className="badge">
                     {isError ? tr('common.error') : tr('common.warning')}
                   </span>{' '}
@@ -1254,8 +1287,8 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
                     setGraph({ ...graph, variables: variables.length ? variables : undefined });
                   }} />
               </div>
-              <div className="bpmn-properties-title">{tr('common.whereUsed')}</div>
-              {whereUsed.length === 0 && <p className="muted">—</p>}
+              {whereUsed.length > 0 && (
+              <div className="bpmn-properties-title">{tr('common.whereUsed')}</div>)}
               <div className="bpmn-where-used">
                 {whereUsed.map((entry) => (
                   <button key={`${entry.kind}:${entry.key}`} type="button"
@@ -1266,7 +1299,26 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
                   </button>
                 ))}
               </div>
-              <p className="muted">{tr('bpmn.selectNodeFlow')}</p>
+              <div className="editor-empty-state bpmn-properties-empty"
+                role="status">
+                <SelectOutlined aria-hidden className="editor-empty-icon" />
+                <p className="muted">{tr('bpmn.selectNodeFlow')}</p>
+                <span className="bpmn-properties-actions">
+                  <button type="button" className="btn secondary builder-mini"
+                    aria-pressed={showSim}
+                    onClick={() => {
+                      setShowSim((v) => !v);
+                      if (!showSim && !simRef.current) resetSim();
+                    }}>
+                    <StepForwardOutlined aria-hidden /> {tr('bpmn.simulate')}
+                  </button>
+                  <button type="button" className="btn secondary builder-mini"
+                    aria-pressed={showStart}
+                    onClick={() => setShowStart((v) => !v)}>
+                    <PlayCircleOutlined aria-hidden /> {tr('bpmn.startTest')}
+                  </button>
+                </span>
+              </div>
             </>
           )}
           {selectedNode && (
@@ -2023,8 +2075,11 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
                       ? 'Timer' : 'Catch event'}
                   onClick={() => simRef.current
                     && applySim(simRef.current.trigger(trigger.nodeId))}>
-                  {trigger.kind === 'timer' ? '◷'
-                    : trigger.kind === 'boundary' ? '⚡' : '◎'}{' '}
+                  {trigger.kind === 'timer'
+                    ? <ClockCircleOutlined aria-hidden />
+                    : trigger.kind === 'boundary'
+                      ? <ThunderboltOutlined aria-hidden />
+                      : <AimOutlined aria-hidden />}{' '}
                   {trigger.label}
                 </button>
               ))}
@@ -2033,7 +2088,7 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
           {simState && simState.warnings.length > 0 && (
             <ul className="bpmn-sim-warnings" role="alert">
               {simState.warnings.map((warning) => (
-                <li key={warning}>⚠ {warning}</li>
+                <li key={warning}><WarningOutlined aria-hidden /> {warning}</li>
               ))}
             </ul>
           )}

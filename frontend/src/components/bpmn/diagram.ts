@@ -30,6 +30,7 @@ import {
   isBoundary, isContainer, isFlowContainer, nextBpmnId,
 } from './model';
 import { layoutBpmnGraph } from './layout';
+import { CanvasIconKind, drawCanvasIcon } from '../canvasIcons';
 
 /** Activity gắn được boundary event. */
 const BOUNDARY_HOST_TYPES: BpmnNodeType[] = [
@@ -46,8 +47,12 @@ function text(
   size = 12, anchor = 'middle',
 ): SVGElement {
   const el = svgCreate('text');
+  // tiny-svg treats text-anchor as a CSS property and drops it, so the
+  // attribute must be set directly or every label anchors at its start
+  // edge and overflows the node box to the right (score9 DC finding).
+  el.setAttribute('text-anchor', anchor);
   svgAttr(el, {
-    x, y, 'text-anchor': anchor, 'font-size': size,
+    x, y, 'font-size': size,
     'font-family': 'sans-serif', fill: STROKE,
     // White halo: labels stay readable where a boundary icon or a
     // flow passes behind the text instead of being struck through.
@@ -393,7 +398,10 @@ class Renderer extends BaseRenderer {
         } else {
           text(g, label, w / 2, h / 2 + 2, 12);
           if (props.messageName) {
-            text(g, `✉ ${props.messageName}`, w / 2, h / 2 + 18, 10);
+            const nameW = String(props.messageName).length * 6;
+            drawCanvasIcon(g, 'envelope', w / 2 - nameW / 2 - 4,
+              h / 2 + 14, 13);
+            text(g, props.messageName, w / 2 + 8, h / 2 + 18, 10);
           }
         }
         if (el.type === 'subChoreography' && props.expanded === false) {
@@ -401,7 +409,7 @@ class Renderer extends BaseRenderer {
             x: w / 2 - 9, y: h - bandH - 24, width: 18, height: 18,
             fill: '#fff',
           });
-          text(g, '+', w / 2, h - bandH - 10, 14);
+          drawCanvasIcon(g, 'plus', w / 2, h - bandH - 15, 14);
         }
         break;
       }
@@ -495,7 +503,8 @@ class Renderer extends BaseRenderer {
             }
           }
           if (props.interfaceName) {
-            text(g, `⚙ ${props.interfaceName}`, 36, h - 8, 10, 'start');
+            drawCanvasIcon(g, 'service', 42, h - 12, 13);
+            text(g, props.interfaceName, 52, h - 8, 10, 'start');
           }
         } else {
           text(g, label, 10, 18, 12, 'start');
@@ -504,16 +513,22 @@ class Renderer extends BaseRenderer {
           shapeEl(g, 'rect', {
             x: w / 2 - 9, y: h - 24, width: 18, height: 18, fill: '#fff',
           });
-          text(g, '+', w / 2, h - 10, 14);
+          drawCanvasIcon(g, 'plus', w / 2, h - 15, 14);
         }
-        // Marker đáy: ~ ad-hoc, ↻ standard loop, ≡/‖ multi-instance.
-        const markers = [
-          el.type === 'adHocSubProcess' || props.adHoc ? '~' : '',
-          props.loopType === 'standard' ? '↻' : '',
-          props.multiInstance && props.multiInstance !== 'none'
-            ? (props.multiInstance === 'sequential' ? '≡' : '‖') : '',
-        ].filter(Boolean).join(' ');
-        if (markers && isSub) text(g, markers, w / 2, h - 8, 15);
+        // Marker đáy SVG: ad-hoc/loop/multi-instance (round4).
+        const markers: CanvasIconKind[] = [
+          ...(el.type === 'adHocSubProcess' || props.adHoc
+            ? ['adhoc' as const] : []),
+          ...(props.loopType === 'standard' ? ['loop' as const] : []),
+          ...(props.multiInstance && props.multiInstance !== 'none'
+            ? [props.multiInstance === 'sequential'
+              ? 'multiSequential' as const : 'multiParallel' as const]
+            : []),
+        ];
+        if (isSub) {
+          markers.forEach((kind, i) => drawCanvasIcon(g, kind,
+            w / 2 + (i - (markers.length - 1) / 2) * 18, h - 13, 14));
+        }
         break;
       }
       default: { // tasks
@@ -525,26 +540,32 @@ class Renderer extends BaseRenderer {
           shapeEl(g, 'circle', { cx: 16, cy: 13, r: 5, fill: 'none' });
           shapeEl(g, 'path', { d: 'M 7 26 Q 16 18 25 26', fill: 'none' });
         } else {
-          const glyph = el.type === 'scriptTask' ? '≡'
-            : el.type === 'auditTask' ? '☰'
-              : el.type === 'dmnTask' ? '▦'
-              : el.type === 'businessRuleTask' ? '▤'
-                : el.type === 'task' ? '▭'
-                  : el.type === 'callActivity' ? '⧉'
-                    : el.type === 'sendTask' ? '✉'
-                      : el.type === 'receiveTask' ? '✉'
-                        : el.type === 'manualTask' ? '✋' : '⚙';
-          text(g, glyph, 16, 22, 15);
+          // Icon SVG một nghĩa (round4): send khác receive, script
+          // khác multi-instance, dmn khác businessRule.
+          const icon: CanvasIconKind = el.type === 'scriptTask' ? 'code'
+            : el.type === 'auditTask' ? 'audit'
+              : el.type === 'dmnTask' ? 'table'
+                : el.type === 'businessRuleTask' ? 'businessRule'
+                  : el.type === 'task' ? 'task'
+                    : el.type === 'callActivity' ? 'callActivity'
+                      : el.type === 'sendTask' ? 'send'
+                        : el.type === 'receiveTask' ? 'receive'
+                          : el.type === 'manualTask' ? 'manual'
+                            : 'service';
+          drawCanvasIcon(g, icon, 16, 16, 18);
         }
         wrappedText(g, label, w / 2, h / 2 + 4, Math.max(40, w - 16), 12, 3);
         // No reference key under the label: canvas stays minimal,
         // form/service/SLA detail lives in the properties panel.
         if (props.loopType === 'standard') {
-          text(g, '↻', w / 2, h - 8, 14);
+          drawCanvasIcon(g, 'loop', w / 2, h - 13, 14);
         } else if (props.multiInstance && props.multiInstance !== 'none') {
-          text(g, props.multiInstance === 'sequential' ? '≡' : '‖', w / 2, h - 8, 14);
+          drawCanvasIcon(g, props.multiInstance === 'sequential'
+            ? 'multiSequential' : 'multiParallel', w / 2, h - 13, 14);
         }
-        if (props.compensation) text(g, '↩', 16, h - 8, 13);
+        if (props.compensation) {
+          drawCanvasIcon(g, 'compensation', 16, h - 13, 14);
+        }
       }
     }
     return g;
@@ -1339,7 +1360,7 @@ export function createBpmnEditor(
         });
         canvas.addShape(shape, root);
         canvas.addMarker(shape, 'diff-remove');
-        badge(shape, 'remove', '−');
+        badge(shape, 'remove', '-');
       });
     },
     focusDiffElement(id) {
