@@ -19,6 +19,7 @@ import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.history.application.HistoryLevelConfigService;
 import com.example.spike.history.domain.HistoryConstants;
 import com.example.spike.design.application.SequenceService;
+import com.example.spike.design.domain.DesignException;
 import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
@@ -374,7 +375,11 @@ public class CmmnRuntimeService {
                 .acquireTenantLock(tenantId)) {
             return startLocked(tenantId, key, variables,
                     callerGroups, callerUserId);
-        } catch (ModelingException e) {
+        } catch (ModelingException | DesignException e) {
+            // Design-module fail-closed errors (undefined/exhausted
+            // sequence, security policy) keep their errorCode/status:
+            // wrapping them as START_FAILED would hide the real cause
+            // from the caller (§7.2 reported state = real state).
             throw e;
         } catch (Exception e) {
             throw new ModelingException(ErrorCodes.START_FAILED,
@@ -513,7 +518,7 @@ public class CmmnRuntimeService {
             return new StartResult(instance.getId(),
                     instance.getCaseDefinitionKey(), warnings,
                     sequenceValue, instance.getBusinessKey());
-        } catch (ModelingException e) {
+        } catch (ModelingException | DesignException e) {
             decisionDmnEnsurer.rollbackPromotions(promoted);
             throw e;
         } catch (RuntimeException e) {
