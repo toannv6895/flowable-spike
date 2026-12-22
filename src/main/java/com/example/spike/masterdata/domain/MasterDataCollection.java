@@ -13,6 +13,10 @@ public record MasterDataCollection(String key, String name, String tenantId, int
         return tenantId == null || tenantId.isBlank() ? MasterDataDefaults.DEFAULT_TENANT : tenantId;
     }
 
+    public MasterDataCollection withTenant(String newTenantId) {
+        return new MasterDataCollection(key, name, newTenantId, version, items);
+    }
+
     public MasterDataCollection withVersion(int newVersion) {
         return new MasterDataCollection(key, name, effectiveTenant(), newVersion, items);
     }

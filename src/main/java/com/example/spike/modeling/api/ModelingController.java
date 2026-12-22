@@ -15,6 +15,7 @@ import com.example.spike.modeling.application.ModelingLockService;
 import com.example.spike.modeling.application.ModelingValidationService;
 import com.example.spike.modeling.application.SimulationService;
 import com.example.spike.modeling.domain.ModelingDefinition;
+import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.modeling.domain.ModelingLock;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -293,12 +294,21 @@ public class ModelingController {
                     (System.nanoTime() - startedAt) / 1_000_000);
             return result;
         } catch (RuntimeException e) {
-            decisionAudit.record(tenantId,
-                    HistoryConstants.SOURCE_DMN_EVALUATE, null, key,
-                    null, DecisionAuditRecorder.Scope.NONE
-                            .withActor(identity.userId()),
-                    variables, null, null, true, e.getMessage(),
-                    (System.nanoTime() - startedAt) / 1_000_000);
+            // A 404 (missing or another tenant's decision) is a
+            // blocked probe, not an execution: recording it would
+            // plant a failed history row in the caller's tenant for a
+            // decision that does not exist there
+            // (dmn-qa-adversarial-5, §7.2 error = no side effect).
+            boolean notFound = e instanceof ModelingException me
+                    && me.getStatus() == 404;
+            if (!notFound) {
+                decisionAudit.record(tenantId,
+                        HistoryConstants.SOURCE_DMN_EVALUATE, null, key,
+                        null, DecisionAuditRecorder.Scope.NONE
+                                .withActor(identity.userId()),
+                        variables, null, null, true, e.getMessage(),
+                        (System.nanoTime() - startedAt) / 1_000_000);
+            }
             throw e;
         }
     }

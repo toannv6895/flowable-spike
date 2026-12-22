@@ -223,6 +223,7 @@ final class BpmnSimulation {
         if (sequence.isEmpty()) {
             return;
         }
+        warnInvalidConditions(sequence);
         if ("exclusiveGateway".equals(node.type()) && sequence.size() > 1) {
             Edge matched = sequence.stream()
                     .filter(edge -> Boolean.TRUE.equals(condition(edge)))
@@ -267,6 +268,32 @@ final class BpmnSimulation {
             }
         }
         sequence.forEach(this::moveAlong);
+    }
+
+    /**
+     * A condition that does not parse evaluates to "unknown", which
+     * parks the token at awaitingChoice; without a warning that looks
+     * like a normal path choice instead of a broken model (§7.1,
+     * NN/g #1). Warn once per flow, naming the condition and reason.
+     */
+    private void warnInvalidConditions(List<Edge> sequence) {
+        for (Edge edge : sequence) {
+            if (edge.condition() == null) {
+                continue;
+            }
+            ExpressionSyntaxChecker.conditionProblem(edge.condition())
+                    .ifPresent(reason -> {
+                        String warning = "Sequence flow '" + edge.id()
+                                + "' condition '" + edge.condition()
+                                + "' is not a valid expression: "
+                                + reason
+                                + "; fix the condition or choose a "
+                                + "path manually";
+                        if (!state.warnings.contains(warning)) {
+                            state.warnings.add(warning);
+                        }
+                    });
+        }
     }
 
     private Boolean condition(Edge edge) {

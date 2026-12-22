@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefaults;
@@ -18,6 +17,7 @@ import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.modeling.domain.ModelingTypes;
 import org.flowable.cmmn.api.CmmnTaskService;
+import org.flowable.common.engine.impl.identity.Authentication;
 import org.flowable.engine.RepositoryService;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.HistoryService;
@@ -27,6 +27,8 @@ import org.flowable.engine.runtime.Execution;
 import org.flowable.engine.repository.Deployment;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.engine.runtime.ProcessInstance;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -37,6 +39,9 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class BpmnRuntimeService {
+
+    private static final Logger LOG =
+            LoggerFactory.getLogger(BpmnRuntimeService.class);
 
     public record DeployResult(String deploymentId, String key, int version) {
     }
@@ -65,6 +70,7 @@ public class BpmnRuntimeService {
     private final AdhocSubProcessCompiler adhocSubProcessCompiler;
     private final HttpTaskCompiler httpTaskCompiler;
     private final ModelTypeTaskCompiler modelTypeTaskCompiler;
+    private final ReferencedDecisionDmnEnsurer decisionDmnEnsurer;
     private final SecurityPolicyService securityPolicyService;
     private final ModelingValidationService validationService;
     private final AuthorityEnforcementService authorityEnforcement;
@@ -87,6 +93,7 @@ public class BpmnRuntimeService {
                               AdhocSubProcessCompiler adhocSubProcessCompiler,
                               HttpTaskCompiler httpTaskCompiler,
                               ModelTypeTaskCompiler modelTypeTaskCompiler,
+                              ReferencedDecisionDmnEnsurer decisionDmnEnsurer,
                               SecurityPolicyService securityPolicyService,
                               ModelingValidationService validationService,
                               AuthorityEnforcementService authorityEnforcement,
@@ -108,6 +115,7 @@ public class BpmnRuntimeService {
         this.adhocSubProcessCompiler = adhocSubProcessCompiler;
         this.httpTaskCompiler = httpTaskCompiler;
         this.modelTypeTaskCompiler = modelTypeTaskCompiler;
+        this.decisionDmnEnsurer = decisionDmnEnsurer;
         this.securityPolicyService = securityPolicyService;
         this.validationService = validationService;
         this.authorityEnforcement = authorityEnforcement;
@@ -122,10 +130,34 @@ public class BpmnRuntimeService {
     }
 
     public DeployResult deploy(String tenantId, String key) {
+        // MRR-330 / IDREF58: deploy+ensure atomic per tenant
+        // against a concurrent start rollback (see ensurer).
+        try (var lock = decisionDmnEnsurer
+                .acquireTenantLock(tenantId)) {
+            return deployTracked(tenantId, key).result();
+        } catch (ModelingException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ModelingException(ErrorCodes.DEPLOY_FAILED,
+                    422, "BPMN deploy failed for '" + key + "'");
+        }
+    }
+
+    /** Deploy outcome plus DMN promotions its ensure created. */
+    private record TrackedDeploy(DeployResult result,
+                                 List<String> promoted) {
+    }
+
+    private TrackedDeploy deployTracked(String tenantId,
+                                        String key) {
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.BPMN, key);
         requireDeployable(definition);
-        validationService.requireAssignmentDeployable(tenantId, definition);
+        // Full validation gate (same problems the Validate endpoint
+        // reports, assignment targets included): a model validate
+        // calls invalid must not deploy and explode at runtime
+        // (sổ tay §7.1 validate ⇔ deployable).
+        validationService.requireDeployable(tenantId, definition);
         // Engine-limit compiles for deploy only (stored XML keeps the
         // standard form): conversation overlay -> grouping metadata
         // on the executable process (grouped message exchanges run
@@ -153,6 +185,15 @@ public class BpmnRuntimeService {
         // level as the engine historyLevel extension element.
         xml = historyLevels.applyToXml(tenantId,
                 HistoryConstants.KIND_BPMN, key, xml);
+        // IDREF19 + MRR-316/IDREF49: the engine deploy runs
+        // first and the referenced DMN is ensured only after
+        // it succeeds — an engine deploy failure (XSD/engine
+        // validation past our validator) must not leave a DMN
+        // promoted behind an error response (§7.2). If ensure
+        // then fails, the deployment just created is deleted
+        // so the error carries no side effect either way.
+        String deploymentId = null;
+        List<String> promoted = List.of();
         try {
             String engineTenant = EngineTenant.engineTenantId(tenantId);
             Deployment deployment = deployCopy(key, xml, engineTenant);
@@ -169,17 +210,32 @@ public class BpmnRuntimeService {
                 // pair by kind+key.
                 deployCopy(key, xml, ModelingDefaults.DEFAULT_TENANT);
             }
+            deploymentId = deployment.getId();
+            // MRR-326 / IDREF54: ensure tracked — an error
+            // after ensure (definition query below) rolls the
+            // DMN promotion back too, not just this deployment.
+            promoted = decisionDmnEnsurer.ensureForXmlTracked(
+                    tenantId, definition.xml());
             ProcessDefinition deployed = repositoryService.createProcessDefinitionQuery()
                     .deploymentId(deployment.getId())
                     .processDefinitionKey(key)
                     .singleResult();
             int version = deployed == null ? definition.version() : deployed.getVersion();
-            return new DeployResult(deployment.getId(), key, version);
+            return new TrackedDeploy(new DeployResult(
+                    deployment.getId(), key, version), promoted);
         } catch (ModelingException e) {
+            decisionDmnEnsurer.rollbackPromotions(promoted);
+            deleteDeploymentQuietly(deploymentId);
             throw e;
         } catch (RuntimeException e) {
+            decisionDmnEnsurer.rollbackPromotions(promoted);
+            deleteDeploymentQuietly(deploymentId);
             throw new ModelingException(ErrorCodes.DEPLOY_FAILED, 422,
-                    "BPMN deploy failed for '" + key + "': " + e.getMessage());
+                    "BPMN deploy failed for '" + key + "': "
+                            + ModelingErrorMessages.clean(e.getMessage(),
+                                    "the model could not be deployed; "
+                                            + "check the diagram and XML "
+                                            + "for errors"));
         }
     }
 
@@ -213,14 +269,79 @@ public class BpmnRuntimeService {
     /** As above, plus the caller user for assignment-target policy checks. */
     public StartResult start(String tenantId, String key, Map<String, Object> variables,
                              Set<String> callerGroups, String callerUserId) {
+        // MRR-330 / IDREF58: ensure+start+rollback atomic per
+        // tenant, so a concurrent start's rollback cannot
+        // delete the DMN (or auto-deployed process) this start
+        // just succeeded on. Reentrant for the auto-deploy.
+        try (var lock = decisionDmnEnsurer
+                .acquireTenantLock(tenantId)) {
+            return startInternal(tenantId, key, variables,
+                    callerGroups, callerUserId);
+        } catch (ModelingException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ModelingException(ErrorCodes.START_FAILED,
+                    422, "Process start failed for '" + key + "'");
+        }
+    }
+
+    private StartResult startInternal(String tenantId, String key,
+            Map<String, Object> variables, Set<String> callerGroups,
+            String callerUserId) {
         // 404 for another tenant's (or a missing) definition before touching the engine.
         ModelingDefinition definition = definitionService.getRequired(
                 tenantId, ModelingTypes.BPMN, key);
         List<String> warnings = securityPolicyService.enforce(tenantId, callerUserId,
                 callerGroups, SecurityPolicyKeys.all(definition),
                 "process start");
-        if (latestDeployed(tenantId, key) == null) {
-            deploy(tenantId, key);
+        ProcessDefinition deployed = latestDeployed(tenantId, key);
+        TrackedDeploy autoDeploy = null;
+        if (deployed == null) {
+            autoDeploy = deployTracked(tenantId, key);
+        }
+        // IDREF25: ensure against the deployed XML that will
+        // actually run (a newer draft must not steer the ensure,
+        // mirroring CMMN governing), resolving expression keys
+        // against the start variables. MRR-316/IDREF49: the
+        // ensure is tracked — when the engine start then fails,
+        // exactly the DMN promotions this ensure created roll
+        // back (§7.2). MRR-329 / IDREF57 (coordinator
+        // decision): an auto-deploy inside this start is part
+        // of the start, not a completed deploy — when the
+        // start then fails, its deployment and promotion roll
+        // back too, as CMMN's separate deploy never leaves
+        // either behind an error response.
+        List<String> promoted = new ArrayList<>();
+        if (autoDeploy != null) {
+            promoted.addAll(autoDeploy.promoted());
+        }
+        try {
+            for (String id : decisionDmnEnsurer
+                    .ensureForXmlTracked(tenantId,
+                            deployed == null ? definition.xml()
+                                    : deployedXml(deployed,
+                                            definition.xml()),
+                            variables == null ? java.util.Map.of()
+                                    : variables)) {
+                if (!promoted.contains(id)) {
+                    promoted.add(id);
+                }
+            }
+        } catch (RuntimeException e) {
+            decisionDmnEnsurer.rollbackPromotions(promoted);
+            if (autoDeploy != null) {
+                deleteDeploymentQuietly(
+                        autoDeploy.result().deploymentId());
+            }
+            throw e;
+        }
+        TrackedDeploy autoDeployFinal = autoDeploy;
+        // Audit/history must name the real caller, not anonymousUser:
+        // the engine reads the authenticated user from this thread
+        // local (same pattern as Form/CMMN/Work).
+        String previousUser = Authentication.getAuthenticatedUserId();
+        if (callerUserId != null && !callerUserId.isBlank()) {
+            Authentication.setAuthenticatedUserId(callerUserId);
         }
         try {
             String engineTenant = EngineTenant.engineTenantId(tenantId);
@@ -233,9 +354,16 @@ public class BpmnRuntimeService {
             // Plain language only (wave1b ui-1, sổ tay §2): the raw
             // engine wording (boundary event / errorCode internals)
             // never reaches the API message the UI toasts.
+            decisionDmnEnsurer.rollbackPromotions(promoted);
+            if (autoDeployFinal != null) {
+                deleteDeploymentQuietly(
+                        autoDeployFinal.result().deploymentId());
+            }
             throw new ModelingException(ErrorCodes.START_FAILED, 422,
                     "This process could not be started. Check the"
                             + " model for problems, then try again.");
+        } finally {
+            Authentication.setAuthenticatedUserId(previousUser);
         }
     }
 
@@ -313,11 +441,13 @@ public class BpmnRuntimeService {
             enforceAbacComplete(tenantId, bpmnTask, cmmn, completer, groups);
             authorityEnforcement.enforceComplete(tenantId, bpmnTask, cmmn,
                     completer, vars);
-            if (cmmn) {
-                cmmnTaskService.complete(taskId, vars);
-            } else {
-                taskService.complete(taskId, vars);
-            }
+            completeAs(completer, () -> {
+                if (cmmn) {
+                    cmmnTaskService.complete(taskId, vars);
+                } else {
+                    taskService.complete(taskId, vars);
+                }
+            });
             return new CompleteTaskResult(taskId, true);
         }
         var cmmnTask = cmmnTaskService.createTaskQuery().taskId(taskId).singleResult();
@@ -326,7 +456,8 @@ public class BpmnRuntimeService {
             enforceAbacComplete(tenantId, cmmnTask, true, completer, groups);
             authorityEnforcement.enforceComplete(tenantId, cmmnTask, true,
                     completer, vars);
-            cmmnTaskService.complete(taskId, vars);
+            completeAs(completer,
+                    () -> cmmnTaskService.complete(taskId, vars));
             return new CompleteTaskResult(taskId, true);
         }
         // Already finished is not "not found": history distinguishes a
@@ -345,6 +476,19 @@ public class BpmnRuntimeService {
         }
         throw new ModelingException(ErrorCodes.TASK_NOT_FOUND, 404,
                 "No task '" + taskId + "' in this tenant");
+    }
+
+    /** Runs a task completion as the real completer for audit/history. */
+    private void completeAs(String completer, Runnable completion) {
+        String previousUser = Authentication.getAuthenticatedUserId();
+        if (completer != null && !completer.isBlank()) {
+            Authentication.setAuthenticatedUserId(completer);
+        }
+        try {
+            completion.run();
+        } finally {
+            Authentication.setAuthenticatedUserId(previousUser);
+        }
     }
 
     private void enforceAbacComplete(String tenantId,
@@ -493,6 +637,34 @@ public class BpmnRuntimeService {
         }
     }
 
+    private String deployedXml(ProcessDefinition deployed,
+                               String fallback) {
+        try (var stream = repositoryService.getResourceAsStream(
+                deployed.getDeploymentId(),
+                deployed.getResourceName())) {
+            return stream == null ? fallback
+                    : new String(stream.readAllBytes(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    /** Undo a just-created deployment after ensure failure. */
+    private void deleteDeploymentQuietly(String deploymentId) {
+        if (deploymentId == null) {
+            return;
+        }
+        try {
+            repositoryService.deleteDeployment(deploymentId, true);
+        } catch (RuntimeException e) {
+            // Best-effort: never mask the original error, but a
+            // failed rollback must be observable (IDREF54).
+            LOG.warn("BPMN rollback could not delete deployment "
+                    + "{}: {}", deploymentId, e.getMessage());
+        }
+    }
+
     private ProcessDefinition latestDeployed(String tenantId, String key) {
         var query = repositoryService.createProcessDefinitionQuery()
                 .processDefinitionKey(key)
@@ -531,7 +703,18 @@ public class BpmnRuntimeService {
                 String id = node.hasNonNull("id")
                         ? node.get("id").asText("") : "?";
                 boolean decisionServiceTask = node.hasNonNull("props")
-                        && node.get("props").hasNonNull("decisionServiceKey");
+                        && (node.get("props").hasNonNull("decisionServiceKey")
+                                // MRR-307/IDREF41: decisionKey
+                                // businessRuleTask compiles to a
+                                // DMN serviceTask that runs.
+                                || node.get("props")
+                                        .hasNonNull("decisionKey")
+                                || node.get("props")
+                                        .hasNonNull("decisionRef")
+                                || node.get("props")
+                                        .hasNonNull("implementation")
+                                || node.get("props").hasNonNull(
+                                        "decisionTableReferenceKey"));
                 if (BpmnValidator.MODELING_ONLY_TYPES.contains(normalized)
                         || (BpmnValidator.ENGINE_UNSUPPORTED_TYPES
                                 .contains(normalized)
@@ -545,9 +728,15 @@ public class BpmnRuntimeService {
             }
         }
         if (blocked.isEmpty() && definition.xml() != null
-                && Pattern.compile("<(?:[A-Za-z0-9_]+:)?businessRuleTask[\\s>]")
-                        .matcher(definition.xml()).find()
-                && !definition.xml().contains("decisionServiceKey")) {
+                && ModelTypeTaskCompiler.hasBareBusinessRuleTask(
+                        definition.xml())) {
+            // Bare businessRuleTask with no governing decision
+            // reference and no delegate kind: validation names
+            // it too; this gate is the backstop. Judged by the
+            // shared extractor (MRR-336 / IDREF56 reopen) —
+            // decisionRef-only, implementation-only, editor
+            // field/sr and delegate shapes compile to a DMN /
+            // delegate serviceTask and deploy (MRR-307/308).
             blocked.add("businessRuleTask");
         }
         if (!blocked.isEmpty()) {

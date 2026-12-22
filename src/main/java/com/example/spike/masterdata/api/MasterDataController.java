@@ -4,7 +4,10 @@ import java.util.List;
 
 import com.example.spike.masterdata.application.MasterDataService;
 import com.example.spike.masterdata.domain.MasterDataCollection;
+import com.example.spike.masterdata.domain.ErrorCodes;
 import com.example.spike.masterdata.domain.MasterDataDefaults;
+import com.example.spike.masterdata.domain.MasterDataException;
+import com.example.spike.serviceregistry.application.ManagementAccessControl;
 import com.example.spike.serviceregistry.api.ApiHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -23,27 +26,49 @@ import org.springframework.web.bind.annotation.RestController;
 public class MasterDataController {
 
     private final MasterDataService service;
+    private final ManagementAccessControl accessControl;
 
-    public MasterDataController(MasterDataService service) {
+    public MasterDataController(MasterDataService service,
+                                ManagementAccessControl accessControl) {
         this.service = service;
+        this.accessControl = accessControl;
+    }
+
+    private ManagementAccessControl.Identity requireDesign(String user, String tenant, String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireDesign(identity, () -> new MasterDataException(
+                ErrorCodes.FORBIDDEN, 403, "Permission access-design is required"));
+        return identity;
     }
 
     @GetMapping(ApiPaths.COLLECTIONS)
-    public List<MasterDataCollection> list(@RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return service.list(tenant);
+    public List<MasterDataCollection> list(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                           @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                           @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        return service.list(accessControl.tenantForRead(identity, tenant, MasterDataDefaults.DEFAULT_TENANT));
     }
 
     @GetMapping(ApiPaths.COLLECTION)
     public MasterDataCollection get(@PathVariable String key,
-                                    @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return service.getRequired(tenant, key);
+                                    @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                    @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                    @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        return service.getRequired(
+                accessControl.tenantForRead(identity, tenant, MasterDataDefaults.DEFAULT_TENANT), key);
     }
 
     @PostMapping(ApiPaths.IMPORT)
     public MasterDataCollection importCollection(
             @RequestParam(defaultValue = MasterDataDefaults.IMPORT_REPLACE) String mode,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody MasterDataCollection collection) {
-        return service.importCollection(collection, mode);
+        var identity = requireDesign(user, tenant, groups);
+        return service.importCollection(collection.withTenant(accessControl.tenantForWrite(
+                identity, collection.tenantId(), MasterDataDefaults.DEFAULT_TENANT)), mode);
     }
 
     @GetMapping(ApiPaths.ITEMS)
@@ -69,8 +94,11 @@ public class MasterDataController {
 
     @DeleteMapping(ApiPaths.COLLECTION)
     public ResponseEntity<Void> delete(@PathVariable String key,
-                                       @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        service.delete(tenant, key);
+                                       @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                       @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                       @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        service.delete(accessControl.tenantForRead(identity, tenant, MasterDataDefaults.DEFAULT_TENANT), key);
         return ResponseEntity.noContent().build();
     }
 }
