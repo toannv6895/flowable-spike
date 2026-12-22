@@ -18,8 +18,9 @@ import org.springframework.stereotype.Component;
  *       is already past its pending due (timer may not have fired yet);</li>
  *   <li>{@code completed} — instance state COMPLETED;</li>
  *   <li>{@code suspended} — instance state SUSPENDED (clock frozen);</li>
- *   <li>{@code atRisk} — ACTIVE and the pending due is within 4 hours
- *       <em>or</em> at most 25% of the createdAt→dueAt window remains;</li>
+ *   <li>{@code atRisk} — ACTIVE and at most 25% of the createdAt→dueAt
+ *       window remains (a fixed 4h window flagged a fresh 4h SLA atRisk
+ *       immediately, W2-GEN-3 / W3-SLA-2);</li>
  *   <li>{@code onTrack} — everything else, including no pending due.</li>
  * </ol>
  * Pending due is the reaction due while unreacted, otherwise the
@@ -30,7 +31,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class SlaSummaryService {
 
-    static final Duration AT_RISK_WINDOW = Duration.ofHours(4);
     static final double AT_RISK_REMAINING_FRACTION = 0.25;
 
     public SlaSummaryView summarize(SlaInstanceEntity instance) {
@@ -77,9 +77,6 @@ public class SlaSummaryService {
 
     private boolean isAtRisk(SlaInstanceEntity instance, Instant dueAt, Instant now) {
         Duration remaining = Duration.between(now, dueAt);
-        if (remaining.compareTo(AT_RISK_WINDOW) <= 0) {
-            return true;
-        }
         if (instance.getCreatedAt() == null) {
             return false;
         }

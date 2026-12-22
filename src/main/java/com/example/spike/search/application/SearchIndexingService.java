@@ -12,6 +12,7 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
 import com.example.spike.search.domain.SearchConstants;
 import com.example.spike.search.domain.SearchException;
@@ -65,6 +66,7 @@ public class SearchIndexingService {
             SearchIndexingService.class.getName() + ".pending";
 
     private final SearchIndexPort index;
+    private final ContentItemRepository contentItems;
     private final VariableExtractorService extractor;
     private final AbacResourceService abacResources;
     private final ModelingDefinitionRepository modelingDefinitions;
@@ -80,6 +82,7 @@ public class SearchIndexingService {
     private final TransactionTemplate refreshTx;
 
     public SearchIndexingService(SearchIndexPort index,
+                                 ContentItemRepository contentItems,
                                  VariableExtractorService extractor,
                                  AbacResourceService abacResources,
                                  ModelingDefinitionRepository modelingDefinitions,
@@ -94,6 +97,7 @@ public class SearchIndexingService {
                                  CmmnTaskService cmmnTaskService,
                                  PlatformTransactionManager transactionManager) {
         this.index = index;
+        this.contentItems = contentItems;
         this.extractor = extractor;
         this.abacResources = abacResources;
         this.modelingDefinitions = modelingDefinitions;
@@ -795,9 +799,34 @@ public class SearchIndexingService {
                 item.scopeType(), item.candidateUsers(),
                 item.candidateGroups(), item.participants(),
                 item.watchers(), item.policyKeys(), item.variables(),
-                searchText(item), item.startTime(), item.endTime(),
+                searchText(item) + taskDocumentNames(item),
+                item.startTime(), item.endTime(),
                 item.dueDate(), item.completed(), item.deleted(),
                 item.indexedAt());
+    }
+
+
+    /**
+     * GEN-5 (wave4): attached document names are part of the task's
+     * searchable text, so Work search finds a task by its document.
+     * Visibility stays the task item's (SearchVisibilityService), the
+     * same unrestricted-in-tenant / policy rule as the task itself.
+     */
+    private String taskDocumentNames(SearchIndexItem item) {
+        if (!SearchConstants.TYPE_TASK.equals(item.type())) {
+            return "";
+        }
+        try {
+            StringBuilder names = new StringBuilder();
+            contentItems.findByTenantIdAndTaskId(item.tenantId(), item.id())
+                    .stream().filter(c -> !c.isFolder())
+                    .forEach(c -> names.append(' ').append(c.getName()));
+            return names.toString().toLowerCase();
+        } catch (RuntimeException e) {
+            log.warn("Document names not indexed for task {}: {}",
+                    item.id(), e.getMessage());
+            return "";
+        }
     }
 
     static String searchText(SearchIndexItem item) {

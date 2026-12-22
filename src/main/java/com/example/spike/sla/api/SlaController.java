@@ -167,8 +167,14 @@ public class SlaController {
     @GetMapping(ApiPaths.INSTANCES)
     public List<SlaInstanceView> listInstances(@RequestParam(required = false) String scopeId,
                                                @RequestParam(required = false) String state,
-                                               @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return runtimeService.listInstances(tenant, scopeId, state).stream()
+                                               @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                               @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                               @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        // Same fail-closed contract as audit-instances: an identity without
+        // access-slas must not read instance data (W2-GEN-1 / W3-SLA-1).
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireAccessSlas(identity);
+        return runtimeService.listInstances(identity.effectiveTenant(), scopeId, state).stream()
                 .map(SlaInstanceView::of).toList();
     }
 

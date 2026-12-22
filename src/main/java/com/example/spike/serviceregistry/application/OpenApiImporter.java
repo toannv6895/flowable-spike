@@ -59,7 +59,8 @@ public class OpenApiImporter {
         } catch (ServiceRegistryException e) {
             throw e;
         } catch (Exception e) {
-            throw new ServiceRegistryException(ErrorCodes.OPENAPI_INVALID, 400, "Cannot parse OpenAPI document: " + e.getMessage());
+            // Do not leak raw parser detail to clients (W3-SVC-2).
+            throw new ServiceRegistryException(ErrorCodes.OPENAPI_INVALID, 400, "OpenAPI document is not valid JSON");
         }
     }
 }

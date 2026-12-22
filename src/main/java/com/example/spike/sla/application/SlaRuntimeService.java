@@ -172,7 +172,10 @@ public class SlaRuntimeService {
         }
     }
 
-    @Transactional
+    // REQUIRES_NEW: callers run in a transaction afterCommit callback, where
+    // REQUIRED would join the dying transaction and the completion save
+    // would never commit (W3-SLA-3).
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void onScopeCompleted(String scopeType, String scopeId, String actor) {
         SlaInstanceEntity instance = ScopeTypes.TASK.equals(scopeType)
                 ? instanceRepository.findFirstByTaskIdOrderByIdDesc(scopeId).orElse(null)

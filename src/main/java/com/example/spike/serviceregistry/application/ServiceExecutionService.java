@@ -95,13 +95,24 @@ public class ServiceExecutionService {
     /** Direct execution for test/preview and form binding; returns raw result. */
     public JsonNode executeRaw(String serviceKey, String operationKey, Map<String, Object> inputs) {
         String tenant = userContext.tenantOrDefault();
+        long start = System.currentTimeMillis();
         ServiceDefinition definition = definitionService.getRequired(tenant, serviceKey);
-        userContext.checkAllowed(definition);
-        ServiceDefinition.OperationDefinition operation = requireOperation(definition, serviceKey, operationKey);
-        inputValidator.validate(operation, inputs);
-        JsonNode result = dispatch(definition, operation, inputs, List.of());
-        outputSchemaValidator.validate(operation, result);
-        return result;
+        try {
+            userContext.checkAllowed(definition);
+            ServiceDefinition.OperationDefinition operation = requireOperation(definition, serviceKey, operationKey);
+            inputValidator.validate(operation, inputs);
+            JsonNode result = dispatch(definition, operation, inputs, List.of());
+            outputSchemaValidator.validate(operation, result);
+            // Same audit contract as execute(): test/search effects are
+            // logged and counted in metrics (W3-EXPLORE-1, docs B9).
+            executionLogger.log(tenant, definition, operationKey, ExecutionStatuses.SUCCESS, null, start,
+                    definition.effectiveType() + " " + operationKey);
+            return result;
+        } catch (ServiceRegistryException e) {
+            executionLogger.log(tenant, definition, operationKey, ExecutionStatuses.ERROR, e.getErrorCode(), start,
+                    e.getMessage());
+            throw e;
+        }
     }
 
     private ServiceDefinition.OperationDefinition requireOperation(ServiceDefinition definition, String serviceKey,

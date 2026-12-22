@@ -48,7 +48,16 @@ public record SlaReference(String key, Integer version) {
         return null;
     }
 
-    private static boolean isSlaElement(String namespace, String prefix) {
+    /**
+     * The one SLA-reference recognition rule, shared by the runtime
+     * (above) and the BPMN validator's XML extractor: the canonical
+     * {@code sla} prefix, or any prefix bound to a namespace ending
+     * {@code /sla} or {@code :sla}. Validator and runtime must never
+     * drift here — a reference the runtime reads but the validator
+     * cannot see validates clean, deploys, and only fails at start
+     * (GF-1 ghost alias, §7.1).
+     */
+    public static boolean isSlaElement(String namespace, String prefix) {
         if ("sla".equals(prefix)) {
             return true;
         }

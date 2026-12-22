@@ -71,12 +71,12 @@ public class SlaCmmnEventListener implements FlowableEventListener {
                 }
                 case TASK_COMPLETED -> {
                     DelegateTask task = (DelegateTask) entity;
-                    runtimeService.onScopeCompleted(ScopeTypes.TASK, task.getId(), task.getAssignee());
+                    completeAfterCommit(ScopeTypes.TASK, task.getId(), task.getAssignee());
                 }
                 case CASE_STARTED -> onCaseStarted((CaseInstance) entity);
                 case CASE_ENDED -> {
                     if (entity instanceof CaseInstance caseInstance) {
-                        runtimeService.onScopeCompleted(ScopeTypes.CASE, caseInstance.getId(), null);
+                        completeAfterCommit(ScopeTypes.CASE, caseInstance.getId(), null);
                     }
                 }
                 default -> { /* not subscribed */ }
@@ -150,6 +150,19 @@ public class SlaCmmnEventListener implements FlowableEventListener {
             }
         }
         return null;
+    }
+
+    /** SLA completion only after the engine transaction commits. */
+    private void completeAfterCommit(String scopeType, String scopeId,
+            String actor) {
+        AfterCommit.run(() -> {
+            try {
+                runtimeService.onScopeCompleted(scopeType, scopeId, actor);
+            } catch (Exception e) {
+                log.error("SLA completion failed for {} {}: {}",
+                        scopeType, scopeId, e.getMessage(), e);
+            }
+        });
     }
 
     @Override

@@ -22,6 +22,10 @@ public record ServiceDefinition(
         List<String> allowedGroups,
         Map<String, OperationDefinition> operations) {
 
+    public ServiceDefinition withTenant(String newTenantId) {
+        return new ServiceDefinition(key, name, type, newTenantId, version, baseUrl, auth, allowedGroups, operations);
+    }
+
     public ServiceDefinition withVersion(int newVersion) {
         return new ServiceDefinition(key, name, type, tenantId, newVersion, baseUrl, auth, allowedGroups, operations);
     }

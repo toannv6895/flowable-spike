@@ -72,14 +72,14 @@ public class SlaBpmnEventListener implements FlowableEventListener {
                 }
                 case TASK_COMPLETED -> {
                     DelegateTask task = (DelegateTask) entity;
-                    runtimeService.onScopeCompleted(ScopeTypes.TASK, task.getId(), task.getAssignee());
+                    completeAfterCommit(ScopeTypes.TASK, task.getId(), task.getAssignee());
                 }
                 case PROCESS_STARTED -> onProcessStarted((ProcessInstance) entity);
                 case PROCESS_COMPLETED, PROCESS_CANCELLED -> {
                     if (entity instanceof ProcessInstance processInstance) {
-                        runtimeService.onScopeCompleted(ScopeTypes.BPMN, processInstance.getProcessInstanceId(), null);
+                        completeAfterCommit(ScopeTypes.BPMN, processInstance.getProcessInstanceId(), null);
                     } else if (event instanceof FlowableEngineEvent engineEvent) {
-                        runtimeService.onScopeCompleted(ScopeTypes.BPMN,
+                        completeAfterCommit(ScopeTypes.BPMN,
                                 engineEvent.getProcessInstanceId(), null);
                     }
                 }
@@ -133,6 +133,19 @@ public class SlaBpmnEventListener implements FlowableEventListener {
                         processInstance.getStartUserId(),
                         processInstance.getStartTime() == null ? Instant.now()
                                 : processInstance.getStartTime().toInstant()));
+    }
+
+    /** SLA completion only after the engine transaction commits. */
+    private void completeAfterCommit(String scopeType, String scopeId,
+            String actor) {
+        AfterCommit.run(() -> {
+            try {
+                runtimeService.onScopeCompleted(scopeType, scopeId, actor);
+            } catch (Exception e) {
+                log.error("SLA completion failed for {} {}: {}",
+                        scopeType, scopeId, e.getMessage(), e);
+            }
+        });
     }
 
     @Override

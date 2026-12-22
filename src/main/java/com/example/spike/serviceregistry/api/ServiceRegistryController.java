@@ -6,9 +6,11 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.serviceregistry.application.ManagementAccessControl;
 import com.example.spike.serviceregistry.application.OpenApiImporter;
 import com.example.spike.serviceregistry.application.ServiceDefinitionService;
 import com.example.spike.serviceregistry.application.ServiceExecutionService;
+import com.example.spike.serviceregistry.domain.ErrorCodes;
 import com.example.spike.serviceregistry.domain.ExecutionStatuses;
 import com.example.spike.serviceregistry.domain.RegistryDefaults;
 import com.example.spike.serviceregistry.domain.ServiceDefinition;
@@ -40,16 +42,26 @@ public class ServiceRegistryController {
     private final ExecutionLogRepository logRepository;
     private final CurrentUserContext userContext;
     private final OpenApiImporter openApiImporter;
+    private final ManagementAccessControl accessControl;
 
     public ServiceRegistryController(ServiceDefinitionService definitionService,
                                      ServiceExecutionService executionService,
                                      ExecutionLogRepository logRepository, CurrentUserContext userContext,
-                                     OpenApiImporter openApiImporter) {
+                                       OpenApiImporter openApiImporter,
+                                       ManagementAccessControl accessControl) {
         this.definitionService = definitionService;
         this.executionService = executionService;
         this.logRepository = logRepository;
         this.userContext = userContext;
         this.openApiImporter = openApiImporter;
+        this.accessControl = accessControl;
+    }
+
+    private ManagementAccessControl.Identity requireDesign(String user, String tenant, String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireDesign(identity, () -> new com.example.spike.serviceregistry.domain.ServiceRegistryException(
+                ErrorCodes.SERVICE_FORBIDDEN, 403, "Permission access-design is required"));
+        return identity;
     }
 
     private void authenticate(String user, String tenant, String groups) {
@@ -60,26 +72,42 @@ public class ServiceRegistryController {
     }
 
     @GetMapping(ApiPaths.DEFINITIONS)
-    public List<ServiceDefinition> list(@RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        return definitionService.list(tenant);
+    public List<ServiceDefinition> list(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                        @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                        @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        return definitionService.list(accessControl.tenantForRead(identity, tenant, RegistryDefaults.DEFAULT_TENANT));
     }
 
     @GetMapping(ApiPaths.DEFINITION)
     public ServiceDefinition get(@PathVariable String key,
+                                 @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                  @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                 @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                  @RequestParam(required = false) Integer version) {
-        return definitionService.getRequired(tenant, key, version);
+        var identity = requireDesign(user, tenant, groups);
+        return definitionService.getRequired(
+                accessControl.tenantForRead(identity, tenant, RegistryDefaults.DEFAULT_TENANT), key, version);
     }
 
     @PostMapping(ApiPaths.DEFINITIONS)
-    public ServiceDefinition deploy(@RequestBody ServiceDefinition definition) {
-        return definitionService.deploy(definition);
+    public ServiceDefinition deploy(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                    @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                    @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                    @RequestBody ServiceDefinition definition) {
+        var identity = requireDesign(user, tenant, groups);
+        return definitionService.deploy(definition.withTenant(accessControl.tenantForWrite(
+                identity, definition.tenantId(), RegistryDefaults.DEFAULT_TENANT)));
     }
 
     @DeleteMapping(ApiPaths.DEFINITION)
     public ResponseEntity<Void> delete(@PathVariable String key,
-                                       @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        definitionService.delete(tenant, key);
+                                       @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                       @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                       @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        definitionService.delete(
+                accessControl.tenantForRead(identity, tenant, RegistryDefaults.DEFAULT_TENANT), key);
         return ResponseEntity.noContent().build();
     }
 
@@ -90,6 +118,8 @@ public class ServiceRegistryController {
                          @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                          @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                          @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        // Test/preview is a Design surface; form runtime uses /search.
+        requireDesign(user, tenant, groups);
         authenticate(user, tenant, groups);
         try {
             return executionService.executeRaw(key, operation,
@@ -116,21 +146,34 @@ public class ServiceRegistryController {
     }
 
     @GetMapping(ApiPaths.LOGS)
-    public List<ExecutionLogEntity> logs(@RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
+    public List<ExecutionLogEntity> logs(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                         @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                         @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
         return logRepository.findTop100ByTenantIdOrderByCreatedAtDesc(
-                tenant == null ? RegistryDefaults.DEFAULT_TENANT : tenant);
+                accessControl.tenantForRead(identity, tenant, RegistryDefaults.DEFAULT_TENANT));
     }
 
     @GetMapping(ApiPaths.METRICS)
-    public Map<String, Long> metrics(@RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant) {
-        String t = tenant == null ? RegistryDefaults.DEFAULT_TENANT : tenant;
+    public Map<String, Long> metrics(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                     @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                     @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = requireDesign(user, tenant, groups);
+        String t = accessControl.tenantForRead(identity, tenant, RegistryDefaults.DEFAULT_TENANT);
         return Map.of(
                 "success", logRepository.countByTenantIdAndStatus(t, ExecutionStatuses.SUCCESS),
                 "error", logRepository.countByTenantIdAndStatus(t, ExecutionStatuses.ERROR));
     }
 
     @PostMapping(ApiPaths.IMPORT_OPENAPI)
-    public ServiceDefinition importOpenApi(@RequestParam String key, @RequestBody String openApiJson) {
-        return definitionService.deploy(openApiImporter.importDefinition(key, openApiJson));
+    public ServiceDefinition importOpenApi(@RequestParam String key,
+                                           @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+                                           @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+                                           @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                           @RequestBody String openApiJson) {
+        var identity = requireDesign(user, tenant, groups);
+        ServiceDefinition imported = openApiImporter.importDefinition(key, openApiJson);
+        return definitionService.deploy(imported.withTenant(accessControl.tenantForWrite(
+                identity, imported.tenantId(), RegistryDefaults.DEFAULT_TENANT)));
     }
 }

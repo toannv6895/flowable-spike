@@ -395,7 +395,7 @@ public class WorkController {
         }
         if (!accessControl.hasAccessForms(identity)) {
             throw new WorkException(ErrorCodes.FORBIDDEN, 403,
-                    "Permission " + FormDefaults.PERMISSION_ACCESS_FORMS + " is required");
+                    FormDefaults.FORBIDDEN_MESSAGE);
         }
         // The caller must belong to the tenant directory, same rule
         // assignee/watcher validation already applies: when the
