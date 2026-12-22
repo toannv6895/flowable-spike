@@ -162,7 +162,21 @@ class SlaHttpTest {
 
     @Test
     void instancesListEndpoint() throws Exception {
-        mockMvc.perform(get("/api/sla/instances").header(TENANT, "default"))
+        mockMvc.perform(get("/api/sla/instances")
+                        .header(USER, "olivia").header(TENANT, "default").header(GROUPS, "access-slas"))
                 .andExpect(status().isOk());
+    }
+
+    /** Regression W2-GEN-1 / W3-SLA-1: instances list is fail-closed. */
+    @Test
+    void instancesListRequiresAccessSlas() throws Exception {
+        mockMvc.perform(get("/api/sla/instances")
+                        .header(USER, "mallory").header(TENANT, "default").header(GROUPS, "users"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("SLA_FORBIDDEN"));
+        mockMvc.perform(get("/api/sla/instances")
+                        .header(USER, "mallory").header(TENANT, "default")
+                        .header(GROUPS, "__oidc_no_groups__"))
+                .andExpect(status().isForbidden());
     }
 }

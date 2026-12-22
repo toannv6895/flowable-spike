@@ -95,7 +95,11 @@ class InspectWave1RegressionTest {
         body.put("type", type);
         body.put("key", key);
         body.put("name", key);
-        body.put("content", mapper.readTree("{}"));
+        // Editor content must agree with the XML (empty graph over
+        // full XML is CMMN_CONTENT_XML_MISMATCH, deploy blocked).
+        body.put("content", mapper.readTree("cmmn".equals(type)
+                ? ModelingSeedDefinitions.CMMN_CONTENT
+                : ModelingSeedDefinitions.BPMN_CONTENT));
         body.put("xml", xml);
         ok(as(post("/api/modeling/definitions"), DESIGNER)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -117,7 +121,12 @@ class InspectWave1RegressionTest {
         String marker = "army-inspect-dev-" + System.nanoTime();
         JsonNode detail = postJson("/api/inspect/test-runs",
                 "{\"type\":\"process\",\"definitionKey\":\"loanApproval\","
-                        + "\"variables\":{\"armyMarker\":\"" + marker
+                        // Seed process declares customerId as a
+                        // required start variable (service input
+                        // mapping); a test run must provide it.
+                        + "\"variables\":{\"customerId\":\"C-1\","
+                        + "\"outcome\":\"reject\","
+                        + "\"armyMarker\":\"" + marker
                         + "\",\"longText\":\"" + "x".repeat(3000)
                         + "\"}}");
         String id = detail.path("id").asText();
@@ -210,7 +219,11 @@ class InspectWave1RegressionTest {
         assertThat(found.path("total").asInt()).isGreaterThanOrEqualTo(1);
         assertThat(found.path("size").asInt()).isEqualTo(5);
 
-        // Complete the process: writes become 409 read-only.
+        // Complete the process: writes become 409 read-only. The
+        // breakpoint above suspended the process, so resume first
+        // (the engine refuses to complete a suspended task).
+        postJson("/api/inspect/instances/process/" + id + "/step",
+                "{\"action\":\"resume\"}");
         taskService.createTaskQuery().processInstanceId(id).list()
                 .forEach(task -> taskService.complete(task.getId()));
         JsonNode finished = ok(as(get(

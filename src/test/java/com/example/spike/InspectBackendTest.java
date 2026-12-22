@@ -108,13 +108,37 @@ class InspectBackendTest {
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
+    // Editor content must agree with the XML (diagram = XML, one
+    // model): saving an empty graph over full XML is a validation
+    // error (CMMN_CONTENT_XML_MISMATCH) and deploy is blocked, so
+    // fixtures carry the matching editor content, like the seeds.
+    private static final String SIMPLE_BPMN_CONTENT = """
+            {"nodes":[
+              {"id":"start","type":"startEvent","label":"Start",
+               "props":{}},
+              {"id":"reviewApplication","type":"userTask",
+               "label":"Review application",
+               "props":{"assignee":"olivia"}},
+              {"id":"end","type":"endEvent","label":"End","props":{}}],
+             "edges":[
+              {"id":"flowStart","source":"start",
+               "target":"reviewApplication"},
+              {"id":"flowEnd","source":"reviewApplication",
+               "target":"end"}]}
+            """;
+
     private void saveDefinition(String type, String key, String xml)
             throws Exception {
+        String content = switch (type) {
+            case "cmmn" -> ModelingSeedDefinitions.CMMN_CONTENT;
+            case "dmn" -> ModelingSeedDefinitions.DMN_CONTENT;
+            default -> SIMPLE_BPMN_CONTENT;
+        };
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("type", type);
         body.put("key", key);
         body.put("name", key);
-        body.put("content", mapper.readTree("{}"));
+        body.put("content", mapper.readTree(content));
         body.put("xml", xml);
         performOk(as(post("/api/modeling/definitions"), DESIGNER)
                 .contentType(MediaType.APPLICATION_JSON)

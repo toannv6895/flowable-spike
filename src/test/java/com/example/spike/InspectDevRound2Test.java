@@ -75,7 +75,10 @@ class InspectDevRound2Test {
     @Test
     void undeployedCaseTestRunDeploysAndStarts() throws Exception {
         // Saved in Design, never deployed: the retest 409.
-        saveDefinition("cmmn", ModelingSeedDefinitions.CMMN_KEY, "{}",
+        // Matching editor content: an empty graph over full XML is
+        // a validation error and deploy is blocked.
+        saveDefinition("cmmn", ModelingSeedDefinitions.CMMN_KEY,
+                ModelingSeedDefinitions.CMMN_CONTENT,
                 ModelingSeedDefinitions.CMMN_XML);
         JsonNode detail = ok(as(post("/api/inspect/test-runs"), INSPECTOR)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -93,7 +96,10 @@ class InspectDevRound2Test {
         // Required start variable declared in editor content.
         saveDefinition("bpmn", "armyNeedsInput",
                 "{\"variables\":[{\"name\":\"customerId\","
-                        + "\"type\":\"string\",\"required\":true}]}",
+                        + "\"type\":\"string\",\"required\":true}],"
+                        + ModelingSeedDefinitions.BPMN_CONTENT.substring(
+                                ModelingSeedDefinitions.BPMN_CONTENT
+                                        .indexOf("\"nodes\"")),
                 ModelingSeedDefinitions.BPMN_XML.replace(
                         "loanApproval", "armyNeedsInput"));
         JsonNode definitions = ok(as(get("/api/inspect/definitions"),

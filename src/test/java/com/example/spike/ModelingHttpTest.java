@@ -96,7 +96,9 @@ class ModelingHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.key=='" + key + "')].version").value(hasItem(2)));
 
-        // Another tenant sees neither the definition nor the seed.
+        // Another tenant does not see the custom definition. The
+        // loanDecision seed is per-tenant (EXP-W5-5): the other
+        // tenant gets its own pristine seed v1, never this tenant's.
         mockMvc.perform(get(BASE + "/dmn/" + key)
                         .header(USER, "other-tenant-user").header(TENANT, otherTenant))
                 .andExpect(status().isNotFound())
@@ -104,7 +106,9 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.message").isNotEmpty());
         mockMvc.perform(get(BASE + "/dmn/loanDecision")
                         .header(USER, "other-tenant-user").header(TENANT, otherTenant))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.tenantId").value(otherTenant));
     }
 
     @Test
@@ -193,8 +197,9 @@ class ModelingHttpTest {
                 .andExpect(status().isOk())
                 // Multiple start / complex gateway / choreography
                 // compile at deploy now: warnings only, no
-                // modeling-only error.
-                .andExpect(jsonPath("$.valid").value(true))
+                // modeling-only error. Content without XML is still
+                // invalid overall (deploy runs the XML, §7.1).
+                .andExpect(jsonPath("$.valid").value(false))
                 .andReturn();
         JsonNode problems = objectMapper
                 .readTree(result.getResponse().getContentAsString())
@@ -202,7 +207,8 @@ class ModelingHttpTest {
         assertThat(problemIds(problems)).contains(
                 "BPMN_CHOREOGRAPHY_MESSAGE_MISSING",
                 "BPMN_CANCEL_NOT_IN_TRANSACTION",
-                "BPMN_DATA_NAME_MISSING")
+                "BPMN_DATA_NAME_MISSING",
+                "MODELING_XML_MISSING")
                 .doesNotContain("BPMN_MODELING_ONLY_NOT_DEPLOYABLE",
                         "BPMN_ENGINE_NOT_SUPPORTED");
 
@@ -809,12 +815,18 @@ class ModelingHttpTest {
                 "CMMN_TIMER_EXPRESSION_MISSING",
                 "CMMN_HUMAN_TASK_ASSIGNEE_MISSING",
                 "MODELING_XML_ID_MISMATCH");
-        // Reference gaps are warnings; structure and the case-id
-        // mismatch (deploy/start would not find the case) are errors.
+        // Case reference gaps are warnings; missing process
+        // (IDREF37) and decision (MRR-323) references are
+        // errors, as are structure and the case-id mismatch
+        // (deploy/start would not find the case).
         for (JsonNode problem : problems) {
             String id = problem.path("id").asString();
-            if (id.endsWith("_REFERENCE_MISSING")) {
+            if ("CMMN_CASE_REFERENCE_MISSING".equals(id)) {
                 assertThat(problem.path("severity").asString()).isEqualTo("warning");
+            }
+            if ("CMMN_PROCESS_REFERENCE_MISSING".equals(id)
+                    || "CMMN_DECISION_REFERENCE_MISSING".equals(id)) {
+                assertThat(problem.path("severity").asString()).isEqualTo("error");
             }
             if ("MODELING_XML_ID_MISMATCH".equals(id)) {
                 assertThat(problem.path("severity").asString()).isEqualTo("error");
@@ -1044,18 +1056,27 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.caseInstanceId").isNotEmpty())
                 .andExpect(jsonPath("$.caseDefinitionKey").value("loanCase"));
 
-        // The seed belongs to the default tenant only.
+        // The seed materialises per tenant (EXP-W5-5): another
+        // tenant reads its own pristine loanCase v1, and the
+        // loanApplication form / loanApplicationSLA seeds it
+        // references materialise per tenant too (residual fix), so
+        // deploy/start there succeed like in the default tenant.
         mockMvc.perform(get(BASE + "/cmmn/loanCase")
                         .header(USER, "other-tenant-user").header(TENANT, otherTenant))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.tenantId").value(otherTenant));
         mockMvc.perform(post(BASE + "/cmmn/loanCase/deploy")
                         .header(USER, "other-tenant-user").header(TENANT, otherTenant))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("loanCase"));
         mockMvc.perform(post(BASE + "/cmmn/loanCase/start")
                         .header(USER, "other-tenant-user").header(TENANT, otherTenant)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"variables\":{}}"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.caseInstanceId").isNotEmpty())
+                .andExpect(jsonPath("$.caseDefinitionKey").value("loanCase"));
     }
 
     @Test
@@ -1103,11 +1124,12 @@ class ModelingHttpTest {
                         .content("{\"variables\":{}}"))
                 .andExpect(status().isNotFound());
 
-        // The same key saved in the other tenant is its own definition,
-        // but its form/SLA references do not exist in that tenant, so
-        // deploy fails closed naming the missing reference instead of
-        // wedging the case at runtime (wave1 adv-1), and start never
-        // deploys implicitly: undeployed start is 409 deploy-first.
+        // The same key saved in the other tenant is its own
+        // definition; its loanApplication/loanApplicationSLA
+        // references are the per-tenant seeds (EXP-W5-5 residual
+        // fix), so they resolve in that tenant too and deploy/start
+        // succeed there — without ever touching the default
+        // tenant's definition above.
         mockMvc.perform(post(BASE).header(USER, "other-tenant-user")
                         .header(TENANT, otherTenant)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -1115,17 +1137,15 @@ class ModelingHttpTest {
                 .andExpect(jsonPath("$.tenantId").value(otherTenant));
         mockMvc.perform(post(BASE + "/cmmn/" + key + "/deploy")
                         .header(USER, "other-tenant-user").header(TENANT, otherTenant))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.message").value(
-                        org.hamcrest.Matchers.containsString(
-                                "does not exist in this tenant")));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value(key));
         mockMvc.perform(post(BASE + "/cmmn/" + key + "/start")
                         .header(USER, "other-tenant-user").header(TENANT, otherTenant)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"variables\":{\"applicant\":\"Other\"}}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.errorCode")
-                        .value("MODELING_NOT_DEPLOYED"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.caseInstanceId").isNotEmpty())
+                .andExpect(jsonPath("$.caseDefinitionKey").value(key));
     }
 
 
@@ -1349,9 +1369,9 @@ class ModelingHttpTest {
                 "CMMN_DATA_CONTRACT_TYPE_INVALID",
                 "CMMN_DATA_CONTRACT_NAME_INVALID");
         for (JsonNode problem : problems) {
-            // Dangling form/SLA/process/case/decision references and
-            // missing XML block deploy/start, so they are validate
-            // errors too (§7.1, wave1b runtime-2); other gaps warn.
+            // Form/SLA/process/decision gaps and missing XML
+            // block deploy, so they are validate errors too
+            // (§7.1, IDREF37, MRR-323); case/page gaps warn.
             String id = problem.path("id").asString();
             assertThat(problem.path("severity").asString()).isEqualTo(
                     id.equals("CMMN_SENTRY_CONDITION_INVALID")
@@ -1365,7 +1385,10 @@ class ModelingHttpTest {
         }
 
         // References that exist in the tenant produce no NOT_FOUND warnings;
-        // the same graph in another tenant cannot see the default seeds.
+        // the same graph in another tenant cannot see the default-only
+        // seeds (process/page), while the loanCase/loanDecision pair
+        // and the loanApplication form / loanApplicationSLA seeds
+        // materialise per tenant (EXP-W5-5) and resolve there too.
         String existing = """
                 {"content":{"nodes":[
                     {"id":"stageA","type":"stage","label":"A","props":{
@@ -1401,11 +1424,11 @@ class ModelingHttpTest {
         assertThat(problemIds(objectMapper
                 .readTree(foreign.getResponse().getContentAsString()).path("problems")))
                 .contains("CMMN_PROCESS_REFERENCE_NOT_FOUND",
-                        "CMMN_CASE_REFERENCE_NOT_FOUND",
+                        "CMMN_CASE_VIEW_PAGE_NOT_FOUND")
+                .doesNotContain("CMMN_CASE_REFERENCE_NOT_FOUND",
                         "CMMN_DECISION_REFERENCE_NOT_FOUND",
                         "CMMN_FORM_REFERENCE_NOT_FOUND",
-                        "CMMN_SLA_REFERENCE_NOT_FOUND",
-                        "CMMN_CASE_VIEW_PAGE_NOT_FOUND");
+                        "CMMN_SLA_REFERENCE_NOT_FOUND");
     }
 
     @Test

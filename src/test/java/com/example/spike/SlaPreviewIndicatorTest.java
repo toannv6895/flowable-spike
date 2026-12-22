@@ -299,12 +299,13 @@ class SlaPreviewIndicatorTest {
         sla = workItem("/api/work/tasks", tenant, "taskId", taskId).get("sla");
         assertThat(sla.get("status").asString()).isEqualTo("atRisk");
 
-        // atRisk by the 4h rule.
+        // Fresh 4h window with 3h left is onTrack, not atRisk (W2-GEN-3:
+        // the old fixed 4h rule flagged it immediately).
         instance.setCreatedAt(now.minus(1, ChronoUnit.HOURS));
         instance.setReactionDue(now.plus(3, ChronoUnit.HOURS));
         instanceRepository.save(instance);
         sla = workItem("/api/work/tasks", tenant, "taskId", taskId).get("sla");
-        assertThat(sla.get("status").asString()).isEqualTo("atRisk");
+        assertThat(sla.get("status").asString()).isEqualTo("onTrack");
 
         // breached: pending reaction due already past, minutes negative.
         instance.setReactionDue(now.minus(30, ChronoUnit.MINUTES));
@@ -408,7 +409,7 @@ class SlaPreviewIndicatorTest {
     }
 
     @Test
-    void bpmnValidatorWarnsOnUnknownSlaKey() throws Exception {
+    void bpmnValidatorErrorsOnUnknownSlaKey() throws Exception {
         String tenant = "sla-bpmn-validate";
         JsonNode content = objectMapper.readTree("""
                 {"nodes":[
@@ -422,7 +423,10 @@ class SlaPreviewIndicatorTest {
         var unknown = validationService.validate(tenant, "bpmn", "validateProcess", content, null);
         assertThat(unknown.problems())
                 .anyMatch(p -> "BPMN_SLA_REFERENCE_NOT_FOUND".equals(p.id())
-                        && "warning".equals(p.severity()));
+                        // Error, not warning: a dangling SLA
+                        // reference fails process start, so validate
+                        // blocks deploy first (wave2 vote2 runtime-2).
+                        && "error".equals(p.severity()));
 
         deploySla(tenant, "noSuchSla", "completion", "4", null);
         var known = validationService.validate(tenant, "bpmn", "validateProcess", content, null);

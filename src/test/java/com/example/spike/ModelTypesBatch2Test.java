@@ -441,7 +441,9 @@ class ModelTypesBatch2Test {
                   {"id":"review","type":"userTask",
                    "props":{"assignee":"olivia"}},
                   {"id":"end","type":"endEvent","props":{}}],
-                 "edges":[]}
+                 "edges":[{"id":"f1","source":"start","target":"notify"},
+                          {"id":"f2","source":"notify","target":"review"},
+                          {"id":"f3","source":"review","target":"end"}]}
                 """, """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -585,9 +587,12 @@ class ModelTypesBatch2Test {
                         otherTenant))
                 .andExpect(status().isNotFound());
 
-        // Cycle -> 422 at evaluate.
-        putJson("/api/platform-api/decision-service-models/cycleService",
-                DESIGNER, """
+        // Cycle/duplicate -> 422 at PUT (wave2 dmn-qa-adversarial-8),
+        // not discovered at evaluate.
+        mvc.perform(as(put("/api/platform-api/decision-service-models"
+                                + "/cycleService"), DESIGNER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
                 {"name":"Cycle",
                  "encapsulatedDecisions":[
                    {"decisionKey":"creditDecision",
@@ -599,11 +604,7 @@ class ModelTypesBatch2Test {
                     "inputMappings":[{"source":"a","target":"salary"}],
                     "outputMappings":[{"source":"score","target":"b"}]}],
                  "outputDecisions":[{"decisionKey":"creditDecision"}]}
-                """);
-        mvc.perform(as(post("/api/platform-api/decision-service-models"
-                                + "/cycleService/evaluate"), WORK)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"variables\":{\"salary\":2000}}"))
+                """))
                 .andExpect(status().isUnprocessableEntity());
 
         // BPMN DMN task with decisionServiceKey (excludes table).
@@ -613,7 +614,8 @@ class ModelTypesBatch2Test {
                   {"id":"decide","type":"dmnTask",
                    "props":{"decisionServiceKey":"creditService"}},
                   {"id":"end","type":"endEvent","props":{}}],
-                 "edges":[]}
+                 "edges":[{"id":"f1","source":"start","target":"decide"},
+                          {"id":"f2","source":"decide","target":"end"}]}
                 """, """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -737,7 +739,7 @@ class ModelTypesBatch2Test {
         saveDefinition("bpmn", "pkgProcess", """
                 {"nodes":[{"id":"start","type":"startEvent","props":{}},
                           {"id":"end","type":"endEvent","props":{}}],
-                 "edges":[]}
+                 "edges":[{"id":"f1","source":"start","target":"end"}]}
                 """, """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"

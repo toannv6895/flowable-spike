@@ -188,8 +188,8 @@ class ValidationEventBackendTest {
         String page = CONTRACT_FORM.replace("\"contractForm\"",
                 "\"contractPage\"");
         assertThat(pageValidator.validate(mapper.readTree(page))).isEmpty();
-        // Legacy definition without any new field still validates, and a
-        // legacy free-form singular script action still deploys.
+        // Legacy definition without any new field still validates; a
+        // legacy free-form singular script action is rejected (adv-5).
         String legacy = """
                 {"key":"legacyForm","name":"Legacy","components":[
                   {"id":"a","type":"actionButton","label":"Run",
@@ -197,7 +197,7 @@ class ValidationEventBackendTest {
                   {"id":"t","type":"text","variable":"t"}],
                  "outcomes":[{"value":"save","primary":true}]}
                 """;
-        assertThat(formValidator.validate(mapper.readTree(legacy))).isEmpty();
+        assertThat(formValidator.validate(mapper.readTree(legacy))).isNotEmpty();
     }
 
     @Test
@@ -441,13 +441,13 @@ class ValidationEventBackendTest {
                                 + "\"key\":\"validationEventProcess\"," + ref + "}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.instanceId").isNotEmpty());
-        // No componentRef: historical behaviour, allowed.
+        // No componentRef: fail closed (adv-1).
         mockMvc.perform(asGroups(post("/api/forms/actions/create-instance"),
                         "access-forms")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"kind\":\"process\","
                                 + "\"key\":\"validationEventProcess\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
         // Malformed ref: 400; unresolvable ref: 403 (fail closed).
         mockMvc.perform(asGroups(post("/api/forms/actions/create-instance"),
                         "access-forms,loan-approvers")

@@ -213,14 +213,45 @@ class ServiceRegistryEpicTest {
                  "paths":{"/customers/search":{"get":{"operationId":"searchCustomers",
                    "parameters":[{"name":"q","required":false,"schema":{"type":"string"}}]}}}}
                 """;
-        ServiceDefinition imported = controller.importOpenApi("petService", openApi);
+        ServiceDefinition imported = controller.importOpenApi("petService", null, null, null, openApi);
         assertThat(imported.operations()).containsKey("searchCustomers");
 
         var result = controller.test("petService", "searchCustomers",
-                new TestOperationRequest(Map.of("q", "acme")), "olivia", "default", null);
+                new TestOperationRequest(Map.of("q", "acme")), "olivia", "default", "access-design");
         assertThat(result.path("items").size()).isEqualTo(2);
-        assertThat(controller.metrics("default").get("success")).isGreaterThan(0);
-        assertThat(controller.logs("default")).isNotEmpty();
+        assertThat(controller.metrics(null, null, null).get("success")).isGreaterThan(0);
+        assertThat(controller.logs(null, null, null)).isNotEmpty();
+    }
+
+    /** Regression W3-EXPLORE-1: test/search (executeRaw) must log + count. */
+    @Test
+    void executeRawWritesExecutionLogAndMetrics() {
+        registry.deploy(restService("w3ExploreLogService", ServiceDefinition.AuthProfile.none(), List.of(),
+                Map.of("searchCustomers", op("searchCustomers", "GET", "/customers/search", null, List.of()),
+                        "failOp", op("failOp", "GET", "/fail", null, List.of()))));
+        long successBefore = controller.metrics(null, null, null).get("success");
+        long errorBefore = controller.metrics(null, null, null).get("error");
+
+        var ok = controller.test("w3ExploreLogService", "searchCustomers",
+                new TestOperationRequest(Map.of()), "olivia", "default", "access-design");
+        assertThat(ok.path("items").size()).isEqualTo(2);
+        var searched = controller.search("w3ExploreLogService", "searchCustomers",
+                Map.of(), "olivia", "default", "users");
+        assertThat(searched.path("items").size()).isEqualTo(2);
+        assertThatThrownBy(() -> controller.test("w3ExploreLogService", "failOp",
+                new TestOperationRequest(Map.of()), "olivia", "default", "access-design"))
+                .isInstanceOf(ServiceRegistryException.class);
+
+        assertThat(controller.metrics(null, null, null).get("success"))
+                .isEqualTo(successBefore + 2);
+        assertThat(controller.metrics(null, null, null).get("error"))
+                .isEqualTo(errorBefore + 1);
+        assertThat(controller.logs(null, null, null))
+                .anyMatch(row -> "w3ExploreLogService".equals(row.getServiceKey())
+                        && "SUCCESS".equals(row.getStatus())
+                        && "default".equals(row.getTenantId()))
+                .anyMatch(row -> "w3ExploreLogService".equals(row.getServiceKey())
+                        && "ERROR".equals(row.getStatus()));
     }
 
     @Test
