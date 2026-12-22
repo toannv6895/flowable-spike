@@ -1,6 +1,9 @@
 // Unified audit panel (Hub/Identity) ít chữ: lọc category/actor/action,
 // export CSV/JSON. GET /api/audit, GET /api/audit/export.
-import { formatDateTime, t as tr } from '../i18n';
+import { formatDateTime, t as tr, type MessageKey } from '../i18n';
+import {
+  actorLabel, auditActionLabel, auditDetailText, resourceLabel,
+} from './audit/auditSearchLogic';
 import { useCallback, useEffect, useState } from 'react';
 import {
   DownloadOutlined, ReloadOutlined, UnorderedListOutlined,
@@ -19,8 +22,31 @@ interface AuditItem {
 
 const CATEGORIES = [
   'LOGIN', 'LOGOUT', 'DENIED', 'CONFIG', 'SYNC', 'DEPROVISION', 'RESOLVE',
-  'AUTHORITY', 'ABAC', 'SESSION', 'SECRET',
+  'AUTHORITY', 'ABAC', 'SESSION', 'SECRET', 'CONTENT', 'HUB', 'INSPECT',
+  'GOVERNANCE', 'BUSINESS',
 ];
+
+// Raw category/outcome codes never reach the panel (sổ tay §2):
+// every value renders as a locale label, unknown ones as "—".
+const CATEGORY_KEYS: Record<string, MessageKey> = {
+  LOGIN: 'audit.catLogin', LOGOUT: 'audit.catLogout',
+  DENIED: 'audit.catDenied', CONFIG: 'audit.catConfig',
+  SYNC: 'audit.catSync', DEPROVISION: 'audit.catDeprovision',
+  RESOLVE: 'audit.catResolve', AUTHORITY: 'audit.catAuthority',
+  ABAC: 'audit.catAbac', SESSION: 'audit.catSession',
+  SECRET: 'audit.catSecret', CONTENT: 'audit.catContent',
+  HUB: 'audit.catHub', INSPECT: 'audit.catInspect',
+  GOVERNANCE: 'audit.catGovernance', BUSINESS: 'audit.catBusiness',
+};
+const OUTCOME_KEYS: Record<string, MessageKey> = {
+  SUCCESS: 'audit.outcomeSuccess', FAILURE: 'audit.outcomeFailure',
+  DENIED: 'audit.outcomeDenied', ALLOW: 'audit.outcomeAllow',
+  DENY: 'audit.outcomeDeny',
+};
+const categoryLabel = (value: string): string =>
+  CATEGORY_KEYS[value] ? tr(CATEGORY_KEYS[value]) : '—';
+const outcomeLabel = (value: string): string =>
+  OUTCOME_KEYS[value] ? tr(OUTCOME_KEYS[value]) : '—';
 
 const shortTime = (value: string): string => {
   const date = new Date(value);
@@ -98,14 +124,14 @@ export function AuditPanel({ identity }: { identity: Identity }) {
           aria-label={tr('audit.auditCategory')}
           value={category}
           allowClear
-          placeholder="category"
+          placeholder={tr('common.category')}
           onChange={setCategory}
-          options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+          options={CATEGORIES.map((c) => ({ value: c, label: categoryLabel(c) }))}
         />
-        <Input aria-label={tr('audit.auditActor')} placeholder="actor" value={actor}
+        <Input aria-label={tr('audit.auditActor')} placeholder={tr('audit.actor')} value={actor}
           onChange={(e) => setActor(e.target.value)}
           onPressEnter={() => void load()} />
-        <Input aria-label={tr('audit.auditAction')} placeholder="action" value={action}
+        <Input aria-label={tr('audit.auditAction')} placeholder={tr('common.action')} value={action}
           onChange={(e) => setAction(e.target.value)}
           onPressEnter={() => void load()} />
         <IconBtn label={tr('audit.reloadAudit')} onClick={() => void load()}>
@@ -128,14 +154,16 @@ export function AuditPanel({ identity }: { identity: Identity }) {
         </thead>
         <tbody>
           {items.map((item) => (
-            <tr key={item.id} title={item.detail ?? undefined}>
+            <tr key={item.id}
+              title={auditDetailText(item.detail) || undefined}>
               <td>{shortTime(item.createdAt)}</td>
-              <td>{item.category}</td>
-              <td>{item.action}</td>
-              <td>{item.actor ?? item.actorType}</td>
-              <td>{[item.resourceType, item.resourceId]
-                .filter(Boolean).join(':') || '—'}</td>
-              <td>{item.outcome}</td>
+              <td>{categoryLabel(item.category)}</td>
+              <td>{auditActionLabel(item.action)}</td>
+              <td>{actorLabel({
+                actorId: item.actor, actorType: item.actorType,
+              })}</td>
+              <td>{resourceLabel({ resourceType: item.resourceType })}</td>
+              <td>{outcomeLabel(item.outcome)}</td>
             </tr>
           ))}
           {items.length === 0 && (

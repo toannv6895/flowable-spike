@@ -19,6 +19,7 @@ import {
   SlaPreviewResult,
   SlaValidationResult,
   ValidationResult,
+  normalizeTenantId,
 } from './types';
 import { csrfHeaders } from './identitySession';
 
@@ -35,7 +36,7 @@ async function request<T>(
   base: string = BASE,
 ): Promise<T> {
   const headers: Record<string, string> = {
-    'X-Tenant': identity.tenant || 'default',
+    'X-Tenant': normalizeTenantId(identity.tenant),
     'X-User': identity.user || 'anonymous',
     ...(identity.groups ? { 'X-Groups': identity.groups } : {}),
     // BFF session: CSRF token on mutating requests (no-op in

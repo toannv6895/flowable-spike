@@ -9,6 +9,7 @@ import { Identity } from '../api/types';
 import { identityHeaders } from '../formspike/api';
 import { csrfHeaders } from '../api/identitySession';
 import { IconBtn } from './ui';
+import { SlaOverviewPanel } from './sla-phase1/SlaOverviewPanel';
 
 export interface DashboardWidget {
   id: string;
@@ -259,6 +260,8 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
   };
 
   return (
+    <>
+    <SlaOverviewPanel identity={identity} />
     <section className="card" style={{ marginBottom: 16 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2 style={{ margin: 0 }}><BarChartOutlined /> {tr('dashboards.dashboards')}</h2>
@@ -385,5 +388,6 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
         </Space>
       </Drawer>
     </section>
+    </>
   );
 }

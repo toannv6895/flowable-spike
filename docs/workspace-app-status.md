@@ -4,7 +4,7 @@ Ngày: 17/12/2026. Branch `dev`. Page mounting vào Work: Design app cấu
 hình thành Workspace App (tương đương FlowApp của Flowable Enterprise
 trong tài liệu parity đối chiếu; tên sản phẩm là **Workspace App**).
 Đây chỉ là mounting — không phải parity toàn phần Page Builder (palette
-60 component dùng chung Form engine, container/action/subform, bind
+61 component dùng chung Form engine, container/action/subform, bind
 `$temp` vẫn chưa có; xem báo cáo so sánh Page Builder 17/12).
 
 ## Done
@@ -68,7 +68,7 @@ trong tài liệu parity đối chiếu; tên sản phẩm là **Workspace App**
 - Favorite/homepage chưa có trang quản lý riêng ngoài menu + nút trên
   page. Chưa kéo-thả sắp xếp page trong Design (lên/xuống + order).
 - Page runtime đã hợp nhất với Form engine (17/12, xem
-  `page-form-unify-status.md`): palette page 60 component, container/
+  `page-form-unify-status.md`): palette page 61 component, container/
   action/subform, bind `$temp`/`$currentUser`/`$route`. Detail/scope
   nối một phần (`scopeDetail` + scopeId), datatable depth còn partial.
 - Engage/mobile page: chưa quan sát được trên demo (tenant chỉ Work),

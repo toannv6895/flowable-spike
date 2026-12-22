@@ -1,10 +1,10 @@
 import { t as tr } from './i18n';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ConfigProvider } from 'antd';
+import { App as AntdApp, ConfigProvider } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import { setLocale, useLocale } from './i18n';
-import { Identity } from './api/types';
+import { DEFAULT_TENANT_ID, Identity, normalizeTenantId } from './api/types';
 import { DesignShell, UtilityView } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
 import {
@@ -24,7 +24,7 @@ import { isHubHash } from './components/hub/logic';
 import { parsePageHash } from './components/workspaceapp/logic';
 import { isBadTaskLink, parseTaskHash } from './components/taskLogic';
 import { parseInspectHash } from './components/inspect/logic';
-import { EditorLoading, LocaleSelect } from './components/ui';
+import { EditorLoading, LocaleSelect, ToastHost } from './components/ui';
 import { DS_ANTD_THEME } from './designSystem';
 import type { DocumentItem } from './formspike/api';
 
@@ -65,7 +65,7 @@ function loadIdentity(): Identity {
         groups.add('access-inspect');
       }
       return {
-        tenant: saved.tenant ?? 'default',
+        tenant: normalizeTenantId(saved.tenant),
         user: saved.user ?? 'olivia',
         groups: [...groups].join(','),
       };
@@ -75,7 +75,7 @@ function loadIdentity(): Identity {
   }
   // Mặc định khớp identity seed backend (olivia: access-forms/slas/events/channels + approvers/managers)
   // để inbox mine/claim thấy task candidateGroups=approvers ngay.
-  return { tenant: 'default', user: 'olivia', groups: 'access-forms,access-slas,access-events,access-channels,access-hub,access-inspect,access-design,access-modeling-write,approvers,managers' };
+  return { tenant: DEFAULT_TENANT_ID, user: 'olivia', groups: 'access-forms,access-slas,access-events,access-channels,access-hub,access-inspect,access-design,access-modeling-write,approvers,managers' };
 }
 
 export default function App() {
@@ -169,7 +169,7 @@ export default function App() {
       setSession(loaded);
       if (loaded.mode === 'oidc' && loaded.authenticated && loaded.userId) {
         setIdentity({
-          tenant: loaded.tenantId ?? 'default',
+          tenant: normalizeTenantId(loaded.tenantId),
           user: loaded.userId,
           groups: loaded.groups.join(','),
         });
@@ -212,7 +212,7 @@ export default function App() {
               </button>
             </>
           ) : (
-            <p className="muted">{tr('common.loading01fc')}</p>
+            <EditorLoading centered />
           )}
         </div>
       </div>
@@ -223,6 +223,10 @@ export default function App() {
   return (
     <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
         theme={DS_ANTD_THEME}>
+    <AntdApp component={false}
+        message={{ top: 72, maxCount: 3 }}
+        notification={{ top: 72, maxCount: 3 }}>
+    <ToastHost />
     <div className="app">
       <header className="topbar">
         <div className="brand">
@@ -312,6 +316,7 @@ export default function App() {
         </Suspense>
       )}
     </div>
+    </AntdApp>
     </ConfigProvider>
   );
 }

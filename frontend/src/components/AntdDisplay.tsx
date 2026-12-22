@@ -1,6 +1,6 @@
 import { t as tr } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Drawer, Empty, Image, Input, List, Modal, Popover, Row as AntRow, Space, Spin, Statistic, Tag, Tooltip, Typography, theme } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Drawer, Empty, Image, Input, List, Modal, Pagination, Popover, Row as AntRow, Skeleton, Space, Spin, Statistic, Tag, Tooltip, Typography, theme } from 'antd';
 import {
   ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, FileImageOutlined,
   FileOutlined, FilePdfOutlined, ReloadOutlined,
@@ -14,11 +14,14 @@ import { Identity } from '../api/types';
 import { DS_ANTD_THEME } from '../designSystem';
 import { documentsApi, downloadFile, identityHeaders, requestJson, workApi } from '../formspike/api';
 import {
-  effectiveDatasource, isDatasourceComplete, isDisabled,
-  normalizeDatasource, pageSortsParam,
+  clampHeight, clampMaxRows, clampPollingSeconds, effectiveDatasource,
+  fileDisplayName, formatDisplayValue, isDatasourceComplete, isDisabled,
+  neutralLoadError, pageSortsParam, safeHref,
+  safeImageSrc,
 } from '../formspike/antdAdapter';
 import {
-  DATA_OBJECT_DATASOURCE_URL, IDENTITY_USERS_URL, QUERY_TABLE_URL,
+  DATA_OBJECT_DATASOURCE_URL, formDefinitionUrl, IDENTITY_USERS_URL,
+  QUERY_TABLE_URL,
   SERVICE_REGISTRY_DATASOURCE_URL,
   WORK_CASE_INSTANCES_URL, WORK_PROCESS_INSTANCES_URL,
   fileDownloadUrl, masterDataDatasourceUrl, pageDataUrl, pageExportCsvUrl,
@@ -30,7 +33,9 @@ import {
   formatNumberCell, groupRows, renderCellTemplate, rowField, rowKeyOf,
 } from '../formspike/datatable';
 import { FormHandlers } from '../formspike/env';
-import { FileRef, isRecord, toFileRef } from '../formspike/normalize';
+import {
+  FileRef, isRecord, normalizeFormDefinition, toFileRef,
+} from '../formspike/normalize';
 import {
   Datasource, FormComponent, Locale, PageBlock, PageColumn, PageSchema, resolveLabel,
 } from '../formspike/schema';
@@ -59,10 +64,26 @@ export function AntdLocale(props: { locale: Locale; children: React.ReactNode })
 }
 
 export function formatCell(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'boolean') return value ? '✓' : '—';
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
+  return formatDisplayValue(value);
+}
+
+/** Lỗi hiện cho người dùng: trung tính, không raw status/id/message kỹ thuật. */
+function displayError(_error: unknown): string {
+  return neutralLoadError();
+}
+
+/** rowKey không dùng tham số index đã deprecated của antd Table. */
+const tableRowKey = (rows: Row[]) => (row: Row) =>
+  rowKeyOf(row, rows.indexOf(row));
+
+function CenteredSpin() {
+  return (
+    <div style={{
+      display: 'flex', justifyContent: 'center', padding: 24, width: '100%',
+    }}>
+      <Spin />
+    </div>
+  );
 }
 
 function linkFromTemplate(template: string, row: Row): string {
@@ -119,7 +140,9 @@ export function renderCell(
   switch (column.cellType) {
     case 'badge':
       return <Tag color={style.badgeColor ?? badgeColor(column, value)}>
-        {formatCell(value)}</Tag>;
+        {column.valueLabels?.[formatCell(value)]
+          ? resolveLabel(column.valueLabels[formatCell(value)], locale)
+          : formatCell(value)}</Tag>;
     case 'custom': {
       const text = column.template
         ? renderCellTemplate(column.template, row) : formatCell(value);
@@ -129,7 +152,8 @@ export function renderCell(
     }
     case 'link': {
       if (!column.linkTemplate) return wrap(formatCell(value));
-      const href = linkFromTemplate(column.linkTemplate, row);
+      const href = safeHref(linkFromTemplate(column.linkTemplate, row), row);
+      if (!href) return wrap(formatCell(value));
       const internal = href.startsWith('#/');
       return (
         <a href={href} {...(internal ? {} : { target: '_blank', rel: 'noreferrer' })}>
@@ -138,7 +162,8 @@ export function renderCell(
       );
     }
     case 'userId':
-      return wrap(users[formatCell(value)] ?? formatCell(value));
+      return wrap(users[formatCell(value)]
+        ?? (value ? tr('common.user') : ''));
     case 'localDate':
       return wrap(formatLocalDate(value, column.format));
     case 'number':
@@ -151,7 +176,9 @@ export function renderCell(
         : value === false || value === 'false'
           ? (tr('common.no')) : formatCell(value));
     default:
-      return wrap(formatCell(value));
+      return wrap(column.valueLabels?.[formatCell(value)]
+        ? resolveLabel(column.valueLabels[formatCell(value)], locale)
+        : formatCell(value));
   }
 }
 
@@ -231,7 +258,7 @@ function useRows(load: () => Promise<{ rows: Row[]; total: number }>, deps: unkn
     setLoading(true);
     loadRef.current()
       .then((r) => { setRows(r.rows); setTotal(r.total); setError(''); })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => setError(displayError(e)))
       .finally(() => setLoading(false));
   }, []);
   useEffect(reload, [reload, ...deps]);
@@ -263,20 +290,34 @@ export function WorkListView(props: {
   const kind = c.type === 'taskList' ? 'task' : c.type === 'processList' ? 'process' : 'case';
   const url = kind === 'task' ? workTasksUrl(Boolean(c.mineOnly))
     : kind === 'process' ? WORK_PROCESS_INSTANCES_URL : WORK_CASE_INSTANCES_URL;
-  const { rows, error, loading } = useRows(async () => {
+  const [keyword, setKeyword] = useState('');
+  const { rows, total, error, loading } = useRows(async () => {
     const payload = await requestJson<unknown>(props.identity, url);
-    const result = rowsFromPayload(payload);
-    const max = c.maxRows && c.maxRows > 0 ? c.maxRows : result.rows.length;
-    return { rows: result.rows.slice(0, max), total: result.total };
+    return rowsFromPayload(payload);
   }, [url, props.identity]);
+  const max = clampMaxRows(c.maxRows, rows.length || 200);
+  const filtered = keyword
+    ? rows.filter((row) => Object.values(row).some(
+      (value) => formatCell(value).toLowerCase()
+        .includes(keyword.toLowerCase())))
+    : rows;
+  const shown = filtered.slice(0, max);
+  const truncated = filtered.length > shown.length || total > rows.length;
   const idOf = (row: Row) => formatCell(
     row.taskId ?? row.processInstanceId ?? row.caseInstanceId ?? row.id);
-  const columns: ProColumns<Row>[] = [
-    ...proColumns(c.columns?.length ? c.columns : [
+  const defaultColumns = kind === 'task'
+    ? [
       { name: 'name', get label() { return tr('common.name60f6'); } },
       { name: 'assignee', get label() { return tr('common.assignee'); } },
       { name: 'dueDate', get label() { return tr('form.due'); } },
-    ], props.locale),
+    ]
+    : [
+      { name: 'name', get label() { return tr('common.name60f6'); } },
+      { name: 'startTime', get label() { return tr('common.started'); } },
+      { name: 'startedBy', get label() { return tr('common.user'); } },
+    ];
+  const columns: ProColumns<Row>[] = [
+    ...proColumns(c.columns?.length ? c.columns : defaultColumns, props.locale),
     {
       title: '', key: 'open', search: false,
       render: (_dom, row) => (
@@ -284,13 +325,8 @@ export function WorkListView(props: {
           size="small" type="link"
           onClick={() => {
             const id = idOf(row);
-            if (props.handlers?.onOpenWorkItem) {
-              props.handlers.onOpenWorkItem({ kind, id, row });
-            } else {
-              window.open(kind === 'task'
-                ? `/api/forms/tasks/${encodeURIComponent(id)}`
-                : `/api/forms/${kind}-instances/${encodeURIComponent(id)}`, '_blank');
-            }
+            // Không handler thì không mở JSON API thô: nút ẩn ở dưới.
+            props.handlers?.onOpenWorkItem?.({ kind, id, row });
           }}
         >
           {tr('common.open')}
@@ -298,18 +334,39 @@ export function WorkListView(props: {
       ),
     },
   ];
+  const visibleColumns = props.handlers?.onOpenWorkItem
+    ? columns : columns.slice(0, -1);
   return (
     <AntdLocale locale={props.locale}>
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
       {error ? <Alert type="error" message={error} />
         : (
-          <ProTable<Row>
-            rowKey={(row) => idOf(row) || JSON.stringify(row)}
-            columns={columns} dataSource={rows} loading={loading}
-            search={false} options={false} pagination={{ pageSize: 5 }}
-            scroll={{ x: 'max-content' }}
-            locale={{ emptyText: tr('form.noData') }}
-          />
+          <Space orientation="vertical" style={{ width: '100%' }}>
+            <Input.Search
+              placeholder={tr('form.search')} allowClear
+              style={{ maxWidth: 280 }}
+              onSearch={setKeyword}
+              onChange={(event) => {
+                if (!event.target.value) setKeyword('');
+              }}
+            />
+            <ProTable<Row>
+              rowKey={(row) => idOf(row) || JSON.stringify(row)}
+              columns={visibleColumns} dataSource={shown} loading={loading}
+              search={false} options={false}
+              pagination={{
+                pageSize: 5, total: shown.length,
+                showTotal: (count) => tr('form.total', [count]),
+              }}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: tr('form.noData') }}
+            />
+            {truncated ? (
+              <Typography.Text type="secondary">
+                {tr('form.total', [Math.max(total, filtered.length)])}
+              </Typography.Text>
+            ) : null}
+          </Space>
         )}
     </Card>
     </AntdLocale>
@@ -321,7 +378,8 @@ export function QueryTableView(props: {
 }) {
   const c = props.component;
   const [page, setPage] = useState(1);
-  const perPage = c.maxRows && c.maxRows > 0 ? c.maxRows : 10;
+  const [keyword, setKeyword] = useState('');
+  const perPage = clampMaxRows(c.maxRows, 10);
   // dataObjectTable: query-table cố định source dataObject, definitionKey
   // lấy từ config chính, query hoặc datasource dataObject.
   const ds = effectiveDatasource(c);
@@ -330,8 +388,9 @@ export function QueryTableView(props: {
     || (ds?.type === 'dataObject' ? ds.definitionKey : undefined);
   const source = c.type === 'dataObjectTable'
     ? 'dataObject' : (c.query?.source ?? 'dataObject');
+  const notConfigured = source === 'dataObject' && !definitionKey;
   const { rows, total, error, loading } = useRows(async () => {
-    if (source === 'dataObject' && !definitionKey) {
+    if (notConfigured) {
       return { rows: [], total: 0 };
     }
     const payload = await requestJson<unknown>(props.identity, QUERY_TABLE_URL, {
@@ -340,27 +399,48 @@ export function QueryTableView(props: {
         source,
         ...(definitionKey ? { definitionKey } : {}),
         filters: c.query?.filters ?? [],
+        ...(keyword ? { keyword } : {}),
         page, perPage,
       }),
     });
     return rowsFromPayload(payload);
-  }, [page, props.identity, source, definitionKey,
+  }, [page, props.identity, source, definitionKey, keyword,
     JSON.stringify(c.query?.filters ?? [])]);
+  const shownRows = keyword
+    ? rows.filter((row) => Object.values(row).some(
+      (value) => formatCell(value).toLowerCase()
+        .includes(keyword.toLowerCase())))
+    : rows;
   return (
     <AntdLocale locale={props.locale}>
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
-      {error ? <Alert type="error" message={error} />
+      {notConfigured ? (
+        <Alert type="warning" showIcon
+          message={tr('form.thisButtonIsNotFullyConfigured')} />
+      ) : error ? <Alert type="error" message={error} />
         : (
-          <ProTable<Row>
-            rowKey={(_row, index) => String(index)}
-            columns={proColumns(derivedColumns(c.columns, rows), props.locale)}
-            dataSource={rows} loading={loading} search={false} options={false}
-            scroll={{ x: 'max-content' }}
-            pagination={{
-              current: page, pageSize: perPage, total, responsive: true,
-              onChange: (next) => setPage(next),
-            }}
-          />
+          <Space orientation="vertical" style={{ width: '100%' }}>
+            <Input.Search
+              placeholder={tr('form.search')} allowClear
+              style={{ maxWidth: 280 }}
+              onSearch={(value) => { setKeyword(value); setPage(1); }}
+              onChange={(event) => {
+                if (!event.target.value) { setKeyword(''); setPage(1); }
+              }}
+            />
+            <ProTable<Row>
+              rowKey={tableRowKey(shownRows)}
+              columns={proColumns(derivedColumns(c.columns, rows), props.locale)}
+              dataSource={shownRows} loading={loading}
+              search={false} options={false}
+              scroll={{ x: 'max-content' }}
+              pagination={{
+                current: page, pageSize: perPage, total, responsive: true,
+                showTotal: (count) => tr('form.total', [count]),
+                onChange: (next) => setPage(next),
+              }}
+            />
+          </Space>
         )}
       <DisplayDescription component={c} locale={props.locale} />
     </Card>
@@ -368,13 +448,82 @@ export function QueryTableView(props: {
   );
 }
 
+/** Detail của masterDetail: render component thật ở chế độ chỉ đọc
+ *  (giá trị từ dòng master), nút hiện disabled rõ thay vì chết lặng. */
+function MasterDetailField(props: {
+  detail: FormComponent; row: Row; locale: Locale;
+}) {
+  const { detail, row, locale } = props;
+  const value = detail.variable ? row[detail.variable] : undefined;
+  const label = resolveLabel(detail.label, locale);
+  switch (detail.type) {
+    case 'heading':
+      return <Typography.Title level={5} style={{ margin: 0 }}>
+        {label}</Typography.Title>;
+    case 'badge':
+      return <Tag>{detail.text !== undefined
+        ? resolveLabel(detail.text, locale) : formatCell(value)}</Tag>;
+    case 'alert':
+      return <Alert type="info" showIcon
+        message={detail.text !== undefined
+          ? resolveLabel(detail.text, locale) : formatCell(value)} />;
+    case 'image': {
+      const src = safeImageSrc(
+        typeof value === 'string' ? value : detail.src);
+      return src
+        ? <Image src={src} alt={label} style={{ maxWidth: '100%' }} />
+        : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={tr('form.noImages')} />;
+    }
+    case 'link': {
+      const href = safeHref(detail.href, row);
+      return href
+        ? <a href={href} target="_blank" rel="noreferrer">{label}</a>
+        : <Typography.Text type="secondary">{label}</Typography.Text>;
+    }
+    case 'checkbox':
+    case 'switch':
+      return <Checkbox disabled checked={value === true}>{label}</Checkbox>;
+    case 'button':
+    case 'actionButton':
+    case 'serviceButton':
+    case 'expressionButton':
+    case 'createInstanceButton':
+    case 'userEventListenerButton':
+    case 'work-action':
+      return (
+        <Button disabled title={tr('form.thisButtonIsNotFullyConfigured')}>
+          {label}
+        </Button>
+      );
+    case 'divider':
+      return <span />;
+    default:
+      return (
+        <Input disabled value={detail.text !== undefined
+          ? resolveLabel(detail.text, locale) : formatCell(value)} />
+      );
+  }
+}
+
 export function MasterDetailView(props: {
   identity: Identity; component: FormComponent; locale: Locale;
+  /**
+   * adv-4: renderer action thật cho component nút trong detail (do
+   * AntdFormView cấp để chạy đúng đường runtime: permission/confirm/
+   * componentRef + scope dòng đang chọn). Trả null = ẩn mục (thiếu
+   * quyền/visibleWhen sai); không cấp = nút disabled như cũ.
+   */
+  renderDetailAction?: (
+    detail: FormComponent, row: Row,
+  ) => React.ReactNode;
 }) {
   const c = props.component;
   const [selected, setSelected] = useState<Row | null>(null);
-  const { rows, error, loading } = useRows(async () => {
-    const ds = normalizeDatasource(c.datasource);
+  const [keyword, setKeyword] = useState('');
+  const ds = effectiveDatasource(c);
+  const notConfigured = !ds || !isDatasourceComplete(ds);
+  const { rows, total, error, loading } = useRows(async () => {
     if (!ds || !isDatasourceComplete(ds)) return { rows: [], total: 0 };
     if (ds.type === 'static') {
       const staticRows = ds.options.map((o) => ({
@@ -383,49 +532,102 @@ export function MasterDetailView(props: {
       return { rows: staticRows, total: staticRows.length };
     }
     const url = ds.type === 'masterData'
-      ? `/api/forms/datasources/master-data/${encodeURIComponent(ds.collectionKey)}`
+      ? masterDataDatasourceUrl(ds.collectionKey)
       : ds.type === 'serviceRegistry'
-        ? '/api/forms/datasources/service-registry'
-        : '/api/forms/datasources/data-object';
+        ? SERVICE_REGISTRY_DATASOURCE_URL
+        : DATA_OBJECT_DATASOURCE_URL;
     const payload = await requestJson<unknown>(props.identity, url,
       ds.type === 'masterData' ? {} : { method: 'POST', body: JSON.stringify(ds) });
     return rowsFromPayload(payload);
-  }, [props.identity, JSON.stringify(c.datasource ?? {})]);
-  const max = c.maxRows && c.maxRows > 0 ? c.maxRows : rows.length;
+  }, [props.identity, JSON.stringify(c.datasource ?? {}),
+    c.serviceKey, c.operationKey]);
+  const max = clampMaxRows(c.maxRows, rows.length || 200);
+  const filtered = keyword
+    ? rows.filter((row) => Object.values(row).some(
+      (value) => formatCell(value).toLowerCase()
+        .includes(keyword.toLowerCase())))
+    : rows;
+  const shown = filtered.slice(0, max);
   return (
     <AntdLocale locale={props.locale}>
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
-      {error ? <Alert type="error" message={error} /> : (
+      {notConfigured ? (
+        <Alert type="warning" showIcon
+          message={tr('form.thisButtonIsNotFullyConfigured')} />
+      ) : error ? <Alert type="error" message={error} /> : (
         <Space orientation="vertical" style={{ width: '100%' }}>
+          <Input.Search
+            placeholder={tr('form.search')} allowClear
+            style={{ maxWidth: 280 }}
+            onSearch={setKeyword}
+            onChange={(event) => {
+              if (!event.target.value) setKeyword('');
+            }}
+          />
           <ProTable<Row>
-            rowKey={(_row, index) => String(index)}
+            rowKey={tableRowKey(shown)}
             columns={proColumns(c.columns?.length ? c.columns : [
               { name: 'label', label: tr('common.name60f6') },
               { name: 'value', label: tr('common.value') },
             ], props.locale)}
-            dataSource={rows.slice(0, max)} loading={loading}
-            search={false} options={false} pagination={false}
+            dataSource={shown} loading={loading}
+            search={false} options={false}
+            pagination={{
+              pageSize: 5, total: shown.length,
+              showTotal: (count) => tr('form.total', [count]),
+            }}
             scroll={{ x: 'max-content' }}
+            locale={{ emptyText: tr('form.noData') }}
             onRow={(row) => ({ onClick: () => setSelected(row) })}
           />
+          {filtered.length > shown.length || total > rows.length ? (
+            <Typography.Text type="secondary">
+              {tr('form.total', [Math.max(total, filtered.length)])}
+            </Typography.Text>
+          ) : null}
           {selected ? (
-            <Descriptions bordered size="small" column={1}>
-              {(c.detailComponents ?? []).map((detail) => (
-                <Descriptions.Item
-                  key={detail.id}
-                  label={resolveLabel(detail.label, props.locale)}
-                >
-                  {detail.text !== undefined
-                    ? resolveLabel(detail.text, props.locale)
-                    : formatCell(detail.variable ? selected[detail.variable] : '')}
-                </Descriptions.Item>
-              ))}
-            </Descriptions>
-          ) : (
+            (c.detailComponents ?? []).length > 0 ? (
+              <Descriptions bordered size="small" column={1}>
+                {(c.detailComponents ?? [])
+                  .map((detail) => {
+                    const actionNode = props.renderDetailAction
+                      ? props.renderDetailAction(detail, selected)
+                      : undefined;
+                    return {
+                      detail,
+                      // undefined = không phải nút action -> field chỉ đọc;
+                      // null = ẩn hẳn (thiếu quyền/visibleWhen sai).
+                      node: actionNode === undefined
+                        ? <MasterDetailField detail={detail} row={selected}
+                            locale={props.locale} />
+                        : actionNode,
+                    };
+                  })
+                  .filter(({ node }) => node !== null && node !== undefined)
+                  .map(({ detail, node }) => (
+                  <Descriptions.Item
+                    key={detail.id}
+                    label={resolveLabel(detail.label, props.locale)}
+                  >
+                    {node}
+                  </Descriptions.Item>
+                ))}
+              </Descriptions>
+            ) : (
+              <Descriptions bordered size="small" column={1}
+                items={Object.entries(selected)
+                  .filter(([key, value]) => !/id$/i.test(key)
+                    && value !== null && value !== undefined
+                    && typeof value !== 'object')
+                  .map(([key, value]) => ({
+                    key, label: key, children: formatCell(value),
+                  }))} />
+            )
+          ) : rows.length > 0 ? (
             <Typography.Text type="secondary">
               {tr('form.selectARowToSeeDetails')}
             </Typography.Text>
-          )}
+          ) : null}
         </Space>
       )}
     </Card>
@@ -442,7 +644,7 @@ function useBlobUrl(identity: Identity, url: string | undefined) {
     let objectUrl = '';
     fetch(url, { headers: identityHeaders(identity) })
       .then(async (response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        if (!response.ok) throw new Error('load failed');
         return response.blob();
       })
       .then((blob) => {
@@ -450,7 +652,7 @@ function useBlobUrl(identity: Identity, url: string | undefined) {
         objectUrl = URL.createObjectURL(blob);
         setBlobUrl(objectUrl);
       })
-      .catch((e) => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
+      .catch((e) => { if (alive) setError(displayError(e)); });
     return () => {
       alive = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -543,9 +745,9 @@ function GalleryPreview(props: {
     return <GalleryKindIcon fileRef={props.fileRef}
       size={Math.min(40, props.height / 2)} />;
   }
-  if (!blobUrl) return <Spin size="small" />;
+  if (!blobUrl) return <CenteredSpin />;
   return candidate.kind === 'image' ? (
-    <Image src={blobUrl} alt={props.fileRef.name ?? props.fileRef.fileId}
+    <Image src={blobUrl} alt={fileDisplayName(props.fileRef.name)}
       preview={false}
       onError={() => setAttempt((current) => current + 1)}
       style={{
@@ -554,7 +756,7 @@ function GalleryPreview(props: {
       }} />
   ) : (
     <object data={blobUrl} type="application/pdf"
-      aria-label={props.fileRef.name ?? props.fileRef.fileId}
+      aria-label={fileDisplayName(props.fileRef.name)}
       style={{
         width: '100%', height: props.height, borderRadius: 6,
         display: 'block', pointerEvents: props.large ? 'auto' : 'none',
@@ -610,7 +812,7 @@ function useGalleryItems(
     setState((current) => ({ ...current, loading: true, error: '' }));
     workApi.gallery(identity, {
       ...JSON.parse(queryKey) as typeof resolved,
-      maxRows: component.maxRows,
+      maxRows: clampMaxRows(component.maxRows, 200),
     })
       .then((items) => {
         if (alive) setState({ items, loading: false, error: '' });
@@ -619,7 +821,7 @@ function useGalleryItems(
         if (alive) {
           setState({
             items: [], loading: false,
-            error: e instanceof Error ? e.message : String(e),
+            error: displayError(e),
           });
         }
       });
@@ -641,6 +843,15 @@ export function DocumentGalleryView(props: {
     props.identity, c, props.values, props.runtimeScope);
   const [openRef, setOpenRef] = useState<FileRef | null>(null);
   const [downloadError, setDownloadError] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [page, setPage] = useState(1);
+  const filteredItems = keyword
+    ? items.filter((ref) => fileDisplayName(ref.name).toLowerCase()
+      .includes(keyword.toLowerCase()))
+    : items;
+  const pageSize = 12;
+  const pagedItems = filteredItems.slice(
+    (page - 1) * pageSize, page * pageSize);
   const [definitionNames, setDefinitionNames] = useState<
     Record<string, string>>({});
   useEffect(() => {
@@ -660,7 +871,7 @@ export function DocumentGalleryView(props: {
     setDownloadError('');
     downloadFile(props.identity, ref)
       .catch((e: unknown) => setDownloadError(
-        e instanceof Error ? e.message : String(e)));
+        displayError(e)));
   };
   const itemMeta = (ref: FileRef) => (
     <Space size={4} wrap>
@@ -669,7 +880,8 @@ export function DocumentGalleryView(props: {
           {formatBytes(ref.size)}
         </Typography.Text>
       ) : null}
-      {ref.definitionKey ? <Tag>{definitionNames[ref.definitionKey] ?? ref.definitionKey}</Tag> : null}
+      {ref.definitionKey && definitionNames[ref.definitionKey]
+        ? <Tag>{definitionNames[ref.definitionKey]}</Tag> : null}
     </Space>
   );
   return (
@@ -679,18 +891,26 @@ export function DocumentGalleryView(props: {
         <Alert type="error" message={error || downloadError}
           style={{ marginBottom: 8 }} />
       ) : null}
-      {loading ? <Spin /> : items.length === 0 ? (
+      <Input.Search
+        placeholder={tr('form.search')} allowClear
+        style={{ maxWidth: 280, marginBottom: 8 }}
+        onSearch={(value) => { setKeyword(value); setPage(1); }}
+        onChange={(event) => {
+          if (!event.target.value) { setKeyword(''); setPage(1); }
+        }}
+      />
+      {loading ? <CenteredSpin /> : filteredItems.length === 0 ? (
         <Empty description={tr('form.noDocuments')} />
       ) : previewType === 'none' ? (
         <Space wrap size={[4, 4]}>
-          {items.map((ref) => (
+          {pagedItems.map((ref) => (
             <Tag key={ref.fileId} style={{ margin: 0 }}>
-              {ref.name ?? ref.fileId}
+              {fileDisplayName(ref.name)}
             </Tag>
           ))}
         </Space>
       ) : previewType === 'list' || previewType === 'icon' ? (
-        <List size="small" dataSource={items} renderItem={(ref) => (
+        <List size="small" dataSource={pagedItems} renderItem={(ref) => (
           <List.Item actions={[
             openDocument ? (
               <Button key="open" size="small" type="link"
@@ -705,7 +925,7 @@ export function DocumentGalleryView(props: {
           ]}>
             <List.Item.Meta
               avatar={<GalleryKindIcon fileRef={ref} size={20} />}
-              title={ref.name ?? ref.fileId}
+              title={fileDisplayName(ref.name)}
               description={previewType === 'list' ? itemMeta(ref) : undefined}
             />
           </List.Item>
@@ -717,17 +937,18 @@ export function DocumentGalleryView(props: {
             ? 'repeat(auto-fill,minmax(140px,1fr))'
             : 'repeat(auto-fill,minmax(104px,140px))',
         }}>
-          {items.map((ref) => (
+          {pagedItems.map((ref) => (
             <div key={ref.fileId} className="flw-attach-card">
               <button type="button" className="flw-attach-thumb"
-                aria-label={ref.name ?? ref.fileId}
+                aria-label={fileDisplayName(ref.name)}
                 onClick={() => (openDocument ? setOpenRef(ref) : download(ref))}>
                 <GalleryPreview identity={props.identity} fileRef={ref}
-                  height={c.height ?? (previewType === 'gallery' ? 104 : 80)} />
+                  height={clampHeight(c.height,
+                    previewType === 'gallery' ? 104 : 80)} />
               </button>
-              <Typography.Text ellipsis title={ref.name ?? ref.fileId}
+              <Typography.Text ellipsis title={fileDisplayName(ref.name)}
                 style={{ display: 'block', fontSize: 12 }}>
-                {ref.name ?? ref.fileId}
+                {fileDisplayName(ref.name)}
               </Typography.Text>
               <div className="flw-attach-card-foot">
                 {itemMeta(ref)}
@@ -740,8 +961,15 @@ export function DocumentGalleryView(props: {
           ))}
         </div>
       )}
+      {filteredItems.length > pageSize ? (
+        <Pagination
+          current={page} pageSize={pageSize} total={filteredItems.length}
+          showTotal={(count) => tr('form.total', [count])}
+          onChange={setPage} style={{ marginTop: 8 }}
+        />
+      ) : null}
       <Modal open={openRef !== null} footer={null}
-        title={openRef?.name ?? openRef?.fileId}
+        title={openRef ? fileDisplayName(openRef.name) : undefined}
         onCancel={() => setOpenRef(null)} width={760}
         style={{ maxWidth: '100vw' }}>
         {openRef ? (
@@ -779,17 +1007,17 @@ export function PdfViewerView(props: {
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
       {error || galleryError ? (
         <Alert type="error" message={error || galleryError} />
-      ) : loading && !src ? <Spin />
+      ) : loading && !src ? <CenteredSpin />
         : src ? (
           <Space orientation="vertical" style={{ width: '100%' }}>
             <object
               data={src} type="application/pdf"
-              style={{ width: '100%', height: c.height ?? 480 }}
+              style={{ width: '100%', height: clampHeight(c.height, 480) }}
               aria-label={resolveLabel(c.label, props.locale)}
             />
             {fileRef ? (
               <Typography.Text type="secondary">
-                {fileRef.name ?? fileRef.fileId}
+                {fileDisplayName(fileRef.name)}
               </Typography.Text>
             ) : null}
             <a href={src} target="_blank" rel="noreferrer">
@@ -806,57 +1034,91 @@ export function PdfViewerView(props: {
 
 export function ChartView(props: { component: FormComponent; locale: Locale }) {
   const c = props.component;
-  const points = (c.data ?? []).map((p) => ({
-    label: resolveLabel(p.label, props.locale), value: p.value,
+  const points = (c.data ?? []).map((point) => ({
+    label: resolveLabel(point.label, props.locale),
+    value: Number.isFinite(point.value) ? point.value : 0,
   }));
-  const max = Math.max(1, ...points.map((p) => p.value));
   const width = 520;
   const height = 220;
+  const plotTop = 16;
+  const plotBottom = height - 44;
+  const plotLeft = 48;
+  const plotRight = width - 16;
+  const min = Math.min(0, ...points.map((point) => point.value));
+  const max = Math.max(0, ...points.map((point) => point.value));
+  const range = max - min || 1;
+  const y = (value: number) => plotBottom
+    - ((value - min) / range) * (plotBottom - plotTop);
+  const slot = points.length > 0
+    ? (plotRight - plotLeft) / points.length : plotRight - plotLeft;
+  const xCenter = (index: number) => (c.chartType === 'line'
+    ? (points.length === 1
+      ? (plotLeft + plotRight) / 2
+      : plotLeft + (index * (plotRight - plotLeft)) / (points.length - 1))
+    : plotLeft + (index + 0.5) * slot);
+  const truncate = (label: string) => {
+    const maxChars = Math.max(4, Math.floor(slot / 7));
+    return label.length > maxChars
+      ? `${label.slice(0, maxChars - 1)}…` : label;
+  };
   return (
     <AntdLocale locale={props.locale}>
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
-      {points.length === 0 ? <Empty /> : (
+      {points.length === 0
+        ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={tr('form.noChartData')} /> : (
         <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', maxWidth: width }}
           role="img" aria-label={resolveLabel(c.label, props.locale)}>
+          {/* Trục + lưới min/0/max để số âm không gây hiểu lầm. */}
+          {[min, 0, max].filter((v, i, arr) => arr.indexOf(v) === i)
+            .map((tick) => (
+              <g key={tick}>
+                <line x1={plotLeft} x2={plotRight} y1={y(tick)} y2={y(tick)}
+                  stroke="currentColor" strokeOpacity={tick === 0 ? 0.55 : 0.18} />
+                <text x={plotLeft - 6} y={y(tick) + 4} textAnchor="end"
+                  fontSize={11} fill="currentColor">{tick}</text>
+              </g>
+            ))}
           {c.chartType === 'line' ? (<>
             <polyline
               fill="none" stroke="#0e7490" strokeWidth={2}
-              points={points.map((p, i) => {
-                const x = points.length === 1 ? width / 2
-                  : 40 + (i * (width - 80)) / (points.length - 1);
-                const y = height - 40 - (p.value / max) * (height - 80);
-                return `${x},${y}`;
-              }).join(' ')}
+              points={points.map((point, i) => `${xCenter(i)},${y(point.value)}`)
+                .join(' ')}
             />
-            {points.map((p, i) => {
-              const x = points.length === 1 ? width / 2
-                : 40 + (i * (width - 80)) / (points.length - 1);
-              const y = height - 40 - (p.value / max) * (height - 80);
-              return <circle key={p.label} cx={x} cy={y} r={4} fill="#0e7490" />;
-            })}
-          </>) : points.map((p, i) => {
-            const barWidth = Math.min(120, (width - 80) / points.length);
-            const barHeight = (p.value / max) * (height - 80);
+            {points.map((point, i) => (
+              <circle key={i} cx={xCenter(i)} cy={y(point.value)} r={4}
+                fill="#0e7490">
+                <title>{`${point.label}: ${point.value}`}</title>
+              </circle>
+            ))}
+          </>) : points.map((point, i) => {
+            const barWidth = Math.max(4, Math.min(72, slot - 10));
+            const top = y(Math.max(0, point.value));
+            const bottom = y(Math.min(0, point.value));
             return (
               <rect
-                key={p.label}
-                x={40 + ((i + 0.5) * (width - 80)) / points.length - barWidth / 2 + 4}
-                width={Math.max(4, barWidth - 8)}
-                y={height - 40 - barHeight} height={barHeight} fill="#0e7490"
-              />
+                key={i}
+                x={xCenter(i) - barWidth / 2}
+                width={barWidth}
+                y={top} height={Math.max(1, bottom - top)} fill="#0e7490"
+              >
+                <title>{`${point.label}: ${point.value}`}</title>
+              </rect>
             );
           })}
-          {points.map((p, i) => {
-            const x = c.chartType === 'line'
-              ? (points.length === 1 ? width / 2 : 40 + (i * (width - 80)) / (points.length - 1))
-              : 40 + ((i + 0.5) * (width - 80)) / points.length;
-            return (
-              <text key={`${p.label}-label`} x={x} y={height - 16}
-                textAnchor="middle" fontSize={12} fill="currentColor">
-                {p.label} ({p.value})
-              </text>
-            );
-          })}
+          {points.map((point, i) => (
+            <text key={`label-${i}`} x={xCenter(i)} y={height - 24}
+              textAnchor="middle" fontSize={12} fill="currentColor">
+              <title>{`${point.label}: ${point.value}`}</title>
+              {truncate(point.label)}
+            </text>
+          ))}
+          {points.map((point, i) => (
+            <text key={`value-${i}`} x={xCenter(i)} y={height - 8}
+              textAnchor="middle" fontSize={11} fill="currentColor">
+              {point.value}
+            </text>
+          ))}
         </svg>
       )}
     </Card>
@@ -882,9 +1144,10 @@ export function AntdPageView(props: {
   const sorts = pageSortsParam(page.sorts);
 
   useEffect(() => {
-    if (!page.pollingSeconds || page.pollingSeconds <= 0) return undefined;
+    const polling = clampPollingSeconds(page.pollingSeconds);
+    if (!polling) return undefined;
     const timer = window.setInterval(
-      () => actionRef.current?.reload(), page.pollingSeconds * 1000);
+      () => actionRef.current?.reload(), polling * 1000);
     return () => window.clearInterval(timer);
   }, [page.pollingSeconds]);
 
@@ -892,7 +1155,7 @@ export function AntdPageView(props: {
     try {
       const url = pageExportCsvUrl(page.key) + (sorts ? `?sorts=${sorts}` : '');
       const response = await fetch(url, { headers: identityHeaders(identity) });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw new Error('load failed');
       const blob = await response.blob();
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -901,7 +1164,7 @@ export function AntdPageView(props: {
       anchor.click();
       URL.revokeObjectURL(objectUrl);
     } catch (e) {
-      props.handlers?.onApiError?.(e instanceof Error ? e.message : String(e));
+      props.handlers?.onApiError?.(displayError(e));
     }
   };
 
@@ -911,7 +1174,7 @@ export function AntdPageView(props: {
       key={page.key}
       actionRef={actionRef}
       headerTitle={resolveLabel(page.name, locale)}
-      rowKey={(_row, index) => String(index)}
+      rowKey={(row) => rowKeyOf(row, 0)}
       columns={proColumns(page.columns, locale)}
       search={false}
       options={{ reload: true, density: false, setting: false }}
@@ -953,7 +1216,7 @@ export function AntdPageView(props: {
           const result = rowsFromPayload(payload);
           return { data: result.rows, success: true, total: result.total };
         } catch (e) {
-          props.handlers?.onApiError?.(e instanceof Error ? e.message : String(e));
+          props.handlers?.onApiError?.(displayError(e));
           return { data: [], success: false, total: 0 };
         }
       }}
@@ -980,7 +1243,11 @@ function derivedColumns(
   columns: PageColumn[] | undefined, rows: Row[],
 ): PageColumn[] {
   if (columns && columns.length > 0) return columns;
-  const keys = rows.length > 0 ? Object.keys(rows[0]).slice(0, 8) : [];
+  const keys = rows.length > 0
+    ? Object.keys(rows[0])
+      .filter((key) => !/(^id$|Id$|_id$|definitionKey$)/.test(key))
+      .slice(0, 8)
+    : [];
   return keys.map((name) => ({ name, label: name }));
 }
 
@@ -1025,20 +1292,45 @@ export function ListView(props: {
   const entries = fromVariable && fromVariable.length > 0
     ? fromVariable
     : ds
-      ? rows.map((row) => formatCell(row.label ?? row.name ?? row.value ?? row.id))
+      ? rows.map((row) => formatCell(row.label ?? row.name ?? row.value))
       : (c.items ?? []).map((item) => resolveLabel(item, props.locale));
+  const [keyword, setKeyword] = useState('');
+  const max = clampMaxRows(c.maxRows, entries.length || 200);
+  const filtered = (keyword
+    ? entries.filter((entry) => entry.toLowerCase()
+      .includes(keyword.toLowerCase()))
+    : entries).slice(0, max);
   return (
     <AntdLocale locale={props.locale}>
-      <List
-        size="small" bordered
-        header={resolveLabel(c.label, props.locale) || undefined}
-        loading={Boolean(ds) && loading}
-        dataSource={entries}
-        locale={{
-          emptyText: tr('form.noData'),
-        }}
-        renderItem={(entry) => <List.Item>{entry}</List.Item>}
-      />
+      <Space orientation="vertical" style={{ width: '100%' }}>
+        <Input.Search
+          placeholder={tr('form.search')} allowClear
+          style={{ maxWidth: 280 }}
+          onSearch={setKeyword}
+          onChange={(event) => {
+            if (!event.target.value) setKeyword('');
+          }}
+        />
+        <List
+          size="small" bordered
+          header={resolveLabel(c.label, props.locale) || undefined}
+          loading={Boolean(ds) && loading}
+          dataSource={filtered}
+          pagination={filtered.length > 10 ? {
+            pageSize: 10,
+            showTotal: (count) => tr('form.total', [count]),
+          } : false}
+          locale={{
+            emptyText: tr('form.noData'),
+          }}
+          renderItem={(entry) => <List.Item>{entry}</List.Item>}
+        />
+        {entries.length > filtered.length ? (
+          <Typography.Text type="secondary">
+            {tr('form.total', [entries.length])}
+          </Typography.Text>
+        ) : null}
+      </Space>
       {error && ds ? <Alert type="error" message={error} /> : null}
       <DisplayDescription component={c} locale={props.locale} />
     </AntdLocale>
@@ -1052,24 +1344,55 @@ export function ServiceModelTableView(props: {
 }) {
   const c = props.component;
   const ds = effectiveDatasource(c);
-  const { rows, error, loading } = useRows(
+  const [keyword, setKeyword] = useState('');
+  const { rows, total, error, loading } = useRows(
     () => fetchDatasourceRows(props.identity, ds, props.locale),
-    [props.identity, props.locale, JSON.stringify(c.datasource ?? {})]);
-  const max = c.maxRows && c.maxRows > 0 ? c.maxRows : rows.length;
+    [props.identity, props.locale, JSON.stringify(c.datasource ?? {}),
+      c.serviceKey, c.operationKey]);
+  const max = clampMaxRows(c.maxRows, rows.length || 200);
+  const filtered = keyword
+    ? rows.filter((row) => Object.values(row).some(
+      (value) => formatCell(value).toLowerCase()
+        .includes(keyword.toLowerCase())))
+    : rows;
+  const shown = filtered.slice(0, max);
+  const notConfigured = !ds || !isDatasourceComplete(ds);
   return (
     <AntdLocale locale={props.locale}>
       <Card size="small" title={resolveLabel(c.label, props.locale)}>
-        {error ? <Alert type="error" message={error} /> : (
-          <ProTable<Row>
-            rowKey={(_row, index) => String(index)}
-            columns={proColumns(derivedColumns(c.columns, rows), props.locale)}
-            dataSource={rows.slice(0, max)} loading={loading}
-            search={false} options={false} pagination={{ pageSize: 5 }}
-            scroll={{ x: 'max-content' }}
-            locale={{
-              emptyText: tr('form.noData'),
-            }}
-          />
+        {notConfigured ? (
+          <Alert type="warning" showIcon
+            message={tr('form.thisButtonIsNotFullyConfigured')} />
+        ) : error ? <Alert type="error" message={error} /> : (
+          <Space orientation="vertical" style={{ width: '100%' }}>
+            <Input.Search
+              placeholder={tr('form.search')} allowClear
+              style={{ maxWidth: 280 }}
+              onSearch={setKeyword}
+              onChange={(event) => {
+                if (!event.target.value) setKeyword('');
+              }}
+            />
+            <ProTable<Row>
+              rowKey={tableRowKey(shown)}
+              columns={proColumns(derivedColumns(c.columns, rows), props.locale)}
+              dataSource={shown} loading={loading}
+              search={false} options={false}
+              pagination={{
+                pageSize: 5, total: shown.length,
+                showTotal: (count) => tr('form.total', [count]),
+              }}
+              scroll={{ x: 'max-content' }}
+              locale={{
+                emptyText: tr('form.noData'),
+              }}
+            />
+            {filtered.length > shown.length || total > rows.length ? (
+              <Typography.Text type="secondary">
+                {tr('form.total', [Math.max(total, filtered.length)])}
+              </Typography.Text>
+            ) : null}
+          </Space>
         )}
         <DisplayDescription component={c} locale={props.locale} />
       </Card>
@@ -1103,7 +1426,12 @@ export function AttachmentListView(props: {
 }) {
   const c = props.component;
   const [error, setError] = useState('');
+  const [keyword, setKeyword] = useState('');
   const refs = fileRefsOf(c, props.values);
+  const filtered = keyword
+    ? refs.filter((ref, index) => fileDisplayName(ref.name, index)
+      .toLowerCase().includes(keyword.toLowerCase()))
+    : refs;
   return (
     <AntdLocale locale={props.locale}>
       <Card size="small" title={resolveLabel(c.label, props.locale)}>
@@ -1111,36 +1439,51 @@ export function AttachmentListView(props: {
         {refs.length === 0 ? (
           <Empty description={tr('form.noAttachments')} />
         ) : (
-          <List
-            size="small"
-            dataSource={refs}
-            renderItem={(ref) => (
-              <List.Item
-                actions={[
-                  <Button
-                    key="download" size="small" type="link"
-                    disabled={isDisabled(c, props.values)}
-                    onClick={() => {
-                      setError('');
-                      downloadFile(props.identity, ref)
-                        .catch((e) => setError(
-                          e instanceof Error ? e.message : String(e)));
-                    }}
-                  >
-                    {tr('common.download')}
-                  </Button>,
-                ]}
-              >
-                <List.Item.Meta
-                  title={ref.name ?? ref.fileId}
-                  description={[
-                    ref.contentType,
-                    typeof ref.size === 'number' ? `${ref.size} B` : undefined,
-                  ].filter(Boolean).join(' · ') || undefined}
-                />
-              </List.Item>
-            )}
-          />
+          <Space orientation="vertical" style={{ width: '100%' }}>
+            <Input.Search
+              placeholder={tr('form.search')} allowClear
+              style={{ maxWidth: 280 }}
+              onSearch={setKeyword}
+              onChange={(event) => {
+                if (!event.target.value) setKeyword('');
+              }}
+            />
+            <List
+              size="small"
+              dataSource={filtered}
+              pagination={filtered.length > 10 ? {
+                pageSize: 10,
+                showTotal: (count) => tr('form.total', [count]),
+              } : false}
+              locale={{ emptyText: tr('form.noAttachments') }}
+              renderItem={(ref, index) => (
+                <List.Item
+                  actions={[
+                    <Button
+                      key="download" size="small" type="link"
+                      disabled={isDisabled(c, props.values)}
+                      onClick={() => {
+                        setError('');
+                        downloadFile(props.identity, ref)
+                          .catch((e) => setError(displayError(e)));
+                      }}
+                    >
+                      {tr('common.download')}
+                    </Button>,
+                  ]}
+                >
+                  <List.Item.Meta
+                    title={fileDisplayName(ref.name, index)}
+                    description={[
+                      ref.contentType,
+                      typeof ref.size === 'number'
+                        ? formatBytes(ref.size) : undefined,
+                    ].filter(Boolean).join(' · ') || undefined}
+                  />
+                </List.Item>
+              )}
+            />
+          </Space>
         )}
         <DisplayDescription component={c} locale={props.locale} />
       </Card>
@@ -1149,56 +1492,74 @@ export function AttachmentListView(props: {
 }
 
 function GalleryImage(props: {
-  identity: Identity; fileId: string; height?: number;
+  identity: Identity; fileId: string; height?: number; alt: string;
 }) {
   const { blobUrl, error } = useBlobUrl(
     props.identity, fileDownloadUrl(props.fileId));
-  if (error) return <Alert type="error" message={`${props.fileId}: ${error}`} />;
-  if (!blobUrl) return <Spin />;
+  if (error) return <Alert type="error" message={neutralLoadError()} />;
+  if (!blobUrl) return <CenteredSpin />;
   return (
     <Image
-      src={blobUrl} alt={props.fileId}
-      height={props.height ?? 160} style={{ objectFit: 'cover' }}
+      src={blobUrl} alt={props.alt}
+      height={clampHeight(props.height, 160)} style={{ objectFit: 'cover' }}
     />
   );
 }
 
 /** imageGallery: ảnh từ fileIds/variable (blob kèm identity header)
- *  hoặc URL tĩnh trong items/src; xem lớn bằng Image preview group. */
+ *  và URL tĩnh src/srcs/items (http(s)/data:image/tương đối nội bộ);
+ *  xem lớn bằng Image preview group, có pager khi nhiều ảnh. */
 export function ImageGalleryView(props: {
   identity: Identity; component: FormComponent; locale: Locale;
   values: Record<string, unknown>;
 }) {
   const c = props.component;
+  const [page, setPage] = useState(1);
   const refs = fileRefsOf(c, props.values);
-  const urls = refs.length > 0 ? [] : [
+  const urls = [
     ...(c.src ? [c.src] : []),
-    ...(c.items ?? [])
-      .map((item) => resolveLabel(item, props.locale))
-      .filter((url) => /^(https?:\/\/|data:image\/)/i.test(url)),
+    ...(c.srcs ?? []),
+    ...(c.items ?? []).map((item) => resolveLabel(item, props.locale)),
+  ].map((url) => safeImageSrc(url)).filter((url): url is string => Boolean(url));
+  const entries: ({ kind: 'ref'; ref: FileRef } | { kind: 'url'; url: string })[] = [
+    ...refs.map((ref) => ({ kind: 'ref' as const, ref })),
+    ...urls.map((url) => ({ kind: 'url' as const, url })),
   ];
+  const pageSize = 12;
+  const paged = entries.slice((page - 1) * pageSize, page * pageSize);
+  const alt = resolveLabel(c.label, props.locale) || tr('form.noImages');
   return (
     <AntdLocale locale={props.locale}>
       <Card size="small" title={resolveLabel(c.label, props.locale)}>
-        {refs.length === 0 && urls.length === 0 ? (
+        {entries.length === 0 ? (
           <Empty description={tr('form.noImages')} />
         ) : (
-          <Image.PreviewGroup>
-            <Space wrap>
-              {refs.map((ref) => (
-                <GalleryImage
-                  key={ref.fileId} identity={props.identity}
-                  fileId={ref.fileId} height={c.height}
-                />
-              ))}
-              {urls.map((url) => (
-                <Image
-                  key={url} src={url} alt={resolveLabel(c.label, props.locale)}
-                  height={c.height ?? 160} style={{ objectFit: 'cover' }}
-                />
-              ))}
-            </Space>
-          </Image.PreviewGroup>
+          <Space orientation="vertical" style={{ width: '100%' }}>
+            <Image.PreviewGroup>
+              <Space wrap>
+                {paged.map((entry, index) => (entry.kind === 'ref' ? (
+                  <GalleryImage
+                    key={entry.ref.fileId} identity={props.identity}
+                    fileId={entry.ref.fileId} height={c.height}
+                    alt={fileDisplayName(entry.ref.name, index)}
+                  />
+                ) : (
+                  <Image
+                    key={`${entry.url}-${index}`} src={entry.url} alt={alt}
+                    height={clampHeight(c.height, 160)}
+                    style={{ objectFit: 'cover' }}
+                  />
+                )))}
+              </Space>
+            </Image.PreviewGroup>
+            {entries.length > pageSize ? (
+              <Pagination
+                current={page} pageSize={pageSize} total={entries.length}
+                showTotal={(count) => tr('form.total', [count])}
+                onChange={setPage}
+              />
+            ) : null}
+          </Space>
         )}
         <DisplayDescription component={c} locale={props.locale} />
       </Card>
@@ -1214,6 +1575,7 @@ function useBlockRows(
 ) {
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(enabled);
   const load = useCallback(async () => {
     try {
       const query = new URLSearchParams({
@@ -1225,22 +1587,30 @@ function useBlockRows(
       setRows(rowsFromPayload(payload).rows);
       setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(displayError(e));
+    } finally {
+      setLoading(false);
     }
   }, [identity, pageKey, block.id, keyword]);
   useEffect(() => { if (enabled) void load(); }, [load, enabled]);
   useEffect(() => {
-    if (!enabled || !block.pollingSeconds || block.pollingSeconds <= 0) return undefined;
-    const timer = window.setInterval(() => void load(), block.pollingSeconds * 1000);
+    const polling = clampPollingSeconds(block.pollingSeconds);
+    if (!enabled || !polling) return undefined;
+    const timer = window.setInterval(() => void load(), polling * 1000);
     return () => window.clearInterval(timer);
   }, [block.pollingSeconds, load, enabled]);
-  return { rows, error };
+  return { rows, error, loading };
 }
 
 function BlockChart(props: { block: PageBlock; rows: Row[] }) {
   const points = chartPoints(props.rows, props.block.labelField, props.block.valueField);
-  const max = Math.max(1, ...points.map((point) => point.value));
-  if (points.length === 0) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />;
+  const max = Math.max(0, ...points.map((point) => point.value));
+  const min = Math.min(0, ...points.map((point) => point.value));
+  const range = max - min || 1;
+  if (points.length === 0) {
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+      description={tr('form.noChartData')} />;
+  }
   if (props.block.chartType === 'pie') {
     const total = points.reduce((a, point) => a + point.value, 0) || 1;
     let acc = 0;
@@ -1266,7 +1636,7 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
     const width = 520; const height = 180;
     const coords = points.map((point, index) => [
       points.length === 1 ? width / 2 : (index / (points.length - 1)) * (width - 20) + 10,
-      height - 20 - (point.value / max) * (height - 40),
+      height - 20 - ((point.value - min) / range) * (height - 40),
     ]);
     return (
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%' }} role="img"
@@ -1289,11 +1659,14 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
         <div key={point.label} style={{
           display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6,
         }}>
-          <span style={{ width: 140, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <span title={point.label} style={{
+            width: 140, overflow: 'hidden', textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}>
             {point.label}</span>
           <div style={{
             height: 18, borderRadius: 4, background: '#0e7490',
-            width: `${Math.max(2, (point.value / max) * 60)}%`,
+            width: `${Math.max(2, ((point.value - min) / range) * 60)}%`,
           }} />
           <strong>{point.value}</strong>
         </div>
@@ -1309,28 +1682,8 @@ function PageBlockView(props: {
 }) {
   const { block, locale } = props;
   const needsRows = ['chart', 'kpi', 'list'].includes(block.type);
-  const { rows, error } = useBlockRows(
+  const { rows, error, loading: blockLoading } = useBlockRows(
     props.identity, props.page.key, block, needsRows ? props.keyword : '', needsRows);
-  const [scopeVars, setScopeVars] = useState<Row | null>(null);
-  const [scopeError, setScopeError] = useState('');
-  useEffect(() => {
-    if (block.type !== 'detail') return;
-    const scopeType = props.page.scopeType;
-    if (!props.scopeId || !scopeType || scopeType === 'none') {
-      setScopeVars(null);
-      return;
-    }
-    const url = scopeType === 'case'
-      ? `/api/forms/case-instances/${encodeURIComponent(props.scopeId)}`
-      : `/api/forms/process-instances/${encodeURIComponent(props.scopeId)}`;
-    requestJson<Record<string, unknown>>(props.identity, url)
-      .then((body) => {
-        setScopeVars(isRecord(body.variables) ? body.variables : {});
-        setScopeError('');
-      })
-      .catch((e) => setScopeError(e instanceof Error ? e.message : String(e)));
-  }, [block.type, props.identity, props.page.scopeType, props.scopeId]);
-
   const title = resolveLabel(block.label, locale);
   let body: React.ReactNode;
   switch (block.type) {
@@ -1354,7 +1707,9 @@ function PageBlockView(props: {
       );
       break;
     case 'kpi':
-      body = (
+      body = blockLoading ? (
+        <Skeleton active paragraph={{ rows: 1 }} title={false} />
+      ) : (
         <Statistic
           title={title}
           value={aggregateRows(rows, block.aggregate, block.valueField)}
@@ -1382,21 +1737,21 @@ function PageBlockView(props: {
       );
       break;
     case 'detail':
-      body = scopeError
-        ? <Alert type="warning" showIcon message={scopeError} />
-        : scopeVars
-          ? (
-            <Descriptions size="small" column={1} bordered
-              items={Object.entries(scopeVars).map(([key, value]) => ({
-                key, label: key, children: formatCell(value),
-              }))} />
-          )
-          : (
-            <Alert type="info" showIcon message={locale === 'vi'
-              ? tr('form.openThePageWithScopeIdCaseProcess')
-                + (props.page.scopeFormKey ? ` (${props.page.scopeFormKey})` : '')
-              : 'Open this page with a scopeId to see scope variables'} />
-          );
+      body = (
+        <ScopeDetailView
+          identity={props.identity}
+          locale={locale}
+          scopeId={props.scopeId}
+          component={{
+            id: block.id, type: 'scopeDetail', label: block.label,
+            scopeType: props.page.scopeType === 'case'
+              || props.page.scopeType === 'process'
+              ? props.page.scopeType : undefined,
+            scopeFormKey: props.page.scopeFormKey,
+            columns: block.columns,
+          }}
+        />
+      );
       break;
     case 'datatable':
     default:
@@ -1502,30 +1857,42 @@ export function UnifiedPageDataView(props: {
   }, [paramsKey]);
   useEffect(() => { actionRef.current?.reload(true); }, [debouncedParams, props.keyword, props.reloadKey]);
   useEffect(() => {
-    if (!c.pollingSeconds || c.pollingSeconds <= 0) return undefined;
+    const polling = clampPollingSeconds(c.pollingSeconds);
+    if (!polling) return undefined;
     const timer = window.setInterval(
-      () => actionRef.current?.reload(), c.pollingSeconds * 1000);
+      () => actionRef.current?.reload(), polling * 1000);
     return () => window.clearInterval(timer);
   }, [c.pollingSeconds]);
 
   const [aggregate, setAggregate] = useState<{ value?: number; points?: { label: string; value: number }[] }>({});
   const [listRows, setListRows] = useState<Row[]>([]);
   const [error, setError] = useState('');
+  const [aggregateLoading, setAggregateLoading] = useState(true);
+  const [pollTick, setPollTick] = useState(0);
+  useEffect(() => {
+    const polling = clampPollingSeconds(c.pollingSeconds);
+    if (!polling || c.type === 'datatable') return undefined;
+    const timer = window.setInterval(
+      () => setPollTick((tick) => tick + 1), polling * 1000);
+    return () => window.clearInterval(timer);
+  }, [c.pollingSeconds, c.type]);
   const needsAggregate = c.type === 'kpi' || (c.type === 'chart' && Boolean(c.pageDatasource));
   useEffect(() => {
     if (!needsAggregate && c.type !== 'list') return undefined;
     let alive = true;
     const parameters = JSON.parse(debouncedParams) as Record<string, string>;
     const query = pageDataQuery(c, parameters, {
-      page: '1', perPage: String(c.maxRows && c.maxRows > 0 ? c.maxRows : 10),
+      page: '1', perPage: String(clampMaxRows(c.maxRows, 10)),
       ...(needsAggregate ? { aggregate: 'true' } : {}),
       ...(props.keyword ? { keyword: props.keyword } : {}),
     });
+    setAggregateLoading(true);
     requestJson<Record<string, unknown>>(
       props.identity, `${pageDataUrl(props.pageKey)}?${query}`)
       .then((body) => {
         if (!alive) return;
         setError('');
+        setAggregateLoading(false);
         if (needsAggregate) {
           setAggregate({
             value: typeof body.value === 'number' ? body.value : undefined,
@@ -1536,10 +1903,13 @@ export function UnifiedPageDataView(props: {
           setListRows(rowsFromPayload(body).rows);
         }
       })
-      .catch((e) => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
+      .catch((e) => {
+        if (alive) { setError(displayError(e)); setAggregateLoading(false); }
+      });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedParams, props.keyword, props.identity, props.pageKey, c.id, props.reloadKey]);
+  }, [debouncedParams, props.keyword, props.identity, props.pageKey, c.id,
+    props.reloadKey, pollTick]);
 
   if (c.type === 'scopeDetail') {
     return <ScopeDetailView {...props} />;
@@ -1547,11 +1917,14 @@ export function UnifiedPageDataView(props: {
   if (c.type === 'kpi') {
     return (
       <Card size="small" data-testid={`page-kpi-${c.id}`}>
-        {error ? <Alert type="error" message={error} /> : (
-          <Statistic title={resolveLabel(c.label, props.locale)}
-            value={aggregate.value ?? 0}
-            precision={c.aggregate === 'avg' ? 2 : 0} />
-        )}
+        {error ? <Alert type="error" message={error} />
+          : aggregateLoading && aggregate.value === undefined ? (
+            <Skeleton active paragraph={{ rows: 1 }} title={false} />
+          ) : (
+            <Statistic title={resolveLabel(c.label, props.locale)}
+              value={aggregate.value ?? 0}
+              precision={c.aggregate === 'avg' ? 2 : 0} />
+          )}
       </Card>
     );
   }
@@ -1571,6 +1944,11 @@ export function UnifiedPageDataView(props: {
       <Card size="small" title={resolveLabel(c.label, props.locale)}>
         {error ? <Alert type="error" message={error} /> : (
           <List size="small" dataSource={listRows}
+            loading={aggregateLoading}
+            pagination={listRows.length > 10 ? {
+              pageSize: 10,
+              showTotal: (count) => tr('form.total', [count]),
+            } : false}
             locale={{ emptyText: tr('common.noData') }}
             renderItem={(row) => (
               <List.Item>
@@ -1610,7 +1988,7 @@ function RichDataTable(props: {
   const [keyword, setKeyword] = useState('');
   const [sort, setSort] = useState<{ field: string; dir: 'asc' | 'desc' } | null>(null);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(c.pageSize ?? 5);
+  const [pageSize, setPageSize] = useState(clampMaxRows(c.pageSize, 5));
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
   const [serverGroups, setServerGroups] = useState<{ value: string; count: number }[]>([]);
@@ -1678,7 +2056,7 @@ function RichDataTable(props: {
           ? body.groups as { value: string; count: number }[] : []);
       })
       .catch((e) => props.handlers?.onApiError?.(
-        e instanceof Error ? e.message : String(e)))
+        displayError(e)))
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1686,9 +2064,10 @@ function RichDataTable(props: {
     reloadTick, props.identity, props.pageKey, c.id, props.reloadKey]);
 
   useEffect(() => {
-    if (!c.pollingSeconds || c.pollingSeconds <= 0) return undefined;
+    const polling = clampPollingSeconds(c.pollingSeconds);
+    if (!polling) return undefined;
     const timer = window.setInterval(
-      () => setReloadTick((tick) => tick + 1), c.pollingSeconds * 1000);
+      () => setReloadTick((tick) => tick + 1), polling * 1000);
     return () => window.clearInterval(timer);
   }, [c.pollingSeconds]);
 
@@ -1744,7 +2123,7 @@ function RichDataTable(props: {
       const response = await fetch(
         `${pageExportCsvUrl(props.pageKey)}?${query.toString()}`,
         { headers: identityHeaders(props.identity) });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw new Error('load failed');
       const blob = await response.blob();
       const objectUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -1753,7 +2132,7 @@ function RichDataTable(props: {
       anchor.click();
       URL.revokeObjectURL(objectUrl);
     } catch (e) {
-      props.handlers?.onApiError?.(e instanceof Error ? e.message : String(e));
+      props.handlers?.onApiError?.(displayError(e));
     }
   };
 
@@ -1831,7 +2210,7 @@ function RichDataTable(props: {
     <AntdLocale locale={locale}>
       <ProTable<Row>
         headerTitle={resolveLabel(c.label, locale)}
-        rowKey={(row, index) => rowKeyOf(row, index ?? 0)}
+        rowKey={tableRowKey(displayRows)}
         columns={proColumns(visibleColumns, locale, {
           users, rules: c.conditionalRules, columnFilters,
           onColumnFilter: (field, value) => {
@@ -1996,11 +2375,10 @@ function RowDetailDrawer(props: {
       .catch(() => setError(tr('form.cannotOpenDetailNoPermissionOrNot')))
       .finally(() => setLoading(false));
   }, [props.row, props.scopeType, props.identity, props.locale, id]);
-  const title = props.row
-    ? formatCell(props.row.name) || id : '';
+  const title = props.row ? formatCell(props.row.name) : '';
   return (
     <Drawer open={Boolean(props.row)} onClose={props.onClose} size="min(440px, 100vw)"
-      title={title} data-testid="row-detail-drawer" destroyOnClose>
+      title={title} data-testid="row-detail-drawer" destroyOnHidden>
       {props.row && (
         <Descriptions size="small" column={1} bordered
           style={{ marginBottom: 12 }}
@@ -2017,12 +2395,53 @@ function RowDetailDrawer(props: {
         : vars && Object.keys(vars).length > 0 ? (
           <Descriptions size="small" column={1} bordered
             title={tr('common.variables')}
-            items={Object.entries(vars).map(([key, value]) => ({
-              key, label: key, children: formatCell(value),
-            }))} />
+            items={Object.entries(vars)
+              .filter(([key, value]) => !/(^id$|Id$|_id$)/.test(key)
+                && value !== null && value !== undefined
+                && typeof value !== 'object')
+              .map(([key, value]) => ({
+                key, label: key, children: formatCell(value),
+              }))} />
         ) : null}
     </Drawer>
   );
+}
+
+/** Trường hiển thị của scopeDetail: từ scopeFormKey (field bound của
+ *  form overview) hoặc columns cấu hình; không đổ toàn bộ variables. */
+function scopeDetailFields(
+  component: FormComponent, locale: Locale,
+): { variable: string; label: string }[] {
+  return (component.columns ?? []).map((column) => ({
+    variable: column.name,
+    label: resolveLabel(column.label, locale) || column.name,
+  }));
+}
+
+function formBoundFields(
+  components: FormComponent[], locale: Locale,
+): { variable: string; label: string }[] {
+  const fields: { variable: string; label: string }[] = [];
+  const walk = (list: FormComponent[]): void => {
+    for (const component of list) {
+      const sections = component.type === 'tabs' ? component.tabs
+        : component.type === 'wizard' ? component.steps
+          : component.type === 'accordion' ? component.sections : undefined;
+      if (sections) {
+        sections.forEach((section) => walk(section.components));
+      } else if ((component.type === 'panel' || component.type === 'modal')
+        && component.components) {
+        walk(component.components);
+      } else if (component.variable && !component.ignored) {
+        fields.push({
+          variable: component.variable,
+          label: resolveLabel(component.label, locale) || component.variable,
+        });
+      }
+    }
+  };
+  walk(components);
+  return fields;
 }
 
 function ScopeDetailView(props: {
@@ -2032,30 +2451,101 @@ function ScopeDetailView(props: {
   const c = props.component;
   const [vars, setVars] = useState<Row | null>(null);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [formFields, setFormFields] = useState<
+    { variable: string; label: string }[] | null>(null);
+  const [keyword, setKeyword] = useState('');
+  const [page, setPage] = useState(1);
+  const scopeType = c.scopeType;
+  const validScope = scopeType === 'case' || scopeType === 'process';
   useEffect(() => {
-    const scopeType = c.scopeType ?? 'case';
-    if (!props.scopeId || scopeType === 'none') { setVars(null); return; }
-    const url = scopeType === 'case'
+    if (!props.scopeId || !validScope) { setVars(null); return undefined; }
+    let alive = true;
+    setLoading(true);
+    const base = scopeType === 'case'
       ? `/api/forms/case-instances/${encodeURIComponent(props.scopeId)}`
       : `/api/forms/process-instances/${encodeURIComponent(props.scopeId)}`;
+    const params = new URLSearchParams({ scopeType });
+    if (c.scopeFormKey) params.set('scopeFormKey', c.scopeFormKey);
+    const url = `${base}?${params.toString()}`;
     requestJson<Record<string, unknown>>(props.identity, url)
       .then((body) => {
+        if (!alive) return;
         setVars(isRecord(body.variables) ? body.variables : {});
         setError('');
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  }, [c.scopeType, props.identity, props.scopeId]);
+      .catch((e) => { if (alive) setError(displayError(e)); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [scopeType, validScope, props.identity, props.scopeId, c.scopeFormKey]);
+  useEffect(() => {
+    if (!c.scopeFormKey) { setFormFields(null); return undefined; }
+    let alive = true;
+    requestJson<unknown>(props.identity, formDefinitionUrl(c.scopeFormKey))
+      .then((payload) => {
+        if (!alive) return;
+        const schema = normalizeFormDefinition(payload, c.scopeFormKey);
+        setFormFields(schema
+          ? formBoundFields(schema.components, props.locale) : []);
+      })
+      .catch(() => { if (alive) setFormFields([]); });
+    return () => { alive = false; };
+  }, [c.scopeFormKey, props.identity, props.locale]);
+
+  const fields = formFields ?? scopeDetailFields(c, props.locale);
+  const items = vars
+    ? fields
+      .filter((field) => vars[field.variable] !== undefined)
+      .map((field) => ({
+        key: field.variable,
+        label: field.label,
+        children: formatCell(vars[field.variable]),
+      }))
+    : [];
+  const filtered = keyword
+    ? items.filter((item) => `${item.label} ${item.children}`.toLowerCase()
+      .includes(keyword.toLowerCase()))
+    : items;
+  const pageSize = 20;
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
   return (
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
-      {error ? <Alert type="warning" showIcon message={error} />
-        : vars ? (
-          <Descriptions size="small" column={1} bordered
-            items={Object.entries(vars).map(([key, value]) => ({
-              key, label: key, children: formatCell(value),
-            }))} />
-        ) : (
-          <Alert type="info" showIcon message={tr('form.openThisPageWithAScopeIdTo')} />
-        )}
+      {!validScope ? (
+        <Alert type="warning" showIcon
+          message={tr('form.thisButtonIsNotFullyConfigured')} />
+      ) : error ? <Alert type="warning" showIcon message={error} />
+        : loading ? <CenteredSpin />
+          : !props.scopeId ? (
+            <Alert type="info" showIcon
+              message={tr('form.openThisPageWithAScopeIdTo')} />
+          ) : fields.length === 0 ? (
+            <Alert type="warning" showIcon
+              message={tr('form.thisButtonIsNotFullyConfigured')} />
+          ) : (
+            <Space orientation="vertical" style={{ width: '100%' }}>
+              <Input.Search
+                placeholder={tr('form.search')} allowClear
+                style={{ maxWidth: 280 }}
+                onSearch={(value) => { setKeyword(value); setPage(1); }}
+                onChange={(event) => {
+                  if (!event.target.value) { setKeyword(''); setPage(1); }
+                }}
+              />
+              {paged.length > 0 ? (
+                <Descriptions size="small" column={1} bordered
+                  items={paged} />
+              ) : (
+                <Empty description={tr('form.noData')} />
+              )}
+              {filtered.length > pageSize ? (
+                <Pagination
+                  current={page} pageSize={pageSize} total={filtered.length}
+                  showTotal={(count) => tr('form.total', [count])}
+                  onChange={setPage}
+                />
+              ) : null}
+            </Space>
+          )}
     </Card>
   );
 }

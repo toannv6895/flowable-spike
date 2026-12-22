@@ -1,4 +1,4 @@
-import { Identity } from './types';
+import { Identity, normalizeTenantId } from './types';
 import { FormApiError, requestJson } from '../formspike/api';
 
 // Modeling client (/api/modeling): BPMN/DMN/CMMN definition versioned theo
@@ -61,8 +61,11 @@ export interface ModelingLock {
 }
 
 export interface DmnEvaluateResult {
-  results: unknown[];
-  result: unknown;
+  results: Record<string, unknown>[];
+  result: Record<string, unknown> | null;
+  warnings?: string[];
+  definitionVersion?: number;
+  deployedVersion?: number;
 }
 
 // --- Case view model-driven (Work) ---------------------------------------
@@ -444,7 +447,7 @@ export function rememberLatestStartedCase(
     caseInstanceId: result.caseInstanceId,
     caseDefinitionKey: result.caseDefinitionKey,
     name: result.name,
-    tenantId: identity.tenant || 'default',
+    tenantId: normalizeTenantId(identity.tenant),
     startedAt: new Date().toISOString(),
   };
   try {
@@ -462,12 +465,12 @@ export function readLatestStartedCase(identity?: Identity): LatestStartedCase | 
     const parsed = JSON.parse(raw) as Partial<LatestStartedCase>;
     if (!parsed.caseInstanceId || !parsed.startedAt) return null;
     if (identity && parsed.tenantId
-      && parsed.tenantId !== (identity.tenant || 'default')) return null;
+      && parsed.tenantId !== normalizeTenantId(identity.tenant)) return null;
     return {
       caseInstanceId: parsed.caseInstanceId,
       caseDefinitionKey: parsed.caseDefinitionKey,
       name: parsed.name,
-      tenantId: parsed.tenantId ?? identity?.tenant ?? 'default',
+      tenantId: normalizeTenantId(parsed.tenantId ?? identity?.tenant),
       startedAt: parsed.startedAt,
     };
   } catch {
@@ -541,9 +544,11 @@ export const modelingApi = {
       method: 'DELETE',
     }),
 
+  // Empty payload validates the stored definition, exactly what
+  // deploy/start operate on; a payload validates that candidate pair.
   validate: (
     identity: Identity, type: ModelingType, key: string,
-    payload: { content: unknown; xml: string },
+    payload: { content?: unknown; xml?: string },
   ) => requestJson<ModelingValidation>(
     identity, `${BASE}/${type}/${enc(key)}/validate`, {
       method: 'POST',

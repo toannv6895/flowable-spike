@@ -17,10 +17,12 @@ cũ không còn là đường chính (PageBuilder.tsx còn trong cây nhưng kh�
   `pageDatasource`, cột `field` → `name`), deploy ghi format hợp nhất,
   version cũ đọc qua converter không mất dữ liệu. Seed + Workspace App
   seed chạy nguyên.
-- **Palette page 60 component** (Form 58 + page-only datatable/kpi/
-  scopeDetail − userEventListenerButton) [observed-demo: Enterprise
-  page palette 60, chỉ thiếu User Event Listener Button so với form].
-  Đếm thật: palette dùng chung 61 item, Form hiện 58, Page hiện 60.
+- **Palette Form 59 / Page 61 component** (chốt lại 2026-12-21,
+  finding form-page-qa-ui-4): Form 59 + page-only datatable/kpi/
+  scopeDetail − userEventListenerButton = Page 61. Số 58/60 cũ là
+  trước khi `work-action` vào palette; component work-action
+  [observed], đặt ở cả hai palette là [own-decision]. Page thiếu
+  User Event Listener Button so với form [observed-demo].
   Component Enterprise chưa có tương đương trực tiếp: Abbyy/AI Agent
   (proprietary, ngoài scope), HTML display dùng label/richText thay thế,
   chart ngữ nghĩa báo cáo instance chưa có (chart datasource tùy ý).
@@ -84,7 +86,7 @@ cũ không còn là đường chính (PageBuilder.tsx còn trong cây nhưng kh�
 - Backend `PageFormUnifyTest` 3/3 (converter legacy → unified, validator
   chặn userEvent + binding xấu, container/subform deploy, aggregate
   server, seed unified). Full `mvn test`: **377 run / 0 fail / 6 skipped**.
-- Frontend `pageUnify.test.ts` 5/5 (palette 60/58, expression, condition
+- Frontend `pageUnify.test.ts` 5/5 (palette 61/59 (số cũ 60/58), expression, condition
   `$temp`, converter, normalize 2 format). Full vitest **261/261**,
   `tsc --noEmit` sạch, `npm run build` OK.
 - Browser Chromium thật (backend + frontend preview, identity seed

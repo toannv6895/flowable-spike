@@ -87,3 +87,23 @@ describe('designApi app package', () => {
       .rejects.toMatchObject({ status: 403, errorCode: 'FORBIDDEN' });
   });
 });
+
+describe('design shell locale labels (ui-4)', () => {
+  it('model type labels are Vietnamese in vi locale, no grey zone', async () => {
+    const { setLocale } = await import('../i18n');
+    setLocale('vi');
+    const labels = Object.fromEntries(
+      MODEL_TYPES.map((t) => [t.type, t.label]));
+    expect(labels.form).toBe('Biểu mẫu');
+    expect(labels.page).toBe('Trang');
+    expect(labels.service).toBe('Dịch vụ');
+    expect(labels.event).toBe('Sự kiện');
+    expect(labels.channel).toBe('Kênh');
+    expect(labels.template).toBe('Mẫu');
+    expect(labels.businessApi).toBe('API nghiệp vụ');
+    setLocale('en');
+    expect(MODEL_TYPES.find((t) => t.type === 'form')?.label)
+      .toBe('Form');
+    setLocale('vi');
+  });
+});

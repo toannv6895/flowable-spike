@@ -4,8 +4,8 @@ import {
 } from 'react';
 import {
   Alert, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker,
-  Divider, Form, Image, Input, InputNumber, Modal, Progress, Radio, Row,
-  Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, theme,
+  Divider, Empty, Form, Image, Input, InputNumber, Modal, Progress, Radio,
+  Row, Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, theme,
 } from 'antd';
 import type { FormInstance } from 'antd';
 import viVN from 'antd/locale/vi_VN';
@@ -15,21 +15,25 @@ import { Identity } from '../api/types';
 import { DS_ANTD_THEME } from '../designSystem';
 import { identityHeaders, requestJson } from '../formspike/api';
 import {
-  collectPayload, effectiveDatasource, fieldNames,
-  isDatasourceComplete, isDisabled, isRequired, isVisible,
-  safeHref, staticOptions, userEventPayload, Values,
+  clampHeight, collectPayload, effectiveDatasource, fieldNames,
+  formatDisplayValue, isDatasourceComplete, isDisabled, isRequired,
+  isSectionDisabled, isSectionVisible, isVisible, neutralLoadError,
+  resolveDisplayText, safeHref, safeIframeSrc, safeImageSrc, staticOptions,
+  userEventPayload, Values,
 } from '../formspike/antdAdapter';
 import {
   applyDefaultValues, componentActions, computeComputedValues,
-  flatFormComponents, hasButtonPermission, OnChangeGuard, runActionChain,
+  flatFormComponents, hasButtonPermission, newSubformRow, OnChangeGuard,
+  detailActionScope, isDetailActionComponent, runActionChain,
   safeNavigationUrl,
 } from '../formspike/actions';
 import {
-  applyResponseMapping, evaluateExpression, isEmptyValue,
+  applyResponseMapping, evaluateExpression,
   isValidExpression, parseAssignments, resolveTemplateValue,
 } from '../formspike/expression';
 import {
   FieldValidationError, numericBounds, validateComponents, validateValue,
+  validationDependencies,
 } from '../formspike/validation';
 import {
   CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, EVENT_PUBLISH_URL,
@@ -89,6 +93,9 @@ interface Ctx {
   /** Chạy chuỗi action của nút/input; trả lỗi nếu dừng giữa chừng. */
   runActions: (
     component: FormComponent, actions: FormAction[],
+    // adv-4: scope phụ phủ lên biến form khi chạy action (dòng
+    // masterDetail đang chọn); payload gửi đi vẫn chỉ biến form.
+    extraScope?: Values,
   ) => Promise<{ ok: boolean; error?: string; results: unknown[] }>;
   /** Validate toàn bộ field trước action gọi API trên page. */
   validateBeforeAction: () => Promise<FieldValidationError[]>;
@@ -105,30 +112,36 @@ function useOptions(
   deps: unknown[],
 ) {
   const [options, setOptions] = useState<{ label: string; value: string }[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => {
     let alive = true;
     loadRef.current()
-      .then((result) => { if (alive) setOptions(result); })
-      .catch(() => { if (alive) setOptions([]); });
+      .then((result) => { if (alive) { setOptions(result); setLoaded(true); } })
+      .catch(() => { if (alive) { setOptions([]); setLoaded(true); } });
     return () => { alive = false; };
   }, deps);
-  return options;
+  return { options, loaded };
 }
 
 function datasourceOptions(ctx: Ctx, c: FormComponent) {
   const rawDs = effectiveDatasource(c);
-  const ds = rawDs && rawDs.type === 'serviceRegistry'
-    ? { ...rawDs, parameters: resolveParameters(
-        { ...(rawDs.parameters ?? {}), ...(c.parameters ?? {}) },
-        { ...ctx.pageContext, temp: ctx.values }) }
-    : rawDs;
+  // parameters bind biến form nhất quán cho mọi loại datasource
+  // (serviceRegistry/masterData/dataObject), không chỉ service.
+  const parameters = rawDs && rawDs.type !== 'static'
+    ? resolveParameters(
+      { ...(rawDs.parameters ?? {}), ...(c.parameters ?? {}) },
+      { ...ctx.pageContext, temp: ctx.values })
+    : {};
+  const ds = rawDs && rawDs.type !== 'static'
+    ? { ...rawDs, parameters } : rawDs;
   return useOptions(ctx.identity, async () => {
     if (!ds || !isDatasourceComplete(ds)) return [];
     if (ds.type === 'static') return staticOptions(ds, ctx.locale);
+    const query = new URLSearchParams(parameters).toString();
     const url = ds.type === 'masterData'
-      ? masterDataDatasourceUrl(ds.collectionKey)
+      ? masterDataDatasourceUrl(ds.collectionKey) + (query ? `?${query}` : '')
       : ds.type === 'serviceRegistry'
         ? SERVICE_REGISTRY_DATASOURCE_URL
         : DATA_OBJECT_DATASOURCE_URL;
@@ -204,6 +217,56 @@ function PickerField(props: {
 
   useEffect(() => { void fetchPage('', 0, false); }, [fetchPage]);
 
+  // Giá trị đã chọn ngoài trang đầu: nạp nhãn theo id, chưa tìm thấy
+  // thì nhãn trung tính — không bao giờ hiện raw id.
+  const valueKey = JSON.stringify(props.value ?? null);
+  useEffect(() => {
+    const selected = (Array.isArray(props.value)
+      ? props.value : props.value ? [props.value] : [])
+      .map(String).filter(Boolean);
+    if (selected.length === 0) return undefined;
+    let alive = true;
+    const missing = selected.filter(
+      (value) => !options.some((option) => option.value === value));
+    if (missing.length === 0) return undefined;
+    const neutral = (value: string) => ({
+      value,
+      label: value.startsWith('group:') || props.kind === 'group'
+        ? tr('common.groups') : tr('common.user'),
+    });
+    setOptions((prev) => [
+      ...prev,
+      ...missing.filter((v) => !prev.some((o) => o.value === v)).map(neutral),
+    ]);
+    void (async () => {
+      for (const value of missing.slice(0, 20)) {
+        const isGroup = value.startsWith('group:') || props.kind === 'group';
+        const id = value.replace(/^group:/, '');
+        const kinds: ('user' | 'group')[] = isGroup ? ['group']
+          : props.kind === 'user' ? ['user'] : ['user', 'group'];
+        for (const kind of kinds) {
+          const params = new URLSearchParams({ q: id, page: '0', size: '20' });
+          const body = await requestJson<unknown>(
+            ctx.identity,
+            `${kind === 'user' ? '/api/identity/users' : '/api/identity/groups'}?${params}`)
+            .catch(() => null);
+          const found = identityItemsToOptions(body, kind)
+            .map((o) => (props.multiple
+              ? { ...o, value: o.value.replace(/^group:/, '') } : o))
+            .find((o) => o.value === value);
+          if (found && alive) {
+            setOptions((prev) => prev.map(
+              (o) => (o.value === value ? found : o)));
+            break;
+          }
+        }
+      }
+    })();
+    return () => { alive = false; };
+    // options cố ý ngoài deps: chỉ chạy khi value đổi.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valueKey, ctx.identity, props.kind, props.multiple]);
+
   return (
     <Select
       showSearch allowClear disabled={props.disabled} tabIndex={props.tabIndex}
@@ -218,7 +281,7 @@ function PickerField(props: {
           void fetchPage(value, 0, false);
         }, 300);
       }}
-      dropdownRender={(menu) => (
+      popupRender={(menu) => (
         <>
           {menu}
           {hasMore && (
@@ -379,6 +442,9 @@ function actionConfigProblem(
   if (component.type === 'expressionButton' && actions.length === 0) {
     return 'missing';
   }
+  if (component.type === 'serviceButton' && actions.length === 0) {
+    return 'missing';
+  }
   if (component.type === 'userEventListenerButton'
     && !component.planItemDefinitionId?.trim()) {
     return 'missing';
@@ -442,11 +508,19 @@ function ActionButtonView(props: {
       ? tr('form.thisButtonIsNotFullyConfigured')
       : c.tooltip === undefined
         ? undefined : resolveLabel(c.tooltip, ctx.locale);
+  const busyRef = useRef(false);
   const fail = (error: unknown) => {
-    const text = error instanceof Error ? error.message : String(error);
+    const raw = error instanceof Error ? error.message : String(error);
+    const text = /HTTP \d{3}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i.test(raw)
+      ? neutralLoadError() : raw;
     setStatus({ type: 'error', text });
     ctx.handlers?.onApiError?.(text);
   };
+  useEffect(() => {
+    if (status?.type !== 'success') return undefined;
+    const timer = window.setTimeout(() => setStatus(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
 
   const runUserEvent = async () => {
     const values = { ...ctx.values, ...ctx.form.getFieldsValue(true), ...scope };
@@ -507,28 +581,43 @@ function ActionButtonView(props: {
     } catch (error) {
       fail(error);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const onClick = async () => {
-    if (!(await validateFirst())) return;
-    if (c.confirm) {
-      const values = { ...ctx.values, ...ctx.form.getFieldsValue(true), ...scope };
-      const resolveText = (text: string) => resolveExpression(text,
-        { ...ctx.pageContext, temp: values }, values);
-      Modal.confirm({
-        title: resolveText(resolveLabel(c.confirm.title, ctx.locale))
-          || tr('common.confirm'),
-        content: resolveText(resolveLabel(c.confirm.message, ctx.locale))
-          || undefined,
-        okText: tr('form.oK'),
-        cancelText: tr('common.cancel'),
-        onOk: () => run(),
-      });
-      return;
+    // Chặn double-click ngay từ click đầu, trước validate/confirm.
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    let confirmOpened = false;
+    try {
+      if (!(await validateFirst())) return;
+      if (c.confirm) {
+        const values = { ...ctx.values, ...ctx.form.getFieldsValue(true), ...scope };
+        const resolveText = (text: string) => resolveExpression(text,
+          { ...ctx.pageContext, temp: values }, values);
+        confirmOpened = true;
+        Modal.confirm({
+          title: resolveText(resolveLabel(c.confirm.title, ctx.locale))
+            || tr('common.confirm'),
+          content: resolveText(resolveLabel(c.confirm.message, ctx.locale))
+            || undefined,
+          okText: tr('form.oK'),
+          cancelText: tr('common.cancel'),
+          onOk: () => run(),
+          onCancel: () => { busyRef.current = false; setBusy(false); },
+        });
+        return;
+      }
+      await run();
+    } finally {
+      if (!confirmOpened) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
-    void run();
   };
 
   return (
@@ -546,7 +635,8 @@ function ActionButtonView(props: {
       </Button>
       {status ? (
         <Alert
-          type={status.type} showIcon message={status.text}
+          type={status.type} showIcon message={status.text} closable
+          onClose={() => setStatus(null)}
           style={{ marginTop: 8 }}
         />
       ) : null}
@@ -566,14 +656,12 @@ function successMessage(
     const body: Record<string, unknown> = isRecord(results[index])
       ? results[index] as Record<string, unknown> : {};
     if (action.kind === 'createInstance') {
-      const id = body.instanceId ?? body.processInstanceId
-        ?? body.caseInstanceId ?? body.id;
       const kind = (action.instanceKind ?? component.instanceKind) === 'case'
         ? 'case' : 'process';
-      return tr('form.createdInstance', [kind, id ? ` ${String(id)}` : '']);
+      return tr('form.createdInstance', [kind, '']);
     }
     if (action.kind === 'event') {
-      return tr('form.publishedEvent', [String(body.eventKey ?? action.eventKey ?? ''), String(body.status ?? '')]);
+      return tr('form.publishedEvent', [String(body.eventKey ?? action.eventKey ?? ''), '']);
     }
     if (action.kind === 'service' && component.type === 'serviceButton') {
       return tr('form.serviceCalled');
@@ -616,16 +704,25 @@ function LinkView(props: { ctx: Ctx; component: FormComponent; scope: Values }) 
   );
 }
 
+type RenderList = (
+  list: FormComponent[], scope: Values,
+  prefix?: (string | number)[] | null, disabled?: boolean,
+) => React.ReactNode;
+
 function WizardView(props: {
-  ctx: Ctx; component: FormComponent;
-  renderList: (list: FormComponent[], scope: Values) => React.ReactNode;
+  ctx: Ctx; component: FormComponent; scope: Values;
+  prefix: (string | number)[] | null; disabled: boolean;
+  renderList: RenderList;
 }) {
-  const { ctx, component: c } = props;
+  const { ctx, component: c, scope } = props;
   const [step, setStep] = useState(0);
   const [stepErrors, setStepErrors] = useState<string[]>([]);
-  const steps = c.steps ?? [];
+  const steps = (c.steps ?? []).filter(
+    (s) => isSectionVisible(s, scope, ctx.identity.user));
   if (steps.length === 0) return null;
   const current = Math.min(step, steps.length - 1);
+  const stepDisabled = props.disabled
+    || isSectionDisabled(steps[current], scope);
   return (
     <Card size="small" title={resolveLabel(c.label, ctx.locale)}
       className={componentClassName(c)} style={componentCssStyle(c.style)}>
@@ -637,7 +734,8 @@ function WizardView(props: {
         <Alert type="error" showIcon style={{ marginBottom: 12 }}
           message={stepErrors.join(' ')} />
       ) : null}
-      <div key={current}>{props.renderList(steps[current].components, ctx.values)}</div>
+      <div key={current}>{props.renderList(
+        steps[current].components, scope, props.prefix, stepDisabled)}</div>
       <Space style={{ marginTop: 12 }}>
         <Button disabled={current === 0} onClick={() => setStep(current - 1)}>
           {tr('common.back')}
@@ -646,15 +744,16 @@ function WizardView(props: {
           <Button
             type="primary"
             onClick={async () => {
-              const errors = validateWizardStep(
-                steps[current].components, ctx.values, ctx.locale);
+              const errors = stepDisabled ? [] : validateWizardStep(
+                steps[current].components, scope, ctx.locale);
               if (errors.length > 0) {
                 setStepErrors(errors.map((e) => e.message));
                 return;
               }
               try {
                 await ctx.form.validateFields(
-                  fieldNames(steps[current].components, ctx.values));
+                  fieldNames(steps[current].components, scope).map(
+                    (name) => (props.prefix ? [...props.prefix, name] : name)));
                 setStepErrors([]);
                 setStep(current + 1);
               } catch {
@@ -671,14 +770,45 @@ function WizardView(props: {
 }
 
 function ModalView(props: {
-  ctx: Ctx; component: FormComponent;
-  renderList: (list: FormComponent[], scope: Values) => React.ReactNode;
+  ctx: Ctx; component: FormComponent; scope: Values;
+  prefix: (string | number)[] | null; disabled: boolean;
+  renderList: RenderList;
 }) {
-  const { ctx, component: c } = props;
+  const { ctx, component: c, scope } = props;
   const [open, setOpen] = useState(false);
+  const [modalErrors, setModalErrors] = useState<string[]>([]);
+  const disabled = props.disabled || isDisabled(c, scope);
+  // Submit lỗi ở field trong modal: mở lại để người dùng sửa tại chỗ.
+  const innerNames = fieldNames(c.components ?? [], scope);
+  const errorsKey = ctx.errors.map((e) => e.name).join(',');
+  useEffect(() => {
+    if (ctx.errors.some((e) => innerNames.some(
+      (name) => e.name === name || e.name.startsWith(`${name}.`)))) {
+      setOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [errorsKey]);
+  const save = async () => {
+    const errors = validateComponents(c.components ?? [], scope, ctx.locale);
+    try {
+      await ctx.form.validateFields(innerNames.map(
+        (name) => (props.prefix ? [...props.prefix, name] : name)));
+    } catch {
+      // Lỗi tại field đã hiện; giữ modal mở.
+      if (errors.length === 0) {
+        setModalErrors([tr('form.currentStepHasValidationErrors')]);
+      }
+    }
+    if (errors.length > 0) {
+      setModalErrors(errors.map((e) => e.message));
+      return;
+    }
+    setModalErrors([]);
+    setOpen(false);
+  };
   return (
     <>
-      <Button {...antdButtonProps(c)}
+      <Button {...antdButtonProps(c)} disabled={disabled}
         className={componentClassName(c)} style={componentCssStyle(c.style)}
         onClick={() => setOpen(true)}>
         {resolveLabel(c.triggerLabel ?? c.label, ctx.locale)}
@@ -686,11 +816,19 @@ function ModalView(props: {
       <Modal
         open={open} forceRender
         title={resolveLabel(c.label, ctx.locale)}
-        onOk={() => setOpen(false)} onCancel={() => setOpen(false)}
+        onOk={() => void save()} onCancel={() => setOpen(false)}
         okText={tr('common.save')}
         cancelText={tr('common.close')}
       >
-        {props.renderList(c.components ?? [], ctx.values)}
+        {modalErrors.length > 0 ? (
+          <Alert type="error" showIcon style={{ marginBottom: 12 }}
+            message={(
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {modalErrors.map((message) => <li key={message}>{message}</li>)}
+              </ul>
+            )} />
+        ) : null}
+        {props.renderList(c.components ?? [], scope, props.prefix, disabled)}
       </Modal>
     </>
   );
@@ -707,7 +845,27 @@ function FieldControl(props: {
   id?: string;
 }) {
   const { ctx, component: c } = props;
-  const options = datasourceOptions(ctx, c);
+  const { options, loaded } = datasourceOptions(ctx, c);
+  // Đổi trường cha -> options nạp lại: giá trị con không còn trong danh
+  // sách mới bị xoá (không nộp giá trị cũ lặng lẽ). Lần nạp đầu giữ
+  // nguyên giá trị có sẵn để không mất dữ liệu khi mở form.
+  const prevOptionsRef = useRef<string | null>(null);
+  const optionsKey = options.map((o) => o.value).join('\u0000');
+  useEffect(() => {
+    if (!loaded) return;
+    const prev = prevOptionsRef.current;
+    prevOptionsRef.current = optionsKey;
+    if (prev === null || prev === optionsKey) return;
+    const valid = new Set(options.map((o) => o.value));
+    if (Array.isArray(props.value)) {
+      const kept = props.value.filter((v) => valid.has(String(v)));
+      if (kept.length !== props.value.length) props.onChange?.(kept);
+    } else if (props.value !== undefined && props.value !== null
+      && props.value !== '' && !valid.has(String(props.value))) {
+      props.onChange?.(undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [optionsKey, loaded]);
   const placeholder = c.placeholder === undefined
     ? undefined : resolveLabel(c.placeholder, ctx.locale);
   const common = {
@@ -738,10 +896,18 @@ function FieldControl(props: {
     case 'select':
       return <Select {...common} showSearch allowClear options={options} />;
     case 'multiSelect':
-      return <Select {...common} mode="multiple" allowClear options={options} />;
-    case 'radio': return <Radio.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
+      return <Select {...common} mode="multiple" showSearch allowClear options={options} />;
+    case 'radio':
+      // Nhiều option: Select có search thay vì render toàn bộ radio.
+      return options.length > 12
+        ? <Select {...common} showSearch allowClear options={options}
+            placeholder={tr('form.search')} />
+        : <Radio.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
     case 'checkboxGroup':
-      return <Checkbox.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
+      return options.length > 12
+        ? <Select {...common} mode="multiple" showSearch allowClear
+            options={options} placeholder={tr('form.search')} />
+        : <Checkbox.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
     case 'checkbox':
       return (
         <Checkbox disabled={props.disabled} checked={Boolean(props.checked ?? props.value)} onChange={(e) => props.onChange?.(e.target.checked)}>
@@ -796,12 +962,18 @@ function renderComponent(
   ctx: Ctx,
   c: FormComponent,
   scope: Values,
+  // Prefix đường dẫn antd của scope hiện tại (null = cấp form phẳng;
+  // trong subform là [rows, index]...) để container lồng bind đúng dòng.
   namePath: (string | number)[] | null,
+  inheritedDisabled = false,
 ): React.ReactNode {
   if (!isVisible(c, scope, ctx.identity.user)) return null;
   const label = resolveExpression(resolveLabel(c.label, ctx.locale),
     { ...ctx.pageContext, temp: scope }, scope);
-  const renderList = (list: FormComponent[], childScope: Values) => (
+  const disabledHere = inheritedDisabled || isDisabled(c, scope);
+  const renderList: RenderList = (
+    list, childScope, prefix = namePath, disabled = disabledHere,
+  ) => (
     <Row gutter={[16, 4]}>
       {list.map((child) => (
         <Col
@@ -812,7 +984,7 @@ function renderComponent(
           style={layoutOffset(child) > 0
             ? { marginLeft: `${(layoutOffset(child) / 12) * 100}%` } : undefined}
         >
-          {renderComponent(ctx, child, childScope, null)}
+          {renderComponent(ctx, child, childScope, prefix, disabled)}
         </Col>
       ))}
     </Row>
@@ -835,15 +1007,27 @@ function renderComponent(
     case 'divider':
       return <Divider>{label || undefined}</Divider>;
     case 'blankSpace':
-      return <div aria-hidden="true" style={{ height: c.height ?? 24 }} />;
-    case 'image':
-      // Ảnh lấp đầy bề rộng cột theo span (12 = đủ ngang), không giữ
-      // kích thước tự nhiên của file.
+      return <div aria-hidden="true"
+        style={{ height: clampHeight(c.height, 24) }} />;
+    case 'image': {
+      const src = safeImageSrc(resolveDisplayText(c.src ?? '', scope));
+      if (!src) {
+        return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={label || tr('form.noImages')} />;
+      }
       return (
-        <Image src={c.src ?? ''} alt={label}
-          wrapperStyle={{ display: 'block', width: '100%' }}
-          style={{ width: '100%', height: 'auto', display: 'block' }} />
+        <Image src={src} alt={label}
+          fallback={'data:image/svg+xml;utf8,'
+            + '%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22'
+            + ' height=%22120%22%3E%3Crect width=%22320%22 height=%22120%22'
+            + ' fill=%22%23e5e7eb%22/%3E%3C/svg%3E'}
+          wrapperStyle={{ display: 'block', maxWidth: '100%' }}
+          style={{
+            maxWidth: '100%', height: 'auto', display: 'block',
+            ...(c.height ? { maxHeight: clampHeight(c.height, 240) } : {}),
+          }} />
       );
+    }
     case 'badge': {
       const colors = { info: 'cyan', success: 'green', warning: 'orange', danger: 'red' } as const;
       return (
@@ -880,8 +1064,9 @@ function renderComponent(
     }
     case 'textDisplay': {
       const value = c.variable && scope[c.variable] !== undefined
-        ? String(scope[c.variable])
-        : c.text === undefined ? '' : resolveLabel(c.text, ctx.locale);
+        ? formatDisplayValue(scope[c.variable])
+        : c.text === undefined ? ''
+          : resolveDisplayText(resolveLabel(c.text, ctx.locale), scope);
       return (
         <div className={componentClassName(c, 'flw-styled')}
           style={componentCssStyle(c.style)}>
@@ -896,18 +1081,21 @@ function renderComponent(
           {label ? <Typography.Text strong>{label}</Typography.Text> : null}
           <ul>
             {(c.items ?? []).map((item, index) => (
-              <li key={index}>{resolveLabel(item, ctx.locale)}</li>
+              <li key={index}>{resolveDisplayText(
+                resolveLabel(item, ctx.locale), scope)}</li>
             ))}
           </ul>
         </div>
       );
     case 'iframe': {
-      const valid = /^https?:\/\//i.test(c.src ?? '');
-      return valid ? (
+      const src = safeIframeSrc(resolveDisplayText(c.src ?? '', scope));
+      return src ? (
         <iframe
-          title={label} src={c.src} sandbox="allow-scripts"
+          title={label} src={src} sandbox="allow-scripts"
           referrerPolicy="no-referrer"
-          style={{ width: '100%', height: c.height ?? 400, border: 0 }}
+          style={{
+            width: '100%', height: clampHeight(c.height, 400), border: 0,
+          }}
         />
       ) : (
         <Alert type="warning" message={tr('form.noValidIframeURLConfiguredHttpHttps')} />
@@ -952,28 +1140,73 @@ function renderComponent(
         />
       ) : <ChartView component={c} locale={ctx.locale} />;
     case 'validationPanel': {
+      // Đúng trạng thái thật, kể cả lỗi required đang trống; form sạch
+      // thì không banner thường trực.
       const live = validateComponents(ctx.schema.components, scope, ctx.locale)
-        .filter((error) => error.variable
-          && !isEmptyValue(scope[error.variable]))
         .map((error) => error.message);
       const messages = [...new Set([
         ...ctx.errors.flatMap((e) => e.errors), ...live,
       ])];
+      if (messages.length === 0) return null;
       return (
         <Alert
-          type={messages.length > 0 ? 'error' : 'info'} showIcon
+          type="error" showIcon
           message={label || tr('form.validationErrors')}
-          description={messages.length > 0
-            ? messages.join(' ')
-            : tr('form.noValidationErrors')}
+          description={(
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {messages.map((message) => <li key={message}>{message}</li>)}
+            </ul>
+          )}
         />
       );
     }
-    case 'work-action':
+    case 'work-action': {
+      if (!hasButtonPermission(c, ctx.userGroups)) return null;
+      if (disabledHere) {
+        return <Button disabled>{label}</Button>;
+      }
+      if (!c.confirm) {
+        return (
+          <WorkActionView identity={ctx.identity} component={c}
+            locale={ctx.locale} values={scope}
+            componentRef={{ definitionKey: ctx.schema.key,
+              modelType: ctx.schema.modelType ?? 'form',
+              componentId: c.id }} />
+        );
+      }
+      // Confirm của component: chặn click đầu, xác nhận xong mới chạy.
       return (
-        <WorkActionView identity={ctx.identity} component={c}
-          locale={ctx.locale} values={scope} />
+        <div
+          onClickCapture={(event) => {
+            const host = event.currentTarget;
+            if (host.dataset.confirmed === '1') {
+              delete host.dataset.confirmed;
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            Modal.confirm({
+              title: resolveLabel(c.confirm?.title, ctx.locale)
+                || tr('common.confirm'),
+              content: resolveLabel(c.confirm?.message, ctx.locale)
+                || undefined,
+              okText: tr('form.oK'),
+              cancelText: tr('common.cancel'),
+              onOk: () => {
+                host.dataset.confirmed = '1';
+                host.querySelector('button')?.click();
+              },
+            });
+          }}
+        >
+          <WorkActionView identity={ctx.identity} component={c}
+            locale={ctx.locale} values={scope}
+            componentRef={{ definitionKey: ctx.schema.key,
+              modelType: ctx.schema.modelType ?? 'form',
+              componentId: c.id }} />
+        </div>
       );
+    }
     case 'actionButton':
     case 'button':
     case 'createInstanceButton':
@@ -1059,7 +1292,24 @@ function renderComponent(
         />
       );
     case 'masterDetail':
-      return <MasterDetailView identity={ctx.identity} component={c} locale={ctx.locale} />;
+      return (
+        <MasterDetailView identity={ctx.identity} component={c}
+          locale={ctx.locale}
+          renderDetailAction={(detail, row) => {
+            // adv-4: nút trong detail chạy action thật qua đúng
+            // renderComponent cấp form (permissionGroups/confirm/
+            // disabled/visibleWhen/componentRef như nút thường),
+            // scope = biến form phủ dòng đang chọn.
+            if (!isDetailActionComponent(detail)) return undefined;
+            const detailCtx: Ctx = {
+              ...ctx,
+              runActions: (component, actions) =>
+                ctx.runActions(component, actions, row),
+            };
+            return renderComponent(detailCtx, detail,
+              detailActionScope(scope, row), null, disabledHere);
+          }} />
+      );
     case 'panel':
       return (
         <Card size="small" title={label || undefined}
@@ -1072,12 +1322,15 @@ function renderComponent(
         <div className={componentClassName(c, 'flw-styled')}
           style={componentCssStyle(c.style)}>
         <Tabs
-          items={(c.tabs ?? []).map((tab, index) => ({
-            key: String(index),
-            label: resolveLabel(tab.label, ctx.locale),
-            forceRender: true,
-            children: renderList(tab.components, scope),
-          }))}
+          items={(c.tabs ?? [])
+            .filter((tab) => isSectionVisible(tab, scope, ctx.identity.user))
+            .map((tab, index) => ({
+              key: String(index),
+              label: resolveLabel(tab.label, ctx.locale),
+              forceRender: true,
+              children: renderList(tab.components, scope, namePath,
+                disabledHere || isSectionDisabled(tab, scope)),
+            }))}
         />
         </div>
       );
@@ -1086,44 +1339,73 @@ function renderComponent(
         <div className={componentClassName(c, 'flw-styled')}
           style={componentCssStyle(c.style)}>
         <Collapse
-          items={(c.sections ?? []).map((section, index) => ({
-            key: String(index),
-            label: resolveLabel(section.label, ctx.locale),
-            forceRender: true,
-            children: renderList(section.components, scope),
-          }))}
+          items={(c.sections ?? [])
+            .filter((section) => isSectionVisible(
+              section, scope, ctx.identity.user))
+            .map((section, index) => ({
+              key: String(index),
+              label: resolveLabel(section.label, ctx.locale),
+              forceRender: true,
+              children: renderList(section.components, scope, namePath,
+                disabledHere || isSectionDisabled(section, scope)),
+            }))}
         />
         </div>
       );
     case 'wizard':
-      return <WizardView ctx={ctx} component={c} renderList={renderList} />;
+      return <WizardView ctx={ctx} component={c} scope={scope}
+        prefix={namePath} disabled={disabledHere} renderList={renderList} />;
     case 'modal':
-      return <ModalView ctx={ctx} component={c} renderList={renderList} />;
+      return <ModalView ctx={ctx} component={c} scope={scope}
+        prefix={namePath} disabled={disabledHere} renderList={renderList} />;
     case 'subform': {
       if (!c.variable) return null;
+      const subPath = namePath ? [...namePath, c.variable] : [c.variable];
+      const subRequired = !disabledHere && isRequired(c, scope);
+      const title = label ? (
+        <span>
+          {subRequired ? (
+            <span style={{ color: '#ff4d4f', marginRight: 4 }}>*</span>
+          ) : null}
+          {label}
+        </span>
+      ) : undefined;
       if (!c.repeat) {
         const rowScope = isRecord(scope[c.variable])
           ? { ...scope, ...(scope[c.variable] as Values) } : scope;
+        const empty = !isRecord(scope[c.variable])
+          || Object.keys(scope[c.variable] as Values).length === 0;
+        const showRequired = subRequired && empty
+          && ctx.errors.some((e) => e.name === subPath.join('.'));
         return (
-          <Card size="small" title={label || undefined}
+          <Card size="small" title={title}
             className={componentClassName(c)} style={componentCssStyle(c.style)}>
-            <Row gutter={[16, 4]}>
-              {(c.components ?? []).map((child) => (
-                <Col key={child.id} xs={24} md={layoutSpan(child) * 2}>
-                  {renderComponent(ctx, child, rowScope,
-                    [c.variable as string, child.variable ?? child.id])}
-                </Col>
-              ))}
-            </Row>
+            {showRequired ? (
+              <Alert type="error" showIcon style={{ marginBottom: 8 }}
+                message={tr('form.isRequired', [label])} />
+            ) : null}
+            {renderList(c.components ?? [], rowScope, subPath, disabledHere)}
           </Card>
         );
       }
       return (
-        <Card size="small" title={label || undefined}
+        <Card size="small" title={title}
           className={componentClassName(c)} style={componentCssStyle(c.style)}>
-          <Form.List name={c.variable}>
-            {(fields, { add, remove }) => (
+          <Form.List
+            name={subPath}
+            rules={subRequired ? [{
+              validator: async (_rule: unknown, value: unknown) => {
+                if (!Array.isArray(value) || value.length === 0) {
+                  throw new Error(tr('form.isRequired', [label]));
+                }
+              },
+            }] : undefined}
+          >
+            {(fields, { add, remove }, { errors: listErrors }) => (
               <Space orientation="vertical" style={{ width: '100%' }}>
+                {listErrors.length > 0 ? (
+                  <Alert type="error" showIcon message={listErrors[0]} />
+                ) : null}
                 {fields.map((field) => {
                   const rows = Array.isArray(scope[c.variable as string])
                     ? (scope[c.variable as string] as unknown[]) : [];
@@ -1134,23 +1416,19 @@ function renderComponent(
                       key={field.key} size="small"
                       extra={(
                         <Button size="small" danger type="link"
+                          disabled={disabledHere}
                           onClick={() => remove(field.name)}>
                           {tr('form.removeRow')}
                         </Button>
                       )}
                     >
-                      <Row gutter={[16, 4]}>
-                        {(c.components ?? []).map((child) => (
-                          <Col key={child.id} xs={24} md={layoutSpan(child) * 2}>
-                            {renderComponent(ctx, child, rowScope,
-                              [c.variable as string, field.name, child.variable ?? child.id])}
-                          </Col>
-                        ))}
-                      </Row>
+                      {renderList(c.components ?? [], rowScope,
+                        [...subPath, field.name], disabledHere)}
                     </Card>
                   );
                 })}
-                <Button type="dashed" onClick={() => add({})}>
+                <Button type="dashed" disabled={disabledHere}
+                  onClick={() => add(newSubformRow(c, scope))}>
                   {tr('common.addRow')}
                 </Button>
               </Space>
@@ -1161,15 +1439,17 @@ function renderComponent(
     }
     case 'hidden':
       return c.variable ? (
-        <Form.Item name={namePath ?? c.variable} hidden>
+        <Form.Item
+          name={namePath ? [...namePath, c.variable] : c.variable} hidden>
           <Input />
         </Form.Item>
       ) : null;
     default: {
       if (!c.variable) return null;
-      const required = isRequired(c, scope);
-      const disabled = isDisabled(c, scope) || Boolean(c.computed);
-      const rules = required || c.validations?.length || c.type === 'file' ? [{
+      const required = !inheritedDisabled && isRequired(c, scope);
+      const disabled = disabledHere || Boolean(c.computed);
+      const rules = !inheritedDisabled
+        && (required || c.validations?.length || c.type === 'file') ? [{
         validator: async (_rule: unknown, value: unknown) => {
           const errors = validateValue(c, value, scope, ctx.locale,
             { required });
@@ -1187,9 +1467,12 @@ function renderComponent(
       ) : (
         <FieldControl ctx={ctx} component={c} disabled={disabled} />
       );
+      const dependencies = validationDependencies(c).flatMap((dep) => (
+        namePath ? [[...namePath, dep], dep] : [dep]));
       return (
         <Form.Item
-          name={namePath ?? c.variable}
+          name={namePath ? [...namePath, c.variable] : c.variable}
+          dependencies={dependencies.length > 0 ? dependencies : undefined}
           label={c.type === 'checkbox' ? undefined : label}
           tooltip={c.tooltip === undefined
             ? undefined : resolveLabel(c.tooltip, ctx.locale)}
@@ -1352,10 +1635,13 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   }, [scopeOf]);
 
   const executeAction = useCallback(async (
-    component: FormComponent, action: FormAction,
+    component: FormComponent, action: FormAction, extraScope?: Values,
   ): Promise<unknown> => {
     const vals = currentValues();
-    const scope = scopeOf(vals);
+    // adv-4: tham số/biểu thức action thấy field của dòng đang chọn;
+    // collectPayload bên dưới vẫn dùng vals (chỉ biến form) để dòng
+    // không rò vào payload event/createInstance/service variables.
+    const scope = scopeOf(detailActionScope(vals, extraScope));
     const resolveParams = (
       parameters: Record<string, unknown> | undefined,
     ): Record<string, unknown> => Object.fromEntries(
@@ -1457,7 +1743,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         if (!action.navigationUrl) {
           throw new Error(tr('form.uRLNotConfigured'));
         }
-        navigate(action.navigationUrl, vals);
+        navigate(action.navigationUrl, detailActionScope(vals, extraScope));
         return action.navigationUrl;
       }
       case 'reload': {
@@ -1477,9 +1763,9 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     props.identity, props.locale, props.schema, scopeOf]);
 
   const runActions = useCallback<Ctx['runActions']>(
-    async (component, actions) => {
+    async (component, actions, extraScope) => {
       const result = await runActionChain(actions,
-        (action) => executeAction(component, action));
+        (action) => executeAction(component, action, extraScope));
       return {
         ok: result.error === undefined,
         error: result.error,
@@ -1557,6 +1843,31 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     try {
     const url = props.submitUrl ?? formSubmitUrl(props.schema.key);
     if (!outcome.ignoreValidation) {
+      // Gate toàn form (subform required, section/container, validation
+      // chéo) trước rules antd của field đang render.
+      const fieldErrors = validateComponents(
+        props.schema.components, currentValues(), props.locale);
+      if (fieldErrors.length > 0) {
+        const grouped = new Map<string, string[]>();
+        for (const error of fieldErrors) {
+          const name = error.variable ?? error.componentId ?? '';
+          grouped.set(name, [...(grouped.get(name) ?? []), error.message]);
+        }
+        setErrors([...grouped.entries()]
+          .map(([name, messages]) => ({ name, errors: messages })));
+        // Lỗi phải hiện inline cạnh trường (NN/g errors-in-forms):
+        // setErrors một mình chỉ nuôi validationPanel/modal, form không
+        // có panel thì bấm outcome im lặng (finding form-page-qa-ui-1).
+        await form.validateFields().catch(() => undefined);
+        const first = fieldErrors.find((error) => error.variable);
+        if (first?.variable) {
+          try {
+            form.scrollToField(first.variable, { behavior: 'smooth' });
+            form.focusField?.(first.variable);
+          } catch { /* field trong modal/wizard: modal tự mở qua errors */ }
+        }
+        return;
+      }
       try {
         await form.validateFields();
         setErrors([]);
@@ -1575,6 +1886,9 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         }
         if (fields[0]) {
           form.scrollToField(fields[0].name, { behavior: 'smooth' });
+          try {
+            form.focusField?.(fields[0].name);
+          } catch { /* field chưa render (tab/wizard) */ }
         }
         return;
       }
@@ -1660,7 +1974,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     } finally {
       submittingRef.current = false;
     }
-  }, [form, props.identity, props.schema, props.submitUrl, values]);
+  }, [form, props.identity, props.locale, props.schema, props.submitUrl,
+    values, currentValues]);
 
   return (
     <ConfigProvider
@@ -1673,8 +1988,24 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         initialValues={initial}
         onValuesChange={(changed, all) => {
           setValues(all as Values);
+          const changedKeys = Object.keys(changed ?? {});
+          // Validation chéo: sửa biến nguồn -> revalidate field phụ
+          // thuộc đã chạm/có lỗi, lỗi cũ không treo lại.
+          for (const component of flatFormComponents(
+            props.schema.components)) {
+            if (!component.variable || changedKeys.includes(component.variable)) {
+              continue;
+            }
+            const deps = validationDependencies(component);
+            if (!deps.some((dep) => changedKeys.includes(dep))) continue;
+            if (form.isFieldTouched(component.variable)
+              || form.getFieldError(component.variable).length > 0) {
+              void form.validateFields([component.variable])
+                .catch(() => undefined);
+            }
+          }
           // onChange của input vừa đổi (guard chống loop/đệ quy).
-          void triggerOnChangeFor(Object.keys(changed ?? {}));
+          void triggerOnChangeFor(changedKeys);
         }}
       >
         <Row gutter={[16, 4]}>

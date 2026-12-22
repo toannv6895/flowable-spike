@@ -388,7 +388,7 @@ top bar, đóng editor, 0 pageerror), screenshot `docs/evidence-antd/29–33`
 
 ## Cập nhật 17/12/2026 — hợp nhất Page/Form
 
-Page dùng chung schema/editor/renderer với Form (palette page 60,
+Page dùng chung schema/editor/renderer với Form (palette Form 59/Page 61 từ 2026-12-21, gồm work-action ở cả hai [own-decision placement],
 `modelType:"page"`, `$temp` runtime); chi tiết
 `docs/page-form-unify-status.md`. Sửa bug FieldControl không forward
 value/onChange của Form.Item (onValuesChange/payload/visibleWhen).

@@ -1,3 +1,23 @@
+/**
+ * Tenant mặc định tường minh (IDREF24/40): child process deploy
+ * tenant trống, case chạy tenant "default". Một hằng dùng chung
+ * thay cho literal rải rác tại chỗ sinh XML/header.
+ */
+export const DEFAULT_TENANT_ID = 'default';
+
+/**
+ * Tenant rỗng/trắng = tenant mặc định (MRR-313/IDREF46): ô
+ * tenant xoá được và localStorage cũ có thể mang chuỗi rỗng —
+ * header API, loadIdentity và chỗ sinh XML phải nhất quán một
+ * chỗ này, không nơi default nơi fallback=false.
+ */
+export function normalizeTenantId(
+  tenantId: string | null | undefined,
+): string {
+  const trimmed = tenantId?.trim();
+  return trimmed ? trimmed : DEFAULT_TENANT_ID;
+}
+
 export type ServiceType = 'REST' | 'DATABASE' | 'SCRIPT' | 'BEAN' | 'EXPRESSION';
 export type AuthType = 'NONE' | 'BASIC' | 'BEARER' | 'API_KEY' | 'CUSTOM_HEADER' | 'OAUTH2';
 export type OperationType = 'lookup' | 'search' | 'create' | 'update' | 'delete' | 'execute';

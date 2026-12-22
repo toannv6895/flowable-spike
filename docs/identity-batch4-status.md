@@ -70,9 +70,14 @@ project, không claim parity khi docs Flowable không chứng minh.
 - Real IdP re-verify (Entra OBO, token exchange, MFA acr, SAML
   encrypted từ ADFS/Okta, front-channel): **BLOCKED** — không có
   credential transient trong context batch này; fake-seam/unit test PASS.
-- Step-up guard mới gắn deploy package + identity activate; modeling
-  deploy lẻ (BPMN/CMMN/DMN) và authority-large runtime chưa gắn guard
-  (policy evaluate hỗ trợ amount/threshold).
+- Step-up guard gắn deploy package, package rollback (action
+  `rollback`, alias từ `deploy` cho policy cũ), identity activate,
+  identity rollback (action `identity-rollback`, alias từ
+  `identity-config`) và deprovision-policy; PUT step-up-policy với
+  action lạ trả 400 (STEPUP R1, 2026-12-22). Modeling deploy lẻ
+  (BPMN/CMMN/DMN), authority-large runtime (policy evaluate hỗ trợ
+  amount/threshold) và token-propagation chưa gắn guard — residual
+  riêng, chưa có call-site/oracle chốt.
 - SAML metadata apply in-memory; EncryptedID riêng (ngoài
   EncryptedAssertion) chưa hỗ trợ; CBC/GCM + RSA transport như trên,
   EC key transport (ECDH-ES) chưa.
