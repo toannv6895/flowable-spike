@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Internal dependency graph from module poms (step 8c, design section 7).
+
+Usage:
+  tools/arch/graph                    text adjacency, tier order
+  tools/arch/graph --mermaid          mermaid flowchart (index diagram;
+                                      paste only into the generated
+                                      section of modules/README.md)
+  tools/arch/graph --dot              Graphviz dot
+  tools/arch/graph --module form      what form depends on (tree)
+  tools/arch/graph --module form --reverse
+                                      who depends on form (tree)
+  tools/arch/graph --include-app      add the app assembly node
+
+Edges come from each module pom (com.example:spike-*), which
+generate-poms.py derives from source imports; the graph is the Maven
+graph, not a second hand-maintained list.
+"""
+import argparse
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import _arch
+
+
+def tree(start, edges, depth):
+    lines = [start]
+    seen = {start}
+
+    def walk(name, prefix, level):
+        targets = sorted(edges.get(name, ()))
+        for index, target in enumerate(targets):
+            last = index == len(targets) - 1
+            branch = "└── " if last else "├── "
+            mark = " (seen)" if target in seen else ""
+            lines.append(f"{prefix}{branch}{target}{mark}")
+            if target not in seen and level < depth:
+                seen.add(target)
+                walk(target, prefix + ("    " if last else "│   "),
+                     level + 1)
+
+    walk(start, "", 1)
+    return lines
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mermaid", action="store_true")
+    parser.add_argument("--dot", action="store_true")
+    parser.add_argument("--module")
+    parser.add_argument("--reverse", action="store_true",
+                        help="with --module: dependents instead of deps")
+    parser.add_argument("--depth", type=int, default=99)
+    parser.add_argument("--include-app", action="store_true")
+    args = parser.parse_args()
+
+    modules = _arch.modules()
+    deps = _arch.dependencies()
+    if args.include_app:
+        deps = dict(deps)
+        deps["app"] = {m.name for m in modules}
+
+    if args.module:
+        known = {m.name for m in modules} | ({"app"} if args.include_app
+                                             else set())
+        if args.module not in known:
+            print(f"unknown module: {args.module} "
+                  f"(tools/arch/list-modules)", file=sys.stderr)
+            return 2
+        edges = _arch.dependents(deps) if args.reverse else deps
+        label = "depended on by" if args.reverse else "depends on"
+        print(f"{args.module} {label}:")
+        for line in tree(args.module, edges, args.depth)[1:]:
+            print(line)
+        return 0
+
+    if args.mermaid:
+        print("flowchart LR")
+        for tier in _arch.TIERS:
+            names = [m.name for m in modules if m.tier == tier]
+            if not names:
+                continue
+            print(f"    subgraph {tier}")
+            for name in names:
+                print(f"        {name}")
+            print("    end")
+        if args.include_app:
+            print("    app")
+        for module in modules:
+            for target in sorted(deps[module.name]):
+                print(f"    {module.name} --> {target}")
+        if args.include_app:
+            for target in sorted(deps["app"]):
+                print(f"    app --> {target}")
+        return 0
+
+    if args.dot:
+        print("digraph modules {")
+        print("    rankdir=LR;")
+        for tier in _arch.TIERS:
+            names = [m.name for m in modules if m.tier == tier]
+            if names:
+                print(f'    subgraph cluster_{tier} {{ label="{tier}"; '
+                      + " ".join(names) + "; }")
+        for module in modules:
+            for target in sorted(deps[module.name]):
+                print(f"    {module.name} -> {target};")
+        if args.include_app:
+            for target in sorted(deps["app"]):
+                print(f"    app -> {target};")
+        print("}")
+        return 0
+
+    current_tier = None
+    edge_count = 0
+    for module in modules:
+        if module.tier != current_tier:
+            current_tier = module.tier
+            print(f"\n[{current_tier}]")
+        targets = sorted(deps[module.name],
+                         key=lambda n: (_arch.TIER_RANK[
+                             _arch.module_map()[n].tier], n))
+        edge_count += len(targets)
+        print(f"{module.name} -> {', '.join(targets) if targets else '-'}")
+    if args.include_app:
+        print(f"\n[app]\napp -> {', '.join(sorted(deps['app']))}")
+    print(f"\n{len(modules)} modules, {edge_count} internal edges "
+          f"(kernel edges included).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

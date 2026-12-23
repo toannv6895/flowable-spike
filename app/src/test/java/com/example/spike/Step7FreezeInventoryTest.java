@@ -147,6 +147,12 @@ class Step7FreezeInventoryTest {
                 rows.add(line);
             }
         }
+        // 145 at the 8c checkpoint (integrator): 138 at 7f, +3 at
+        // 8a (engineshared SrReference/SrReferenceKeys moved from
+        // notification.api + EngineSrReferenceKeyResolver impl) =
+        // 141, +4 core package-info.java at 8c (step8-design.md
+        // section 8) = 145. bpmn 29 + cmmn 27 + dmn 19 +
+        // engineshared 70.
         // 138 at the 7f checkpoint (DL7-15): 114 at 7e + 24
         // package-private validator rule-family helpers split out
         // of BpmnValidator (+11), CmmnValidator (+7) and
@@ -166,7 +172,7 @@ class Step7FreezeInventoryTest {
         // contract, deploy-validation support, DecisionEnsurer,
         // 3 guards). bpmn 17 + cmmn 19 + dmn 12 + engineshared 58 at 7d,
         // engineshared 66 at 7e.
-        assertEquals(138, rows.size(), "file-destination rows");
+        assertEquals(145, rows.size(), "file-destination rows");
         java.util.Set<String> files = new java.util.TreeSet<>();
         for (String module : List.of("bpmn", "cmmn", "dmn",
                 "engineshared")) {
@@ -177,7 +183,7 @@ class Step7FreezeInventoryTest {
                                 + moduleRoot.relativize(p)));
             }
         }
-        assertEquals(138, files.size(),
+        assertEquals(145, files.size(),
                 "core main files; update the freeze table only at a "
                         + "slice checkpoint");
         assertTrue(moduleRootOrNull("modeling") == null,

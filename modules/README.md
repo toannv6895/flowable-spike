@@ -1,0 +1,487 @@
+# Index module — điểm vào duy nhất để tra cứu
+
+38 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
+một artifact `spike-<module>`, package phẳng `com.example.spike.<module>`)
+cộng `app/` assembly ngoài 38. Root `pom.xml` liệt kê trực tiếp cả 39 entry,
+không pom trung gian ở `modules/` hay folder tầng. Import root pom vào IDE là
+đủ. File này là index: tìm module theo trách nhiệm ở bảng dưới, xem phụ thuộc
+ở [sơ đồ sinh tự động](#sơ-đồ-phụ-thuộc-sinh-từ-maven-graph) cuối file.
+
+**Nhóm trách nhiệm chỉ để tìm module.** Nhóm không phải ranh giới phụ thuộc,
+không phải ownership, không tạo quyền import. Quyền phụ thuộc do tầng + cạnh
+khai trong pom quyết định:
+
+| Tầng | Được phụ thuộc |
+|---|---|
+| kernel | không module nội bộ nào (framework allowlist: spring-context, jackson-databind) |
+| core | kernel, core |
+| platform | kernel, core, platform |
+| surface | kernel, core, platform; surface→surface chỉ allowlist 8 cạnh trong thiết kế bước 8 §3 |
+| app | cả 38 module; không module nào phụ thuộc app |
+
+Giới hạn ghi thẳng: platform→platform không bị tầng hạn chế — Maven ép DAG và
+cạnh đã khai ở biên kernel/core/surface; ranh giới trong 24 platform vẫn dựa
+ratchet/api-door, đừng tưởng Maven đã ép xong. `web`/`secrets` là sink
+platform; nhóm của `security` không biến nó thành tầng con.
+
+## Lệnh thường dùng
+
+```bash
+# Build/test một module (kèm dependency nội bộ của nó)
+mvn -pl modules/platform/form -am test
+
+# Kiểm index này còn khớp root pom/đĩa/Maven graph/Dockerfile không
+tools/arch/check-index --check
+# Sinh lại sơ đồ phụ thuộc sau khi đổi dependency trong pom
+tools/arch/check-index --write
+
+# arch-gate: cổng chống drift local/EC2, bắt buộc khi đóng mỗi đợt việc
+mvn -pl app -am verify -Dtest=ArchitectureRatchetTest,DependencyGraphTest
+tools/arch/check-index --check
+```
+
+## Kernel và core
+
+| Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
+|---|---|---|---|---|---|---|
+| `kernel` | kernel | Nền dùng chung | Vocabulary dùng chung tối thiểu: tenant/user context, `ApiException`, hằng số header, paging contract | Policy/trạng thái nghiệp vụ; gate access-forms ở `web.api`, không ở kernel | `com.example.spike.kernel` | [`modules/kernel/kernel/`](kernel/kernel/) |
+| `bpmn` | core | Engine chuẩn | Validate/compile/deploy và runtime BPMN trên Flowable: graph, XML, reference, timer rules | CMMN (`cmmn`), DMN (`dmn`), bề mặt authoring (`design`) | `com.example.spike.bpmn` | [`modules/core/bpmn/`](core/bpmn/) |
+| `cmmn` | core | Engine chuẩn | Validate/compile/deploy và runtime CMMN case: sentry, case file, role, event listener | BPMN (`bpmn`), work inbox (`work`) | `com.example.spike.cmmn` | [`modules/core/cmmn/`](core/cmmn/) |
+| `dmn` | core | Engine chuẩn | Validate/compile/deploy/evaluate DMN decision table và DRD | Decision service model/evaluation bề mặt (`decisionservice`) | `com.example.spike.dmn` | [`modules/core/dmn/`](core/dmn/) |
+| `engineshared` | core | Engine chuẩn | Hạ tầng engine dùng chung: definition read/write, compiler task/model-type, expression, vocabulary `sr:reference`, port cho platform | Logic riêng BPMN/CMMN/DMN; năng lực platform; persistence ở đây là nợ có tên | `com.example.spike.engineshared` | [`modules/core/engineshared/`](core/engineshared/) |
+
+## Platform — Danh tính, bảo mật & kiểm toán (5)
+
+| Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
+|---|---|---|---|---|---|---|
+| `identity` | platform | Danh tính, bảo mật & kiểm toán | Login/IdP (OIDC, SAML, SCIM), directory sync, session, app access, step-up, user availability | Org unit/position/delegate (`org`); ABAC policy (`security`) | `com.example.spike.identity` | [`modules/platform/identity/`](platform/identity/) |
+| `org` | platform | Danh tính, bảo mật & kiểm toán | Overlay tổ chức nghiệp vụ: org unit, position, user profile, delegate rule, routing theo availability | Login/IdP/directory sync (`identity` sở hữu) | `com.example.spike.org` | [`modules/platform/org/`](platform/org/) |
+| `security` | platform | Danh tính, bảo mật & kiểm toán | ABAC evaluator/resource, management access, model content guard, security policy | Login/session (`identity`); lưu secret (`secrets`) | `com.example.spike.security` | [`modules/platform/security/`](platform/security/) |
+| `secrets` | platform | Danh tính, bảo mật & kiểm toán | Resolve `secret://` reference qua vault lookup và HTTP transport có gắn secret | Access policy (`security`); cấu hình IdP (`identity`) | `com.example.spike.secrets` | [`modules/platform/secrets/`](platform/secrets/) |
+| `audit` | platform | Danh tính, bảo mật & kiểm toán | Ghi/đọc/tìm audit trail hợp nhất: outbox, mirror, index projection, app-log capture | Lịch sử nghiệp vụ/housekeeping (`history`); bề mặt HTTP vận hành audit (`hub`) | `com.example.spike.audit` | [`modules/platform/audit/`](platform/audit/) |
+
+## Platform — Dữ liệu, nội dung & truy vấn (7)
+
+| Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
+|---|---|---|---|---|---|---|
+| `content` † | platform | Dữ liệu, nội dung & truy vấn | Content/document store: folder, version chain, document definition, template, rendition, file capability | Form/page authoring (`form`, `page`); work inbox (`work`) | `com.example.spike.content` | [`modules/platform/content/`](platform/content/) |
+| `datadictionary` | platform | Dữ liệu, nội dung & truy vấn | Type system versioned của data dictionary và validate giá trị theo type | Data object instance (`dataobject`); master data collection (`masterdata`) | `com.example.spike.datadictionary` | [`modules/platform/datadictionary/`](platform/datadictionary/) |
+| `dataobject` | platform | Dữ liệu, nội dung & truy vấn | Data object definition/instance, reference link và task engine BPMN/CMMN | Type system (`datadictionary`); dữ liệu tham chiếu (`masterdata`) | `com.example.spike.dataobject` | [`modules/platform/dataobject/`](platform/dataobject/) |
+| `masterdata` | platform | Dữ liệu, nội dung & truy vấn | Master data collection/item phục vụ lookup, import, sort/favorite | Data object instance nghiệp vụ (`dataobject`) | `com.example.spike.masterdata` | [`modules/platform/masterdata/`](platform/masterdata/) |
+| `history` | platform | Dữ liệu, nội dung & truy vấn | Lịch sử nghiệp vụ: engine history level, decision audit record, domain event trend, housekeeping/redaction | Audit trail hợp nhất và index (`audit`); bề mặt vận hành (`hub`) | `com.example.spike.history` | [`modules/platform/history/`](platform/history/) |
+| `search` † | platform | Dữ liệu, nội dung & truy vấn | Search index/item/visibility, rebuild index và report trên dữ liệu đã index | Query definition/execution (`query`); audit search backend (`audit`) | `com.example.spike.search` | [`modules/platform/search/`](platform/search/) |
+| `query` | platform | Dữ liệu, nội dung & truy vấn | Query definition, execution và aggregation trên dữ liệu runtime theo định nghĩa đã lưu | Full-text search index/report (`search`) | `com.example.spike.query` | [`modules/platform/query/`](platform/query/) |
+
+## Platform — Tích hợp & kênh (4)
+
+| Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
+|---|---|---|---|---|---|---|
+| `eventregistry` | platform | Tích hợp & kênh | Event/channel definition, mapping, deploy và runtime adapter internal/REST/webhook/broker/Camel | Gọi service đồng bộ (`serviceregistry`); email nghiệp vụ (`notification`) | `com.example.spike.eventregistry` | [`modules/platform/eventregistry/`](platform/eventregistry/) |
+| `notification` † | platform | Tích hợp & kênh | Notification definition/template, email queue/delivery, approval link, lifecycle automation trigger | Pub/sub event/channel (`eventregistry`); bình luận (`comments`) | `com.example.spike.notification` | [`modules/platform/notification/`](platform/notification/) |
+| `serviceregistry` | platform | Tích hợp & kênh | Service definition/operation, executor REST/DB/script/bean/expression, mapping/error, OpenAPI import, execution log | Kênh async event/channel (`eventregistry`) | `com.example.spike.serviceregistry` | [`modules/platform/serviceregistry/`](platform/serviceregistry/) |
+| `web` | platform | Tích hợp & kênh | HTTP dùng chung: header identity/access contract, error handler, JSON error controller, transport | Logic nghiệp vụ; login/IdP (`identity`); là sink, không gọi ngược platform khác | `com.example.spike.web` | [`modules/platform/web/`](platform/web/) |
+
+## Platform — Trình bày & biểu mẫu (3)
+
+| Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
+|---|---|---|---|---|---|---|
+| `dashboard` | platform | Trình bày & biểu mẫu | Dashboard và dashboard component definition/data cho màn hình tổng quan | Page/form definition (`page`, `form`); query model (`query`) | `com.example.spike.dashboard` | [`modules/platform/dashboard/`](platform/dashboard/) |
+| `form` | platform | Trình bày & biểu mẫu | Form definition/schema/validation/submission, datasource và attachment file | Page definition (`page`); work inbox (`work`); content store (`content`) | `com.example.spike.form` | [`modules/platform/form/`](platform/form/) |
+| `page` | platform | Trình bày & biểu mẫu | Page definition/validation và datatable datasource resolution cho trang mẫu | Form schema (`form`); gắn page vào Workspace App (`workspaceapp`) | `com.example.spike.page` | [`modules/platform/page/`](platform/page/) |
+
+## Platform — Vận hành nghiệp vụ (5)
+
+| Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
+|---|---|---|---|---|---|---|
+| `action` | platform | Vận hành nghiệp vụ | Action definition và action bot khả dụng trên case/process, gồm start/cancel case | Assignment rule (`assignment`); gửi thông báo (`notification`) | `com.example.spike.action` | [`modules/platform/action/`](platform/action/) |
+| `assignment` | platform | Vận hành nghiệp vụ | Assignment target, virtual group, authority enforcement và audit phân công | Cấu trúc tổ chức (`org`); login/danh tính (`identity`) | `com.example.spike.assignment` | [`modules/platform/assignment/`](platform/assignment/) |
+| `comments` † | platform | Vận hành nghiệp vụ | Bình luận theo thread trên hồ sơ/process/task: mention, reaction, attachment, edit history | Gửi thông báo mention (`notification` delivery); lưu file (`content`) | `com.example.spike.comments` | [`modules/platform/comments/`](platform/comments/) |
+| `decisionservice` † | platform | Vận hành nghiệp vụ | Decision service definition/evaluation và task bọc DMN cho quy trình/hồ sơ | DMN engine/rules ở core (`dmn`); service call ngoài (`serviceregistry`) | `com.example.spike.decisionservice` | [`modules/platform/decisionservice/`](platform/decisionservice/) |
+| `sla` | platform | Vận hành nghiệp vụ | SLA definition, business calendar, clock đa cấp/operational timeout, escalation, urgency, summary | Phân công việc (`assignment`); delivery email (`notification`, sla chỉ gọi) | `com.example.spike.sla` | [`modules/platform/sla/`](platform/sla/) |
+
+† Module tranh cãi thứ cấp — xếp nhóm theo trách nhiệm chính, lý do:
+`comments` vào Vận hành (gắn hồ sơ/task, mention/reaction là runtime cộng tác,
+không phải kho nội dung); `decisionservice` vào Vận hành (definition/evaluation
+phục vụ quy trình, DMN engine thuần ở core `dmn`, không phải tích hợp ngoài);
+`search` vào Dữ liệu & truy vấn (index/report là năng lực dữ liệu, dù bề mặt
+dùng ở Work/Hub); `content` vào Dữ liệu (document store/template/rendition,
+dù template sinh tài liệu trình bày); `notification` vào Tích hợp & kênh
+(delivery ra ngoài qua email/approval link, dù trigger đến từ vận hành).
+
+## Surface
+
+| Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
+|---|---|---|---|---|---|---|
+| `design` | surface | Authoring & model type | Design registry: workspace/app/model, authoring gate, model reference, app package, simulation, kit versioned-definition dùng chung | Work inbox runtime (`work`); approval/Git governance (`governance`) | `com.example.spike.design` | [`modules/surface/design/`](surface/design/) |
+| `usermodel` | surface | Authoring & model type | Model type User: definition versioned cùng deploy/read/runtime contribution trên kit của `design` | Người dùng đăng nhập (`identity`) | `com.example.spike.usermodel` | [`modules/surface/usermodel/`](surface/usermodel/) |
+| `businessapimodel` | surface | Authoring & model type | Model type Business API: definition versioned cùng deploy/read/runtime contribution trên kit của `design` | Service definition gọi ngoài (`serviceregistry`) | `com.example.spike.businessapimodel` | [`modules/surface/businessapimodel/`](surface/businessapimodel/) |
+| `testmodel` | surface | Authoring & model type | Model type Test: definition versioned cùng deploy/read/runtime contribution trên kit của `design` | Inspect instance đang chạy (`inspect`) | `com.example.spike.testmodel` | [`modules/surface/testmodel/`](surface/testmodel/) |
+| `governance` | surface | Vận hành & bề mặt người dùng | Governance policy/role/approval, revision diff và app-level Git cho ứng dụng đã thiết kế | Authoring model (`design`); quản trị vận hành instance/job (`hub`) | `com.example.spike.governance` | [`modules/surface/governance/`](surface/governance/) |
+| `hub` | surface | Vận hành & bề mặt người dùng | Bề mặt vận hành/quản trị: instance/job/content/identity admin và audit operator HTTP | Audit backend ghi/đọc/index (`audit`); governance approval (`governance`) | `com.example.spike.hub` | [`modules/surface/hub/`](surface/hub/) |
+| `inspect` | surface | Vận hành & bề mặt người dùng | Inspect instance đang chạy: xem trạng thái, breakpoint và test/trigger phục vụ chẩn đoán | Work inbox (`work`); quản trị hệ thống (`hub`) | `com.example.spike.inspect` | [`modules/surface/inspect/`](surface/inspect/) |
+| `work` | surface | Vận hành & bề mặt người dùng | Work inbox: task/case/process runtime view, tạo việc, task document/history | Form authoring/submission engine (`form`); design registry (`design`) | `com.example.spike.work` | [`modules/surface/work/`](surface/work/) |
+| `workspaceapp` | surface | Vận hành & bề mặt người dùng | Workspace App: cấu hình, gắn page, access policy và user preference của app đã mount | Page definition (`page`); app registry trong Design (`design`) | `com.example.spike.workspaceapp` | [`modules/surface/workspaceapp/`](surface/workspaceapp/) |
+
+`app/` (ngoài 38): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
+resources/Flyway/seed một classpath, phụ thuộc cả 38 module, là jar chạy được
+duy nhất. Không đặt logic nghiệp vụ vào `app`.
+
+## Cặp dễ nhầm
+
+- `query` ≠ `search`: query chạy định nghĩa truy vấn/aggregation đã lưu;
+  search duy trì index và tìm/report trên index.
+- `history` ≠ `audit`: history là lịch sử nghiệp vụ/engine + housekeeping;
+  audit là audit trail hợp nhất (ghi, mirror, index, tìm) — bề mặt HTTP vận
+  hành audit nằm ở `hub`, backend ở `audit`.
+- `governance` ≠ `hub`: governance duyệt/chính sách/revision/Git của app;
+  hub vận hành instance/job và quản trị hệ thống đang chạy.
+- `identity` ≠ `org` ≠ `security` ≠ `secrets`: IdP/login/sync; overlay tổ
+  chức; ABAC/policy; resolve secret.
+- `datadictionary` ≠ `dataobject` ≠ `masterdata`: type system; object
+  definition/instance; dữ liệu tham chiếu lookup.
+- `form` ≠ `page` ≠ `workspaceapp`: biểu mẫu; trang mẫu; app mount page.
+- `serviceregistry` ≠ `eventregistry`: gọi đồng bộ một operation; pub/sub
+  async qua event/channel.
+
+## Thêm module mới
+
+Module mới cần architect duyệt trước khi tạo (tiêu chí tầng/nhóm và quy ước
+tên ở charter tăng trưởng + `docs/architect-rules.md`). Khi đã duyệt, một thay
+đổi phải gồm đủ, thiếu một là `check-index` đỏ:
+
+1. Folder `modules/<tầng>/<module>/` với `pom.xml` (artifact
+   `spike-<module>`, dependency nội bộ đúng cạnh import thật) và
+   `src/main/java/com/example/spike/<module>/package-info.java`.
+2. Entry trực tiếp trong `<modules>` của root `pom.xml` (không pom trung
+   gian) và dependency `spike-<module>` trong `app/pom.xml`.
+3. Một dòng index ở bảng trên đúng tầng/nhóm/package/đường dẫn, cộng nhóm
+   trong taxonomy `GROUPS` của `tools/arch/check-index` (module platform
+   thêm cả dòng trong `tools/arch/groups.tsv`).
+4. Dòng `COPY .../pom.xml` tương ứng trong `Dockerfile` đúng thứ tự root pom.
+5. `tools/arch/check-index --write` sinh lại sơ đồ, rồi `--check` và
+   `arch-gate` xanh trước khi đóng đợt.
+
+## Khi nào xét lại cấu trúc folder (trigger C)
+
+Index này đi kèm cấu trúc tầng phẳng (gói A+). Mở review chuyển sang folder
+nhóm platform (phương án C) khi chạm một trigger đo được: platform ≥40 module
+hoặc tổng ≥52; thêm ròng 8 module trong 6 tháng; dev toàn thời gian thứ hai
+hoặc onboarding ≥2 người trong 12 tháng; một nhóm index vượt 10 module hoặc
+3 module mới liên tiếp tranh cãi xếp nhóm; ≥3 sự cố/quý tìm/đặt sai module
+hoặc index drift có hậu quả; benchmark điều hướng C+index hơn A+index ≥20%
+thời gian trung vị mà không tệ hơn về chọn sai. Trigger chỉ mở review, không
+tự chuyển; điều kiện chuyển gồm đồng thuận phân loại độc lập ≥85%, không nhóm
+bãi chứa, charter chốt, folder nhóm không pom.
+
+## Sơ đồ phụ thuộc (sinh từ Maven graph)
+
+<!-- generated:deps -->
+<!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
+
+Tổng: 38 module, 213 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 38 module).
+
+```mermaid
+flowchart LR
+  subgraph kernel
+    kernel
+  end
+  subgraph core
+    bpmn
+    cmmn
+    dmn
+    engineshared
+  end
+  subgraph platform
+    action
+    assignment
+    audit
+    comments
+    content
+    dashboard
+    datadictionary
+    dataobject
+    decisionservice
+    eventregistry
+    form
+    history
+    identity
+    masterdata
+    notification
+    org
+    page
+    query
+    search
+    secrets
+    security
+    serviceregistry
+    sla
+    web
+  end
+  subgraph surface
+    businessapimodel
+    design
+    governance
+    hub
+    inspect
+    testmodel
+    usermodel
+    work
+    workspaceapp
+  end
+  bpmn --> dmn
+  bpmn --> engineshared
+  cmmn --> dmn
+  cmmn --> engineshared
+  dmn --> engineshared
+  engineshared --> kernel
+  action --> cmmn
+  action --> engineshared
+  action --> form
+  action --> kernel
+  action --> web
+  assignment --> audit
+  assignment --> engineshared
+  assignment --> identity
+  assignment --> kernel
+  assignment --> org
+  assignment --> web
+  audit --> engineshared
+  comments --> audit
+  comments --> identity
+  comments --> kernel
+  comments --> notification
+  comments --> web
+  content --> assignment
+  content --> audit
+  content --> engineshared
+  content --> identity
+  content --> kernel
+  content --> web
+  dashboard --> engineshared
+  dashboard --> form
+  dashboard --> kernel
+  dashboard --> page
+  dashboard --> security
+  dashboard --> web
+  datadictionary --> kernel
+  datadictionary --> security
+  dataobject --> audit
+  dataobject --> datadictionary
+  dataobject --> kernel
+  dataobject --> security
+  dataobject --> serviceregistry
+  decisionservice --> dmn
+  decisionservice --> engineshared
+  decisionservice --> form
+  decisionservice --> history
+  decisionservice --> kernel
+  decisionservice --> page
+  decisionservice --> security
+  decisionservice --> web
+  eventregistry --> audit
+  eventregistry --> cmmn
+  eventregistry --> form
+  eventregistry --> kernel
+  eventregistry --> secrets
+  eventregistry --> web
+  form --> assignment
+  form --> audit
+  form --> content
+  form --> dataobject
+  form --> engineshared
+  form --> identity
+  form --> kernel
+  form --> masterdata
+  form --> org
+  form --> security
+  form --> serviceregistry
+  form --> web
+  history --> audit
+  history --> content
+  history --> engineshared
+  history --> form
+  history --> identity
+  history --> kernel
+  history --> security
+  history --> web
+  identity --> audit
+  identity --> kernel
+  identity --> org
+  identity --> secrets
+  identity --> web
+  masterdata --> kernel
+  masterdata --> security
+  notification --> assignment
+  notification --> content
+  notification --> engineshared
+  notification --> identity
+  notification --> kernel
+  notification --> org
+  notification --> secrets
+  notification --> security
+  notification --> web
+  org --> kernel
+  page --> audit
+  page --> engineshared
+  page --> form
+  page --> kernel
+  page --> masterdata
+  page --> query
+  page --> sla
+  page --> web
+  query --> engineshared
+  query --> form
+  query --> kernel
+  query --> search
+  query --> web
+  search --> assignment
+  search --> content
+  search --> engineshared
+  search --> form
+  search --> identity
+  search --> kernel
+  search --> security
+  search --> web
+  security --> assignment
+  security --> engineshared
+  security --> org
+  security --> web
+  serviceregistry --> engineshared
+  serviceregistry --> kernel
+  serviceregistry --> secrets
+  serviceregistry --> security
+  serviceregistry --> sla
+  serviceregistry --> web
+  sla --> assignment
+  sla --> audit
+  sla --> engineshared
+  sla --> kernel
+  sla --> notification
+  sla --> org
+  sla --> web
+  web --> kernel
+  businessapimodel --> action
+  businessapimodel --> bpmn
+  businessapimodel --> cmmn
+  businessapimodel --> design
+  businessapimodel --> kernel
+  design --> action
+  design --> assignment
+  design --> audit
+  design --> bpmn
+  design --> cmmn
+  design --> content
+  design --> dashboard
+  design --> datadictionary
+  design --> dataobject
+  design --> decisionservice
+  design --> dmn
+  design --> engineshared
+  design --> eventregistry
+  design --> form
+  design --> history
+  design --> identity
+  design --> kernel
+  design --> masterdata
+  design --> notification
+  design --> page
+  design --> query
+  design --> security
+  design --> serviceregistry
+  design --> sla
+  design --> web
+  governance --> audit
+  governance --> design
+  governance --> engineshared
+  governance --> kernel
+  hub --> audit
+  hub --> content
+  hub --> dataobject
+  hub --> eventregistry
+  hub --> form
+  hub --> history
+  hub --> identity
+  hub --> kernel
+  hub --> search
+  hub --> security
+  hub --> sla
+  hub --> web
+  inspect --> audit
+  inspect --> bpmn
+  inspect --> cmmn
+  inspect --> design
+  inspect --> engineshared
+  inspect --> kernel
+  inspect --> testmodel
+  inspect --> web
+  testmodel --> bpmn
+  testmodel --> cmmn
+  testmodel --> design
+  testmodel --> dmn
+  testmodel --> form
+  testmodel --> kernel
+  usermodel --> design
+  usermodel --> kernel
+  work --> assignment
+  work --> audit
+  work --> bpmn
+  work --> cmmn
+  work --> content
+  work --> engineshared
+  work --> form
+  work --> identity
+  work --> kernel
+  work --> page
+  work --> search
+  work --> security
+  work --> sla
+  work --> web
+  workspaceapp --> design
+  workspaceapp --> engineshared
+  workspaceapp --> governance
+  workspaceapp --> kernel
+  workspaceapp --> page
+```
+
+| Module | Phụ thuộc nội bộ trực tiếp |
+|---|---|
+| `kernel` | — |
+| `bpmn` | `dmn`, `engineshared` |
+| `cmmn` | `dmn`, `engineshared` |
+| `dmn` | `engineshared` |
+| `engineshared` | `kernel` |
+| `action` | `cmmn`, `engineshared`, `form`, `kernel`, `web` |
+| `assignment` | `audit`, `engineshared`, `identity`, `kernel`, `org`, `web` |
+| `audit` | `engineshared` |
+| `comments` | `audit`, `identity`, `kernel`, `notification`, `web` |
+| `content` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `web` |
+| `dashboard` | `engineshared`, `form`, `kernel`, `page`, `security`, `web` |
+| `datadictionary` | `kernel`, `security` |
+| `dataobject` | `audit`, `datadictionary`, `kernel`, `security`, `serviceregistry` |
+| `decisionservice` | `dmn`, `engineshared`, `form`, `history`, `kernel`, `page`, `security`, `web` |
+| `eventregistry` | `audit`, `cmmn`, `form`, `kernel`, `secrets`, `web` |
+| `form` | `assignment`, `audit`, `content`, `dataobject`, `engineshared`, `identity`, `kernel`, `masterdata`, `org`, `security`, `serviceregistry`, `web` |
+| `history` | `audit`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
+| `identity` | `audit`, `kernel`, `org`, `secrets`, `web` |
+| `masterdata` | `kernel`, `security` |
+| `notification` | `assignment`, `content`, `engineshared`, `identity`, `kernel`, `org`, `secrets`, `security`, `web` |
+| `org` | `kernel` |
+| `page` | `audit`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
+| `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
+| `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
+| `secrets` | — |
+| `security` | `assignment`, `engineshared`, `org`, `web` |
+| `serviceregistry` | `engineshared`, `kernel`, `secrets`, `security`, `sla`, `web` |
+| `sla` | `assignment`, `audit`, `engineshared`, `kernel`, `notification`, `org`, `web` |
+| `web` | `kernel` |
+| `businessapimodel` | `action`, `bpmn`, `cmmn`, `design`, `kernel` |
+| `design` | `action`, `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `dmn`, `engineshared`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `notification`, `page`, `query`, `security`, `serviceregistry`, `sla`, `web` |
+| `governance` | `audit`, `design`, `engineshared`, `kernel` |
+| `hub` | `audit`, `content`, `dataobject`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `search`, `security`, `sla`, `web` |
+| `inspect` | `audit`, `bpmn`, `cmmn`, `design`, `engineshared`, `kernel`, `testmodel`, `web` |
+| `testmodel` | `bpmn`, `cmmn`, `design`, `dmn`, `form`, `kernel` |
+| `usermodel` | `design`, `kernel` |
+| `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `page`, `search`, `security`, `sla`, `web` |
+| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page` |
+| `app` (assembly, ngoài 38) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+<!-- /generated:deps -->

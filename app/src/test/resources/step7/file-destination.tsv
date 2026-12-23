@@ -21,6 +21,15 @@
 # bpmn 28 + cmmn 26 + dmn 18 + engineshared 66. Cross ceiling
 # 715 -> 793 exact (file->class pairs on existing
 # standard->engineshared edges; no new edge/pair/tier/nonApi).
+# step8c checkpoint 2026-12-23 (integrator): 138 -> 141 at the
+# 8a checkpoint (+3 engineshared: SrReference + SrReferenceKeys
+# moved from notification.api, EngineSrReferenceKeyResolver impl
+# of SrReferenceResolverPort; freeze table update deferred from
+# 8a/8b to this checkpoint), then 141 -> 145 at 8c (+4 core
+# package-info.java, step8-design.md section 8). 145 rows =
+# bpmn 29 + cmmn 27 + dmn 19 + engineshared 70. User columns of
+# the 3 SrReference rows measured on the 8c tree; package-info
+# rows have no users (documentation only).
 bpmn/api/BpmnDeployment.java	bpmn.api	BpmnDeployment	design:2	1
 bpmn/api/BpmnExecution.java	bpmn.api	BpmnExecution	businessapimodel:1,design:2,inspect:1,testmodel:1,work:1	1
 bpmn/api/BpmnValidation.java	bpmn.api	BpmnValidation	design:1	1
@@ -49,6 +58,7 @@ bpmn/application/MultipleEventCompiler.java	bpmn.application	MultipleEventCompil
 bpmn/application/ScriptSafetyChecker.java	bpmn.application	ScriptSafetyChecker	-	1
 bpmn/application/StandardLoopCompiler.java	bpmn.application	StandardLoopCompiler	-	3
 bpmn/application/StandardLoopCounter.java	bpmn.application	StandardLoopCounter	-	1
+bpmn/package-info.java	bpmn	package-info	-	0
 cmmn/api/CmmnCaseView.java	cmmn.api	CmmnCaseView	design:1	2
 cmmn/api/CmmnDeployment.java	cmmn.api	CmmnDeployment	design:2,inspect:1	2
 cmmn/api/CmmnExecution.java	cmmn.api	CmmnExecution	action:2,businessapimodel:1,design:2,inspect:1,testmodel:1,work:1	1
@@ -75,6 +85,7 @@ cmmn/application/CmmnXmlSchemaChecker.java	cmmn.application	CmmnXmlSchemaChecker
 cmmn/application/DiscretionaryItemCompiler.java	cmmn.application	DiscretionaryItemCompiler	-	2
 cmmn/application/GenericEventListenerRegistrar.java	cmmn.application	GenericEventListenerRegistrar	-	1
 cmmn/application/SentryVariableSeeder.java	cmmn.application	SentryVariableSeeder	-	2
+cmmn/package-info.java	cmmn	package-info	-	0
 dmn/api/DecisionEnsurer.java	dmn.api	DecisionEnsurer	bpmn:1,cmmn:1	1
 dmn/api/DmnDeployment.java	dmn.api	DmnDeployment	decisionservice:2,design:2	2
 dmn/api/DmnEvaluation.java	dmn.api	DmnEvaluation	decisionservice:1,design:2,testmodel:1	1
@@ -93,6 +104,7 @@ dmn/application/DmnValidator.java	dmn.application	DmnValidator	-	2
 dmn/application/DmnXmlModel.java	dmn.application	DmnXmlModel	-	3
 dmn/application/DmnXmlRules.java	dmn.application	DmnXmlRules	-	1
 dmn/application/ReferencedDecisionDmnEnsurer.java	dmn.application	ReferencedDecisionDmnEnsurer	-	2
+dmn/package-info.java	dmn	package-info	-	0
 engineshared/api/AbacPort.java	engineshared.api	AbacPort	security:1	2
 engineshared/api/AssignmentValidationPort.java	engineshared.api	AssignmentValidationPort	assignment:1,design:1	1
 engineshared/api/AuditPort.java	engineshared.api	AuditPort	audit:1	1
@@ -130,7 +142,9 @@ engineshared/api/SequencePort.java	engineshared.api	SequencePort	design:1	1
 engineshared/api/ServiceReferencePort.java	engineshared.api	ServiceReferencePort	serviceregistry:1	1
 engineshared/api/SlaReferencePort.java	engineshared.api	SlaReferencePort	sla:1	2
 engineshared/api/SlaReferenceSyntax.java	engineshared.api	SlaReferenceSyntax	sla:1	2
+engineshared/api/SrReference.java	engineshared.api	SrReference	assignment:1,audit:1,decisionservice:1,notification:2	2
 engineshared/api/SrReferenceKeySyntax.java	engineshared.api	SrReferenceKeySyntax	-	5
+engineshared/api/SrReferenceKeys.java	engineshared.api	SrReferenceKeys	audit:1,decisionservice:1,notification:2	2
 engineshared/api/SrReferenceResolverPort.java	engineshared.api	SrReferenceResolverPort	notification:1	1
 engineshared/api/TenantDeployLock.java	engineshared.api	TenantDeployLock	-	3
 engineshared/api/ValidationProblem.java	engineshared.api	ValidationProblem	design:2	11
@@ -140,6 +154,7 @@ engineshared/application/BpmnTaskCompiler.java	engineshared.application	BpmnTask
 engineshared/application/CmmnTaskCompiler.java	engineshared.application	CmmnTaskCompiler(7e)	-	3
 engineshared/application/DefinitionsNormalization.java	engineshared.application	DefinitionsNormalization(7e)	-	2
 engineshared/application/DiNormalization.java	engineshared.application	DiNormalization(7e)	-	6
+engineshared/application/EngineSrReferenceKeyResolver.java	engineshared.application	EngineSrReferenceKeyResolver	-	1
 engineshared/application/ExtensionNormalization.java	engineshared.application	ExtensionNormalization(7e)	-	4
 engineshared/application/JdkModelingHttpTransport.java	engineshared.application	JdkModelingHttpTransport	-	1
 engineshared/application/ModelTypeTaskCompiler.java	engineshared.application	ModelTypeTaskCompiler(facade-7e)	-	10
@@ -159,3 +174,4 @@ engineshared/infrastructure/persistence/ModelingDefinitionEntity.java	engineshar
 engineshared/infrastructure/persistence/ModelingDefinitionRepository.java	engineshared.infrastructure.persistence	ModelingDefinitionRepository	-	4
 engineshared/infrastructure/persistence/ModelingLockEntity.java	engineshared.infrastructure.persistence	ModelingLockEntity	-	2
 engineshared/infrastructure/persistence/ModelingLockRepository.java	engineshared.infrastructure.persistence	ModelingLockRepository	-	1
+engineshared/package-info.java	engineshared	package-info	-	0

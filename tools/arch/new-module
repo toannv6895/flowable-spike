@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""Generate a new module from the templates (step 8c, design section 7).
+
+Usage:
+  tools/arch/new-module <name> --tier platform \
+      --group business-operations \
+      --responsibility "One sentence saying what this module owns." \
+      --not-responsible "Adjacent work owned elsewhere (module)." \
+      [--depends kernel,web] [--dry-run] [--skip-index] [--no-checks] \
+      [--verify]
+
+Creates modules/<tier>/<name>/ (pom from templates/module-pom.xml.tmpl,
+root + api package-info), and registers the module in the root pom
+(<modules> + dependencyManagement), the app pom (assembly dependency),
+the Dockerfile COPY-pom block, tools/arch/groups.tsv (platform only)
+and the modules/README.md index.
+
+Index contract (modules/README.md, "Thêm module mới"): the script adds
+the index row to the matching tier/group table, the taxonomy entry in
+tools/arch/check-index (GROUPS + expected module count), the groups.tsv
+row for platform modules, then regenerates the generated:deps block
+(check-index --write) and verifies it (--check). If the index or
+check-index is missing, or its anchors do not match, the script fails
+closed and writes nothing (--skip-index only with the integrator's
+say-so). Prose module counts in the index introduction are not machine
+checked; the script prints a reminder to update them.
+
+A new module still needs architect approval before it is generated
+(design section 7/8), and the integrator must add it to the ratchet
+TIER map / architecture baseline and regenerate poms after imports are
+added (tools/arch/generate-poms.py --place). This script refuses names
+that break the naming convention and dependency edges that break the
+tier rules or the surface-to-surface allowlist.
+"""
+import argparse
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import _arch
+
+ROOT = _arch.ROOT
+TEMPLATES = ROOT / "tools/arch/templates"
+# Index group labels per tier, matching modules/README.md tables and the
+# check-index taxonomy. Platform slugs live in _arch.GROUPS.
+SURFACE_GROUPS = {
+    "authoring-model-type": "Authoring & model type",
+    "operations-surface": "Vận hành & bề mặt người dùng",
+}
+CORE_GROUP_LABEL = "Engine chuẩn"
+
+# Naming convention (design section 7): a singular capability noun,
+# lowercase letters only (package segment), no bag names, no step/phase
+# numbers, no implementation suffixes. The "model" suffix is protected:
+# it marks a model-type module and belongs in surface only.
+BANNED_NAMES = {"common", "util", "utils", "misc", "helper", "helpers",
+                "shared", "support", "manager", "core", "platform",
+                "surface", "kernel", "app", "test", "temp", "new"}
+BANNED_SUFFIXES = ("impl", "util", "utils", "helper", "manager", "common")
+
+
+def fail(message):
+    print(f"new-module: {message}", file=sys.stderr)
+    return 2
+
+
+def validate_name(name, tier, known):
+    if not re.fullmatch(r"[a-z]{3,}", name):
+        return ("name must be lowercase letters only, at least 3 "
+                "(it becomes the package segment com.example.spike.<name>)")
+    if name in known or name == "app":
+        return f"module already exists: {name}"
+    if name in BANNED_NAMES or name.endswith(BANNED_SUFFIXES):
+        return (f"name {name!r} is a bag/implementation name; use a "
+                f"singular capability noun (design section 7)")
+    if re.search(r"(step|phase|v)\d", name):
+        return "name must not carry a step/phase/version number"
+    if name.endswith("model") and tier != "surface":
+        return ("the 'model' suffix is protected for model-type modules "
+                "in surface (design section 7)")
+    return None
+
+
+def render(template_name, values):
+    text = (TEMPLATES / template_name).read_text(encoding="utf-8")
+    for key, value in values.items():
+        text = text.replace("{{" + key + "}}", value)
+    leftover = re.findall(r"{{[a-z]+}}", text)
+    if leftover:
+        raise ValueError(f"unfilled placeholders in {template_name}: "
+                         f"{leftover}")
+    return text
+
+
+def dep_block(artifact, indent):
+    return (f"{indent}<dependency>\n"
+            f"{indent}    <groupId>com.example</groupId>\n"
+            f"{indent}    <artifactId>{artifact}</artifactId>\n")
+
+
+def insert_root_module(pom, tier, name):
+    entry = f"        <module>modules/{tier}/{name}</module>\n"
+    lines = pom.splitlines(keepends=True)
+    tier_lines = [i for i, line in enumerate(lines)
+                  if re.fullmatch(rf"\s*<module>modules/{tier}/[a-z]+"
+                                  rf"</module>\n", line)]
+    if not tier_lines:
+        raise ValueError(f"root pom has no modules/{tier} block to extend")
+    for i in tier_lines:
+        existing = re.search(rf"modules/{tier}/([a-z]+)<", lines[i]).group(1)
+        if name < existing:
+            lines.insert(i, entry)
+            return "".join(lines)
+    lines.insert(tier_lines[-1] + 1, entry)
+    return "".join(lines)
+
+
+def insert_managed_dependency(pom, name):
+    block = (dep_block(f"spike-{name}", "            ")
+             + "                <version>${project.version}</version>\n"
+             + "            </dependency>\n")
+    pattern = re.compile(
+        r"            <dependency>\n"
+        r"                <groupId>com\.example</groupId>\n"
+        r"                <artifactId>spike-([a-z]+)</artifactId>\n"
+        r"                <version>\$\{project\.version\}</version>\n"
+        r"            </dependency>\n")
+    matches = list(pattern.finditer(pom))
+    if not matches:
+        raise ValueError("root pom dependencyManagement has no spike-* "
+                         "entries to extend")
+    for match in matches:
+        if name < match.group(1):
+            return pom[:match.start()] + block + pom[match.start():]
+    last = matches[-1]
+    return pom[:last.end()] + block + pom[last.end():]
+
+
+def insert_app_dependency(pom, name):
+    block = dep_block(f"spike-{name}", "        ") + "        </dependency>\n"
+    pattern = re.compile(
+        r"        <dependency>\n"
+        r"            <groupId>com\.example</groupId>\n"
+        r"            <artifactId>spike-([a-z]+)</artifactId>\n"
+        r"        </dependency>\n")
+    matches = list(pattern.finditer(pom))
+    if not matches:
+        raise ValueError("app pom has no spike-* dependencies to extend")
+    for match in matches:
+        if name < match.group(1):
+            return pom[:match.start()] + block + pom[match.start():]
+    last = matches[-1]
+    return pom[:last.end()] + block + pom[last.end():]
+
+
+def insert_docker_copy(dockerfile, tier, name):
+    entry = (f"COPY modules/{tier}/{name}/pom.xml "
+             f"modules/{tier}/{name}/pom.xml\n")
+    lines = dockerfile.splitlines(keepends=True)
+    tier_lines = [i for i, line in enumerate(lines)
+                  if re.fullmatch(rf"COPY modules/{tier}/[a-z]+/pom\.xml "
+                                  rf"modules/{tier}/[a-z]+/pom\.xml\n", line)]
+    if not tier_lines:
+        raise ValueError(f"Dockerfile has no COPY block for modules/{tier}")
+    for i in tier_lines:
+        existing = re.search(rf"COPY modules/{tier}/([a-z]+)/",
+                             lines[i]).group(1)
+        if name < existing:
+            lines.insert(i, entry)
+            return "".join(lines)
+    lines.insert(tier_lines[-1] + 1, entry)
+    return "".join(lines)
+
+
+def insert_group_row(tsv, name, group):
+    lines = tsv.splitlines(keepends=True)
+    data = [i for i, line in enumerate(lines)
+            if line.strip() and not line.startswith("#")]
+    for i in data:
+        if name < lines[i].split("\t")[0].strip():
+            lines.insert(i, f"{name}\t{group}\n")
+            return "".join(lines)
+    lines.insert(data[-1] + 1, f"{name}\t{group}\n")
+    return "".join(lines)
+
+
+def insert_index_row(index_text, name, tier, group_label, responsibility,
+                     not_responsible):
+    """Add the 7-column index row to the matching table (index contract)."""
+    row = (f"| `{name}` | {tier} | {group_label} | {responsibility} "
+           f"| {not_responsible} | `com.example.spike.{name}` "
+           f"| [`modules/{tier}/{name}/`]({tier}/{name}/) |\n")
+    lines = index_text.splitlines(keepends=True)
+    if tier == "platform":
+        heading = re.compile(
+            rf"^## Platform — {re.escape(group_label)} \((\d+)\)\n$")
+    elif tier == "core":
+        heading = re.compile(r"^## Kernel và core\n$")
+    else:
+        heading = re.compile(r"^## Surface\n$")
+    start = None
+    for i, line in enumerate(lines):
+        match = heading.match(line)
+        if match:
+            start = i
+            if tier == "platform":
+                count = int(match.group(1)) + 1
+                lines[i] = f"## Platform — {group_label} ({count})\n"
+            break
+    if start is None:
+        raise ValueError(f"index has no table section for tier={tier} "
+                         f"group={group_label!r}")
+    # Append after the last table row of that section.
+    last_row = None
+    for i in range(start + 1, len(lines)):
+        if lines[i].startswith("## "):
+            break
+        if lines[i].startswith("| `"):
+            last_row = i
+    if last_row is None:
+        raise ValueError(f"index section for {tier}/{group_label} has "
+                         f"no module rows to extend")
+    lines.insert(last_row + 1, row)
+    return "".join(lines)
+
+
+def insert_taxonomy(check_index_text, name, group_label, module_count):
+    """Register the module in check-index GROUPS + expected count."""
+    entry = f'    "{name}": "{group_label}",\n'
+    anchor = re.search(r"^GROUPS = \{\n", check_index_text, re.M)
+    closing = re.search(r"^\}\n", check_index_text[anchor.end():], re.M) \
+        if anchor else None
+    if not anchor or not closing:
+        raise ValueError("check-index GROUPS taxonomy not found")
+    insert_at = anchor.end() + closing.start()
+    text = check_index_text[:insert_at] + entry + check_index_text[insert_at:]
+    expected = re.search(r"if len\(modules\) != (\d+):", text)
+    if not expected or int(expected.group(1)) != module_count:
+        raise ValueError("check-index expected module count anchor "
+                         "missing or out of sync with the root pom")
+    text = (text[:expected.start(1)] + str(module_count + 1)
+            + text[expected.end(1):])
+    return text
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name")
+    parser.add_argument("--tier", required=True, choices=_arch.TIERS)
+    parser.add_argument("--group",
+                        choices=sorted(_arch.GROUPS) + sorted(SURFACE_GROUPS),
+                        help="index group slug (required for platform "
+                             "and surface)")
+    parser.add_argument("--responsibility", required=True,
+                        help="one sentence: what this module owns")
+    parser.add_argument("--not-responsible", required=True,
+                        help="adjacent work owned elsewhere, naming the "
+                             "module (index column + package-info)")
+    parser.add_argument("--depends", default="",
+                        help="comma-separated internal modules it imports")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--skip-index", action="store_true")
+    parser.add_argument("--no-checks", action="store_true",
+                        help="do not run tools/arch/check-index after")
+    parser.add_argument("--verify", action="store_true",
+                        help="also run the dependency/ratchet tests "
+                             "(heavy; needs the 8c dependency test)")
+    args = parser.parse_args()
+    name, tier = args.name, args.tier
+    known = _arch.module_map()
+
+    problem = validate_name(name, tier, known)
+    if problem:
+        return fail(problem)
+    if tier == "kernel":
+        return fail("kernel is the single vocabulary module; a second "
+                    "kernel module needs an ADR and architect approval "
+                    "(design section 7), not this template")
+    if tier == "platform" and args.group not in _arch.GROUPS:
+        return fail("platform modules need --group (index group, "
+                    "design section 7): " + ", ".join(sorted(_arch.GROUPS)))
+    if tier == "surface" and args.group not in SURFACE_GROUPS:
+        return fail("surface modules need --group: "
+                    + ", ".join(sorted(SURFACE_GROUPS)))
+    if tier == "core" and args.group:
+        return fail("core modules take no --group (index group is fixed)")
+    group = args.group or tier
+    group_label = (_arch.GROUPS.get(group) or SURFACE_GROUPS.get(group)
+                   or CORE_GROUP_LABEL)
+
+    responsibility = args.responsibility.strip()
+    if (len(responsibility) < 20 or "\n" in responsibility
+            or "|" in responsibility or "*/" in responsibility):
+        return fail("responsibility must be one sentence of at least 20 "
+                    "characters, single line, no '|' (index table) "
+                    "and no '*/' (javadoc)")
+    if not responsibility.endswith("."):
+        responsibility += "."
+    not_responsible = args.not_responsible.strip()
+    if (len(not_responsible) < 10 or "\n" in not_responsible
+            or "|" in not_responsible or "*/" in not_responsible):
+        return fail("not-responsible must be at least 10 characters, "
+                    "single line, no '|' and no '*/'")
+
+    depends = [d.strip() for d in args.depends.split(",") if d.strip()]
+    if len(set(depends)) != len(depends):
+        return fail("--depends has duplicates")
+    for target in depends:
+        if target == name:
+            return fail("a module cannot depend on itself")
+        if target not in known:
+            return fail(f"unknown dependency module: {target}")
+        target_tier = known[target].tier
+        if _arch.TIER_RANK[target_tier] > _arch.TIER_RANK[tier]:
+            return fail(f"tier rule: {tier} module {name} cannot depend "
+                        f"on {target_tier} module {target}")
+        if tier == "surface" and target_tier == "surface":
+            return fail(f"surface-to-surface edge {name}->{target} is "
+                        f"outside the frozen allowlist; it needs "
+                        f"architect approval and an ADR (design "
+                        f"section 3), not this template")
+
+    module_dir = ROOT / "modules" / tier / name
+    if module_dir.exists():
+        return fail(f"directory already exists: {module_dir}")
+    java_dir = module_dir / "src/main/java/com/example/spike" / name
+
+    dep_xml = "".join(
+        dep_block(f"spike-{target}", "        ") + "        </dependency>\n"
+        for target in sorted(depends))
+    values = {"module": name, "tier": tier, "group": group_label,
+              "responsibility": responsibility,
+              "notResponsible": not_responsible,
+              "dependencies": dep_xml}
+    new_files = {
+        module_dir / "pom.xml": render("module-pom.xml.tmpl", values),
+        java_dir / "package-info.java":
+            render("package-info.java.tmpl", values),
+        java_dir / "api/package-info.java":
+            render("api-package-info.java.tmpl", values),
+    }
+
+    # Plan every edit in memory first; nothing is written if a plan fails.
+    edits = {}
+    try:
+        root_pom = (ROOT / "pom.xml").read_text(encoding="utf-8")
+        root_pom = insert_root_module(root_pom, tier, name)
+        edits[ROOT / "pom.xml"] = insert_managed_dependency(root_pom, name)
+        app_pom = (ROOT / "app/pom.xml").read_text(encoding="utf-8")
+        edits[ROOT / "app/pom.xml"] = insert_app_dependency(app_pom, name)
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        edits[ROOT / "Dockerfile"] = insert_docker_copy(dockerfile, tier,
+                                                        name)
+        if tier == "platform":
+            tsv = (ROOT / "tools/arch/groups.tsv").read_text(
+                encoding="utf-8")
+            edits[ROOT / "tools/arch/groups.tsv"] = insert_group_row(
+                tsv, name, group)
+    except ValueError as error:
+        return fail(str(error))
+
+    index_row = (f"| `{name}` | {tier} | {group_label} | {responsibility} "
+                 f"| {not_responsible} | `com.example.spike.{name}` "
+                 f"| [`modules/{tier}/{name}/`]({tier}/{name}/) |")
+    index_note = None
+    if args.skip_index:
+        index_note = ("index/taxonomy registration skipped "
+                      "(--skip-index); check-index will fail until the "
+                      "row and taxonomy entry are added by hand:\n"
+                      + index_row)
+    else:
+        index_path = ROOT / "modules/README.md"
+        check_index_path = ROOT / "tools/arch/check-index"
+        if not index_path.exists() or not check_index_path.exists():
+            return fail("modules/README.md or tools/arch/check-index "
+                        "missing; cannot register the module in the "
+                        "index. Nothing was written.")
+        try:
+            edits[index_path] = insert_index_row(
+                index_path.read_text(encoding="utf-8"), name, tier,
+                group_label, responsibility, not_responsible)
+            edits[check_index_path] = insert_taxonomy(
+                check_index_path.read_text(encoding="utf-8"), name,
+                group_label, len(known))
+        except ValueError as error:
+            return fail(str(error) + ". Nothing was written.")
+
+    plan = [f"create {path.relative_to(ROOT)}" for path in new_files]
+    plan += [f"edit   {path.relative_to(ROOT)}" for path in edits]
+    if args.dry_run:
+        print("dry run, nothing written:")
+        for line in plan:
+            print(" ", line)
+        if index_note:
+            print(index_note)
+        return 0
+
+    backups = {path: path.read_bytes() for path in edits}
+    try:
+        for path, content in new_files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        for path, content in edits.items():
+            path.write_text(content, encoding="utf-8")
+    except OSError as error:
+        for path, content in backups.items():
+            path.write_bytes(content)
+        shutil.rmtree(module_dir, ignore_errors=True)
+        return fail(f"write failed, rolled back: {error}")
+
+    for line in plan:
+        print(line)
+    if index_note:
+        print(index_note)
+
+    if not args.no_checks and not args.skip_index:
+        check_index = ROOT / "tools/arch/check-index"
+        for flag in ("--write", "--check"):
+            print(f"+ tools/arch/check-index {flag}")
+            result = subprocess.call([str(check_index), flag], cwd=ROOT)
+            if result != 0:
+                print("check-index FAILED; module files are in place, "
+                      "fix the index/registration before building.",
+                      file=sys.stderr)
+                return result
+    if args.verify:
+        command = ["mvn", "-B", "-pl", "app", "-am", "test",
+                   "-Dtest=DependencyGraphTest,ArchitectureRatchetTest"]
+        print("+ " + " ".join(command))
+        result = subprocess.call(command, cwd=ROOT)
+        if result != 0:
+            return result
+
+    print("reminder: update prose module counts in modules/README.md "
+          "introduction (not machine-checked).")
+    print(f"\nNext: add code "
+          f"under {name}.api first, regenerate poms after imports "
+          f"(tools/arch/generate-poms.py --place, then "
+          "tools/arch/check-index --write), ask the integrator "
+          f"to add {name} to the ratchet TIER map/baseline, build with "
+          f"tools/arch/build-module {name}, and close with arch-gate.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

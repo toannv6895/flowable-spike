@@ -1,0 +1,63 @@
+# Declared-but-not-imported exemptions (step8-design.md section 6e).
+# DependencyGraphTest fails on any compile/runtime/test dependency that
+# main sources do not import and that has no row here; a row whose
+# artifact is imported again (or no longer declared) is stale and fails.
+# Format: module<TAB>groupId:artifactId<TAB>scope<TAB>reason
+# app internal assembly: app declares all 38 modules, imports few directly.
+app	com.example:spike-*	compile	assembly module: component scan + runtime wiring, not direct imports (design section 4)
+action	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+assignment	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+businessapimodel	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+comments	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+content	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+dashboard	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+datadictionary	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+dataobject	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+decisionservice	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+governance	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+history	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+hub	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+inspect	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+masterdata	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+org	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+page	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+query	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+search	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+testmodel	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+usermodel	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+work	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+workspaceapp	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+eventregistry	org.apache.camel:camel-core-languages	compile	runtime Camel adapter, no direct import (design section 4)
+eventregistry	org.apache.camel:camel-file	compile	runtime Camel adapter, no direct import (design section 4)
+eventregistry	org.apache.camel:camel-sql	compile	runtime Camel adapter, no direct import (design section 4)
+history	org.flowable:flowable-spring	compile	flowable-spring-boot-autoconfigure configurer signatures expose org.flowable.spring types (8b-0)
+sla	org.flowable:flowable-spring	compile	flowable-spring-boot-autoconfigure configurer signatures expose org.flowable.spring types (8b-0)
+app	org.springframework.boot:spring-boot-starter	compile	Boot assembly/autoconfigure
+app	org.flowable:flowable-spring-boot-starter	compile	Flowable autoconfigure assembly; starter is app-only (design section 4)
+app	org.springframework.boot:spring-boot-starter-web	compile	web server assembly/autoconfigure
+app	org.apache.groovy:groovy	runtime	script engine runtime
+app	org.apache.groovy:groovy-jsr223	runtime	script engine runtime
+app	com.h2database:h2	runtime	JDBC driver
+app	org.postgresql:postgresql	runtime	JDBC driver
+app	org.springframework.boot:spring-boot-starter-flyway	compile	Flyway autoconfigure; migrations on app classpath
+app	org.flywaydb:flyway-database-postgresql	compile	Flyway PostgreSQL support
+app	org.springframework.boot:spring-boot-starter-actuator	compile	actuator autoconfigure
+app	org.eclipse.angus:angus-mail	runtime	Jakarta Mail implementation
+app	software.amazon.awssdk:url-connection-client	compile	AWS SDK HTTP client assembly
+app	org.springframework.boot:spring-boot-starter-test	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	org.springframework.security:spring-security-test	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	org.springframework.kafka:spring-kafka-test	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	org.apache.activemq:artemis-jms-server	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	org.testcontainers:testcontainers-junit-jupiter	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	org.testcontainers:testcontainers-rabbitmq	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	org.apache.qpid:qpid-broker-core	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	org.apache.qpid:qpid-broker-plugins-amqp-0-8-protocol	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	org.apache.qpid:qpid-broker-plugins-memory-store	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	com.fasterxml.jackson.core:jackson-databind	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+audit	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+engineshared	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+eventregistry	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+hub	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+sla	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+web	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+sla	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0

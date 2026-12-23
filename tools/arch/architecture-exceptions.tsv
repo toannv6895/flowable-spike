@@ -1,0 +1,8 @@
+# Architecture exceptions (step8-design.md section 3/6f).
+# One row waives ONLY the tier/allowlist rule for one declared internal
+# edge. It never waives acyclicity, kernel fan-out, nobody->app, or
+# import<->pom matching. DependencyGraphTest fails when a row is expired,
+# lacks an existing ADR file, or no longer matches a violating declared
+# edge (stale). Step-8 target: 0 rows (SHARED_AUTHORING_KIT is a ratchet
+# non-api exception, not a Maven edge exception).
+# Format: from<TAB>to<TAB>reason<TAB>adr-path<TAB>expires-yyyy-MM-dd<TAB>owner

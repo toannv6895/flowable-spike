@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Build one module with its dependencies (step 8c, design section 5/7).
+
+Usage:
+  tools/arch/build-module form                 mvn -pl <form> -am test
+  tools/arch/build-module form --goal compile
+  tools/arch/build-module form --test-class FormParityComponentsTest
+  tools/arch/build-module app --goal verify    full gate (heavy)
+  tools/arch/build-module form --dry-run       print the command only
+  tools/arch/build-module form -- -o           extra mvn args after --
+
+-am (also-make) is on by default so dependency modules are built from
+the reactor, not from a stale local repository; --no-am turns it off.
+One heavy job at a time: do not run this in parallel with another
+reactor build on the same machine.
+"""
+import argparse
+import os
+import pathlib
+import shlex
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import _arch
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("module", help="module name, or app")
+    parser.add_argument("--goal", default="test",
+                        choices=("compile", "test-compile", "test",
+                                 "package", "verify"))
+    parser.add_argument("--test-class",
+                        help="run one test class (implies --goal test)")
+    parser.add_argument("--no-am", action="store_true",
+                        help="do not also build dependency modules")
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    argv = sys.argv[1:]
+    extra = []
+    if "--" in argv:
+        cut = argv.index("--")
+        argv, extra = argv[:cut], argv[cut + 1:]
+    args = parser.parse_args(argv)
+
+    if args.module == "app":
+        path = "app"
+    else:
+        known = _arch.module_map()
+        if args.module not in known:
+            print(f"unknown module: {args.module} "
+                  f"(tools/arch/list-modules)", file=sys.stderr)
+            return 2
+        path = known[args.module].path
+
+    goal = "test" if args.test_class else args.goal
+    command = [os.environ.get("MVN", "mvn"), "-B", "-pl", path]
+    if not args.no_am:
+        command.append("-am")
+    command.append(goal)
+    if args.test_class:
+        command.append(f"-Dtest={args.test_class}")
+    if args.offline:
+        command.append("-o")
+    command += extra
+
+    print("+ " + shlex.join(command), flush=True)
+    if args.dry_run:
+        return 0
+    return subprocess.call(command, cwd=_arch.ROOT)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

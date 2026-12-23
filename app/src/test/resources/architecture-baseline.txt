@@ -1,3 +1,9 @@
+# Step 8c checkpoint (2026-12-23, integrator): kernelClasses 5 -> 6
+# for the new kernel/package-info.java (step8-design.md section 8:
+# every module carries a package-info, check-index enforces it).
+# Documentation only: no new class, member, import or edge -
+# kernelPublicMembers stays 34, kernelImports stays 97, kernel
+# internal fan-out stays 0. No other metric moves at 8c.
 # Step 8a checkpoint (2026-12-23, integrator, DL8-8): cycle-breaking
 # complete (8a-1 access contract, cluster A SrReference/deprovision/
 # dead handler, cluster B org port + AuthoringGate/InstanceAccess,
@@ -151,7 +157,7 @@ metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
 metric.kernelImports=97
-metric.kernelClasses=5
+metric.kernelClasses=6
 metric.kernelPublicMembers=34
 metric.apiSurfaceContentClasses=11
 metric.apiSurfaceContentPublicMembers=4
