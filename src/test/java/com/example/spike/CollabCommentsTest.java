@@ -16,8 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
-import com.example.spike.platform.audit.UnifiedAuditEntity;
-import com.example.spike.platform.audit.UnifiedAuditRepository;
+import com.example.spike.audit.infrastructure.UnifiedAuditEntity;
+import com.example.spike.audit.infrastructure.UnifiedAuditRepository;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;

@@ -61,7 +61,7 @@ import com.example.spike.page.application.PageDefinitionAdapter;
 import com.example.spike.page.application.PageDefinitionService;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
-import com.example.spike.security.abac.AbacModels;
+import com.example.spike.security.api.AbacModels;
 import com.example.spike.work.application.TaskHistoryAdapter;
 import com.example.spike.work.infrastructure.persistence.WorkTaskHistoryEntity;
 import com.example.spike.work.infrastructure.persistence.WorkTaskHistoryRepository;
@@ -226,7 +226,8 @@ class Step4PortSemanticsTest {
         RuntimeException failure = new IllegalStateException("deny");
         when(policies.enforce(anyString(), anyString(), any(), any(),
                 anyString(), any())).thenThrow(failure);
-        assertThatThrownBy(() -> adapter.enforce("tenant1", "alice",
+        assertThatThrownBy(() -> ((com.example.spike.form.api
+                .SecurityPolicyPort) adapter).enforce("tenant1", "alice",
                 Set.of(), Set.of(), "submit", null))
                 .isSameAs(failure);
     }
@@ -336,9 +337,14 @@ class Step4PortSemanticsTest {
                 legacy.find("tenant1", "file1").orElseThrow();
         assertThat(found.name()).isEqualTo("a.pdf");
         assertThat(found.storageName()).isEqualTo("stored1");
-        when(files.findById("file1")).thenReturn(Optional.of(entity));
-        legacy.deleteById("file1");
+        legacy.deleteById("tenant1", "file1");
         verify(files).delete(entity);
+        // Step 6a: a legacy row of another tenant is not deleted.
+        org.mockito.Mockito.clearInvocations(files);
+        when(files.findByFileIdAndTenantId("file1", "tenant2"))
+                .thenReturn(Optional.empty());
+        legacy.deleteById("tenant2", "file1");
+        verify(files, org.mockito.Mockito.never()).delete(entity);
 
         PageDefinitionRepository pageRepo =
                 mock(PageDefinitionRepository.class);

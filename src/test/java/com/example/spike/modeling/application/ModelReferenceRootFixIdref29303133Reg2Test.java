@@ -17,10 +17,10 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
-import com.example.spike.notification.application.SrReference;
+import com.example.spike.notification.api.SrReference;
 import org.flowable.dmn.api.DmnDecision;
 import org.flowable.dmn.api.DmnDecisionQuery;
 import org.flowable.dmn.api.DmnDecisionService;
@@ -30,6 +30,7 @@ import org.flowable.dmn.api.DmnRepositoryService;
 import org.flowable.dmn.api.ExecuteDecisionBuilder;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
 
 /**
  * Permanent regression MRR-288..297 (W2-BPMN-REV-IDREF29/30/31/33,
@@ -699,8 +700,7 @@ class ModelReferenceRootFixIdref29303133Reg2Test {
         DmnRuntimeService dmnRuntime = mock(DmnRuntimeService.class);
         var ensurer = new ReferencedDecisionDmnEnsurer(decisions,
                 definitions, dmnRuntime,
-                mock(com.example.spike.notification.application
-                        .SrReferenceKeyResolver.class));
+                mock(com.example.spike.notification.api.SrReferenceKeyResolver.class));
         ensurer.ensureForXmlTracked("default", bpmnXml(flow(dmnFieldTask(
                 "loanDecision", "decisionKey=\"loanDecision\""))));
         org.mockito.Mockito.verify(dmnRuntime)

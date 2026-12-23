@@ -1,10 +1,9 @@
 package com.example.spike.work.application;
 
-import com.example.spike.auditmirror.AuditMirror;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
-import com.example.spike.sla.multilevel.domain.MlConstants;
-import com.example.spike.sla.multilevel.events.MlEscalationEvents;
+import com.example.spike.audit.api.AuditMirror;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.sla.api.MlConstants;
+import com.example.spike.sla.api.MlEscalationEvents;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.engine.TaskService;
 import org.flowable.task.api.Task;
@@ -12,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Work-side consumer of multilevel SLA assignment actions (AG-1):
@@ -44,11 +44,11 @@ public class SlaAssignmentActionListener {
 
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
-    private final UnifiedAuditService unifiedAudit;
+    private final AuditTrail unifiedAudit;
 
     public SlaAssignmentActionListener(TaskService taskService,
                                        CmmnTaskService cmmnTaskService,
-                                       UnifiedAuditService unifiedAudit) {
+                                       AuditTrail unifiedAudit) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.unifiedAudit = unifiedAudit;
@@ -142,7 +142,7 @@ public class SlaAssignmentActionListener {
 
     private void audit(MlEscalationEvents.AssignmentActionRequested event,
                        String outcome, String detail) {
-        unifiedAudit.record(UnifiedAuditService.AuditEvent.system(
+        unifiedAudit.record(AuditTrail.AuditEvent.system(
                 event.tenantId(), AuditMirror.CATEGORY_SLA,
                 "sla.multilevel.assignment_"
                         + String.valueOf(event.action()).toLowerCase(),

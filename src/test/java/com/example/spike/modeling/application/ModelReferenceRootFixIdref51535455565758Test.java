@@ -25,7 +25,7 @@ import com.example.spike.design.application.SequenceService;
 import com.example.spike.history.application
         .HistoryLevelConfigService;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
 import com.example.spike.modeling.infrastructure.persistence
@@ -55,6 +55,9 @@ import org.flowable.engine.repository.ProcessDefinitionQuery;
 import org.flowable.engine.runtime.ProcessInstance;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.security.api.SecurityPolicies;
+import com.example.spike.security.api.AbacAccess;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
 
 /**
  * Permanent regression MRR-324..330 (IDREF51 reopen minor
@@ -174,8 +177,7 @@ class ModelReferenceRootFixIdref51535455565758Test {
                         ModelingDefinitionEntity.class)));
         return new ReferencedDecisionDmnEnsurer(decisions,
                 definitions, dmnRuntime,
-                mock(com.example.spike.notification.application
-                        .SrReferenceKeyResolver.class));
+                mock(com.example.spike.notification.api.SrReferenceKeyResolver.class));
     }
 
     // ---------- IDREF51 / MRR-324: scanner metadata ----------
@@ -446,7 +448,7 @@ class ModelReferenceRootFixIdref51535455565758Test {
             ModelingDefinitionService definitions,
             ReferencedDecisionDmnEnsurer ensurer,
             RepositoryService repository, RuntimeService runtime,
-            SecurityPolicyService security) throws Exception {
+            SecurityPolicies security) throws Exception {
         HistoryLevelConfigService history =
                 mock(HistoryLevelConfigService.class);
         when(history.applyToXml(anyString(), anyString(),
@@ -467,14 +469,14 @@ class ModelReferenceRootFixIdref51535455565758Test {
                 mock(AuthorityEnforcementService.class), repository,
                 runtime, mock(TaskService.class),
                 mock(CmmnTaskService.class),
-                mock(AbacResourceService.class), history,
+                mock(AbacAccess.class), history,
                 mock(HistoryService.class),
                 mock(CmmnHistoryService.class));
     }
 
-    private SecurityPolicyService securityOk() {
-        SecurityPolicyService security =
-                mock(SecurityPolicyService.class);
+    private SecurityPolicies securityOk() {
+        SecurityPolicies security =
+                mock(SecurityPolicies.class);
         when(security.enforce(anyString(), any(), any(), any(),
                 anyString())).thenReturn(List.of());
         return security;
@@ -596,13 +598,13 @@ class ModelReferenceRootFixIdref51535455565758Test {
                 mock(org.flowable.cmmn.api.DynamicCmmnService.class),
                 identityCompiler(DiscretionaryItemCompiler.class),
                 identityCompiler(CaseFileCompiler.class),
-                mock(SecurityPolicyService.class),
+                mock(SecurityPolicies.class),
                 mock(CmmnConditionEvaluator.class),
                 mock(CaseRoleEnforcer.class), registrar,
                 identityCompiler(HttpTaskCompiler.class),
                 identityCompiler(ModelTypeTaskCompiler.class),
                 ensurer, validation, mock(SequenceService.class),
-                mock(AbacResourceService.class), history,
+                mock(AbacAccess.class), history,
                 mock(CaseDataContractEnforcer.class),
                 mock(CmmnHistoryService.class));
         assertThatThrownBy(() -> service.deploy("default", "c1"))

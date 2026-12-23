@@ -3,7 +3,7 @@ package com.example.spike.workspaceapp.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import org.springframework.http.HttpStatus;
@@ -33,9 +33,9 @@ public class WorkspaceAppExceptionHandler {
      */
     /** App-permission gate (GovernanceService) throws DesignException;
      * map it to its status (403) instead of escaping as 500. */
-    @ExceptionHandler(com.example.spike.design.domain.DesignException.class)
+    @ExceptionHandler(com.example.spike.design.api.DesignException.class)
     public ResponseEntity<Map<String, Object>> handleDesign(
-            com.example.spike.design.domain.DesignException e) {
+            com.example.spike.design.api.DesignException e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode", e.getErrorCode());
         body.put("message", e.getMessage());

@@ -4,8 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.form.api.FormException;
-import com.example.spike.modeling.domain.ModelingException;
-import com.example.spike.work.domain.WorkException;
+import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.work.api.WorkException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -67,9 +67,9 @@ public class WorkExceptionHandler {
             RuntimeException e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode",
-                com.example.spike.work.domain.ErrorCodes.TASK_CONFLICT);
+                com.example.spike.work.api.ErrorCodes.TASK_CONFLICT);
         body.put("problemId",
-                com.example.spike.work.domain.ProblemIds.TASK_CONFLICT);
+                com.example.spike.work.api.ProblemIds.TASK_CONFLICT);
         body.put("message", "This task was just changed by someone"
                 + " else; reload and try again");
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);

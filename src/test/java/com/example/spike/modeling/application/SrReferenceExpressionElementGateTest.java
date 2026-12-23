@@ -15,7 +15,7 @@ import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionEntity;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
-import com.example.spike.notification.application.SrReferenceKeyResolver;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
 import org.flowable.common.engine.api.variable.VariableContainer;
 import org.flowable.common.engine.impl.el.ExpressionManager;
@@ -437,8 +437,7 @@ class SrReferenceExpressionElementGateTest {
         DmnRuntimeService dmnRuntime = mock(DmnRuntimeService.class);
         var ensurer = new ReferencedDecisionDmnEnsurer(decisions,
                 definitions, dmnRuntime,
-                mock(com.example.spike.notification.application
-                        .SrReferenceKeyResolver.class));
+                mock(com.example.spike.notification.api.SrReferenceKeyResolver.class));
         String xml = "<definitions><process id=\"p1\">"
                 + "<serviceTask id=\"t1\"><extensionElements>"
                 + "<sr:reference "

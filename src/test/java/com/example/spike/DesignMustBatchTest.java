@@ -21,7 +21,7 @@ import java.util.concurrent.Future;
 
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.design.application.SequenceService;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

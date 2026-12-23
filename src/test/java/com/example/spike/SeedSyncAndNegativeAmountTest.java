@@ -25,7 +25,7 @@ import com.example.spike.page.application.PageDefinitionService;
 import com.example.spike.page.application.PageDefinitionValidator;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
-import com.example.spike.platform.seed.SeedDefinitionSync;
+import com.example.spike.form.api.SeedDefinitionSync;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;

@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.operationaltimeout.api.OperationalTimeoutViews;
 import com.example.spike.sla.operationaltimeout.application.OperationalTimeoutService;
 import com.example.spike.sla.operationaltimeout.domain.OperationalTimeoutConstants;

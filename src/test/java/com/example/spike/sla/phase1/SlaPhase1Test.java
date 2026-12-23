@@ -18,14 +18,14 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
-import com.example.spike.platform.api.TenantHeaderFilter;
-import com.example.spike.platform.audit.quickwit.AuditSearchService;
+import com.example.spike.web.infrastructure.TenantHeaderFilter;
+import com.example.spike.audit.api.AuditSearch;
 import com.example.spike.sla.application.SlaDashboardService;
 import com.example.spike.sla.application.SlaDefinitionValidator;
 import com.example.spike.sla.domain.InstanceStates;
 import com.example.spike.sla.domain.ScopeTypes;
 import com.example.spike.sla.domain.SlaDefinition;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
@@ -313,7 +313,7 @@ class SlaPhase1Test {
                 .findByTenantIdAndSlaInstanceIdInAndEventTypeInOrderByIdAsc(
                         eq(TENANT), any(), any()))
                 .thenReturn(List.of());
-        AuditSearchService auditSearch = mock(AuditSearchService.class);
+        AuditSearch auditSearch = mock(AuditSearch.class);
         when(auditSearch.search(eq(TENANT), any()))
                 .thenThrow(new IllegalStateException("audit down"));
         var service = new SlaOverviewService(instances, audits,
@@ -342,9 +342,9 @@ class SlaPhase1Test {
                 .findByTenantIdAndSlaInstanceIdInAndEventTypeInOrderByIdAsc(
                         eq(TENANT), any(), any()))
                 .thenReturn(List.of());
-        AuditSearchService auditSearch = mock(AuditSearchService.class);
+        AuditSearch auditSearch = mock(AuditSearch.class);
         when(auditSearch.search(eq(TENANT), any())).thenReturn(
-                new AuditSearchService.SearchResult(List.of(),
+                new AuditSearch.SearchResult(List.of(),
                         "quickwit", false, true));
         var overview = new SlaOverviewService(instances, audits,
                 auditSearch).overview(TENANT, 4, now);

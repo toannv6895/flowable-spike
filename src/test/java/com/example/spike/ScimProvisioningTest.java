@@ -16,8 +16,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
+import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.identity.application.BffSessionService;
 import com.example.spike.identity.directory.DirectoryCache;
 import com.example.spike.identity.directory.DirectoryHttp;
 import com.example.spike.identity.directory.DirectoryProperties;
@@ -25,14 +28,26 @@ import com.example.spike.identity.directory.scim.ScimController;
 import com.example.spike.identity.directory.scim.ScimGroup;
 import com.example.spike.identity.directory.scim.ScimGroupRepository;
 import com.example.spike.identity.directory.scim.ScimService;
+import com.example.spike.identity.sync.CanonicalGroupRepository;
+import com.example.spike.identity.sync.GroupMemberRepository;
+import com.example.spike.identity.sync.IdentitySyncEngine;
+import com.example.spike.identity.sync.IdentitySyncRun;
+import com.example.spike.identity.sync.IdentitySyncRunRepository;
+import com.example.spike.identity.sync.IdentitySyncStateRepository;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
-import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
+import org.flowable.cmmn.api.CmmnTaskService;
+import org.flowable.engine.TaskService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
@@ -61,10 +76,11 @@ class ScimProvisioningTest {
                 new SecretResolverImpl(env));
         var profileRepo = IdentityDirectoryTest.inMemoryProfiles(userStore);
         var groupRepo = inMemoryGroups(groupStore);
-        service = new ScimService(props, http, profileRepo, groupRepo,
+        var profileSync = new com.example.spike.org.application.OrgProfileSyncAdapter(profileRepo, mock(com.example.spike.org.infrastructure.persistence.OrgUnitRepository.class), mock(com.example.spike.org.infrastructure.persistence.DelegateRuleRepository.class), mock(com.example.spike.org.infrastructure.persistence.UserPositionRepository.class));
+        service = new ScimService(props, http, profileSync, groupRepo,
                 new DirectoryCache(props),
                 new com.example.spike.identity.directory.ScimManagedDirectoryProvider(
-                        profileRepo, groupRepo),
+                        profileSync, groupRepo),
                 new org.springframework.beans.factory.ObjectProvider<>() {
                     public com.example.spike.identity.sync.IdentitySyncEngine getObject()
                             throws org.springframework.beans.BeansException { return null; }
@@ -167,6 +183,93 @@ class ScimProvisioningTest {
         assertEquals(0, ((List<?>) user.get("groups")).size());
         service.deleteGroup(id);
         assertTrue(groupStore.isEmpty());
+    }
+
+    /**
+     * Freeze pin (step 6a Senior QA major): canonical sync drops a
+     * manager that does not exist yet, so the create/replace/patch
+     * response must be the post-sync view — no manager in the
+     * enterprise extension, and the create etag must be usable as
+     * If-Match on the following PUT (not 412). Uses the real
+     * IdentitySyncEngine over in-memory stores; the other tests in
+     * this class run with no sync engine and cannot see the defect.
+     */
+    @Test
+    void unknownManagerResponseIsPostSyncViewWithUsableEtag() throws Exception {
+        List<UserProfile> users = new ArrayList<>();
+        List<ScimGroup> groups = new ArrayList<>();
+        DirectoryProperties props = new DirectoryProperties();
+        props.getScim().setEnabled(true);
+        props.getScim().setProvisionerTokenRef("secret://scim-token");
+        props.getScim().setTenantId("default");
+        Environment env = mock(Environment.class);
+        when(env.getProperty(anyString())).thenReturn(TOKEN);
+        DirectoryHttp http = new DirectoryHttp(
+                (m, u, h, b) -> { throw new UnsupportedOperationException(); },
+                new SecretResolverImpl(env));
+        var profileSync = new com.example.spike.org.application.OrgProfileSyncAdapter(
+                IdentityDirectoryTest.inMemoryProfiles(users),
+                mock(com.example.spike.org.infrastructure.persistence.OrgUnitRepository.class),
+                mock(com.example.spike.org.infrastructure.persistence.DelegateRuleRepository.class),
+                mock(com.example.spike.org.infrastructure.persistence.UserPositionRepository.class));
+        var groupRepo = inMemoryGroups(groups);
+        var cache = new DirectoryCache(props);
+        var runs = mock(IdentitySyncRunRepository.class);
+        when(runs.save(any(IdentitySyncRun.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        var txManager = mock(PlatformTransactionManager.class);
+        when(txManager.getTransaction(any(TransactionDefinition.class)))
+                .thenReturn(mock(TransactionStatus.class));
+        IdentitySyncEngine engine = new IdentitySyncEngine(props, List.of(),
+                profileSync, mock(CanonicalGroupRepository.class),
+                mock(GroupMemberRepository.class), runs,
+                mock(IdentitySyncStateRepository.class),
+                mock(BffSessionService.class), mock(TaskService.class),
+                mock(CmmnTaskService.class), cache, txManager,
+                mock(AuditTrail.class), providerOf(null));
+        ScimService scim = new ScimService(props, http, profileSync, groupRepo,
+                cache,
+                new com.example.spike.identity.directory.ScimManagedDirectoryProvider(
+                        profileSync, groupRepo),
+                providerOf(engine));
+
+        String body = "{\"userName\":\"an\",\"displayName\":\"An\",\"active\":true,"
+                + "\"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User\":"
+                + "{\"manager\":{\"displayName\":\"ghost-manager\"}}}";
+        var created = scim.createUser(mapper.readTree(body));
+        assertFalse(((Map<?, ?>) created.get(ScimService.ENTERPRISE_SCHEMA))
+                        .containsKey("manager"),
+                "post-sync create view must not carry the unknown manager");
+        String id = String.valueOf(created.get("id"));
+        String etag = String.valueOf(
+                ((Map<?, ?>) created.get("meta")).get("version"));
+
+        // If-Match PUT with the create etag: freeze 200, pre-fix 412.
+        var replaced = scim.replaceUser(id, mapper.readTree(body), etag);
+        assertFalse(((Map<?, ?>) replaced.get(ScimService.ENTERPRISE_SCHEMA))
+                        .containsKey("manager"),
+                "post-sync replace view must not carry the unknown manager");
+
+        // Patch path: seed the ghost manager back into the stored row;
+        // the patch response must again be the post-sync view.
+        users.get(0).setManagerUserId("ghost-manager");
+        var patched = scim.patchUser(id, mapper.readTree(
+                "{\"Operations\":[{\"op\":\"replace\",\"path\":\"title\","
+                        + "\"value\":\"Dev\"}]}"),
+                scim.etag(scim.getUser(id)));
+        assertEquals("Dev", patched.get("title"));
+        assertFalse(((Map<?, ?>) patched.get(ScimService.ENTERPRISE_SCHEMA))
+                        .containsKey("manager"),
+                "post-sync patch view must not carry the unknown manager");
+    }
+
+    private static <T> ObjectProvider<T> providerOf(T value) {
+        return new ObjectProvider<>() {
+            public T getObject() { return value; }
+            public T getObject(Object... args) { return value; }
+            public T getIfAvailable() { return value; }
+            public T getIfUnique() { return value; }
+        };
     }
 
     private ScimGroupRepository inMemoryGroups(List<ScimGroup> store) {

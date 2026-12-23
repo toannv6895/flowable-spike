@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
 import com.example.spike.modeling.infrastructure.persistence
@@ -34,6 +34,7 @@ import org.flowable.dmn.api.DmnDeploymentBuilder;
 import org.flowable.dmn.api.DmnRepositoryService;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
 
 /**
  * Permanent regression MRR-331..335 (IDREF59-63 major
@@ -155,8 +156,7 @@ class ModelReferenceRootFixIdref5960616263Test {
                         ModelingDefinitionEntity.class)));
         return new ReferencedDecisionDmnEnsurer(decisions,
                 definitions, dmnRuntime,
-                mock(com.example.spike.notification.application
-                        .SrReferenceKeyResolver.class));
+                mock(com.example.spike.notification.api.SrReferenceKeyResolver.class));
     }
 
     // ---------- IDREF59 / MRR-331: scanner attr namespace ----------

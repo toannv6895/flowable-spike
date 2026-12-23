@@ -5,9 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 
 import com.example.spike.history.application.DomainEventTrendService;
-import com.example.spike.history.domain.HistoryException;
+import com.example.spike.history.api.HistoryException;
 import com.example.spike.hub.application.HubInstanceService;
-import com.example.spike.hub.domain.HubException;
+import com.example.spike.hub.api.HubException;
 import org.junit.jupiter.api.Test;
 
 /**

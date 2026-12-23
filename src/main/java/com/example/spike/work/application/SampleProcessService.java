@@ -7,8 +7,8 @@ import com.example.spike.form.api.FormDefinitions;
 import com.example.spike.form.api.FormException;
 import com.example.spike.form.api.FormFields;
 import com.example.spike.form.api.FormReference;
-import com.example.spike.sla.application.SlaDefinitionService;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaDefinitions;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.work.domain.WorkDefaults;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -101,12 +101,12 @@ public class SampleProcessService implements ApplicationRunner {
 
     private final RepositoryService repositoryService;
     private final FormDefinitions formDefinitionService;
-    private final SlaDefinitionService slaDefinitionService;
+    private final SlaDefinitions slaDefinitionService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public SampleProcessService(RepositoryService repositoryService,
                                 FormDefinitions formDefinitionService,
-                                SlaDefinitionService slaDefinitionService) {
+                                SlaDefinitions slaDefinitionService) {
         this.repositoryService = repositoryService;
         this.formDefinitionService = formDefinitionService;
         this.slaDefinitionService = slaDefinitionService;
@@ -167,14 +167,16 @@ public class SampleProcessService implements ApplicationRunner {
         ensureSeedForm(tenant, WorkDefaults.SAMPLE_FORM_KEY);
         ensureSeedForm(tenant, WorkDefaults.SAMPLE_PROCESS_FORM_KEY);
         try {
-            slaDefinitionService.getRequired(tenant, WorkDefaults.SAMPLE_SLA_KEY, null);
+            slaDefinitionService.requireDefinition(tenant,
+                    WorkDefaults.SAMPLE_SLA_KEY);
         } catch (SlaException notFound) {
-            var seed = slaDefinitionService.getRequired(
-                    WorkDefaults.DEFAULT_TENANT, WorkDefaults.SAMPLE_SLA_KEY, null);
-            ObjectNode copy = (ObjectNode) objectMapper.valueToTree(seed);
+            var seed = slaDefinitionService.snapshot(
+                    WorkDefaults.DEFAULT_TENANT,
+                    WorkDefaults.SAMPLE_SLA_KEY);
+            ObjectNode copy = (ObjectNode) seed.content();
             copy.put("tenantId", tenant);
             copy.remove("version");
-            slaDefinitionService.deploy(tenant, copy,
+            slaDefinitionService.deployDefinition(tenant, copy,
                     actor == null || actor.isBlank() ? WorkDefaults.SYSTEM_ACTOR : actor);
         }
     }

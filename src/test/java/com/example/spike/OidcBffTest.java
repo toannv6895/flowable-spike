@@ -30,7 +30,7 @@ import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.IdentityException;
-import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;

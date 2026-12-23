@@ -20,7 +20,7 @@ import java.util.Collections;
 import java.util.List;
 
 import com.example.spike.org.application.OrgDirectoryService;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.application.UnifiedAuditService;
 import com.example.spike.sla.application.BusinessCalendarEngine;
 import com.example.spike.sla.application.SlaDashboardService;
 import com.example.spike.sla.domain.InstanceStates;
@@ -31,7 +31,7 @@ import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
 import com.example.spike.sla.multilevel.application.MlCalendarResolver;
 import com.example.spike.sla.multilevel.application.MlClockService;
 import com.example.spike.sla.multilevel.application.MlReportService;
-import com.example.spike.sla.multilevel.domain.MlConstants;
+import com.example.spike.sla.api.MlConstants;
 import com.example.spike.sla.multilevel.persistence.MlClockEntity;
 import com.example.spike.sla.multilevel.persistence.MlClockRepository;
 import com.example.spike.sla.multilevel.persistence.MlEventRepository;
@@ -127,7 +127,7 @@ class SlaAg3ScaleTest {
                 new BusinessCalendarEngine(),
                 new MlCalendarResolver(mock(HolidayCalendarRepository.class)),
                 mock(UnifiedAuditService.class),
-                mock(OrgDirectoryService.class),
+                mock(com.example.spike.org.api.OrgDirectory.class),
                 mock(ApplicationEventPublisher.class));
         var page = service.listPage(TENANT, null, NOW);
 

@@ -6,11 +6,12 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.hub.application.HubSupport;
-import com.example.spike.hub.domain.HubException;
-import com.example.spike.platform.audit.UnifiedAuditController;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.hub.api.HubException;
+import com.example.spike.hub.api.UnifiedAuditController;
+import com.example.spike.audit.application.UnifiedAuditService;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.audit.api.AuditTrailReader;
 
 /** Wave1 dev round1 unit regression (no Spring context needed). */
 class HubAuditWave1DevRound1UnitTest {
@@ -31,7 +32,7 @@ class HubAuditWave1DevRound1UnitTest {
 
     @Test
     void exportJsonEscapesControlCharacters() throws Exception {
-        var item = new UnifiedAuditService.AuditView(1L, "t", "HUB",
+        var item = new AuditTrailReader.AuditView(1L, "t", "HUB",
                 "a", "USER", "u", "r", "1", "SUCCESS",
                 "tab\tctrl\u0001end", null, null, null, null, null,
                 null, null, "2026-12-20T00:00:00Z");

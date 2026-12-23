@@ -12,7 +12,7 @@ import com.example.spike.eventregistry.application.EventDefinitionService;
 import com.example.spike.eventregistry.application.EventRuntimeService;
 import com.example.spike.eventregistry.domain.ChannelDefinition;
 import com.example.spike.eventregistry.domain.EventDefinition;
-import com.example.spike.eventregistry.domain.EventRegistryException;
+import com.example.spike.eventregistry.api.EventRegistryException;
 import com.example.spike.eventregistry.domain.PayloadField;
 import com.example.spike.eventregistry.engine.EngineJsonGenerator;
 import org.flowable.cmmn.api.CmmnRuntimeService;

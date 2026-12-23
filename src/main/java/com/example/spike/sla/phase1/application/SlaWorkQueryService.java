@@ -16,7 +16,7 @@ import com.example.spike.sla.application.SlaDashboardService;
 import com.example.spike.sla.application.SlaSummaryService;
 import com.example.spike.sla.domain.InstanceStates;
 import com.example.spike.sla.domain.ScopeTypes;
-import com.example.spike.sla.domain.SlaDefaults;
+import com.example.spike.sla.api.SlaDefaults;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.phase1.domain.UrgencyRanking;
 import com.example.spike.sla.phase1.domain.UrgencyScorer;

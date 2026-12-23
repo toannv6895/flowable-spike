@@ -17,7 +17,7 @@ import com.example.spike.identity.sync.GroupMemberRepository;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
 import com.example.spike.work.application.WorkTaskService;
-import com.example.spike.work.domain.WorkException;
+import com.example.spike.work.api.WorkException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;

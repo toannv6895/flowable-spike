@@ -13,7 +13,7 @@ import com.example.spike.decisionservice.infrastructure.persistence.DecisionServ
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionEntity;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionEntity;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;

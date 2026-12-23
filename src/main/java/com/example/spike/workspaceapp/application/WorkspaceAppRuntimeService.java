@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.design.infrastructure.persistence.DesignAppRepository;
+import com.example.spike.design.api.DesignApps;
 import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
@@ -40,14 +40,14 @@ public class WorkspaceAppRuntimeService {
 
     private final WorkspaceAppConfigRepository configs;
     private final WorkspaceAppUserPrefRepository prefs;
-    private final DesignAppRepository apps;
+    private final DesignApps apps;
     private final PageDefinitions pageDefinitions;
     private final WorkspaceAppConfigCodec codec;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public WorkspaceAppRuntimeService(WorkspaceAppConfigRepository configs,
                                  WorkspaceAppUserPrefRepository prefs,
-                                 DesignAppRepository apps,
+                                 DesignApps apps,
                                  PageDefinitions pageDefinitions,
                                  WorkspaceAppConfigCodec codec) {
         this.configs = configs;
@@ -227,8 +227,8 @@ public class WorkspaceAppRuntimeService {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put(WorkspaceAppFields.APP_KEY, config.getAppKey());
         view.put(WorkspaceAppFields.APP_NAME, apps
-                .findFirstByTenantIdAndAppKeyOrderByVersionDesc(tenant, config.getAppKey())
-                .map(app -> app.getName()).orElse(config.getAppKey()));
+                .latestApp(tenant, config.getAppKey())
+                .map(app -> app.name()).orElse(config.getAppKey()));
         view.put(WorkspaceAppFields.URL_SEGMENT, config.getUrlSegment());
         view.put(WorkspaceAppFields.ICON, config.getIcon());
         view.put(WorkspaceAppFields.THEME, config.getTheme());

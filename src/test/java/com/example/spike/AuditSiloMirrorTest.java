@@ -8,7 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.List;
 
-import com.example.spike.auditmirror.AuditMirror;
+import com.example.spike.audit.api.AuditMirror;
 import com.example.spike.dataobject.application.DataObjectAuditWriter;
 import com.example.spike.dataobject.infrastructure.persistence.AuditLogEntity;
 import com.example.spike.dataobject.infrastructure.persistence.AuditLogRepository;
@@ -17,10 +17,10 @@ import com.example.spike.eventregistry.domain.ChannelTypes;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditEntity;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository;
 import com.example.spike.hub.application.AuditSiloBackfillService;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditEntity;
-import com.example.spike.platform.audit.UnifiedAuditRepository;
-import com.example.spike.platform.audit.quickwit.AuditOutboxRepository;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.infrastructure.UnifiedAuditEntity;
+import com.example.spike.audit.infrastructure.UnifiedAuditRepository;
+import com.example.spike.audit.infrastructure.AuditOutboxRepository;
 import com.example.spike.sla.application.SlaAuditWriter;
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;

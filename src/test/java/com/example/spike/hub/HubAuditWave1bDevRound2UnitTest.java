@@ -8,10 +8,10 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.example.spike.hub.application.HubSupport;
-import com.example.spike.platform.api.TenantHeaderFilter;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.quickwit.AuditIndexRebuildService;
-import com.example.spike.platform.audit.quickwit.QuickwitProperties;
+import com.example.spike.web.infrastructure.TenantHeaderFilter;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.application.AuditIndexRebuildService;
+import com.example.spike.audit.infrastructure.QuickwitProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;

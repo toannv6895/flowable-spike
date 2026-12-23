@@ -11,7 +11,7 @@ import com.example.spike.notification.infrastructure.persistence.EmailQueueRepos
 import com.example.spike.org.application.OrgRoutingService;
 import com.example.spike.sla.application.DbSlaTimerScheduler;
 import com.example.spike.sla.application.SlaDefinitionService;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;

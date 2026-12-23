@@ -16,7 +16,7 @@ import com.example.spike.notification.application.NotificationService;
 import com.example.spike.notification.application.NotificationTemplateRenderer;
 import com.example.spike.notification.domain.EmailSendResult;
 import com.example.spike.notification.domain.EmailStatuses;
-import com.example.spike.notification.domain.NotificationException;
+import com.example.spike.notification.api.NotificationException;
 import com.example.spike.notification.infrastructure.persistence.EmailQueueEntity;
 import com.example.spike.notification.infrastructure.persistence.EmailQueueRepository;
 import org.junit.jupiter.api.Test;

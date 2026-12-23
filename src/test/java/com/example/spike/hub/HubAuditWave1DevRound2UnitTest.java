@@ -6,7 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 
 import com.example.spike.history.application.HousekeepingService;
-import com.example.spike.history.domain.HistoryException;
+import com.example.spike.history.api.HistoryException;
+import com.example.spike.history.api.Housekeeping;
 import com.example.spike.hub.application.HubAccessControl;
 import org.junit.jupiter.api.Test;
 
@@ -59,16 +60,16 @@ class HubAuditWave1DevRound2UnitTest {
 
     @Test
     void housekeepingFilterValidation() {
-        assertThatThrownBy(() -> new HousekeepingService.RunFilter(
+        assertThatThrownBy(() -> new Housekeeping.RunFilter(
                 "task", null, null, null).normalized())
                 .isInstanceOf(HistoryException.class);
-        assertThatThrownBy(() -> new HousekeepingService.RunFilter(
+        assertThatThrownBy(() -> new Housekeeping.RunFilter(
                 "process", null, 0, null).normalized())
                 .isInstanceOf(HistoryException.class);
-        assertThatThrownBy(() -> new HousekeepingService.RunFilter(
+        assertThatThrownBy(() -> new Housekeeping.RunFilter(
                 "case", null, 501, null).normalized())
                 .isInstanceOf(HistoryException.class);
-        var ok = new HousekeepingService.RunFilter(
+        var ok = new Housekeeping.RunFilter(
                 " Process ", " loanApproval ", 100, " dọn tháng 12 ")
                 .normalized();
         assertThat(ok.scopeType()).isEqualTo("process");

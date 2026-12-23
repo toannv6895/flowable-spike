@@ -8,10 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.design.domain.ModelTypes;
-import com.example.spike.design.infrastructure.persistence.DesignAppEntity;
-import com.example.spike.design.infrastructure.persistence.DesignAppRepository;
-import com.example.spike.design.infrastructure.persistence.DesignModelRepository;
+import com.example.spike.design.api.ModelTypes;
+import com.example.spike.design.api.DesignApps;
 import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
@@ -35,18 +33,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class WorkspaceAppConfigService {
 
     private final WorkspaceAppConfigRepository configs;
-    private final DesignAppRepository apps;
-    private final DesignModelRepository models;
+    private final DesignApps apps;
     private final PageDefinitions pageDefinitions;
     private final WorkspaceAppConfigCodec codec;
 
-    public WorkspaceAppConfigService(WorkspaceAppConfigRepository configs, DesignAppRepository apps,
-                                DesignModelRepository models,
+    public WorkspaceAppConfigService(WorkspaceAppConfigRepository configs, DesignApps apps,
                                 PageDefinitions pageDefinitions,
                                 WorkspaceAppConfigCodec codec) {
         this.configs = configs;
         this.apps = apps;
-        this.models = models;
         this.pageDefinitions = pageDefinitions;
         this.codec = codec;
         seedSample();
@@ -55,7 +50,7 @@ public class WorkspaceAppConfigService {
     /** Config view for one app; an app without config reads as disabled. */
     public Map<String, Object> getConfig(String tenantId, String appKey) {
         String tenant = tenant(tenantId);
-        DesignAppEntity app = requireApp(tenant, appKey);
+        DesignApps.AppRef app = requireApp(tenant, appKey);
         return configs.findByTenantIdAndAppKey(tenant, appKey)
                 .map(config -> view(app, config))
                 .orElseGet(() -> defaultView(app));
@@ -64,7 +59,7 @@ public class WorkspaceAppConfigService {
     @Transactional
     public Map<String, Object> saveConfig(String tenantId, String appKey, JsonNode body) {
         String tenant = tenant(tenantId);
-        DesignAppEntity app = requireApp(tenant, appKey);
+        DesignApps.AppRef app = requireApp(tenant, appKey);
         if (body == null || !body.isObject()) {
             throw invalid("Workspace App config body must be a JSON object");
         }
@@ -94,12 +89,12 @@ public class WorkspaceAppConfigService {
         Instant now = Instant.now();
         WorkspaceAppConfigEntity config = configs.findByTenantIdAndAppKey(tenant, appKey)
                 .map(existing -> {
-                    existing.update(app.getWorkspaceKey(), enabled, urlSegment, icon, theme,
+                    existing.update(app.workspaceKey(), enabled, urlSegment, icon, theme,
                             order, codec.encodeStrings(usersAccess),
                             codec.encodeStrings(groupsAccess), codec.encodePages(pages), now);
                     return existing;
                 })
-                .orElseGet(() -> new WorkspaceAppConfigEntity(tenant, app.getWorkspaceKey(), appKey,
+                .orElseGet(() -> new WorkspaceAppConfigEntity(tenant, app.workspaceKey(), appKey,
                         enabled, urlSegment, icon, theme, order,
                         codec.encodeStrings(usersAccess), codec.encodeStrings(groupsAccess),
                         codec.encodePages(pages), 1, now));
@@ -110,7 +105,7 @@ public class WorkspaceAppConfigService {
     public Map<String, Object> snapshot(String tenantId, String appKey) {
         String tenant = tenant(tenantId);
         return configs.findByTenantIdAndAppKey(tenant, appKey)
-                .map(config -> apps.findFirstByTenantIdAndAppKeyOrderByVersionDesc(tenant, appKey)
+                .map(config -> apps.latestApp(tenant, appKey)
                         .map(app -> view(app, config))
                         .orElseGet(() -> view(null, config)))
                 .orElse(null);
@@ -180,8 +175,8 @@ public class WorkspaceAppConfigService {
 
     private void requirePageExists(String tenant, String pageKey) {
         boolean definition = pageDefinitions.exists(tenant, pageKey);
-        boolean model = models.findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
-                tenant, ModelTypes.PAGE, pageKey).isPresent();
+        boolean model = apps.modelExists(tenant, ModelTypes.PAGE,
+                pageKey);
         if (!definition && !model) {
             throw invalid("Page '" + pageKey
                     + "' does not exist as a page model or page definition in this tenant");
@@ -195,18 +190,19 @@ public class WorkspaceAppConfigService {
         }
     }
 
-    private DesignAppEntity requireApp(String tenant, String appKey) {
-        return apps.findFirstByTenantIdAndAppKeyOrderByVersionDesc(tenant, appKey)
+    private DesignApps.AppRef requireApp(String tenant,
+                                         String appKey) {
+        return apps.latestApp(tenant, appKey)
                 .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
                         "App '" + appKey + "' not found"));
     }
 
     // --- views ---
 
-    Map<String, Object> view(DesignAppEntity app, WorkspaceAppConfigEntity config) {
+    Map<String, Object> view(DesignApps.AppRef app, WorkspaceAppConfigEntity config) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put(WorkspaceAppFields.APP_KEY, config.getAppKey());
-        view.put(WorkspaceAppFields.APP_NAME, app == null ? config.getAppKey() : app.getName());
+        view.put(WorkspaceAppFields.APP_NAME, app == null ? config.getAppKey() : app.name());
         view.put(WorkspaceAppFields.WORKSPACE_KEY, config.getWorkspaceKey());
         view.put(WorkspaceAppFields.TENANT_ID, config.getTenantId());
         view.put(WorkspaceAppFields.ENABLED, config.isEnabled());
@@ -223,14 +219,14 @@ public class WorkspaceAppConfigService {
         return view;
     }
 
-    private Map<String, Object> defaultView(DesignAppEntity app) {
+    private Map<String, Object> defaultView(DesignApps.AppRef app) {
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put(WorkspaceAppFields.APP_KEY, app.getAppKey());
-        view.put(WorkspaceAppFields.APP_NAME, app.getName());
-        view.put(WorkspaceAppFields.WORKSPACE_KEY, app.getWorkspaceKey());
-        view.put(WorkspaceAppFields.TENANT_ID, app.getTenantId());
+        view.put(WorkspaceAppFields.APP_KEY, app.appKey());
+        view.put(WorkspaceAppFields.APP_NAME, app.name());
+        view.put(WorkspaceAppFields.WORKSPACE_KEY, app.workspaceKey());
+        view.put(WorkspaceAppFields.TENANT_ID, app.tenantId());
         view.put(WorkspaceAppFields.ENABLED, false);
-        view.put(WorkspaceAppFields.URL_SEGMENT, slug(app.getAppKey()));
+        view.put(WorkspaceAppFields.URL_SEGMENT, slug(app.appKey()));
         view.put(WorkspaceAppFields.ICON, WorkspaceAppDefaults.DEFAULT_ICON);
         view.put(WorkspaceAppFields.THEME, WorkspaceAppDefaults.DEFAULT_THEME);
         view.put(WorkspaceAppFields.ORDER, WorkspaceAppDefaults.DEFAULT_ORDER);

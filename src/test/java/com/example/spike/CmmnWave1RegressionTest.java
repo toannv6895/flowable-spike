@@ -17,7 +17,7 @@ import com.example.spike.modeling.application.ModelingJsonCodec;
 import com.example.spike.modeling.application.SentryVariableSeeder;
 import com.example.spike.modeling.application.XmlInspector;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 

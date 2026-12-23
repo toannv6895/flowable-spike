@@ -138,6 +138,35 @@ import static org.junit.jupiter.api.Assertions.fail;
  * {@code edge.sla->modeling=2} makes a third sla file touching
  * modeling fail even though the direction is tier-correct.
  *
+ * <p>Step 6a (platform split into audit/secrets/web, security/
+ * identity/org contracts, ApiException): audit, secrets, web and
+ * security join the API-only modules; {@code MODULES_WITHOUT_API}
+ * shrinks to kernel alone; {@code audit->hub},
+ * {@code secrets->serviceregistry} and
+ * {@code identity->serviceregistry} are forbidden outright and the
+ * web module may reference no module besides the kernel (fan-out
+ * rule). {@code http} joins the internal layers and cross-module
+ * references into any {@code *.http.*} package are forbidden
+ * (measured delta 0: only kernel.http exists as a target and the
+ * kernel stays exempt). The api-surface tripwire widens from the
+ * cluster to audit/secrets/web/security/identity/org with a
+ * framework-import count per surface module; pure vocabulary files
+ * (exception/defaults/constants/ErrorCodes) are not contract
+ * surface. HeaderIdentity parse policies carry a consumer allowlist
+ * (POLICY_CONSUMERS): a module may delegate only the identity-parse
+ * policy family it was pinned to, so the two empty-identity gate
+ * families cannot silently converge.
+ *
+ * <p>Step 6c (DL-6-9 bulk api closure): action, query, search,
+ * comments, dashboard and sla join the API-only modules (controllers
+ * in {@code <module>.http}, handlers api-clean behind exception
+ * vocabulary in api). Decisionservice, notification, eventregistry,
+ * assignment and history are inbound-closed except modeling: a
+ * non-api reference into them from any module other than modeling
+ * (the step-7 tier remainder, capped per edge in the baseline) is a
+ * hard violation. Design fan-out into all eleven modules is flat
+ * api only. The api-surface tripwire widens to the eleven modules.
+ *
  * <p>Scope and known limits: only {@code src/main/java} is scanned (test
  * code is white-box and its coupling is handled separately). Comments and
  * string/char/text-block literals are stripped before scanning, so an FQCN
@@ -178,27 +207,74 @@ class ArchitectureRatchetTest {
     // reference to any *.execution.* existed) so internal-layer counting
     // stays correct if another module grows an execution package.
     private static final Set<String> INTERNAL_LAYERS =
-            Set.of("infrastructure", "domain", "engine", "application", "execution");
+            Set.of("infrastructure", "domain", "engine", "application", "execution",
+                    "http");
     // kernel: no api door — the whole kernel is the public contract and the
     // fan-out-0 hard rule below guards it instead (step 1 design).
     private static final Set<String> MODULES_WITHOUT_API =
-            Set.of("auditmirror", "security", "kernel");
+            Set.of("kernel");
     // Steps 2-3: modules whose api contract is closed (see class javadoc).
     private static final Set<String> API_ONLY_MODULES =
-            Set.of("dataobject", "datadictionary", "masterdata", "serviceregistry");
+            Set.of("dataobject", "datadictionary", "masterdata", "serviceregistry",
+                    "audit", "secrets", "web", "security",
+                    // Step 6b B4: DL-4-1 closure for content/work
+                    // (form/page keep the modeling remainder, step 7).
+                    "content", "work",
+                    // Step 6c DL-6-9: bulk closure, inbound non-api
+                    // zero and api-clean (controllers in http).
+                    "action", "query", "search", "comments",
+                    "dashboard", "sla");
+    // Step 6c: inbound-closed except the modeling tier remainder
+    // (step 7 inverts core -> platform through modeling.api ports).
+    // A non-api reference into these modules from any other module
+    // is a hard violation; the modeling remainder itself is capped
+    // per edge by the nonapi baseline lines and may only decrease.
+    private static final Set<String> INBOUND_CLOSED_EXCEPT_MODELING =
+            Set.of("decisionservice", "notification",
+                    "eventregistry", "assignment", "history");
     // Step 4 tier map (folder-structure discussion): kernel < core <
     // platform < surface. Every module on disk must appear exactly
     // once; scan() fails hard on a missing or stale entry.
     private static final Map<String, Integer> TIER = tierMap();
     private static final Set<String> CLUSTER_MODULES =
             Set.of("content", "form", "page", "work");
+    // Step 6a: api-surface tripwire modules (cluster + the new
+    // platform/security/identity/org contract doors).
+    private static final Set<String> API_SURFACE_MODULES =
+            Set.of("content", "form", "page", "work", "audit", "secrets",
+                    "web", "security", "identity", "org",
+                    // Step 6b: design + the three versioned
+                    // model-type doors (ceilings in the design).
+                    "design", "usermodel", "businessapimodel",
+                    "testmodel",
+                    // Step 6c: the eleven DL-6-9 modules.
+                    "action", "query", "decisionservice", "search",
+                    "notification", "eventregistry", "sla",
+                    "assignment", "comments", "history",
+                    "dashboard");
     // Edges cut in steps 4-5: absent absolutely, baseline cannot
     // reopen. modeling->sla (step 5) was core -> platform authoring
     // validation; it now goes through modeling.api.SlaReferencePort.
     private static final Set<String> FORBIDDEN_EDGES = Set.of(
             "content->form", "content->design", "form->page", "form->work",
             "form->design", "page->work", "page->design",
-            "page->workspaceapp", "modeling->sla");
+            "page->workspaceapp", "modeling->sla",
+            // Step 6a: audit never calls back into its hub surface;
+            // secrets/identity never reach serviceregistry again
+            // (SecretResolver/HttpTransport moved out in A2).
+            "audit->hub", "secrets->serviceregistry",
+            "identity->serviceregistry",
+            // Step 6b: platform model types reach design only
+            // through their driven ModelReferencePort adapters;
+            // history never reaches back into the hub surface;
+            // design never imports the versioned model-type
+            // modules, governance or workspaceapp (SPI/ports).
+            "action->design", "query->design",
+            "decisionservice->design", "notification->design",
+            "dashboard->design", "history->hub",
+            "design->usermodel", "design->businessapimodel",
+            "design->testmodel", "design->governance",
+            "design->workspaceapp");
     // Cluster edges that must be 100% flat-api (the step-4 contract
     // closure in place of API_ONLY for these modules, DL-4-1).
     private static final Set<String> CLUSTER_API_EDGES = Set.of(
@@ -221,7 +297,7 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.content.api.ContentAttachmentService",
                     Set.of("content", "form")),
             Map.entry("com.example.spike.content.api.ContentDefinitions",
-                    Set.of("content", "form")),
+                    Set.of("content", "form", "design")),
             Map.entry("com.example.spike.content.api.ContentScopeService",
                     Set.of("content", "form")),
             Map.entry("com.example.spike.form.api.PageDefinitionPort",
@@ -233,9 +309,12 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.form.api.SecurityPolicyPort",
                     Set.of("form", "design")),
             Map.entry("com.example.spike.form.api.FormAccessService",
-                    Set.of("form", "page", "work")),
+                    Set.of("form", "page", "work", "action", "assignment",
+                            "dashboard", "decisionservice", "design",
+                            "history", "hub", "identity", "inspect",
+                            "query", "search")),
             Map.entry("com.example.spike.form.api.FormDefinitions",
-                    Set.of("form", "work")),
+                    Set.of("form", "work", "design", "testmodel")),
             Map.entry("com.example.spike.form.api.FormTasks",
                     Set.of("form", "work")),
             Map.entry("com.example.spike.form.api.FormDatasources",
@@ -249,7 +328,7 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.page.api.ModelRegistryPort",
                     Set.of("page", "design")),
             Map.entry("com.example.spike.page.api.PageDefinitions",
-                    Set.of("page", "workspaceapp")),
+                    Set.of("page", "workspaceapp", "design")),
             // Step 5: SLA existence is a write-capable port
             // (MATERIALISE materialises the seed per tenant), and
             // the recognition rule is its syntax twin; both are
@@ -258,7 +337,176 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.modeling.api.SlaReferencePort",
                     Set.of("modeling", "sla")),
             Map.entry("com.example.spike.modeling.api.SlaReferenceSyntax",
-                    Set.of("modeling", "sla")));
+                    Set.of("modeling", "sla")),
+            // Step 6a contracts. AuditTrailReader also lists inspect:
+            // InspectInstanceService already read the audit trail
+            // before 6a (observed), so the allowlist records the real
+            // consumer instead of splitting a seventh audit contract.
+            Map.entry("com.example.spike.audit.api.AuditTrail",
+                    Set.of("audit", "assignment", "comments", "content",
+                            "dataobject", "design", "eventregistry", "form",
+                            "governance", "history", "hub", "identity",
+                            "inspect", "modeling", "page", "sla", "work")),
+            Map.entry("com.example.spike.audit.api.AuditTrailReader",
+                    Set.of("audit", "hub", "inspect")),
+            Map.entry("com.example.spike.audit.api.AuditSearch",
+                    Set.of("audit", "hub", "sla")),
+            Map.entry("com.example.spike.audit.api.AuditIndexAdmin",
+                    Set.of("audit", "hub")),
+            Map.entry("com.example.spike.secrets.api.SecretResolver",
+                    Set.of("secrets", "serviceregistry", "identity")),
+            Map.entry("com.example.spike.secrets.api.SecretLookup",
+                    Set.of("secrets", "serviceregistry", "identity",
+                            "eventregistry", "notification")),
+            Map.entry("com.example.spike.web.api.HttpTransport",
+                    Set.of("web", "serviceregistry", "identity")),
+            Map.entry("com.example.spike.security.api.AbacAccess",
+                    Set.of("security", "form", "history", "search", "work",
+                            "modeling", "hub")),
+            Map.entry("com.example.spike.security.api.SecurityPolicies",
+                    Set.of("security", "design", "hub", "history", "search",
+                            "work", "modeling")),
+            Map.entry("com.example.spike.security.api.ModelContentGuard",
+                    Set.of("security", "decisionservice", "notification",
+                            "dashboard", "design")),
+            Map.entry("com.example.spike.org.api.OrgProfileSync",
+                    Set.of("org", "identity")),
+            Map.entry("com.example.spike.org.api.OrgDirectory",
+                    Set.of("org", "assignment", "sla", "security", "form",
+                            "notification", "identity")),
+            Map.entry("com.example.spike.form.api.SeedDefinitionSync",
+                    Set.of("form", "page")),
+            Map.entry("com.example.spike.notification.api.SrReference",
+                    Set.of("notification", "assignment", "decisionservice",
+                            "modeling", "audit")),
+            Map.entry("com.example.spike.notification.api.SrReferenceKeys",
+                    Set.of("notification", "assignment", "decisionservice",
+                            "modeling", "audit")),
+            Map.entry("com.example.spike.notification.api.SrReferenceKeyResolver",
+                    Set.of("notification", "assignment", "decisionservice",
+                            "modeling", "audit")),
+            Map.entry("com.example.spike.identity.api.CanonicalMembership",
+                    Set.of("identity", "assignment", "content", "history",
+                            "hub", "search", "work")),
+            Map.entry("com.example.spike.identity.api.IdentityDirectory",
+                    Set.of("identity", "comments", "form", "hub")),
+            Map.entry("com.example.spike.identity.api.StepUpGuard",
+                    Set.of("identity", "design")),
+            Map.entry("com.example.spike.identity.api.GroupMembers",
+                    Set.of("identity", "notification")),
+            Map.entry("com.example.spike.identity.api.UserAvailabilityQuery",
+                    Set.of("identity", "org")),
+            Map.entry("com.example.spike.assignment.api.AssignmentTargets",
+                    Set.of("assignment", "security", "design", "content",
+                            "form", "modeling", "search", "sla", "work")),
+            // Step 6b contracts: driven ports are owner + adapter
+            // only; writable/read contracts list their real
+            // consumers measured at the B4/B5 checkpoints.
+            Map.entry("com.example.spike.action.api.ModelReferencePort",
+                    Set.of("action", "design")),
+            Map.entry("com.example.spike.query.api.ModelReferencePort",
+                    Set.of("query", "design")),
+            Map.entry("com.example.spike.decisionservice.api.ModelReferencePort",
+                    Set.of("decisionservice", "design")),
+            Map.entry("com.example.spike.notification.api.ModelReferencePort",
+                    Set.of("notification", "design")),
+            Map.entry("com.example.spike.dashboard.api.ModelReferencePort",
+                    Set.of("dashboard", "design")),
+            Map.entry("com.example.spike.design.api.VersionedModelReadContribution",
+                    Set.of("design", "usermodel", "businessapimodel",
+                            "testmodel")),
+            Map.entry("com.example.spike.design.api.VersionedModelDeployContribution",
+                    Set.of("design", "usermodel", "businessapimodel",
+                            "testmodel")),
+            Map.entry("com.example.spike.design.api.ModelReferences",
+                    Set.of("design", "usermodel", "businessapimodel",
+                            "testmodel")),
+            Map.entry("com.example.spike.action.api.ActionExecution",
+                    Set.of("action", "businessapimodel")),
+            Map.entry("com.example.spike.testmodel.api.TestModels",
+                    Set.of("testmodel", "inspect")),
+            Map.entry("com.example.spike.content.api.ContentDocuments",
+                    Set.of("content", "hub", "history")),
+            Map.entry("com.example.spike.content.api.ContentQuery",
+                    Set.of("content", "hub", "history", "search")),
+            Map.entry("com.example.spike.content.api.ContentTemplates",
+                    Set.of("content", "design", "notification")),
+            Map.entry("com.example.spike.form.api.ComponentPermissions",
+                    Set.of("form", "action", "eventregistry")),
+            Map.entry("com.example.spike.page.api.PageData",
+                    Set.of("page", "dashboard")),
+            Map.entry("com.example.spike.design.api.AppPackages",
+                    Set.of("design", "governance")),
+            Map.entry("com.example.spike.design.api.AppPermissionPort",
+                    Set.of("design", "governance")),
+            Map.entry("com.example.spike.design.api.DesignApps",
+                    Set.of("design", "workspaceapp")),
+            Map.entry("com.example.spike.design.api.WorkspaceAppConfigPort",
+                    Set.of("design", "workspaceapp")),
+            Map.entry("com.example.spike.governance.api.GovernanceAccess",
+                    Set.of("governance", "workspaceapp")),
+            // Step 6c contracts (DL-6-9): definition doors are
+            // design-only except SlaDefinitions (page datasource,
+            // work sample); runtime contracts list their real
+            // consumers measured at the 6c design checkpoint.
+            Map.entry("com.example.spike.action.api.ActionDefinitions",
+                    Set.of("action", "design")),
+            Map.entry("com.example.spike.query.api.QueryDefinitions",
+                    Set.of("query", "design")),
+            Map.entry("com.example.spike.notification.api.NotificationDefinitions",
+                    Set.of("notification", "design")),
+            Map.entry("com.example.spike.dashboard.api.DashboardComponentDefinitions",
+                    Set.of("dashboard", "design")),
+            Map.entry("com.example.spike.dashboard.api.DashboardReferenceRows",
+                    Set.of("dashboard", "design")),
+            Map.entry("com.example.spike.decisionservice.api.DecisionDefinitions",
+                    Set.of("decisionservice", "design")),
+            Map.entry("com.example.spike.eventregistry.api.EventDefinitions",
+                    Set.of("eventregistry", "design")),
+            Map.entry("com.example.spike.eventregistry.api.ChannelDefinitions",
+                    Set.of("eventregistry", "design")),
+            Map.entry("com.example.spike.sla.api.SlaDefinitions",
+                    Set.of("sla", "design", "page", "work")),
+            Map.entry("com.example.spike.assignment.api.AuthorityEnforcement",
+                    Set.of("assignment", "form", "notification",
+                            "modeling")),
+            Map.entry("com.example.spike.notification.api.NotificationDelivery",
+                    Set.of("notification", "comments", "identity",
+                            "sla")),
+            Map.entry("com.example.spike.notification.api.NotificationRuntime",
+                    Set.of("notification", "sla", "modeling")),
+            Map.entry("com.example.spike.search.api.SearchIndexing",
+                    Set.of("search", "work")),
+            Map.entry("com.example.spike.search.api.SearchIndexAdmin",
+                    Set.of("search", "hub")),
+            Map.entry("com.example.spike.search.api.SearchItems",
+                    Set.of("search", "query")),
+            Map.entry("com.example.spike.query.api.QueryExecution",
+                    Set.of("query", "page")),
+            Map.entry("com.example.spike.history.api.DecisionAudit",
+                    Set.of("history", "decisionservice", "modeling")),
+            Map.entry("com.example.spike.history.api.Housekeeping",
+                    Set.of("history", "hub")),
+            Map.entry("com.example.spike.history.api.DomainEventTrend",
+                    Set.of("history", "hub")),
+            Map.entry("com.example.spike.eventregistry.api.EventAuditTrail",
+                    Set.of("eventregistry", "hub")),
+            Map.entry("com.example.spike.sla.api.SlaAuditTrail",
+                    Set.of("sla", "hub")),
+            Map.entry("com.example.spike.sla.api.ServiceCallTracking",
+                    Set.of("sla", "serviceregistry")));
+    // HeaderIdentity parse policies: each delegate site keeps the
+    // exact policy family it was pinned to in step 6a A3 (the two
+    // empty-identity gate families must not converge silently).
+    private static final Map<String, Set<String>> POLICY_CONSUMERS = Map.of(
+            "LEGACY_SET_OF", Set.of("web", "security", "eventregistry",
+                    "sla", "notification", "identity"),
+            "LEGACY_DEDUPE", Set.of("web", "identity"),
+            "DEDUPE_TRIM", Set.of("web", "form", "content"),
+            "COMMENT", Set.of("web", "comments"),
+            "AUTHENTICATE_SET_OF", Set.of("web"));
+    private static final Pattern POLICY_USE = Pattern.compile(
+            "\\bPolicy\\.([A-Z_]+)\\b");
     private static final Set<String> FRAMEWORK_PREFIXES = Set.of(
             "org.springframework.", "jakarta.", "javax.",
             "org.hibernate.", "tools.jackson.", "com.fasterxml.jackson.");
@@ -267,16 +515,18 @@ class ArchitectureRatchetTest {
         Map<String, Integer> tier = new HashMap<>();
         tier.put("kernel", 0);
         tier.put("modeling", 1);
-        for (String module : List.of("action", "assignment", "auditmirror",
-                "comments", "content", "dashboard", "dashboardcomponent",
+        for (String module : List.of("action", "assignment", "audit",
+                "comments", "content", "dashboard",
                 "datadictionary", "dataobject", "decisionservice",
                 "eventregistry", "form", "history", "identity",
-                "masterdata", "notification", "org", "page", "platform",
-                "query", "search", "security", "serviceregistry", "sla")) {
+                "masterdata", "notification", "org", "page",
+                "query", "search", "secrets", "security", "serviceregistry",
+                "sla", "web")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",
-                "workspaceapp", "governance", "modeltypes3")) {
+                "workspaceapp", "governance", "usermodel",
+                "businessapimodel", "testmodel")) {
             tier.put(module, 3);
         }
         return Map.copyOf(tier);
@@ -304,6 +554,7 @@ class ArchitectureRatchetTest {
                          int domainFrameworkImports,
                          Map<String, Integer> apiSurfaceClasses,
                          Map<String, Integer> apiSurfaceMembers,
+                         Map<String, Integer> frameworkApi,
                          List<String> kernelViolations,
                          List<String> boundaryViolations) {
     }
@@ -378,9 +629,10 @@ class ArchitectureRatchetTest {
                     + graph.domainFrameworkImports() + " > baseline "
                     + baseline.metric("domainFrameworkImports"));
         }
-        // Cluster api-surface tripwire: a new contract class or public
-        // member forces the same admission discussion as the kernel.
-        for (String module : CLUSTER_MODULES) {
+        // Api-surface tripwire: a new contract class, public member
+        // or framework import in a contract file forces the same
+        // admission discussion as the kernel.
+        for (String module : API_SURFACE_MODULES) {
             String label = "apiSurface"
                     + Character.toUpperCase(module.charAt(0))
                     + module.substring(1);
@@ -395,6 +647,14 @@ class ArchitectureRatchetTest {
                 violations.add(label + "PublicMembers " + members
                         + " > baseline " + baseline.metric(label + "PublicMembers")
                         + " (api surface needs architect review)");
+            }
+            int framework = graph.frameworkApi().getOrDefault(module, 0);
+            if (framework > baseline.metric("frameworkApi" + label.substring(10))) {
+                violations.add("frameworkApi" + label.substring(10) + " "
+                        + framework + " > baseline "
+                        + baseline.metric("frameworkApi" + label.substring(10))
+                        + " (framework import in contract file needs"
+                        + " architect review)");
             }
         }
         // Kernel admission tripwires: depending on the fan-out-0 kernel is
@@ -479,6 +739,7 @@ class ArchitectureRatchetTest {
         Map<String, Integer> tier = new TreeMap<>();
         Map<String, Integer> apiSurfaceClasses = new TreeMap<>();
         Map<String, Integer> apiSurfaceMembers = new TreeMap<>();
+        Map<String, Integer> frameworkApi = new TreeMap<>();
         int domainFrameworkImports = 0;
         List<String> apiOtherInfra = new ArrayList<>();
         List<String> kernelViolations = new ArrayList<>();
@@ -513,13 +774,29 @@ class ArchitectureRatchetTest {
                         }
                     }
                     String fileName = rel.getFileName().toString();
-                    if (CLUSTER_MODULES.contains(module)
+                    if (API_SURFACE_MODULES.contains(module)
                             && "api".equals(layer) && rel.getNameCount() == 3
-                            && isContractFile(fileName)) {
+                            && isSurfaceFile(fileName)) {
                         apiSurfaceClasses.merge(module, 1, Integer::sum);
                         apiSurfaceMembers.merge(module,
                                 countKernelPublicMembers(stripped),
                                 Integer::sum);
+                        for (String external : extraction.externalReferences()) {
+                            if (isDomainFrameworkExternal(external)) {
+                                frameworkApi.merge(module, 1, Integer::sum);
+                            }
+                        }
+                    }
+                    Matcher policyUse = POLICY_USE.matcher(stripped);
+                    while (policyUse.find()) {
+                        Set<String> allowed = POLICY_CONSUMERS.get(
+                                policyUse.group(1));
+                        if (allowed != null && !allowed.contains(module)) {
+                            boundaryViolations.add(rel + ": module '" + module
+                                    + "' may not delegate HeaderIdentity"
+                                    + " Policy." + policyUse.group(1)
+                                    + " (policy allowlist " + allowed + ")");
+                        }
                     }
                     if ("kernel".equals(module)) {
                         kernelClasses++;
@@ -592,7 +869,7 @@ class ArchitectureRatchetTest {
                 apiOwnInfra, apiOtherInfra,
                 kernelImports, kernelClasses, kernelPublicMembers,
                 domainFrameworkImports, apiSurfaceClasses, apiSurfaceMembers,
-                kernelViolations, boundaryViolations);
+                frameworkApi, kernelViolations, boundaryViolations);
     }
 
     /** Flat api class: exactly {@code com.example.spike.<module>.api.<Class>}. */
@@ -626,6 +903,20 @@ class ArchitectureRatchetTest {
      * still call their own module's application services (debt until
      * API_ONLY at steps 6-7); contract files may not.
      */
+    /**
+     * Api-surface file: contract file minus pure vocabulary
+     * (exception/defaults/constants/ErrorCodes carry no capability,
+     * step 6a design 7.5/7.6). The api-clean rule still applies to
+     * vocabulary files through isContractFile.
+     */
+    private static boolean isSurfaceFile(String fileName) {
+        return isContractFile(fileName)
+                && !fileName.endsWith("Exception.java")
+                && !fileName.endsWith("Defaults.java")
+                && !fileName.endsWith("Constants.java")
+                && !"ErrorCodes.java".equals(fileName);
+    }
+
     private static boolean isContractFile(String fileName) {
         return fileName.endsWith(".java")
                 && !fileName.endsWith("Controller.java")
@@ -655,6 +946,15 @@ class ArchitectureRatchetTest {
         List<String> violations = new ArrayList<>();
         if (!target.equals(sourceModule)) {
             String edge = sourceModule + "->" + target;
+            if ("web".equals(sourceModule) && !"kernel".equals(target)) {
+                violations.add("web fan-out: web may reference no module"
+                        + " besides the kernel, not " + reference);
+            }
+            if (segments.length > 4 && "http".equals(segments[4])
+                    && !"kernel".equals(target)) {
+                violations.add("cross-module reference into http package"
+                        + " of '" + target + "': " + reference);
+            }
             if (FORBIDDEN_EDGES.contains(edge)) {
                 violations.add("forbidden edge " + edge
                         + " must stay absent (" + reference + ")");
@@ -662,6 +962,15 @@ class ArchitectureRatchetTest {
             if (CLUSTER_API_EDGES.contains(edge) && !isFlatApiClass(reference)) {
                 violations.add("cluster edge " + edge
                         + " must be a flat api class, not " + reference);
+            }
+            // Step 6c: inbound-closed except modeling (DL-6-9).
+            if (INBOUND_CLOSED_EXCEPT_MODELING.contains(target)
+                    && !"modeling".equals(sourceModule)
+                    && !isFlatApiClass(reference)) {
+                violations.add("inbound to '" + target
+                        + "' must be a flat api class (only the "
+                        + "modeling step-7 remainder may reference "
+                        + "internals), not " + reference);
             }
             String className = segments[segments.length - 1];
             if (className.endsWith("Controller")
@@ -1005,17 +1314,17 @@ class ArchitectureRatchetTest {
         assertTrue(twoOnLine.violations().isEmpty(), "two imports on one line violations");
         // Pair unit: nested imports of one outermost class merge to one.
         assertEquals(1, references(
-                "import com.example.spike.security.abac.AbacModels;\n"
-                        + "import com.example.spike.security.abac.AbacModels.Decision;\n"
-                        + "import com.example.spike.security.abac.AbacModels.ResourceContext;\n"
-                        + "import com.example.spike.security.abac.AbacModels.Rule;\nclass X {}",
+                "import com.example.spike.security.api.AbacModels;\n"
+                        + "import com.example.spike.security.api.AbacModels.Decision;\n"
+                        + "import com.example.spike.security.api.AbacModels.ResourceContext;\n"
+                        + "import com.example.spike.security.api.AbacModels.Rule;\nclass X {}",
                 "design", "application").spikeReferences().size(),
                 "nested imports merge");
         // Static import + plain import + inline FQCN of one class merge to one.
         assertEquals(1, references(
-                "import static com.example.spike.security.abac.AbacModels.Rule;\n"
-                        + "import com.example.spike.security.abac.AbacModels;\n"
-                        + "class X { com.example.spike.security.abac.AbacModels.Decision d; }",
+                "import static com.example.spike.security.api.AbacModels.Rule;\n"
+                        + "import com.example.spike.security.api.AbacModels;\n"
+                        + "class X { com.example.spike.security.api.AbacModels.Decision d; }",
                 "design", "application").spikeReferences().size(),
                 "static/plain/inline merge");
         // Inline duplicate of an import adds nothing.
@@ -1026,10 +1335,10 @@ class ArchitectureRatchetTest {
                 "inline duplicate of import");
         // Members, nested types and constants cut to the outermost class.
         assertEquals(Set.of("com.example.spike.form.domain.AttachmentFields",
-                        "com.example.spike.security.abac.AbacModels"),
+                        "com.example.spike.security.api.AbacModels"),
                 references("class X { boolean b = com.example.spike.form.domain"
                                 + ".AttachmentFields.DELETE_NONE.equals(\"x\");"
-                                + " Object o = com.example.spike.security.abac.AbacModels"
+                                + " Object o = com.example.spike.security.api.AbacModels"
                                 + ".ResourceContext.empty(); }",
                         "design", "api").spikeReferences(),
                 "member/nested/constant cut");
@@ -1172,8 +1481,14 @@ class ArchitectureRatchetTest {
                 "com.example.spike.masterdata.api.MasterDataCollection").isEmpty(),
                 "api-clean own flat api");
         assertTrue(apiOnlyViolations("masterdata", "api",
-                "com.example.spike.form.api.FormController").isEmpty(),
+                "com.example.spike.form.api.FormAccessService").isEmpty(),
                 "api-clean other module api");
+        // Step 6b: cluster controllers live in <module>.http, an
+        // internal layer, so another module's api file may not
+        // reference them either.
+        assertFalse(apiOnlyViolations("masterdata", "api",
+                "com.example.spike.form.http.FormController").isEmpty(),
+                "api-clean other module http");
         assertTrue(apiOnlyViolations("masterdata", "api",
                 "com.example.spike.kernel.context.CurrentUserContext").isEmpty(),
                 "api-clean kernel");
@@ -1199,12 +1514,50 @@ class ArchitectureRatchetTest {
                 "com.example.spike.form.execution.Foo").isEmpty(),
                 "api-clean other module execution layer");
         assertTrue(apiOnlyViolations("identity", "directory",
-                "com.example.spike.serviceregistry.api.HttpTransport").isEmpty(),
+                "com.example.spike.web.api.HttpTransport").isEmpty(),
                 "api-only inbound serviceregistry flat api");
-        assertEquals(Set.of("com.example.spike.serviceregistry.api.HttpTransport"),
-                references("import com.example.spike.serviceregistry.api.HttpTransport.Response;\n"
+        assertEquals(Set.of("com.example.spike.web.api.HttpTransport"),
+                references("import com.example.spike.web.api.HttpTransport.Response;\n"
                         + "class X {}", "identity", "directory").spikeReferences(),
                 "nested api type cuts to outermost api class");
+        // Step 6c: the six new API-only modules and the five
+        // inbound-closed-except-modeling modules.
+        assertFalse(apiOnlyViolations("design", "application",
+                "com.example.spike.action.application.ActionDefinitionService")
+                .isEmpty(), "api-only inbound action application");
+        assertFalse(apiOnlyViolations("hub", "application",
+                "com.example.spike.sla.infrastructure.persistence.SlaAuditRepository")
+                .isEmpty(), "api-only inbound sla infrastructure");
+        assertTrue(apiOnlyViolations("design", "application",
+                "com.example.spike.sla.api.SlaDefinitions").isEmpty(),
+                "api-only inbound sla flat api");
+        assertFalse(apiOnlyViolations("sla", "api",
+                "com.example.spike.sla.domain.SlaDefinition").isEmpty(),
+                "api-clean sla own domain");
+        assertFalse(step4ReferenceViolations("design", "application",
+                "X.java",
+                "com.example.spike.decisionservice.application.DecisionServiceDefinitionService")
+                .isEmpty(), "inbound-closed decisionservice from design");
+        assertFalse(step4ReferenceViolations("hub", "application",
+                "X.java",
+                "com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository")
+                .isEmpty(), "inbound-closed eventregistry from hub");
+        assertTrue(step4ReferenceViolations("modeling", "application",
+                "X.java",
+                "com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository")
+                .isEmpty(), "modeling remainder stays baseline-capped");
+        assertTrue(step4ReferenceViolations("design", "application",
+                "X.java",
+                "com.example.spike.decisionservice.api.DecisionDefinitions")
+                .isEmpty(), "inbound-closed flat api legal");
+        assertTrue(step4ReferenceViolations("hub", "application",
+                "X.java",
+                "com.example.spike.search.api.SearchIndexAdmin")
+                .isEmpty(), "search admin hub consumer legal");
+        assertFalse(step4ReferenceViolations("work", "application",
+                "X.java",
+                "com.example.spike.search.api.SearchIndexAdmin")
+                .isEmpty(), "search admin wrong consumer");
         // A missing baseline metric fails closed instead of silently
         // disabling its tripwire.
         assertEquals(7, new Baseline(Map.of("x", 7), Set.of(), Map.of(),
@@ -1243,7 +1596,7 @@ class ArchitectureRatchetTest {
                 "class X { com.example.spike.work.api.ApiPaths p; }",
                 "form", "application");
         assertTrue(isTierViolation("form", "work"), "tier FQCN inline");
-        assertEquals(33, TIER.size(), "tier map covers every module");
+        assertEquals(35, TIER.size(), "tier map covers every module");
         assertEquals(2, TIER.get("content"));
         assertEquals(3, TIER.get("work"));
         // Forbidden edges stay absent in every spelling, including a
@@ -1274,7 +1627,7 @@ class ArchitectureRatchetTest {
         // No cross-module controller/handler/ApiPaths, import or FQCN;
         // same-module controller references stay legal.
         assertFalse(step4ReferenceViolations("design", "application", "X.java",
-                "com.example.spike.form.api.FormController").isEmpty(),
+                "com.example.spike.form.http.FormController").isEmpty(),
                 "controller cross-module");
         assertFalse(step4ReferenceViolations("design", "application", "X.java",
                 "com.example.spike.form.api.FormExceptionHandler").isEmpty(),
@@ -1283,13 +1636,13 @@ class ArchitectureRatchetTest {
                 "com.example.spike.form.api.ApiPaths").isEmpty(),
                 "ApiPaths cross-module");
         Extraction controllerFqcn = references(
-                "class X { com.example.spike.form.api.FormController c; }",
+                "class X { com.example.spike.form.http.FormController c; }",
                 "design", "application");
         assertFalse(step4ReferenceViolations("design", "application", "X.java",
                 controllerFqcn.spikeReferences().iterator().next()).isEmpty(),
                 "controller cross-module via FQCN");
         assertTrue(step4ReferenceViolations("form", "api", "FormController.java",
-                "com.example.spike.form.api.FormController").isEmpty(),
+                "com.example.spike.form.http.FormController").isEmpty(),
                 "same-module controller");
         // Port consumer allowlist: owner and adapter/consumer only.
         assertFalse(step4ReferenceViolations("hub", "application", "X.java",
@@ -1349,7 +1702,7 @@ class ArchitectureRatchetTest {
                         + ".SlaDefinitionRepository").isEmpty(),
                 "forbidden modeling->sla internal");
         Extraction forbiddenSlaFqcn = references(
-                "class X { com.example.spike.sla.domain.SlaDefaults d; }",
+                "class X { com.example.spike.sla.api.SlaDefaults d; }",
                 "modeling", "application");
         assertFalse(step4ReferenceViolations("modeling", "application",
                 "X.java",
@@ -1391,6 +1744,63 @@ class ArchitectureRatchetTest {
         assertTrue(domainFqcn.externalReferences().contains(
                 "org.springframework.stereotype.Component"),
                 "domain framework FQCN inline seen");
+        // Step 6a: forbidden edges, web fan-out, http inbound, new
+        // port allowlists and api-only audit/secrets/web/security.
+        assertFalse(step4ReferenceViolations("audit", "application",
+                "X.java", "com.example.spike.hub.api.HubException")
+                .isEmpty(), "forbidden audit->hub via api");
+        assertFalse(step4ReferenceViolations("secrets", "application",
+                "X.java",
+                "com.example.spike.serviceregistry.api.ServiceRegistryException")
+                .isEmpty(), "forbidden secrets->serviceregistry via api");
+        assertFalse(step4ReferenceViolations("identity", "directory",
+                "X.java",
+                "com.example.spike.serviceregistry.execution.SsrfGuard")
+                .isEmpty(), "forbidden identity->serviceregistry internal");
+        assertFalse(step4ReferenceViolations("web", "infrastructure",
+                "X.java", "com.example.spike.form.api.FormDefinitions")
+                .isEmpty(), "web fan-out beyond kernel");
+        assertTrue(step4ReferenceViolations("web", "infrastructure",
+                "X.java", "com.example.spike.kernel.http.ApiHeaders")
+                .isEmpty(), "web may reference the kernel");
+        assertFalse(step4ReferenceViolations("design", "application",
+                "X.java", "com.example.spike.form.http.FormHttpClient")
+                .isEmpty(), "cross-module http package reference");
+        assertTrue(step4ReferenceViolations("design", "application",
+                "X.java", "com.example.spike.kernel.http.ApiHeaders")
+                .isEmpty(), "kernel http stays legal");
+        assertFalse(step4ReferenceViolations("work", "application",
+                "X.java", "com.example.spike.org.api.OrgProfileSync")
+                .isEmpty(), "org profile sync wrong consumer");
+        assertTrue(step4ReferenceViolations("identity", "sync",
+                "IdentitySyncEngine.java",
+                "com.example.spike.org.api.OrgProfileSync").isEmpty(),
+                "org profile sync identity consumer");
+        assertFalse(step4ReferenceViolations("hub", "application",
+                "X.java", "com.example.spike.identity.api.StepUpGuard")
+                .isEmpty(), "step-up guard wrong consumer");
+        assertFalse(apiOnlyViolations("hub", "application",
+                "com.example.spike.audit.application.UnifiedAuditService")
+                .isEmpty(), "api-only inbound audit application");
+        assertTrue(apiOnlyViolations("hub", "application",
+                "com.example.spike.audit.api.AuditTrail").isEmpty(),
+                "api-only inbound audit flat api");
+        assertFalse(apiOnlyViolations("security", "api",
+                "com.example.spike.security.abac.AbacResourceService")
+                .isEmpty(), "api-clean security own abac");
+        assertFalse(apiOnlyViolations("web", "api",
+                "com.example.spike.web.infrastructure.TenantHeaderFilter")
+                .isEmpty(), "api-clean web own infrastructure");
+        assertFalse(isSurfaceFile("FormException.java"),
+                "vocabulary exception is not contract surface");
+        assertFalse(isSurfaceFile("AuditDefaults.java"),
+                "vocabulary defaults is not contract surface");
+        assertTrue(isSurfaceFile("AuditTrail.java"),
+                "contract interface is surface");
+        assertTrue(POLICY_CONSUMERS.get("COMMENT").contains("comments"));
+        assertFalse(POLICY_CONSUMERS.get("COMMENT").contains("work"));
+        assertEquals(Set.of("web"),
+                POLICY_CONSUMERS.get("AUTHENTICATE_SET_OF"));
     }
 
     private static Extraction references(String source, String module, String layer) {

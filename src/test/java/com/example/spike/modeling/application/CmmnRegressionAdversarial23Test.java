@@ -36,6 +36,8 @@ import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.engine.repository.ProcessDefinitionQuery;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.security.api.SecurityPolicies;
+import com.example.spike.security.api.AbacAccess;
 
 /**
  * Wave-1b CMMN dev round 3: cmmn-regression-adversarial-2 (tenant
@@ -98,11 +100,11 @@ class CmmnRegressionAdversarial23Test {
         return new BpmnRuntimeService(definitions, link, multiple, complex,
                 choreography, conversation, loop, adhoc, http, modelType,
                 ensurer,
-                mock(SecurityPolicyService.class),
+                mock(SecurityPolicies.class),
                 mock(ModelingValidationService.class),
                 mock(AuthorityEnforcementService.class), repository,
                 mock(RuntimeService.class), mock(TaskService.class),
-                mock(CmmnTaskService.class), mock(AbacResourceService.class),
+                mock(CmmnTaskService.class), mock(AbacAccess.class),
                 history, mock(HistoryService.class),
                 mock(CmmnHistoryService.class));
     }

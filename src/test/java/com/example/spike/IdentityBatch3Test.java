@@ -43,8 +43,8 @@ import com.example.spike.identity.mapping.GroupMappingRepository;
 import com.example.spike.identity.mapping.GroupMappingService;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
-import com.example.spike.serviceregistry.api.HttpTransport;
-import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.web.api.HttpTransport;
+import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -480,9 +480,10 @@ class IdentityBatch3Test {
             groupStore.remove(inv.getArgument(0));
             return null;
         }).when(groupRepo).delete(any(ScimGroup.class));
-        return new ScimService(props, http, profileRepo, groupRepo,
+        var profileSync = new com.example.spike.org.application.OrgProfileSyncAdapter(profileRepo, mock(com.example.spike.org.infrastructure.persistence.OrgUnitRepository.class), mock(com.example.spike.org.infrastructure.persistence.DelegateRuleRepository.class), mock(com.example.spike.org.infrastructure.persistence.UserPositionRepository.class));
+        return new ScimService(props, http, profileSync, groupRepo,
                 new DirectoryCache(props),
-                new ScimManagedDirectoryProvider(profileRepo, groupRepo),
+                new ScimManagedDirectoryProvider(profileSync, groupRepo),
                 providerOf(null));
     }
 

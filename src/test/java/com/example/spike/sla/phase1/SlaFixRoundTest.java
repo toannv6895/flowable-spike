@@ -19,12 +19,12 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 
-import com.example.spike.platform.audit.UnifiedAuditRepository;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.infrastructure.UnifiedAuditRepository;
+import com.example.spike.audit.application.UnifiedAuditService;
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.domain.InstanceStates;
 import com.example.spike.sla.domain.ScopeTypes;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;

@@ -20,7 +20,7 @@ import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.history.application
         .HistoryLevelConfigService;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ValidationProblem;
 import com.example.spike.modeling.infrastructure.persistence
         .ModelingDefinitionEntity;
@@ -39,6 +39,8 @@ import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.engine.repository.ProcessDefinitionQuery;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.security.api.SecurityPolicies;
+import com.example.spike.security.api.AbacAccess;
 
 /**
  * Permanent regression MRR-336..338 (IDREF56 reopen + IDREF64/65
@@ -155,12 +157,12 @@ class ModelReferenceRootFixIdref566465Test {
                 identityCompiler(AdhocSubProcessCompiler.class),
                 identityCompiler(HttpTaskCompiler.class),
                 new ModelTypeTaskCompiler(), ensurer,
-                mock(SecurityPolicyService.class),
+                mock(SecurityPolicies.class),
                 mock(ModelingValidationService.class),
                 mock(AuthorityEnforcementService.class), repository,
                 mock(RuntimeService.class), mock(TaskService.class),
                 mock(CmmnTaskService.class),
-                mock(AbacResourceService.class), history,
+                mock(AbacAccess.class), history,
                 mock(HistoryService.class),
                 mock(CmmnHistoryService.class));
     }

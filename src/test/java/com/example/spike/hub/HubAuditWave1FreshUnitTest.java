@@ -7,7 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.Set;
 
 import com.example.spike.history.application.HousekeepingService;
-import com.example.spike.history.domain.HistoryException;
+import com.example.spike.history.api.HistoryException;
+import com.example.spike.history.api.Housekeeping;
 import com.example.spike.hub.application.HubAccessControl;
 import com.example.spike.hub.domain.HubConstants;
 import org.junit.jupiter.api.Test;
@@ -18,9 +19,9 @@ import org.junit.jupiter.api.Test;
  */
 class HubAuditWave1FreshUnitTest {
 
-    private static HousekeepingService.RunFilter filter(
+    private static Housekeeping.RunFilter filter(
             String scope, String definitionKey) {
-        return new HousekeepingService.RunFilter(scope, definitionKey,
+        return new Housekeeping.RunFilter(scope, definitionKey,
                 null, null);
     }
 

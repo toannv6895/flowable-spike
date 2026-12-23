@@ -1,22 +1,12 @@
 package com.example.spike.workspaceapp.domain;
 
-/** Workspace App module exception carrying a stable error code and HTTP status. */
-public class WorkspaceAppException extends RuntimeException {
+import com.example.spike.kernel.error.ApiException;
 
-    private final String errorCode;
-    private final int status;
+/** Workspace App module exception carrying a stable error code and HTTP status. */
+public class WorkspaceAppException extends ApiException {
 
     public WorkspaceAppException(String errorCode, int status, String message) {
-        super(message);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message);
     }
 
-    public String getErrorCode() {
-        return errorCode;
-    }
-
-    public int getStatus() {
-        return status;
-    }
 }

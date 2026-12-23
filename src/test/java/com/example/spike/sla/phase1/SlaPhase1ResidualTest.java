@@ -21,14 +21,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.platform.audit.UnifiedAuditService;
-import com.example.spike.platform.audit.quickwit.AuditSearchService;
-import com.example.spike.platform.audit.quickwit.QuickwitProperties;
+import com.example.spike.audit.application.UnifiedAuditService;
+import com.example.spike.audit.api.AuditSearch;
 import com.example.spike.sla.application.BusinessCalendarEngine;
 import com.example.spike.sla.application.HolidayCalendarService;
 import com.example.spike.sla.domain.InstanceStates;
 import com.example.spike.sla.domain.ScopeTypes;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
@@ -37,7 +36,7 @@ import com.example.spike.sla.phase1.application.SlaRiskEventDetector;
 import com.example.spike.sla.phase1.domain.RepeatingEscalationTemplate;
 import com.example.spike.sla.phase1.domain.UrgencyRanking;
 import com.example.spike.work.application.WorkTaskService;
-import com.example.spike.work.domain.WorkException;
+import com.example.spike.work.api.WorkException;
 import org.flowable.engine.TaskService;
 import org.flowable.task.api.Task;
 import org.junit.jupiter.api.Test;
@@ -52,7 +51,7 @@ import org.springframework.context.ApplicationEventPublisher;
  * the templateKey blank-when-declared 422 carry-over.
  *
  * <p>Quickwit note: the projection contract is verified against a
- * mocked {@link AuditSearchService} (source/freshness/degraded
+ * mocked {@link AuditSearch} (source/freshness/degraded
  * pass-through). No live Quickwit runs in this test environment, so
  * live-projection evidence is BLOCKED here and must be captured on
  * the AWS/EC2 stack where QUICKWIT_ENABLED=true.
@@ -158,7 +157,7 @@ class SlaPhase1ResidualTest {
         instances.add(weekend);
 
         var overview = overviewWith(instances,
-                new AuditSearchService.SearchResult(List.of(), "postgres",
+                new AuditSearch.SearchResult(List.of(), "postgres",
                         false, false), false)
                 .overview("pct-tenant", 4, monday8);
         var completion = overview.completionDuration();
@@ -199,7 +198,7 @@ class SlaPhase1ResidualTest {
     @Test
     void quickwitProjectionIsNeverClaimedLiveAndFallbackIsDegraded() {
         var projection = overviewWith(List.of(),
-                new AuditSearchService.SearchResult(List.of(),
+                new AuditSearch.SearchResult(List.of(),
                         "quickwit", false, true), true)
                 .overview("qw-tenant", 4, Instant.now());
         assertEquals("quickwit", projection.auditSource());
@@ -210,7 +209,7 @@ class SlaPhase1ResidualTest {
         assertTrue(projection.auditHasMore());
 
         var fallback = overviewWith(List.of(),
-                new AuditSearchService.SearchResult(List.of(),
+                new AuditSearch.SearchResult(List.of(),
                         "postgres", true, false), true)
                 .overview("qw-tenant", 4, Instant.now());
         assertEquals("postgres", fallback.auditSource());
@@ -220,7 +219,7 @@ class SlaPhase1ResidualTest {
         assertTrue(fallback.auditDegraded());
 
         var disabled = overviewWith(List.of(),
-                new AuditSearchService.SearchResult(List.of(),
+                new AuditSearch.SearchResult(List.of(),
                         "postgres", false, false), false)
                 .overview("qw-tenant", 4, Instant.now());
         assertFalse(disabled.auditProjectionEnabled());
@@ -230,7 +229,7 @@ class SlaPhase1ResidualTest {
 
     private SlaOverviewService overviewWith(
             List<SlaInstanceEntity> instances,
-            AuditSearchService.SearchResult auditResult,
+            AuditSearch.SearchResult auditResult,
             boolean quickwitEnabled) {
         SlaInstanceRepository instanceRepo =
                 mock(SlaInstanceRepository.class);
@@ -242,16 +241,15 @@ class SlaPhase1ResidualTest {
         when(auditRepo
                 .findByTenantIdAndSlaInstanceIdInAndEventTypeInOrderByIdAsc(
                         any(), any(), any())).thenReturn(List.of());
-        AuditSearchService auditSearch = mock(AuditSearchService.class);
+        AuditSearch auditSearch = mock(AuditSearch.class);
         when(auditSearch.search(any(), any())).thenReturn(auditResult);
         HolidayCalendarService holidays =
                 mock(HolidayCalendarService.class);
         when(holidays.find(any(), any())).thenReturn(null);
-        QuickwitProperties properties = new QuickwitProperties();
-        properties.setEnabled(quickwitEnabled);
+        when(auditSearch.enabled()).thenReturn(quickwitEnabled);
         return new SlaOverviewService(instanceRepo, auditRepo,
                 auditSearch, new BusinessCalendarEngine(), holidays,
-                List.of(), properties, null);
+                List.of(), null);
     }
 
     // --- at-risk / breach event dedupe ------------------------------

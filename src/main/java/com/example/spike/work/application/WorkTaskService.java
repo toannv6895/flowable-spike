@@ -9,26 +9,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.assignment.application.AssignmentTargetService;
+import com.example.spike.assignment.api.AssignmentTargets;
 import com.example.spike.content.api.ContentCaller;
 import com.example.spike.content.api.ContentConstants;
 import com.example.spike.content.api.ContentException;
 import com.example.spike.content.api.ContentFileService;
-import com.example.spike.design.application.SecurityPolicyService;
-import com.example.spike.security.abac.AbacResourceService;
 import com.example.spike.form.api.FormTasks;
-import com.example.spike.identity.domain.IdentityDefaults;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
-import com.example.spike.identity.sync.CanonicalMembershipService;
-import com.example.spike.search.application.SearchIndexingService;
-import com.example.spike.search.domain.SearchConstants;
+import com.example.spike.identity.api.IdentityDefaults;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.identity.api.CanonicalMembership;
+import com.example.spike.search.api.SearchIndexing;
+import com.example.spike.search.api.SearchConstants;
 import com.example.spike.sla.api.SlaSummaryView;
 import com.example.spike.sla.api.SlaWorkQuery;
-import com.example.spike.work.domain.ErrorCodes;
-import com.example.spike.work.domain.ProblemIds;
+import com.example.spike.work.api.ErrorCodes;
+import com.example.spike.work.api.ProblemIds;
 import com.example.spike.work.domain.WorkDefaults;
-import com.example.spike.work.domain.WorkException;
+import com.example.spike.work.api.WorkException;
 import com.example.spike.work.infrastructure.persistence.WorkTaskHistoryEntity;
 import com.example.spike.work.infrastructure.persistence.WorkTaskHistoryRepository;
 import org.flowable.cmmn.api.CmmnTaskService;
@@ -43,6 +40,9 @@ import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.security.api.AbacAccess;
+import com.example.spike.security.api.SecurityPolicies;
 
 /**
  * Work inbox: open BPMN + CMMN tasks of the caller's tenant (blank Flowable
@@ -115,17 +115,17 @@ public class WorkTaskService {
     private final FormTasks formTaskService;
     /** SLA reads only through the sla/api contract (AG-2). */
     private final SlaWorkQuery slaWorkQuery;
-    private final CanonicalMembershipService membership;
-    private final AssignmentTargetService assignmentTargets;
-    private final SecurityPolicyService securityPolicies;
-    private final AbacResourceService abacResources;
+    private final CanonicalMembership membership;
+    private final AssignmentTargets assignmentTargets;
+    private final SecurityPolicies securityPolicies;
+    private final AbacAccess abacResources;
     private final RuntimeService runtimeService;
     private final CmmnRuntimeService cmmnRuntimeService;
     private final ContentFileService contentService;
-    private final SearchIndexingService searchIndexing;
+    private final SearchIndexing searchIndexing;
     private final HistoryService historyService;
     private final WorkTaskHistoryRepository taskHistory;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
 
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
@@ -133,17 +133,17 @@ public class WorkTaskService {
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTasks formTaskService,
                            SlaWorkQuery slaWorkQuery,
-                           CanonicalMembershipService membership,
-                           AssignmentTargetService assignmentTargets,
-                           SecurityPolicyService securityPolicies,
-                           AbacResourceService abacResources,
+                           CanonicalMembership membership,
+                           AssignmentTargets assignmentTargets,
+                           SecurityPolicies securityPolicies,
+                           AbacAccess abacResources,
                            RuntimeService runtimeService,
                            CmmnRuntimeService cmmnRuntimeService,
                            ContentFileService contentService,
-                           SearchIndexingService searchIndexing,
+                           SearchIndexing searchIndexing,
                            HistoryService historyService,
                            WorkTaskHistoryRepository taskHistory,
-                           UnifiedAuditService audit) {
+                           AuditTrail audit) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.formTaskService = formTaskService;
@@ -162,7 +162,7 @@ public class WorkTaskService {
     }
 
     /** ABAC resource + policy keys for a task (empty keys = unrestricted). */
-    private com.example.spike.security.abac.AbacModels.ResourceContext
+    private com.example.spike.security.api.AbacModels.ResourceContext
             resource(String tenant, Task task) {
         boolean cmmn = task.getScopeDefinitionId() != null
                 && task.getProcessDefinitionId() == null;
@@ -1441,7 +1441,7 @@ public class WorkTaskService {
             scopeType = AuditDefaults.SCOPE_TASK;
             scopeId = task.getId();
         }
-        audit.record(UnifiedAuditService.AuditEvent.user(
+        audit.record(AuditTrail.AuditEvent.user(
                 tenantId, AuditDefaults.BUSINESS, "task." + verb,
                 userId, "task", task.getId(), AuditDefaults.SUCCESS,
                 task.getName())
@@ -1463,7 +1463,7 @@ public class WorkTaskService {
             scopeType = AuditDefaults.SCOPE_TASK;
             scopeId = task.getId();
         }
-        audit.record(UnifiedAuditService.AuditEvent.user(
+        audit.record(AuditTrail.AuditEvent.user(
                 tenantId, AuditDefaults.BUSINESS, "comment." + verb,
                 userId, "task", task.getId(), AuditDefaults.SUCCESS,
                 detail)
@@ -3202,7 +3202,7 @@ public class WorkTaskService {
     /**
      * Fine-permission enforcement (task.* matrix keys; legacy
      * policies fall back to the coarse action inside
-     * SecurityPolicyService). Coarse actions still work.
+     * SecurityPolicies). Coarse actions still work.
      */
     private void enforce(String tenantId, String userId,
                          Set<String> userGroups, Task task, String action) {

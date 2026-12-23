@@ -13,12 +13,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.hub.application.HubIdentityService;
 import com.example.spike.hub.application.HubSupport;
-import com.example.spike.hub.domain.HubException;
-import com.example.spike.platform.api.TenantHeaderFilter;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.hub.api.HubException;
+import com.example.spike.web.infrastructure.TenantHeaderFilter;
+import com.example.spike.audit.application.UnifiedAuditService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import com.example.spike.audit.api.AuditTrailReader;
 
 /**
  * Wave1b hub-audit dev round 3: the three retest2 reopens.
@@ -76,7 +77,7 @@ class HubAuditWave1bDevRound3UnitTest {
 
     @Test
     void hubAuditValidRangeActuallyFiltersQuery() {
-        AtomicReference<UnifiedAuditService.Query> seen =
+        AtomicReference<AuditTrailReader.Query> seen =
                 new AtomicReference<>();
         HubIdentityService service = serviceCapturing(seen);
         service.audit(identity(), null, null,
@@ -99,7 +100,7 @@ class HubAuditWave1bDevRound3UnitTest {
     }
 
     private static HubIdentityService serviceCapturing(
-            AtomicReference<UnifiedAuditService.Query> seen) {
+            AtomicReference<AuditTrailReader.Query> seen) {
         UnifiedAuditService audit = new UnifiedAuditService(
                 null, null, null, null) {
             @Override

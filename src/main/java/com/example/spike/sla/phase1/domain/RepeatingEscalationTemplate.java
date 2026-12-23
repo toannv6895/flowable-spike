@@ -6,11 +6,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import com.example.spike.org.domain.OrgDefaults;
+import com.example.spike.org.api.OrgDefaults;
 import com.example.spike.sla.domain.ActionTypes;
 import com.example.spike.sla.domain.ErrorCodes;
 import com.example.spike.sla.domain.SlaDefinition;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.domain.SlaTypes;
 import com.example.spike.sla.domain.TimeUnits;
 import tools.jackson.databind.JsonNode;

@@ -7,8 +7,8 @@ import java.util.Map;
 
 import com.example.spike.hub.application.HubSupport;
 import com.example.spike.hub.domain.HubConstants;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.application.UnifiedAuditService;
 import org.junit.jupiter.api.Test;
 
 /**

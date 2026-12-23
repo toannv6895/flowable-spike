@@ -7,9 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.design.application.SecurityPolicyService;
-import com.example.spike.identity.sync.CanonicalMembershipService;
-import com.example.spike.security.abac.AbacResourceService;
+import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.sla.api.SlaSummaryView;
 import com.example.spike.sla.api.SlaWorkQuery;
 import com.example.spike.work.domain.WorkDefaults;
@@ -27,6 +25,8 @@ import org.flowable.engine.RuntimeService;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.flowable.engine.runtime.ProcessInstance;
 import org.springframework.stereotype.Service;
+import com.example.spike.security.api.AbacAccess;
+import com.example.spike.security.api.SecurityPolicies;
 
 /**
  * Running process/case instances of the caller's tenant (blank Flowable
@@ -43,9 +43,9 @@ public class WorkInstanceService {
     private final RepositoryService repositoryService;
     private final CmmnRuntimeService cmmnRuntimeService;
     private final CmmnRepositoryService cmmnRepositoryService;
-    private final SecurityPolicyService securityPolicies;
-    private final AbacResourceService abacResources;
-    private final CanonicalMembershipService membership;
+    private final SecurityPolicies securityPolicies;
+    private final AbacAccess abacResources;
+    private final CanonicalMembership membership;
     /** SLA reads only through the sla/api contract (AG-2). */
     private final SlaWorkQuery slaWorkQuery;
     private final TaskService taskService;
@@ -56,9 +56,9 @@ public class WorkInstanceService {
     public WorkInstanceService(RuntimeService runtimeService, RepositoryService repositoryService,
                                CmmnRuntimeService cmmnRuntimeService,
                                CmmnRepositoryService cmmnRepositoryService,
-                               SecurityPolicyService securityPolicies,
-                               AbacResourceService abacResources,
-                               CanonicalMembershipService membership,
+                               SecurityPolicies securityPolicies,
+                               AbacAccess abacResources,
+                               CanonicalMembership membership,
                                SlaWorkQuery slaWorkQuery,
                                TaskService taskService,
                                CmmnTaskService cmmnTaskService,
@@ -157,8 +157,8 @@ public class WorkInstanceService {
                 view.put("size", size <= 0 ? total : size);
                 return view;
             }
-            default -> throw new com.example.spike.work.domain.WorkException(
-                    com.example.spike.work.domain.ErrorCodes.TASK_FILTER_INVALID, 400,
+            default -> throw new com.example.spike.work.api.WorkException(
+                    com.example.spike.work.api.ErrorCodes.TASK_FILTER_INVALID, 400,
                     "Unknown case filter '" + filter
                             + "'; use open, mine, completed or all");
         }
@@ -518,8 +518,8 @@ public class WorkInstanceService {
                 ? "open" : filter.trim();
         if (!java.util.Set.of("open", "mine", "forMe")
                 .contains(wantedFilter)) {
-            throw new com.example.spike.work.domain.WorkException(
-                    com.example.spike.work.domain.ErrorCodes
+            throw new com.example.spike.work.api.WorkException(
+                    com.example.spike.work.api.ErrorCodes
                             .TASK_FILTER_INVALID, 400,
                     "Unknown work filter '" + filter
                             + "'; use open or mine");

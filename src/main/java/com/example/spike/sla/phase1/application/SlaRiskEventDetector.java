@@ -5,9 +5,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.example.spike.auditmirror.AuditMirror;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditMirror;
+import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.sla.domain.InstanceStates;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.phase1.domain.Phase1Constants;
@@ -24,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * At-risk / breach event publication with dedupe (phase-1 residual).
@@ -34,7 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * (tenant, instance, milestone, window) publishes one Spring
  * {@link SlaPhase1Events} application event and one unified-audit row
  * (which carries the transactional outbox entry for the Quickwit
- * projection, see {@link UnifiedAuditService}); repeats inside the
+ * projection, see {@link AuditTrail}); repeats inside the
  * window are counted as deduped and publish nothing, so opening the
  * overview in a loop cannot spam consumers or audit.
  *
@@ -63,7 +63,7 @@ public class SlaRiskEventDetector {
     private static final String DUE_COMPLETION = "COMPLETION";
 
     private final ApplicationEventPublisher eventPublisher;
-    private final UnifiedAuditService auditService;
+    private final AuditTrail auditService;
     private final SlaRiskDedupeRepository dedupeRepository;
     private final TransactionTemplate newTransaction;
 
@@ -73,7 +73,7 @@ public class SlaRiskEventDetector {
 
     @Autowired
     public SlaRiskEventDetector(ApplicationEventPublisher eventPublisher,
-                                UnifiedAuditService auditService,
+                                AuditTrail auditService,
                                 SlaRiskDedupeRepository dedupeRepository,
                                 PlatformTransactionManager txManager) {
         this.eventPublisher = eventPublisher;
@@ -86,7 +86,7 @@ public class SlaRiskEventDetector {
 
     /** Embedder/unit-test constructor: in-memory dedupe fallback. */
     public SlaRiskEventDetector(ApplicationEventPublisher eventPublisher,
-                                UnifiedAuditService auditService) {
+                                AuditTrail auditService) {
         this.eventPublisher = eventPublisher;
         this.auditService = auditService;
         this.dedupeRepository = null;
@@ -257,7 +257,7 @@ public class SlaRiskEventDetector {
                        SlaInstanceEntity instance, String outcome,
                        String detail) {
         try {
-            auditService.record(UnifiedAuditService.AuditEvent.user(
+            auditService.record(AuditTrail.AuditEvent.user(
                     tenantId, AuditMirror.CATEGORY_SLA, action,
                     ACTOR_SYSTEM, RESOURCE_TYPE,
                     String.valueOf(instance.getId()), outcome, detail));

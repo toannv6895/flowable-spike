@@ -30,8 +30,8 @@ import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
 import com.example.spike.identity.directory.Wso2ScimDirectoryProvider;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
-import com.example.spike.serviceregistry.api.HttpTransport;
-import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.web.api.HttpTransport;
+import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.env.Environment;
@@ -165,7 +165,8 @@ class IdentityDirectoryTest {
         store.add(stale);
         UserProfileRepository repo = inMemoryProfiles(store);
         DirectoryProperties props = new DirectoryProperties();
-        DirectorySyncService sync = new DirectorySyncService(props, List.of(), repo,
+        DirectorySyncService sync = new DirectorySyncService(props, List.of(),
+                new com.example.spike.org.application.OrgProfileSyncAdapter(repo, mock(com.example.spike.org.infrastructure.persistence.OrgUnitRepository.class), mock(com.example.spike.org.infrastructure.persistence.DelegateRuleRepository.class), mock(com.example.spike.org.infrastructure.persistence.UserPositionRepository.class)),
                 new DirectoryCache(props));
         var result = sync.syncUsers("microsoft-graph", "default", List.of(
                 new DirectoryUser("an@corp", "u1", "An", "an@corp", "IT", "Dev", true, "u2",
@@ -225,7 +226,7 @@ class IdentityDirectoryTest {
         return profile;
     }
 
-    static UserProfileRepository inMemoryProfiles(List<UserProfile> store) {
+    public static UserProfileRepository inMemoryProfiles(List<UserProfile> store) {
         UserProfileRepository repo = mock(UserProfileRepository.class);
         AtomicLong ids = new AtomicLong(100);
         when(repo.save(any(UserProfile.class))).thenAnswer(inv -> {

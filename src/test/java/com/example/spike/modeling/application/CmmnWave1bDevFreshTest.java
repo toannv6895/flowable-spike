@@ -7,7 +7,7 @@ import java.time.Instant;
 import java.util.List;
 
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 

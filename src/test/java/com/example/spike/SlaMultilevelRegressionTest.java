@@ -14,8 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.example.spike.org.api.OrgModels;
 import com.example.spike.org.application.OrgDirectoryService;
-import com.example.spike.platform.audit.UnifiedAuditRepository;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.audit.infrastructure.UnifiedAuditRepository;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.multilevel.api.MlRequests;
 import com.example.spike.sla.multilevel.application.MlClockService;
 import com.example.spike.sla.multilevel.application.MlEscalationScheduler;

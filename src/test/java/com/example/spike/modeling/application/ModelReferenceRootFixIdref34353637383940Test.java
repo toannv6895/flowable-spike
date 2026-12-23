@@ -17,10 +17,10 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
-import com.example.spike.notification.application.SrReference;
+import com.example.spike.notification.api.SrReference;
 import org.flowable.dmn.api.DmnDecision;
 import org.flowable.dmn.api.DmnDecisionQuery;
 import org.flowable.dmn.api.DmnDecisionService;
@@ -29,6 +29,7 @@ import org.flowable.dmn.api.DmnDeploymentBuilder;
 import org.flowable.dmn.api.DmnRepositoryService;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
 
 /**
  * Permanent regression MRR-298..306 (W2-BPMN-REV-IDREF34/35/36/37
@@ -289,8 +290,7 @@ class ModelReferenceRootFixIdref34353637383940Test {
                                 .persistence
                                 .ModelingDefinitionEntity.class)));
         return new ReferencedDecisionDmnEnsurer(decisions, definitions,
-                dmnRuntime, mock(com.example.spike.notification
-                        .application.SrReferenceKeyResolver.class));
+                dmnRuntime, mock(com.example.spike.notification.api.SrReferenceKeyResolver.class));
     }
 
     @Test

@@ -17,7 +17,7 @@ import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionEntity;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
-import com.example.spike.notification.application.SrReferenceKeyResolver;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 

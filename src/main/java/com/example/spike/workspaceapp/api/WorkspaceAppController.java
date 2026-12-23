@@ -37,12 +37,12 @@ public class WorkspaceAppController {
     private final WorkspaceAppConfigService configService;
     private final WorkspaceAppRuntimeService runtimeService;
     private final ModelingAccessControl accessControl;
-    private com.example.spike.governance.application.GovernanceService
+    private com.example.spike.governance.api.GovernanceAccess
             governance;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setGovernance(
-            com.example.spike.governance.application.GovernanceService
+            com.example.spike.governance.api.GovernanceAccess
                     governance) {
         this.governance = governance;
     }
@@ -57,9 +57,10 @@ public class WorkspaceAppController {
             return;
         }
         try {
-            governance.requireAppPermission(identity, null, appKey,
-                    permission);
-        } catch (com.example.spike.design.domain.DesignException e) {
+            governance.requireAppPermission(
+                    identity.effectiveTenant(), identity.userId(),
+                    identity.groups(), null, appKey, permission);
+        } catch (com.example.spike.design.api.DesignException e) {
             if (e.getStatus() != 404) {
                 throw e;
             }
@@ -84,8 +85,7 @@ public class WorkspaceAppController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = read(user, tenant, groups);
         requireConfigPermission(identity, appKey,
-                com.example.spike.governance.domain.GovernanceConstants
-                        .VIEW);
+                com.example.spike.governance.api.GovernanceAccess.VIEW);
         return configService.getConfig(identity.effectiveTenant(), appKey);
     }
 
@@ -98,8 +98,7 @@ public class WorkspaceAppController {
             @RequestBody(required = false) JsonNode body) {
         var identity = write(user, tenant, groups);
         requireConfigPermission(identity, appKey,
-                com.example.spike.governance.domain.GovernanceConstants
-                        .EDIT);
+                com.example.spike.governance.api.GovernanceAccess.EDIT);
         return configService.saveConfig(identity.effectiveTenant(),
                 appKey, body);
     }

@@ -20,7 +20,7 @@ import com.example.spike.design.application.SequenceService;
 import com.example.spike.history.application
         .HistoryLevelConfigService;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
 import com.example.spike.modeling.infrastructure.persistence
@@ -39,6 +39,9 @@ import org.flowable.engine.TaskService;
 import org.flowable.engine.repository.DeploymentBuilder;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.security.api.SecurityPolicies;
+import com.example.spike.security.api.AbacAccess;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
 
 /**
  * Permanent regression MRR-315..323 (W2-BPMN-REV-IDREF47 reopen
@@ -148,8 +151,7 @@ class ModelReferenceRootFixIdref4749505152Test {
                         ModelingDefinitionEntity.class)));
         return new ReferencedDecisionDmnEnsurer(decisions,
                 definitions, dmnRuntime,
-                mock(com.example.spike.notification.application
-                        .SrReferenceKeyResolver.class));
+                mock(com.example.spike.notification.api.SrReferenceKeyResolver.class));
     }
 
     // ---------- IDREF47 reopen: dual vendor governing attr ----------
@@ -575,12 +577,12 @@ class ModelReferenceRootFixIdref4749505152Test {
                 identityCompiler(AdhocSubProcessCompiler.class),
                 identityCompiler(HttpTaskCompiler.class),
                 identityCompiler(ModelTypeTaskCompiler.class),
-                ensurer, mock(SecurityPolicyService.class),
+                ensurer, mock(SecurityPolicies.class),
                 mock(ModelingValidationService.class),
                 mock(AuthorityEnforcementService.class), repository,
                 mock(RuntimeService.class), mock(TaskService.class),
                 mock(CmmnTaskService.class),
-                mock(AbacResourceService.class), history,
+                mock(AbacAccess.class), history,
                 mock(HistoryService.class),
                 mock(CmmnHistoryService.class));
         assertThatThrownBy(() -> service.deploy("default",
@@ -628,14 +630,14 @@ class ModelReferenceRootFixIdref4749505152Test {
                 mock(org.flowable.cmmn.api.DynamicCmmnService.class),
                 identityCompiler(DiscretionaryItemCompiler.class),
                 identityCompiler(CaseFileCompiler.class),
-                mock(SecurityPolicyService.class),
+                mock(SecurityPolicies.class),
                 mock(CmmnConditionEvaluator.class),
                 mock(CaseRoleEnforcer.class),
                 mock(GenericEventListenerRegistrar.class),
                 identityCompiler(HttpTaskCompiler.class),
                 identityCompiler(ModelTypeTaskCompiler.class),
                 ensurer, validation, mock(SequenceService.class),
-                mock(AbacResourceService.class), history,
+                mock(AbacAccess.class), history,
                 mock(CaseDataContractEnforcer.class),
                 mock(CmmnHistoryService.class));
         assertThatThrownBy(() -> service.deploy("default", "c1"))
@@ -711,8 +713,8 @@ class ModelReferenceRootFixIdref4749505152Test {
                         .<java.util.Map<String, Object>>any(),
                 anyString()))
                 .thenThrow(new RuntimeException("start boom"));
-        SecurityPolicyService security =
-                mock(SecurityPolicyService.class);
+        SecurityPolicies security =
+                mock(SecurityPolicies.class);
         when(security.enforce(anyString(), any(), any(), any(),
                 anyString())).thenReturn(List.of());
         BpmnRuntimeService service = new BpmnRuntimeService(
@@ -731,7 +733,7 @@ class ModelReferenceRootFixIdref4749505152Test {
                 mock(AuthorityEnforcementService.class), repository,
                 runtime, mock(TaskService.class),
                 mock(CmmnTaskService.class),
-                mock(AbacResourceService.class),
+                mock(AbacAccess.class),
                 mock(HistoryLevelConfigService.class),
                 mock(HistoryService.class),
                 mock(CmmnHistoryService.class));
@@ -796,8 +798,8 @@ class ModelReferenceRootFixIdref4749505152Test {
         when(builder.tenantId(anyString())).thenReturn(builder);
         when(builder.start()).thenThrow(
                 new RuntimeException("start boom"));
-        SecurityPolicyService security =
-                mock(SecurityPolicyService.class);
+        SecurityPolicies security =
+                mock(SecurityPolicies.class);
         when(security.enforce(anyString(), any(), any(), any(),
                 anyString())).thenReturn(List.of());
         GenericEventListenerRegistrar registrar =
@@ -815,7 +817,7 @@ class ModelReferenceRootFixIdref4749505152Test {
                 identityCompiler(ModelTypeTaskCompiler.class),
                 ensurer, mock(ModelingValidationService.class),
                 mock(SequenceService.class),
-                mock(AbacResourceService.class),
+                mock(AbacAccess.class),
                 mock(HistoryLevelConfigService.class),
                 mock(CaseDataContractEnforcer.class),
                 mock(CmmnHistoryService.class));
