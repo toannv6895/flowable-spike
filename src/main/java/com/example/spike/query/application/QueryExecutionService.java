@@ -1,5 +1,7 @@
 package com.example.spike.query.application;
 
+import com.example.spike.query.api.QueryExecution;
+
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -11,13 +13,10 @@ import java.util.Set;
 
 import com.example.spike.query.application.QueryDefinitionService.Parameter;
 import com.example.spike.query.application.QueryDefinitionService.QueryModel;
-import com.example.spike.query.domain.QueryConstants;
-import com.example.spike.query.domain.QueryException;
-import com.example.spike.search.application.SearchIndexPort;
-import com.example.spike.search.application.SearchIndexingService;
-import com.example.spike.search.application.SearchVisibilityService;
-import com.example.spike.search.domain.SearchConstants;
-import com.example.spike.search.domain.SearchIndexItem;
+import com.example.spike.query.api.QueryConstants;
+import com.example.spike.query.api.QueryException;
+import com.example.spike.search.api.SearchConstants;
+import com.example.spike.search.api.SearchItems;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -25,7 +24,7 @@ import org.springframework.stereotype.Service;
 /**
  * Query runtime: renders the model's templateFilter through the
  * whitelist renderer and evaluates the bool query over the search
- * index (DB read-model behind SearchIndexPort; no external engine
+ * index (DB read-model behind the search items contract; no external engine
  * yet). The old in-memory engine scan and its
  * {@link QueryConstants#MAX_SCAN_ROWS} cap are gone; the bool subset
  * still evaluates in-app over the tenant's indexed case/process rows
@@ -34,31 +33,25 @@ import org.springframework.stereotype.Service;
  * before matching/counting/paging.
  */
 @Service
-public class QueryExecutionService {
+public class QueryExecutionService implements QueryExecution {
 
     private final QueryDefinitionService definitions;
     private final QueryTemplateRenderer renderer;
     private final BoolQueryEvaluator evaluator;
-    private final SearchIndexPort index;
-    private final SearchIndexingService indexing;
-    private final SearchVisibilityService visibility;
+    private final SearchItems searchItems;
     private final QueryAggregationService aggregations;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public QueryExecutionService(QueryDefinitionService definitions,
                                  QueryTemplateRenderer renderer,
                                  BoolQueryEvaluator evaluator,
-                                 SearchIndexPort index,
-                                 SearchIndexingService indexing,
-                                 SearchVisibilityService visibility,
+                                 SearchItems searchItems,
                                  QueryAggregationService aggregations) {
         this.aggregations = aggregations;
         this.definitions = definitions;
         this.renderer = renderer;
         this.evaluator = evaluator;
-        this.index = index;
-        this.indexing = indexing;
-        this.visibility = visibility;
+        this.searchItems = searchItems;
     }
 
     /**
@@ -71,6 +64,7 @@ public class QueryExecutionService {
      * Response {@code {data, total, page, perPage, warnings}} —
      * {@code data} is the datatable path the observed page uses.
      */
+    @Override
     public Map<String, Object> execute(String tenant, String userId,
                                        Set<String> groups, String key,
                                        boolean workInstances,
@@ -97,18 +91,14 @@ public class QueryExecutionService {
                             + e.getMessage());
         }
         evaluator.validate(query);
-        indexing.ensureIndexed(tenant);
         Set<String> types = workInstances
                 ? Set.of(SearchConstants.TYPE_CASE,
                         SearchConstants.TYPE_PROCESS)
                 : Set.of(SearchConstants.TYPE_CASE);
-        List<SearchIndexItem> candidates = index.query(
-                SearchIndexPort.Criteria.tenant(tenant)
-                        .withTypes(types));
-        List<SearchIndexItem> visible =
-                visibility.visible(tenant, userId, groups, candidates);
+        List<SearchItems.Item> visible = searchItems.visibleItems(
+                tenant, userId, groups, types);
         List<Map<String, Object>> matched = new ArrayList<>();
-        for (SearchIndexItem item : visible) {
+        for (SearchItems.Item item : visible) {
             Map<String, Object> row = row(item);
             if (evaluator.matches(query, row)) {
                 matched.add(row);
@@ -255,7 +245,7 @@ public class QueryExecutionService {
 
     // --- rows ---
 
-    private Map<String, Object> row(SearchIndexItem item) {
+    private Map<String, Object> row(SearchItems.Item item) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", item.id());
         row.put("type", item.type());

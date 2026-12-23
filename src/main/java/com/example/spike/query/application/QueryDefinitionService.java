@@ -8,10 +8,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import com.example.spike.design.application.ModelReferenceScanner;
-import com.example.spike.design.domain.ModelTypes;
-import com.example.spike.query.domain.QueryConstants;
-import com.example.spike.query.domain.QueryException;
+import com.example.spike.query.api.ModelReferencePort;
+import com.example.spike.query.api.QueryConstants;
+import com.example.spike.query.api.QueryException;
 import com.example.spike.query.infrastructure.persistence.QueryDefinitionEntity;
 import com.example.spike.query.infrastructure.persistence.QueryDefinitionRepository;
 import tools.jackson.databind.JsonNode;
@@ -38,14 +37,14 @@ public class QueryDefinitionService {
             Pattern.compile(QueryConstants.MODEL_KEY_PATTERN);
 
     private final QueryDefinitionRepository repository;
-    private final ModelReferenceScanner references;
+    private final ModelReferencePort references;
     private final QueryTemplateRenderer renderer;
     private final BoolQueryEvaluator evaluator;
     private final QueryAggregationService aggregations;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public QueryDefinitionService(QueryDefinitionRepository repository,
-                                  ModelReferenceScanner references,
+                                  ModelReferencePort references,
                                   QueryTemplateRenderer renderer,
                                   BoolQueryEvaluator evaluator,
                                  QueryAggregationService aggregations) {
@@ -180,8 +179,7 @@ public class QueryDefinitionService {
         if (versions.isEmpty() || versions.get(0).isDeleted()) {
             throw QueryException.notFound(key);
         }
-        List<String> refs = references.references(tenant,
-                ModelTypes.QUERY, key);
+        List<String> refs = references.references(tenant, key);
         if (!refs.isEmpty()) {
             throw QueryException.conflict("Query " + key
                     + " is referenced by " + refs);
@@ -309,8 +307,7 @@ public class QueryDefinitionService {
         return new QueryModel(definition.getId(),
                 definition.getQueryKey(), definition.getName(),
                 definition.getVersion(), content,
-                references.usageCount(tenant, ModelTypes.QUERY,
-                        definition.getQueryKey()),
+                references.usageCount(tenant, definition.getQueryKey()),
                 definition.getUpdatedAt());
     }
 

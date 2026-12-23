@@ -2,7 +2,7 @@ package com.example.spike.sla.application;
 
 import java.util.List;
 
-import com.example.spike.notification.application.NotificationService;
+import com.example.spike.notification.api.NotificationDelivery;
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
 import org.springframework.stereotype.Component;
@@ -23,10 +23,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class SlaEmailNotificationSender implements SlaNotificationSender {
 
-    private final NotificationService notificationService;
+    private final NotificationDelivery notificationService;
     private final SlaAuditWriter auditWriter;
 
-    public SlaEmailNotificationSender(NotificationService notificationService,
+    public SlaEmailNotificationSender(NotificationDelivery notificationService,
                                       SlaAuditWriter auditWriter) {
         this.notificationService = notificationService;
         this.auditWriter = auditWriter;
@@ -35,17 +35,17 @@ public class SlaEmailNotificationSender implements SlaNotificationSender {
     @Override
     public void sendEmail(String tenantId, Long slaInstanceId, List<String> to, List<String> cc,
                           String subject, String body, String bodyType) {
-        NotificationService.QueuedEmail queued = notificationService.enqueueRendered(
+        NotificationDelivery.QueuedEmail queued = notificationService.enqueueRendered(
                 tenantId, to, cc, subject, body, bodyType,
-                NotificationService.SOURCE_SLA, null, null);
-        String eventType = switch (queued.result().status()) {
+                NotificationDelivery.SOURCE_SLA, null, null);
+        String eventType = switch (queued.status()) {
             case SENT -> AuditEventTypes.EMAIL_SENT;
             case QUEUED_NOT_CONFIGURED -> AuditEventTypes.EMAIL_QUEUED;
             case FAILED -> AuditEventTypes.EMAIL_FAILED;
         };
         auditWriter.record(new SlaAuditEntity(tenantId, slaInstanceId, eventType, null,
                 "to=" + to + " cc=" + cc + " subject=" + subject + " bodyType=" + bodyType
-                        + " queueId=" + queued.entity().getId()
-                        + " detail=" + queued.result().detail()));
+                        + " queueId=" + queued.queueId()
+                        + " detail=" + queued.detail()));
     }
 }

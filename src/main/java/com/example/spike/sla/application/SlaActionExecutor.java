@@ -8,14 +8,13 @@ import java.util.Map;
 
 import com.example.spike.assignment.api.AssignmentModels.AssignmentContext;
 import com.example.spike.assignment.api.AssignmentModels.AssignmentTarget;
-import com.example.spike.assignment.application.AssignmentTargetService;
-import com.example.spike.notification.application.NotificationRuntimeService;
-import com.example.spike.org.application.OrgRoutingService;
-import com.example.spike.org.domain.OrgDefaults;
+import com.example.spike.assignment.api.AssignmentTargets;
+import com.example.spike.notification.api.NotificationRuntime;
+import com.example.spike.org.api.OrgDirectory;
 import com.example.spike.sla.domain.ActionTypes;
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.domain.ScopeTypes;
-import com.example.spike.sla.domain.SlaDefaults;
+import com.example.spike.sla.api.SlaDefaults;
 import com.example.spike.sla.domain.SlaDefinition;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
@@ -42,18 +41,18 @@ public class SlaActionExecutor {
     private final SlaExpressionEvaluator expressions;
     private final SlaNotificationSender notificationSender;
     private final SlaAuditWriter auditWriter;
-    private final OrgRoutingService orgRouting;
-    private final AssignmentTargetService assignmentTargets;
-    private final NotificationRuntimeService notificationRuntime;
+    private final OrgDirectory orgRouting;
+    private final AssignmentTargets assignmentTargets;
+    private final NotificationRuntime notificationRuntime;
 
     public SlaActionExecutor(TaskService taskService, CmmnTaskService cmmnTaskService,
                              RuntimeService runtimeService, CmmnRuntimeService cmmnRuntimeService,
                              SlaExpressionEvaluator expressions,
                              SlaNotificationSender notificationSender,
                              SlaAuditWriter auditWriter,
-                             OrgRoutingService orgRouting,
-                             AssignmentTargetService assignmentTargets,
-                             NotificationRuntimeService notificationRuntime) {
+                             OrgDirectory orgRouting,
+                             AssignmentTargets assignmentTargets,
+                             NotificationRuntime notificationRuntime) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
         this.runtimeService = runtimeService;
@@ -343,7 +342,7 @@ public class SlaActionExecutor {
         if (notificationKey != null && !notificationKey.isBlank()) {
             String customEventKey = text(payload, "customEventKey");
             Task task = findTask(instance);
-            var notificationContext = NotificationRuntimeService.Context
+            var notificationContext = NotificationRuntime.Context
                     .builder(instance.getTenantId(),
                             customEventKey == null ? null : "custom")
                     .customEventKey(customEventKey)
@@ -445,11 +444,11 @@ public class SlaActionExecutor {
     private String resolveOrgTarget(SlaInstanceEntity instance, JsonNode entry,
                                     Map<String, Object> context, String actor) {
         String rule = text(entry, "rule");
-        if (rule == null && OrgDefaults.RULES.contains(text(entry, "value"))) {
+        if (rule == null && OrgDirectory.RULES.contains(text(entry, "value"))) {
             rule = text(entry, "value");
         }
         if (rule == null) {
-            rule = OrgDefaults.RULE_ASSIGNEE_MANAGER;
+            rule = OrgDirectory.RULE_ASSIGNEE_MANAGER;
         }
         String fallbackValue = evaluatedText(entry, "fallbackValue", context);
         if (fallbackValue == null) {
@@ -457,7 +456,7 @@ public class SlaActionExecutor {
         }
         try {
             String sourceUser = orgSourceUser(instance, entry, context, actor, rule);
-            OrgRoutingService.Resolution resolution = orgRouting.resolve(instance.getTenantId(),
+            var resolution = orgRouting.resolve(instance.getTenantId(),
                     rule, sourceUser, text(entry, "positionCode"),
                     orgAmount(entry, context));
             // An explicitly configured fallbackValue wins over a degraded
@@ -484,10 +483,10 @@ public class SlaActionExecutor {
         String arg = parts.length > 1 ? parts[1].trim() : null;
         try {
             String sourceUser = orgSourceUser(instance, null, context, actor, rule);
-            OrgRoutingService.Resolution resolution = orgRouting.resolve(instance.getTenantId(),
+            var resolution = orgRouting.resolve(instance.getTenantId(),
                     rule, sourceUser,
-                    OrgDefaults.RULE_POSITION.equals(rule) ? arg : null,
-                    OrgDefaults.RULE_AUTHORITY.equals(rule) && arg != null
+                    OrgDirectory.RULE_POSITION.equals(rule) ? arg : null,
+                    OrgDirectory.RULE_AUTHORITY.equals(rule) && arg != null
                             ? new BigDecimal(arg) : null);
             auditOrgResolution(instance, actor, rule, resolution, null, resolution.userId());
             if (resolution.userId() == null) {
@@ -504,7 +503,7 @@ public class SlaActionExecutor {
     }
 
     private void auditOrgResolution(SlaInstanceEntity instance, String actor, String rule,
-                                    OrgRoutingService.Resolution resolution,
+                                    OrgDirectory.Resolution resolution,
                                     String fallbackValue, String assigned) {
         if (resolution.fallback() || resolution.userId() == null) {
             auditWriter.record(new SlaAuditEntity(instance.getTenantId(), instance.getId(),
@@ -533,7 +532,7 @@ public class SlaActionExecutor {
                 default -> explicit;
             };
         }
-        if (OrgDefaults.RULE_AUTHORITY.equals(rule)) {
+        if (OrgDirectory.RULE_AUTHORITY.equals(rule)) {
             return firstNonBlank(stringValue(context.get("initiator")), starter(instance),
                     task == null ? null : task.getAssignee(), actor);
         }

@@ -5,7 +5,7 @@ import java.util.Date;
 
 import com.example.spike.sla.application.SlaRuntimeService;
 import com.example.spike.sla.domain.ScopeTypes;
-import com.example.spike.sla.multilevel.domain.MlConstants;
+import com.example.spike.sla.api.MlConstants;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import jakarta.annotation.PostConstruct;
 import org.flowable.bpmn.model.BpmnModel;

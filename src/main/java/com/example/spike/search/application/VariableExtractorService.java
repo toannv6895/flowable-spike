@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.example.spike.search.domain.SearchConstants;
-import com.example.spike.search.domain.SearchException;
+import com.example.spike.search.api.SearchConstants;
+import com.example.spike.search.api.SearchException;
 import com.example.spike.search.infrastructure.persistence.SearchVariableExtractorEntity;
 import com.example.spike.search.infrastructure.persistence.SearchVariableExtractorRepository;
 import tools.jackson.databind.JsonNode;

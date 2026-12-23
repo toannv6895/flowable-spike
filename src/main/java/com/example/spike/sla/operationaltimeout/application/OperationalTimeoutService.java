@@ -6,10 +6,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-import com.example.spike.auditmirror.AuditMirror;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.audit.api.AuditMirror;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.operationaltimeout.api.OperationalTimeoutViews;
 import com.example.spike.sla.operationaltimeout.domain.OperationalTimeoutConstants;
 import com.example.spike.sla.operationaltimeout.events.OperationalTimeoutEvents;
@@ -26,6 +25,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Operational timeout state machine for machine/service tasks
@@ -81,13 +81,13 @@ public class OperationalTimeoutService {
 
     private final OperationalTimeoutRepository repository;
     private final ApplicationEventPublisher eventPublisher;
-    private final UnifiedAuditService auditService;
+    private final AuditTrail auditService;
     private final TransactionTemplate newTransaction;
 
     public OperationalTimeoutService(
             OperationalTimeoutRepository repository,
             ApplicationEventPublisher eventPublisher,
-            UnifiedAuditService auditService,
+            AuditTrail auditService,
             PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.eventPublisher = eventPublisher;
@@ -765,7 +765,7 @@ public class OperationalTimeoutService {
                        OperationalTimeoutEntity row, String actor,
                        String outcome, String detail) {
         try {
-            auditService.record(UnifiedAuditService.AuditEvent.user(
+            auditService.record(AuditTrail.AuditEvent.user(
                     tenantId, AuditMirror.CATEGORY_SLA, action, actor,
                     OperationalTimeoutConstants.AUDIT_RESOURCE,
                     String.valueOf(row.getId()), outcome,

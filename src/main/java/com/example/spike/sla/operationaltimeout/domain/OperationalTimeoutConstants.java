@@ -1,5 +1,6 @@
 package com.example.spike.sla.operationaltimeout.domain;
 
+
 /**
  * Operational timeout for machine/service tasks (SLA phase 3,
  * plan §5.5): schedule-to-start, start-to-close and heartbeat

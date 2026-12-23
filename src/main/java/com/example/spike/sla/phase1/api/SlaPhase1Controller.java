@@ -7,7 +7,7 @@ import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.domain.ErrorCodes;
 import com.example.spike.sla.domain.SlaDefinition;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.phase1.application.SlaOverviewService;
 import com.example.spike.sla.phase1.domain.Phase1Constants;
 import com.example.spike.sla.phase1.domain.RepeatingEscalationTemplate;

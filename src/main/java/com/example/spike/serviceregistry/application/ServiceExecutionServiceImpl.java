@@ -17,7 +17,7 @@ import com.example.spike.serviceregistry.api.ParameterMapping;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import com.example.spike.serviceregistry.execution.OperationExecutor;
-import com.example.spike.sla.operationaltimeout.application.OperationalTimeoutCallTracker;
+import com.example.spike.sla.api.ServiceCallTracking;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 
@@ -36,14 +36,14 @@ public class ServiceExecutionServiceImpl implements ServiceExecutionService {
     private final OutputSchemaValidator outputSchemaValidator;
     private final OutputMapper outputMapper;
     private final ExecutionLogger executionLogger;
-    private final OperationalTimeoutCallTracker timeoutTracker;
+    private final ServiceCallTracking timeoutTracker;
     private final Map<String, OperationExecutor> executorsByType;
 
     public ServiceExecutionServiceImpl(ServiceDefinitionService definitionService, CurrentUserContext userContext,
                                    InputCollector inputCollector, InputValidator inputValidator,
                                    OutputSchemaValidator outputSchemaValidator, OutputMapper outputMapper,
                                    ExecutionLogger executionLogger,
-                                   OperationalTimeoutCallTracker timeoutTracker,
+                                   ServiceCallTracking timeoutTracker,
                                    List<OperationExecutor> executors) {
         this.definitionService = definitionService;
         this.userContext = userContext;

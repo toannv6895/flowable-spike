@@ -1,14 +1,14 @@
 package com.example.spike.sla.operationaltimeout.application;
 
-import com.example.spike.auditmirror.AuditMirror;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditMirror;
+import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.sla.operationaltimeout.domain.OperationalTimeoutConstants;
 import com.example.spike.sla.operationaltimeout.events.OperationalTimeoutEvents;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Consumer of the operational-timeout event contract (AG-1): a
@@ -28,10 +28,10 @@ public class OperationalTimeoutDeadLetterListener {
             OperationalTimeoutDeadLetterListener.class);
     private static final String ACTOR_SYSTEM = "system";
 
-    private final UnifiedAuditService auditService;
+    private final AuditTrail auditService;
 
     public OperationalTimeoutDeadLetterListener(
-            UnifiedAuditService auditService) {
+            AuditTrail auditService) {
         this.auditService = auditService;
     }
 
@@ -43,7 +43,7 @@ public class OperationalTimeoutDeadLetterListener {
                 event.tenantId(), event.timeoutId(), event.jobKey(),
                 event.attempts(), event.reason());
         try {
-            auditService.record(UnifiedAuditService.AuditEvent.user(
+            auditService.record(AuditTrail.AuditEvent.user(
                     event.tenantId(), AuditMirror.CATEGORY_SLA,
                     OperationalTimeoutConstants
                             .AUDIT_DEAD_LETTER_NOTIFIED,

@@ -3,9 +3,10 @@ package com.example.spike.sla.application;
 import java.util.Set;
 
 import com.example.spike.sla.domain.ErrorCodes;
-import com.example.spike.sla.domain.SlaDefaults;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaDefaults;
+import com.example.spike.sla.api.SlaException;
 import org.springframework.stereotype.Component;
+import com.example.spike.web.api.HeaderIdentity;
 
 /**
  * Permission checks for the SLA API. Identity comes from the same headers the
@@ -28,10 +29,10 @@ public class SlaAccessControl {
     }
 
     public Identity identity(String user, String tenant, String groupsHeader) {
-        Set<String> groups = groupsHeader == null || groupsHeader.isBlank()
-                ? Set.of()
-                : Set.of(groupsHeader.split("\\s*,\\s*"));
-        return new Identity(blankToNull(user), blankToNull(tenant), groups);
+        HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
+                groupsHeader, HeaderIdentity.Policy.LEGACY_SET_OF);
+        return new Identity(parsed.userId(), parsed.tenantId(),
+                parsed.groups());
     }
 
     public void requireAccessSlas(Identity identity) {
@@ -42,7 +43,4 @@ public class SlaAccessControl {
                 "Permission " + SlaDefaults.PERMISSION_ACCESS_SLAS + " is required");
     }
 
-    private String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
-    }
 }

@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-import com.example.spike.query.domain.QueryException;
+import com.example.spike.query.api.QueryException;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 

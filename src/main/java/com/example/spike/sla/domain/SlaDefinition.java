@@ -1,5 +1,7 @@
 package com.example.spike.sla.domain;
 
+import com.example.spike.sla.api.SlaDefaults;
+
 import java.util.List;
 import java.util.Map;
 

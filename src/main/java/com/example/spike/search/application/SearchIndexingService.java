@@ -12,15 +12,16 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
+import com.example.spike.content.api.ContentQuery;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
-import com.example.spike.search.domain.SearchConstants;
-import com.example.spike.search.domain.SearchException;
+import com.example.spike.search.api.SearchConstants;
+import com.example.spike.search.api.SearchIndexAdmin;
+import com.example.spike.search.api.SearchIndexing;
+import com.example.spike.search.api.SearchException;
 import com.example.spike.search.domain.SearchIndexItem;
 import com.example.spike.search.infrastructure.persistence.SearchRebuildJobEntity;
 import com.example.spike.search.infrastructure.persistence.SearchRebuildJobRepository;
-import com.example.spike.security.abac.AbacModels.ResourceContext;
-import com.example.spike.security.abac.AbacResourceService;
+import com.example.spike.security.api.AbacModels.ResourceContext;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
@@ -45,6 +46,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import com.example.spike.security.api.AbacAccess;
 
 /**
  * Builds index items from the engines and keeps them current.
@@ -56,7 +58,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * real-time inside the engine transaction.
  */
 @Service
-public class SearchIndexingService {
+public class SearchIndexingService implements SearchIndexing,
+        SearchIndexAdmin {
 
     private static final Logger log =
             LoggerFactory.getLogger(SearchIndexingService.class);
@@ -66,9 +69,9 @@ public class SearchIndexingService {
             SearchIndexingService.class.getName() + ".pending";
 
     private final SearchIndexPort index;
-    private final ContentItemRepository contentItems;
+    private final ContentQuery contentItems;
     private final VariableExtractorService extractor;
-    private final AbacResourceService abacResources;
+    private final AbacAccess abacResources;
     private final ModelingDefinitionRepository modelingDefinitions;
     private final SearchRebuildJobRepository jobs;
     private final RuntimeService runtimeService;
@@ -82,9 +85,9 @@ public class SearchIndexingService {
     private final TransactionTemplate refreshTx;
 
     public SearchIndexingService(SearchIndexPort index,
-                                 ContentItemRepository contentItems,
+                                 ContentQuery contentItems,
                                  VariableExtractorService extractor,
-                                 AbacResourceService abacResources,
+                                 AbacAccess abacResources,
                                  ModelingDefinitionRepository modelingDefinitions,
                                  SearchRebuildJobRepository jobs,
                                  RuntimeService runtimeService,
@@ -126,6 +129,7 @@ public class SearchIndexingService {
      * lifecycle the event implies (completed/terminated/deleted) and
      * is only used when the item no longer exists in runtime/history.
      */
+    @Override
     public void scheduleRefresh(String type, String itemId,
                                 String hintStatus) {
         scheduleRefresh(null, type, itemId, hintStatus);
@@ -239,6 +243,7 @@ public class SearchIndexingService {
     }
 
     /** Direct lifecycle mark (Work abandon/complete hooks). */
+    @Override
     public void markLifecycle(String tenantId, String type,
                               String itemId, String status) {
         scheduleRefresh(tenantId, type, itemId, status);
@@ -267,6 +272,7 @@ public class SearchIndexingService {
      * tenant's rows are replaced wholesale. Synchronous for now; the
      * job row records progress/result and is queryable afterwards.
      */
+    @Override
     public synchronized Map<String, Object> rebuild(String tenantId) {
         String tenant = effectiveTenant(tenantId);
         SearchRebuildJobEntity job = new SearchRebuildJobEntity();
@@ -344,6 +350,7 @@ public class SearchIndexingService {
                         "Rebuild job " + jobId + " not found"));
     }
 
+    @Override
     public Map<String, Object> status(String tenantId) {
         String tenant = effectiveTenant(tenantId);
         List<SearchIndexItem> items = index.query(
@@ -818,9 +825,9 @@ public class SearchIndexingService {
         }
         try {
             StringBuilder names = new StringBuilder();
-            contentItems.findByTenantIdAndTaskId(item.tenantId(), item.id())
-                    .stream().filter(c -> !c.isFolder())
-                    .forEach(c -> names.append(' ').append(c.getName()));
+            contentItems.byTenantAndTaskId(item.tenantId(), item.id())
+                    .stream().filter(c -> !c.folder())
+                    .forEach(c -> names.append(' ').append(c.name()));
             return names.toString().toLowerCase();
         } catch (RuntimeException e) {
             log.warn("Document names not indexed for task {}: {}",

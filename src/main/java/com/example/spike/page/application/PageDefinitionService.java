@@ -7,22 +7,22 @@ import java.util.Map;
 
 import com.example.spike.page.domain.ErrorCodes;
 import com.example.spike.page.domain.PageDefaults;
-import com.example.spike.page.domain.PageException;
+import com.example.spike.page.api.PageException;
 import com.example.spike.page.domain.PageFields;
 import com.example.spike.page.domain.ProblemIds;
-import com.example.spike.page.domain.ValidationProblem;
+import com.example.spike.page.api.ValidationProblem;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
 import com.example.spike.page.api.ModelRegistryPort;
 import com.example.spike.page.api.PageDefinitions;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
-import com.example.spike.platform.seed.SeedDefinitionSync;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.form.api.SeedDefinitionSync;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Versioned page definition management, mirroring the form definition
@@ -37,7 +37,7 @@ public class PageDefinitionService implements PageDefinitions {
 
     private final PageDefinitionRepository repository;
     private final PageDefinitionValidator validator;
-    private final UnifiedAuditService unifiedAudit;
+    private final AuditTrail unifiedAudit;
     private final ModelRegistryPort designRegistry;
     private final PageDefinitionConverter converter = new PageDefinitionConverter();
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -50,7 +50,7 @@ public class PageDefinitionService implements PageDefinitions {
     @org.springframework.beans.factory.annotation.Autowired
     public PageDefinitionService(PageDefinitionRepository repository,
                                  PageDefinitionValidator validator,
-                                 UnifiedAuditService unifiedAudit,
+                                 AuditTrail unifiedAudit,
                                  ModelRegistryPort designRegistry) {
         this.repository = repository;
         this.validator = validator;
@@ -147,7 +147,7 @@ public class PageDefinitionService implements PageDefinitions {
     private void audit(String tenant, String actor, String action,
                        String key, String detail) {
         if (unifiedAudit != null) {
-            unifiedAudit.record(UnifiedAuditService.AuditEvent.user(
+            unifiedAudit.record(AuditTrail.AuditEvent.user(
                     tenant, AuditDefaults.CONFIG, action, actor,
                     "page", key, AuditDefaults.SUCCESS, detail));
         }
@@ -173,6 +173,16 @@ public class PageDefinitionService implements PageDefinitions {
     public JsonNode deployForKeyInternal(String tenantId, String key,
                                          JsonNode content, String actor) {
         return deployForKey(tenantId, key, content, actor, false);
+    }
+
+    @Override
+    public java.util.List<DefinitionRow> rows(String tenantId) {
+        return repository
+                .findByTenantIdOrderByPageKeyAscVersionDesc(tenantId)
+                .stream()
+                .map(row -> new DefinitionRow(row.getPageKey(),
+                        row.getVersion(), row.getDefinitionJson()))
+                .toList();
     }
 
     private JsonNode deployForKey(String tenantId, String key, JsonNode content,

@@ -8,7 +8,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.example.spike.query.domain.QueryException;
+import com.example.spike.query.api.QueryException;
 import org.springframework.stereotype.Component;
 
 /**

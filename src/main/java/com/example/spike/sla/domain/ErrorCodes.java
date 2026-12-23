@@ -1,5 +1,6 @@
 package com.example.spike.sla.domain;
 
+
 /** Stable error codes returned by the SLA API. */
 public final class ErrorCodes {
     public static final String DEFINITION_NOT_FOUND = "SLA_DEFINITION_NOT_FOUND";

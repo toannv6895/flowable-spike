@@ -1,5 +1,7 @@
 package com.example.spike.sla.domain;
 
+import com.example.spike.sla.api.SlaDefaults;
+
 import java.time.LocalDate;
 import java.util.List;
 

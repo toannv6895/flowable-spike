@@ -9,7 +9,8 @@ import com.example.spike.serviceregistry.api.ErrorMapping;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import com.example.spike.serviceregistry.api.ServiceTypes;
-import com.example.spike.serviceregistry.api.HttpTransport;
+import com.example.spike.web.api.HttpTransport;
+import com.example.spike.web.api.HttpConstants;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 
@@ -47,8 +48,8 @@ public class RestOperationExecutor implements OperationExecutor {
         ssrfGuard.check(url);
         Map<String, String> headers = buildHeaders(definition, operation, inputs);
         String body = operation.bodyTemplate() == null ? null : templateRenderer.render(operation.bodyTemplate(), inputs);
-        if (body != null && !headers.containsKey(HttpHeaders.CONTENT_TYPE)) {
-            headers.put(HttpHeaders.CONTENT_TYPE, HttpHeaders.APPLICATION_JSON);
+        if (body != null && !headers.containsKey(HttpConstants.CONTENT_TYPE)) {
+            headers.put(HttpConstants.CONTENT_TYPE, HttpConstants.APPLICATION_JSON);
         }
         String method = operation.method() == null ? HttpMethods.GET : operation.method().toUpperCase();
         HttpTransport.Response response;

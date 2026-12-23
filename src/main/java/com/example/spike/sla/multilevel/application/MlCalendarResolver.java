@@ -5,10 +5,10 @@ import java.util.Set;
 
 import com.example.spike.sla.domain.CalendarTypes;
 import com.example.spike.sla.domain.HolidayCalendar;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.domain.WorkingSchedule;
 import com.example.spike.sla.infrastructure.persistence.HolidayCalendarRepository;
-import com.example.spike.sla.multilevel.domain.MlConstants;
+import com.example.spike.sla.api.MlConstants;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 

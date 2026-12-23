@@ -8,7 +8,8 @@ import com.example.spike.serviceregistry.api.AuthTypes;
 import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
-import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.secrets.api.SecretResolver;
+import com.example.spike.web.api.HttpConstants;
 import org.springframework.stereotype.Component;
 
 /** Applies a definition's auth profile to outgoing request headers. */
@@ -29,17 +30,17 @@ public class AuthApplier {
             return;
         }
         switch (auth.type().toUpperCase()) {
-            case AuthTypes.BASIC -> headers.put(HttpHeaders.AUTHORIZATION, HttpHeaders.BASIC_PREFIX
+            case AuthTypes.BASIC -> headers.put(HttpConstants.AUTHORIZATION, HttpConstants.BASIC_PREFIX
                     + Base64.getEncoder().encodeToString(
                             (auth.username() + ":" + secretResolver.resolve(auth.secretRef()))
                                     .getBytes(StandardCharsets.UTF_8)));
-            case AuthTypes.BEARER -> headers.put(HttpHeaders.AUTHORIZATION,
-                    HttpHeaders.BEARER_PREFIX + secretResolver.resolve(auth.secretRef()));
+            case AuthTypes.BEARER -> headers.put(HttpConstants.AUTHORIZATION,
+                    HttpConstants.BEARER_PREFIX + secretResolver.resolve(auth.secretRef()));
             case AuthTypes.API_KEY, AuthTypes.CUSTOM_HEADER -> headers.put(
-                    auth.headerName() == null ? HttpHeaders.API_KEY : auth.headerName(),
+                    auth.headerName() == null ? HttpConstants.API_KEY : auth.headerName(),
                     secretResolver.resolve(auth.secretRef()));
-            case AuthTypes.OAUTH2 -> headers.put(HttpHeaders.AUTHORIZATION,
-                    HttpHeaders.BEARER_PREFIX + oauth2TokenProvider.token(definition, auth));
+            case AuthTypes.OAUTH2 -> headers.put(HttpConstants.AUTHORIZATION,
+                    HttpConstants.BEARER_PREFIX + oauth2TokenProvider.token(definition, auth));
             default -> throw new ServiceRegistryException(ErrorCodes.AUTH_TYPE_UNSUPPORTED, 400,
                     "Unsupported auth type " + auth.type());
         }

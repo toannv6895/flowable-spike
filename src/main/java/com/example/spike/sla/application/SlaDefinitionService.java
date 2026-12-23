@@ -8,10 +8,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.domain.ErrorCodes;
-import com.example.spike.sla.domain.SlaDefaults;
+import com.example.spike.sla.api.SlaDefaults;
 import com.example.spike.sla.domain.SlaDefinition;
-import com.example.spike.sla.domain.SlaException;
-import com.example.spike.sla.domain.ValidationProblem;
+import com.example.spike.sla.api.SlaException;
+import com.example.spike.sla.api.ValidationProblem;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;

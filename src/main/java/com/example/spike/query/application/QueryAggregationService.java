@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import com.example.spike.query.domain.QueryConstants;
-import com.example.spike.query.domain.QueryException;
+import com.example.spike.query.api.QueryConstants;
+import com.example.spike.query.api.QueryException;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 

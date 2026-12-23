@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.multilevel.api.MlRequests;
 import com.example.spike.sla.multilevel.api.MlViews;
-import com.example.spike.sla.multilevel.domain.MlConstants;
+import com.example.spike.sla.api.MlConstants;
 import com.example.spike.sla.multilevel.persistence.MlClockEntity;
 import com.example.spike.sla.multilevel.persistence.MlClockRepository;
 import com.example.spike.sla.multilevel.persistence.MlPauseEntity;

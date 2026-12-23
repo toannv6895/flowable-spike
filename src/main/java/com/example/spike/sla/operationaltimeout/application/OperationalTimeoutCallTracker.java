@@ -1,5 +1,7 @@
 package com.example.spike.sla.operationaltimeout.application;
 
+import com.example.spike.sla.api.ServiceCallTracking;
+
 import java.time.Instant;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -36,7 +38,8 @@ import org.springframework.stereotype.Component;
  * complete/fail leaves the row RUNNING for the scan to time out.
  */
 @Component
-public class OperationalTimeoutCallTracker {
+public class OperationalTimeoutCallTracker
+        implements ServiceCallTracking {
 
     private static final Logger LOG =
             LoggerFactory.getLogger(OperationalTimeoutCallTracker.class);
@@ -74,6 +77,7 @@ public class OperationalTimeoutCallTracker {
     }
 
     /** Run {@code call} tracked; the call's result/exception is unchanged. */
+    @Override
     public <T> T track(String tenantId, String actor, String serviceKey,
                        String operationKey, String scopeType, String scopeId,
                        Supplier<T> call) {

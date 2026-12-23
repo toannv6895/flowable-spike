@@ -8,8 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.platform.audit.quickwit.AuditSearchService;
-import com.example.spike.platform.audit.quickwit.QuickwitProperties;
 import com.example.spike.sla.api.SlaDashboardView;
 import com.example.spike.sla.application.BusinessCalendarEngine;
 import com.example.spike.sla.application.HolidayCalendarService;
@@ -21,7 +19,7 @@ import com.example.spike.sla.domain.ErrorCodes;
 import com.example.spike.sla.domain.HolidayCalendar;
 import com.example.spike.sla.domain.InstanceStates;
 import com.example.spike.sla.domain.SlaDefinition;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.domain.WorkingSchedule;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
@@ -39,6 +37,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.audit.api.AuditSearch;
 
 /**
  * Phase-1 read model: urgency inbox + overview over existing data.
@@ -53,13 +52,13 @@ import tools.jackson.databind.ObjectMapper;
  * data, so the two cannot silently drift.
  *
  * <p>Recent events read the unified audit through
- * {@link AuditSearchService} (Quickwit projection with PostgreSQL
+ * {@link AuditSearch} (Quickwit projection with PostgreSQL
  * fallback, tenant enforced there). Audit is secondary: if it throws,
  * the overview still returns KPIs/inbox with the audit part degraded
  * instead of failing the whole panel. Nothing is written; the SLA
  * core runtime is not touched.
  *
- * <p>Architect note: {@code AuditSearchService} currently lives in
+ * <p>Architect note: {@code AuditSearch} currently lives in
  * {@code platform.audit.quickwit}; when the platform audit module
  * gains a public {@code api} package this import moves there without
  * contract change.
@@ -77,21 +76,19 @@ public class SlaOverviewService {
 
     private final SlaInstanceRepository instanceRepository;
     private final SlaAuditRepository auditRepository;
-    private final AuditSearchService auditSearchService;
+    private final AuditSearch auditSearchService;
     private final BusinessCalendarEngine calendarEngine;
     private final HolidayCalendarService holidayCalendars;
     private final List<SlaBusinessCalendar> customCalendars;
-    private final QuickwitProperties quickwitProperties;
     private final SlaRiskEventDetector riskDetector;
 
     @Autowired
     public SlaOverviewService(SlaInstanceRepository instanceRepository,
                               SlaAuditRepository auditRepository,
-                              AuditSearchService auditSearchService,
+                              AuditSearch auditSearchService,
                               BusinessCalendarEngine calendarEngine,
                               HolidayCalendarService holidayCalendars,
                               List<SlaBusinessCalendar> customCalendars,
-                              QuickwitProperties quickwitProperties,
                               SlaRiskEventDetector riskDetector) {
         this.instanceRepository = instanceRepository;
         this.auditRepository = auditRepository;
@@ -100,7 +97,6 @@ public class SlaOverviewService {
         this.holidayCalendars = holidayCalendars;
         this.customCalendars = customCalendars == null
                 ? List.of() : customCalendars;
-        this.quickwitProperties = quickwitProperties;
         this.riskDetector = riskDetector;
     }
 
@@ -113,9 +109,9 @@ public class SlaOverviewService {
      */
     public SlaOverviewService(SlaInstanceRepository instanceRepository,
                               SlaAuditRepository auditRepository,
-                              AuditSearchService auditSearchService) {
+                              AuditSearch auditSearchService) {
         this(instanceRepository, auditRepository, auditSearchService,
-                null, null, List.of(), null, null);
+                null, null, List.of(), null);
     }
 
     @Transactional(readOnly = true)
@@ -181,8 +177,8 @@ public class SlaOverviewService {
                         now);
         Map<Long, List<Instant[]>> suspendIntervals =
                 suspendIntervals(tenantId, instances);
-        boolean projectionEnabled = quickwitProperties != null
-                && quickwitProperties.isEnabled();
+        boolean projectionEnabled = auditSearchService != null
+                && auditSearchService.enabled();
         boolean auditStale = !Phase1Constants.AUDIT_FRESHNESS_LIVE
                 .equals(audit.freshness());
 
@@ -247,9 +243,9 @@ public class SlaOverviewService {
 
     private AuditPart auditPart(String tenantId) {
         try {
-            AuditSearchService.SearchResult audit =
+            AuditSearch.SearchResult audit =
                     auditSearchService.search(tenantId,
-                            new AuditSearchService.Filters(null, null, null,
+                            new AuditSearch.Filters(null, null, null,
                                     AUDIT_RESOURCE_TYPE, null, null, null,
                                     null, null,
                                     Phase1Constants.RECENT_AUDIT_LIMIT, 0));

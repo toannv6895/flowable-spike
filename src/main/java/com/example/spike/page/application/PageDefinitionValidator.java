@@ -10,7 +10,7 @@ import com.example.spike.form.api.DatasourceTypes;
 import com.example.spike.page.domain.PageComponentTypes;
 import com.example.spike.page.domain.PageFields;
 import com.example.spike.page.domain.ProblemIds;
-import com.example.spike.page.domain.ValidationProblem;
+import com.example.spike.page.api.ValidationProblem;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 

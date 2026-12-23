@@ -3,7 +3,7 @@ package com.example.spike.org.application;
 import java.time.Duration;
 import java.time.Instant;
 
-import com.example.spike.org.domain.OrgDefaults;
+import com.example.spike.org.api.OrgDefaults;
 import com.example.spike.org.infrastructure.persistence.DelegateRule;
 import com.example.spike.org.infrastructure.persistence.DelegateRuleRepository;
 import com.example.spike.org.infrastructure.persistence.OrgUnit;

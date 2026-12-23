@@ -3,15 +3,15 @@ package com.example.spike.sla.application;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.example.spike.assignment.application.AssignmentTargetService;
-import com.example.spike.org.domain.OrgDefaults;
+import com.example.spike.assignment.api.AssignmentTargets;
+import com.example.spike.org.api.OrgDefaults;
 import com.example.spike.sla.domain.ActionTypes;
 import com.example.spike.sla.domain.CalendarTypes;
 import com.example.spike.sla.domain.ProblemIds;
 import com.example.spike.sla.domain.SlaTypes;
 import com.example.spike.sla.domain.SuspendLimitTypes;
 import com.example.spike.sla.domain.TimeUnits;
-import com.example.spike.sla.domain.ValidationProblem;
+import com.example.spike.sla.api.ValidationProblem;
 import tools.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class SlaDefinitionValidator {
 
-    private final AssignmentTargetService assignmentTargets;
+    private final AssignmentTargets assignmentTargets;
 
     /** Structural-only validation (unit tests without a directory). */
     public SlaDefinitionValidator() {
@@ -32,7 +32,7 @@ public class SlaDefinitionValidator {
     }
 
     @Autowired
-    public SlaDefinitionValidator(AssignmentTargetService assignmentTargets) {
+    public SlaDefinitionValidator(AssignmentTargets assignmentTargets) {
         this.assignmentTargets = assignmentTargets;
     }
 

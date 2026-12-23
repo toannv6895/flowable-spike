@@ -2,19 +2,19 @@ package com.example.spike.sla.multilevel.application;
 
 import java.util.List;
 
-import com.example.spike.auditmirror.AuditMirror;
-import com.example.spike.org.application.OrgDirectoryService;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditMirror;
+import com.example.spike.org.api.OrgDirectory;
+import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.sla.application.SlaNotificationSender;
-import com.example.spike.sla.multilevel.domain.MlConstants;
-import com.example.spike.sla.multilevel.events.MlEscalationEvents;
+import com.example.spike.sla.api.MlConstants;
+import com.example.spike.sla.api.MlEscalationEvents;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Executes multilevel escalation actions after the evaluate
@@ -44,13 +44,13 @@ public class MlEscalationActionListener {
             LoggerFactory.getLogger(MlEscalationActionListener.class);
 
     private final SlaNotificationSender notificationSender;
-    private final UnifiedAuditService unifiedAudit;
-    private final OrgDirectoryService orgDirectory;
+    private final AuditTrail unifiedAudit;
+    private final OrgDirectory orgDirectory;
     private final ApplicationEventPublisher eventPublisher;
 
     public MlEscalationActionListener(SlaNotificationSender notificationSender,
-                                      UnifiedAuditService unifiedAudit,
-                                      OrgDirectoryService orgDirectory,
+                                      AuditTrail unifiedAudit,
+                                      OrgDirectory orgDirectory,
                                       ApplicationEventPublisher eventPublisher) {
         this.notificationSender = notificationSender;
         this.unifiedAudit = unifiedAudit;
@@ -123,7 +123,7 @@ public class MlEscalationActionListener {
 
     private void audit(MlEscalationEvents.EscalationActionRequested event,
                        String outcome, String detail) {
-        unifiedAudit.record(UnifiedAuditService.AuditEvent.system(
+        unifiedAudit.record(AuditTrail.AuditEvent.system(
                 event.tenantId(), AuditMirror.CATEGORY_SLA,
                 "sla.multilevel.escalation_" + event.action().toLowerCase(),
                 "slaMlClock", String.valueOf(event.clockId()), outcome,

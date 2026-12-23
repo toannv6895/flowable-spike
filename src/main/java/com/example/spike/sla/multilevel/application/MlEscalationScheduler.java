@@ -3,7 +3,7 @@ package com.example.spike.sla.multilevel.application;
 import java.time.Instant;
 import java.util.List;
 
-import com.example.spike.sla.multilevel.domain.MlConstants;
+import com.example.spike.sla.api.MlConstants;
 import com.example.spike.sla.multilevel.persistence.MlClockEntity;
 import com.example.spike.sla.multilevel.persistence.MlClockRepository;
 import org.slf4j.Logger;

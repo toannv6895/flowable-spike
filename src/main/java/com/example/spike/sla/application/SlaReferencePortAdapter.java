@@ -1,7 +1,7 @@
 package com.example.spike.sla.application;
 
 import com.example.spike.modeling.api.SlaReferencePort;
-import com.example.spike.sla.domain.SlaDefaults;
+import com.example.spike.sla.api.SlaDefaults;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
 import org.springframework.stereotype.Component;
 

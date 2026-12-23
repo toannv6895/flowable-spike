@@ -11,20 +11,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-import com.example.spike.auditmirror.AuditMirror;
-import com.example.spike.org.application.OrgDirectoryService;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditMirror;
+import com.example.spike.org.api.OrgDirectory;
+import com.example.spike.audit.api.AuditDefaults;
 
 import com.example.spike.sla.application.BusinessCalendarEngine;
 import com.example.spike.sla.domain.HolidayCalendar;
-import com.example.spike.sla.domain.SlaDefaults;
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaDefaults;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.domain.WorkingSchedule;
 import com.example.spike.sla.multilevel.api.MlRequests;
 import com.example.spike.sla.multilevel.api.MlViews;
-import com.example.spike.sla.multilevel.domain.MlConstants;
-import com.example.spike.sla.multilevel.events.MlEscalationEvents;
+import com.example.spike.sla.api.MlConstants;
+import com.example.spike.sla.api.MlEscalationEvents;
 import com.example.spike.sla.multilevel.persistence.MlClockEntity;
 import com.example.spike.sla.multilevel.persistence.MlClockRepository;
 import com.example.spike.sla.multilevel.persistence.MlEventEntity;
@@ -39,6 +38,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Multilevel SLA clock lifecycle (phase 2 + phase 3 core).
@@ -73,16 +73,16 @@ public class MlClockService {
     private final MlNotificationRepository notifications;
     private final BusinessCalendarEngine engine;
     private final MlCalendarResolver calendars;
-    private final UnifiedAuditService unifiedAudit;
-    private final OrgDirectoryService orgDirectory;
+    private final AuditTrail unifiedAudit;
+    private final OrgDirectory orgDirectory;
     private final ApplicationEventPublisher eventPublisher;
 
     public MlClockService(MlClockRepository clocks, MlEventRepository events,
                           MlPauseRepository pauses, MlOverrideRepository overrides,
                           MlNotificationRepository notifications,
                           BusinessCalendarEngine engine, MlCalendarResolver calendars,
-                          UnifiedAuditService unifiedAudit,
-                          OrgDirectoryService orgDirectory,
+                          AuditTrail unifiedAudit,
+                          OrgDirectory orgDirectory,
                           ApplicationEventPublisher eventPublisher) {
         this.clocks = clocks;
         this.events = events;
@@ -1324,9 +1324,9 @@ public class MlClockService {
                 eventType, actor, reasonCode, note, detail, at));
         // Mirror into unified audit/outbox (AG-1) so Hub/Audit and the
         // Quickwit projection see multilevel events next to core SLA.
-        // UnifiedAuditService writes REQUIRES_NEW and logs failures;
+        // AuditTrail writes REQUIRES_NEW and logs failures;
         // the append-only ml event above remains the source of truth.
-        unifiedAudit.record(UnifiedAuditService.AuditEvent.user(
+        unifiedAudit.record(AuditTrail.AuditEvent.user(
                 clock.getTenantId(), AuditMirror.CATEGORY_SLA,
                 "sla.multilevel." + eventType.toLowerCase(Locale.ROOT),
                 actor, "slaMlClock", String.valueOf(clock.getId()),

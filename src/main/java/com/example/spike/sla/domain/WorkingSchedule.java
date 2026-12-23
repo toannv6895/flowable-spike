@@ -1,5 +1,7 @@
 package com.example.spike.sla.domain;
 
+import com.example.spike.sla.api.SlaException;
+
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalTime;

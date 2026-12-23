@@ -1,11 +1,11 @@
 package com.example.spike.serviceregistry.infrastructure;
 
 import com.example.spike.serviceregistry.api.ErrorCodes;
-import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.serviceregistry.domain.PropertyKeys;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import org.springframework.core.env.Environment;
-import com.example.spike.platform.secrets.PlatformSecretResolver;
+import com.example.spike.secrets.api.SecretLookup;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 public class SecretResolverImpl implements SecretResolver {
 
     private final Environment environment;
-    private final PlatformSecretResolver platform;
+    private final SecretLookup platform;
 
     public SecretResolverImpl(Environment environment) {
         this(environment, null);
@@ -26,7 +26,7 @@ public class SecretResolverImpl implements SecretResolver {
 
     @Autowired
     public SecretResolverImpl(Environment environment,
-                          PlatformSecretResolver platform) {
+                          SecretLookup platform) {
         this.environment = environment;
         this.platform = platform;
     }
@@ -39,7 +39,7 @@ public class SecretResolverImpl implements SecretResolver {
         // External-store schemes (vault/aws/azure/env) go to the platform
         // resolver; legacy secret://name keeps config/env precedence and
         // only falls through to an enabled external store when absent.
-        if (platform != null && PlatformSecretResolver.isReference(secretRef)) {
+        if (platform != null && platform.isReference(secretRef)) {
             String rest = secretRef.substring(PropertyKeys.SECRET_REF_PREFIX.length());
             boolean external = rest.startsWith("vault/") || rest.startsWith("aws/")
                     || rest.startsWith("azure/") || rest.startsWith("env/");

@@ -1,11 +1,11 @@
 package com.example.spike.serviceregistry.api;
 
+import com.example.spike.kernel.error.ApiException;
+
 import tools.jackson.databind.JsonNode;
 
-public class ServiceRegistryException extends RuntimeException {
+public class ServiceRegistryException extends ApiException {
 
-    private final String errorCode;
-    private final int status;
     private final transient JsonNode payload;
 
     public ServiceRegistryException(String errorCode, int status, String message) {
@@ -13,18 +13,8 @@ public class ServiceRegistryException extends RuntimeException {
     }
 
     public ServiceRegistryException(String errorCode, int status, String message, JsonNode payload) {
-        super(message);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message);
         this.payload = payload;
-    }
-
-    public String getErrorCode() {
-        return errorCode;
-    }
-
-    public int getStatus() {
-        return status;
     }
 
     public JsonNode getPayload() {

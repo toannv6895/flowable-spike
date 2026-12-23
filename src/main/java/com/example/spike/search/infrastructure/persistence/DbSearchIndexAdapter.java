@@ -9,7 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.example.spike.search.application.SearchIndexPort;
-import com.example.spike.search.domain.SearchConstants;
+import com.example.spike.search.api.SearchConstants;
 import com.example.spike.search.domain.SearchIndexItem;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;

@@ -10,8 +10,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
-import com.example.spike.security.abac.AbacModels.ParentContext;
-import com.example.spike.security.abac.AbacModels.ResourceContext;
+import com.example.spike.security.api.AbacModels.ParentContext;
+import com.example.spike.security.api.AbacModels.ResourceContext;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.cmmn.api.runtime.CaseInstance;
@@ -25,6 +25,8 @@ import org.flowable.identitylink.api.IdentityLinkType;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.stereotype.Service;
+import com.example.spike.security.api.AbacAccess;
+import com.example.spike.security.api.AbacModels;
 
 /**
  * Builds the ABAC resource context for a Work task / process / case
@@ -34,7 +36,7 @@ import org.springframework.stereotype.Service;
  * in instance variables ({@code securityPolicyKey(s)}).
  */
 @Service
-public class AbacResourceService {
+public class AbacResourceService implements AbacAccess {
 
     private static final Pattern POLICY_KEY = Pattern.compile(
             "securityPolicyKey\"?\\s*[:=]\\s*\"([^\"]+)\"");

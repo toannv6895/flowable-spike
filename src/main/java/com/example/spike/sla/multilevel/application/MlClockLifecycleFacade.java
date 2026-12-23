@@ -3,10 +3,10 @@ package com.example.spike.sla.multilevel.application;
 import java.time.Instant;
 import java.util.List;
 
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.multilevel.api.MlRequests;
 import com.example.spike.sla.multilevel.api.MlViews;
-import com.example.spike.sla.multilevel.domain.MlConstants;
+import com.example.spike.sla.api.MlConstants;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;

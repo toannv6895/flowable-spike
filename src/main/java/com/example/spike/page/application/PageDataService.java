@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.form.api.FormDatasources;
+import com.example.spike.page.api.PageData;
 import com.example.spike.page.api.WorkDatasourcePort;
 import com.example.spike.form.api.DatasourceTypes;
 import com.example.spike.form.api.FormException;
@@ -17,13 +18,12 @@ import com.example.spike.page.domain.ErrorCodes;
 import com.example.spike.page.domain.PageComponentTypes;
 import com.example.spike.page.domain.PageDataQuery;
 import com.example.spike.page.domain.PageDefaults;
-import com.example.spike.page.domain.PageException;
+import com.example.spike.page.api.PageException;
 import com.example.spike.page.domain.PageFields;
 import com.example.spike.page.domain.ProblemIds;
-import com.example.spike.query.application.QueryExecutionService;
-import com.example.spike.query.domain.QueryException;
-import com.example.spike.sla.application.SlaDefinitionService;
-import com.example.spike.sla.domain.SlaDefinition;
+import com.example.spike.query.api.QueryExecution;
+import com.example.spike.query.api.QueryException;
+import com.example.spike.sla.api.SlaDefinitions;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -48,24 +48,24 @@ import org.springframework.stereotype.Service;
  * pagination (capped at {@link PageDefaults#EXPORT_MAX_ROWS} rows).
  */
 @Service
-public class PageDataService {
+public class PageDataService implements PageData {
 
     private final PageDefinitionService definitionService;
     private final MasterDataService masterDataService;
-    private final SlaDefinitionService slaDefinitionService;
+    private final SlaDefinitions slaDefinitionService;
     private final FormDatasources formDatasourceService;
     private final PageRowQuery rowQuery;
     private final WorkDatasourcePort workDatasource;
-    private final QueryExecutionService queryExecution;
+    private final QueryExecution queryExecution;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PageDataService(PageDefinitionService definitionService,
                            MasterDataService masterDataService,
-                           SlaDefinitionService slaDefinitionService,
+                           SlaDefinitions slaDefinitionService,
                            FormDatasources formDatasourceService,
                            PageRowQuery rowQuery,
                            WorkDatasourcePort workDatasource,
-                           QueryExecutionService queryExecution) {
+                           QueryExecution queryExecution) {
         this.definitionService = definitionService;
         this.masterDataService = masterDataService;
         this.slaDefinitionService = slaDefinitionService;
@@ -86,6 +86,37 @@ public class PageDataService {
     public Map<String, Object> widgetData(String userId, String tenantId, Set<String> groups,
                                           JsonNode component, PageDataQuery query) {
         return componentData(userId, tenantId, groups, component, component, query);
+    }
+
+    @Override
+    public Query parse(Map<String, String> params) {
+        PageDataQuery parsed = PageDataQuery.of(params.get("page"),
+                params.get("perPage"), params.get("orderBy"),
+                params.get("orderDir"), params.get("keyword"), params,
+                params.get("sorts"));
+        return new Query(parsed.page(), parsed.perPage(),
+                parsed.orderBy(), parsed.orderDir(), parsed.keyword(),
+                parsed.params(),
+                parsed.sorts().stream()
+                        .map(sort -> new Query.Sort(sort.field(),
+                                sort.descending()))
+                        .toList());
+    }
+
+    @Override
+    public Map<String, Object> widgetData(String userId,
+                                          String tenantId,
+                                          Set<String> groups,
+                                          JsonNode component,
+                                          Query query) {
+        return widgetData(userId, tenantId, groups, component,
+                new PageDataQuery(query.page(), query.perPage(),
+                        query.orderBy(), query.orderDir(),
+                        query.keyword(), query.params(),
+                        query.sorts().stream()
+                                .map(sort -> new PageDataQuery.Sort(
+                                        sort.field(), sort.descending()))
+                                .toList()));
     }
 
     private Map<String, Object> componentData(String userId, String tenantId, Set<String> groups,
@@ -589,15 +620,16 @@ public class PageDataService {
 
     private ArrayNode slaDefinitionRows(String tenantId) {
         ArrayNode rows = objectMapper.createArrayNode();
-        for (SlaDefinition definition : slaDefinitionService.list(tenantId)) {
+        for (SlaDefinitions.DefinitionSummary definition
+                : slaDefinitionService.listDefinitions(tenantId)) {
             ObjectNode row = objectMapper.createObjectNode();
             row.put("key", definition.key());
             row.put("name", definition.name());
             row.put("description", definition.description());
-            row.put("tenantId", definition.effectiveTenant());
+            row.put("tenantId", definition.tenantId());
             row.put("version", definition.version());
-            row.put("slaType", definition.effectiveSlaType());
-            row.put("businessCalendarType", definition.effectiveCalendarType());
+            row.put("slaType", definition.slaType());
+            row.put("businessCalendarType", definition.businessCalendarType());
             row.put("businessCalendarValue", definition.businessCalendarValue());
             row.put("timezone", definition.timezone());
             row.put("completionDueDateValue", definition.completionDueDateValue());
@@ -812,7 +844,7 @@ public class PageDataService {
     /**
      * Query model datasource (đợt 2 dashboardComponent + page datatable):
      * datasource {type:queryModel, queryKey, parameters:{...}} executes
-     * the query model through QueryExecutionService; its {@code data}
+     * the query model through query execution; its {@code data}
      * rows become the datasource rows. Work-instances endpoint semantics
      * (case + process) unless datasource.workInstances=false.
      */

@@ -1,7 +1,7 @@
 package com.example.spike.search.infrastructure.engine;
 
 import com.example.spike.search.application.SearchIndexingService;
-import com.example.spike.search.domain.SearchConstants;
+import com.example.spike.search.api.SearchConstants;
 import jakarta.annotation.PostConstruct;
 import org.flowable.cmmn.api.runtime.CaseInstance;
 import org.flowable.cmmn.engine.CmmnEngineConfiguration;

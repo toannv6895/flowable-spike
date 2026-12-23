@@ -3,15 +3,15 @@ package com.example.spike.sla.application;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-import com.example.spike.auditmirror.AuditMirror;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditMirror;
+import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
 import org.springframework.stereotype.Service;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Single write point for SLA audit rows: saves the silo row
@@ -41,11 +41,11 @@ public class SlaAuditWriter {
 
     private final SlaAuditRepository auditRepository;
     private final SlaInstanceRepository instanceRepository;
-    private final UnifiedAuditService unifiedAudit;
+    private final AuditTrail unifiedAudit;
 
     public SlaAuditWriter(SlaAuditRepository auditRepository,
                           SlaInstanceRepository instanceRepository,
-                          UnifiedAuditService unifiedAudit) {
+                          AuditTrail unifiedAudit) {
         this.auditRepository = auditRepository;
         this.instanceRepository = instanceRepository;
         this.unifiedAudit = unifiedAudit;
@@ -78,7 +78,7 @@ public class SlaAuditWriter {
                 row.getDetail() == null ? null
                         : AuditMirror.truncate(redactEmails(row.getDetail()),
                                 1000));
-        return unifiedAudit.record(UnifiedAuditService.AuditEvent.user(
+        return unifiedAudit.record(AuditTrail.AuditEvent.user(
                 row.getTenantId(), AuditMirror.CATEGORY_SLA, action(row),
                 row.getActor(), resourceType(row),
                 row.getSlaInstanceId() == null ? null

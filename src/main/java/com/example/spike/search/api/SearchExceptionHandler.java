@@ -4,8 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.form.api.FormException;
-import com.example.spike.modeling.domain.ModelingException;
-import com.example.spike.search.domain.SearchException;
+import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.search.api.SearchException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;

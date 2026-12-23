@@ -11,8 +11,9 @@ import com.example.spike.serviceregistry.api.AuthTypes;
 import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
-import com.example.spike.serviceregistry.api.HttpTransport;
-import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.web.api.HttpTransport;
+import com.example.spike.secrets.api.SecretResolver;
+import com.example.spike.web.api.HttpConstants;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.ObjectProvider;
@@ -149,8 +150,8 @@ public class OAuth2TokenProvider {
         try {
             HttpTransport.Response response = transport.send(
                     HttpMethods.POST, endpoint,
-                    Map.of(HttpHeaders.CONTENT_TYPE,
-                            HttpHeaders.APPLICATION_FORM_URLENCODED),
+                    Map.of(HttpConstants.CONTENT_TYPE,
+                            HttpConstants.APPLICATION_FORM_URLENCODED),
                     form.toString());
             JsonNode node = objectMapper.readTree(response.body());
             if (response.status() >= 400 || !node.has(ACCESS_TOKEN_FIELD)) {

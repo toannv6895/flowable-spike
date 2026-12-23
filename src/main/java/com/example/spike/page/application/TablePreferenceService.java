@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.Set;
 
 import com.example.spike.page.domain.ErrorCodes;
-import com.example.spike.page.domain.PageException;
+import com.example.spike.page.api.PageException;
 import com.example.spike.page.infrastructure.persistence.TablePreferenceEntity;
 import com.example.spike.page.infrastructure.persistence.TablePreferenceRepository;
 import tools.jackson.databind.JsonNode;

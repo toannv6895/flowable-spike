@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.search.domain.SearchConstants;
-import com.example.spike.search.domain.SearchException;
+import com.example.spike.search.api.SearchConstants;
+import com.example.spike.search.api.SearchException;
 import com.example.spike.search.domain.SearchIndexItem;
 import org.springframework.stereotype.Service;
 

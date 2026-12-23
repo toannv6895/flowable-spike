@@ -9,10 +9,11 @@ import java.util.List;
 import java.util.Set;
 
 import com.example.spike.org.api.OrgModels.ApprovalCheckView;
+import com.example.spike.org.api.OrgDirectory;
 import com.example.spike.org.api.OrgModels.ResolveView;
-import com.example.spike.org.domain.ErrorCodes;
-import com.example.spike.org.domain.OrgDefaults;
-import com.example.spike.org.domain.OrgException;
+import com.example.spike.org.api.ErrorCodes;
+import com.example.spike.org.api.OrgDefaults;
+import com.example.spike.org.api.OrgException;
 import com.example.spike.org.infrastructure.persistence.DelegateRule;
 import com.example.spike.org.infrastructure.persistence.DelegateRuleRepository;
 import com.example.spike.org.infrastructure.persistence.OrgUnit;
@@ -43,16 +44,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class OrgRoutingService {
 
-    /** Full resolution outcome, also consumed by the SLA org-rule target. */
-    public record Resolution(String userId, String rule, boolean fallback, String audit,
-                             String originalUserId, boolean delegateApplied,
-                             BigDecimal limit, Integer level) {
-        public ResolveView toView(String requestedUserId, String positionCode, BigDecimal amount) {
-            return new ResolveView(userId, rule, fallback, audit, requestedUserId, originalUserId,
-                    delegateApplied, positionCode, amount, limit, level);
-        }
-    }
-
     private record Candidate(String userId, boolean fallback, BigDecimal limit, Integer level,
                              List<String> audit) {
     }
@@ -62,11 +53,11 @@ public class OrgRoutingService {
     private final UserProfileRepository users;
     private final UserPositionRepository userPositions;
     private final DelegateRuleRepository delegates;
-    private com.example.spike.identity.access.UserAvailabilityRepository availability;
+    private com.example.spike.identity.api.UserAvailabilityQuery availability;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    void setAvailability(com.example.spike.identity.access
-            .UserAvailabilityRepository availability) {
+    void setAvailability(com.example.spike.identity.api
+            .UserAvailabilityQuery availability) {
         this.availability = availability;
     }
 
@@ -177,7 +168,7 @@ public class OrgRoutingService {
 
     // -------------------------------------------------------------- resolve
 
-    public Resolution resolve(String tenant, String rule, String userId, String positionCode,
+    public OrgDirectory.Resolution resolve(String tenant, String rule, String userId, String positionCode,
                               BigDecimal amount) {
         String t = OrgDefaults.normalizeTenant(tenant);
         if (rule == null || !OrgDefaults.RULES.contains(rule.trim())) {
@@ -210,7 +201,7 @@ public class OrgRoutingService {
             fallback = true;
             audit.add("no target resolved");
         }
-        return new Resolution(resolved, effectiveRule, fallback, String.join("; ", audit),
+        return new OrgDirectory.Resolution(resolved, effectiveRule, fallback, String.join("; ", audit),
                 original, delegateApplied, candidate.limit(), candidate.level());
     }
 
@@ -432,7 +423,7 @@ public class OrgRoutingService {
         }
         String suggested = null;
         if (!allowed && initiator != null && !initiator.isBlank()) {
-            Resolution resolution = resolve(t, OrgDefaults.RULE_AUTHORITY, initiator, null,
+            OrgDirectory.Resolution resolution = resolve(t, OrgDefaults.RULE_AUTHORITY, initiator, null,
                     effectiveAmount);
             if (resolution.userId() != null && !resolution.userId().equals(approver)) {
                 suggested = resolution.userId();
@@ -584,14 +575,14 @@ public class OrgRoutingService {
     private String oooDelegate(String tenant, String userId, Instant now) {
         if (availability == null) return null;
         try {
-            for (var a : availability
-                    .findByTenantIdAndUserIdOrderByStartsAtAsc(tenant, userId)) {
-                if (Boolean.TRUE.equals(a.getActive())
-                        && Boolean.TRUE.equals(a.getAutoDelegate())
-                        && a.getDelegateUserId() != null
-                        && !now.isBefore(a.getStartsAt())
-                        && !now.isAfter(a.getEndsAt())) {
-                    return a.getDelegateUserId();
+            for (var a : availability.availabilities(tenant, userId, now,
+                    now)) {
+                if (Boolean.TRUE.equals(a.active())
+                        && Boolean.TRUE.equals(a.autoDelegate())
+                        && a.delegateUserId() != null
+                        && !now.isBefore(a.startsAt())
+                        && !now.isAfter(a.endsAt())) {
+                    return a.delegateUserId();
                 }
             }
         } catch (RuntimeException ignored) {

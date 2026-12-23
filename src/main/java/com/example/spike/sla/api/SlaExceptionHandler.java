@@ -3,7 +3,7 @@ package com.example.spike.sla.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.sla.domain.SlaException;
+import com.example.spike.sla.api.SlaException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;

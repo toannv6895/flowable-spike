@@ -4,12 +4,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.example.spike.assignment.application.AssignmentTargetService;
-import com.example.spike.design.application.SecurityPolicyService;
-import com.example.spike.identity.sync.CanonicalMembershipService;
+import com.example.spike.assignment.api.AssignmentTargets;
+import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.search.domain.SearchIndexItem;
-import com.example.spike.security.abac.AbacModels.ResourceContext;
+import com.example.spike.security.api.AbacModels.ResourceContext;
 import org.springframework.stereotype.Service;
+import com.example.spike.security.api.SecurityPolicies;
 
 /**
  * Permission filtering over indexed items, applied before any count
@@ -23,13 +23,13 @@ import org.springframework.stereotype.Service;
 @Service
 public class SearchVisibilityService {
 
-    private final SecurityPolicyService securityPolicies;
-    private final CanonicalMembershipService membership;
-    private final AssignmentTargetService assignmentTargets;
+    private final SecurityPolicies securityPolicies;
+    private final CanonicalMembership membership;
+    private final AssignmentTargets assignmentTargets;
 
-    public SearchVisibilityService(SecurityPolicyService securityPolicies,
-                                   CanonicalMembershipService membership,
-                                   AssignmentTargetService assignmentTargets) {
+    public SearchVisibilityService(SecurityPolicies securityPolicies,
+                                   CanonicalMembership membership,
+                                   AssignmentTargets assignmentTargets) {
         this.securityPolicies = securityPolicies;
         this.membership = membership;
         this.assignmentTargets = assignmentTargets;

@@ -18,7 +18,7 @@ import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.multilevel.application.MlClockService;
 import com.example.spike.sla.multilevel.application.MlReportService;
-import com.example.spike.sla.multilevel.domain.MlConstants;
+import com.example.spike.sla.api.MlConstants;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -85,7 +85,7 @@ public class MlController {
         if ((user != null && user.length() > MlConstants.MAX_ID_LENGTH)
                 || (tenant != null
                         && tenant.length() > MlConstants.MAX_TENANT_LENGTH)) {
-            throw new com.example.spike.sla.domain.SlaException(
+            throw new com.example.spike.sla.api.SlaException(
                     MlConstants.ERR_INVALID, 422,
                     "Identity header value too long");
         }
