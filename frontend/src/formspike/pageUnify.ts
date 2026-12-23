@@ -1,5 +1,5 @@
 import {
-  FormComponent, LocalizedText, PageBlock, PageDatasource, PageSchema,
+  FormComponent, PageBlock, PageSchema,
   UnifiedPageSchema,
 } from './schema';
 
@@ -54,13 +54,6 @@ export function resolveExpression(
   });
 }
 
-export function resolveLocalized(
-  text: LocalizedText | undefined, locale: 'vi' | 'en', ctx: PageContext,
-): string {
-  if (text === undefined || text === null) return '';
-  const raw = typeof text === 'string' ? text : (text[locale] ?? text.vi ?? text.en ?? '');
-  return resolveExpression(raw, ctx);
-}
 
 /** Resolve parameters bind động: chuỗi chứa {{...}} được thay, còn lại giữ nguyên. */
 export function resolveParameters(
@@ -143,22 +136,4 @@ export function legacyPageToUnified(page: PageSchema): UnifiedPageSchema {
     ...(page.scopeFormKey ? { scopeFormKey: page.scopeFormKey } : {}),
     ...(typeof page.version === 'number' ? { version: page.version } : {}),
   };
-}
-
-export function isUnifiedPage(value: unknown): value is UnifiedPageSchema {
-  return typeof value === 'object' && value !== null
-    && (value as { modelType?: unknown }).modelType === 'page'
-    && Array.isArray((value as { components?: unknown }).components);
-}
-
-/** Datasource hiệu dụng của component dữ liệu trên page. */
-export function componentPageDatasource(
-  component: FormComponent,
-): PageDatasource | undefined {
-  if (component.pageDatasource) return component.pageDatasource;
-  const ds = component.datasource;
-  if (ds && 'type' in ds && ds.type !== 'static') {
-    return ds as unknown as PageDatasource;
-  }
-  return undefined;
 }

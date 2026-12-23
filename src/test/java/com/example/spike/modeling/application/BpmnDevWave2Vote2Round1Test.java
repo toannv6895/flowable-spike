@@ -8,14 +8,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 import com.example.spike.modeling.domain.ModelingSeedDefinitions;
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
-import com.example.spike.sla.infrastructure.persistence.SlaDefinitionEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
+import com.example.spike.modeling.api.SlaReferencePort;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -39,6 +37,27 @@ class BpmnDevWave2Vote2Round1Test {
             String id) {
         return problems.stream().anyMatch(problem ->
                 id.equals(problem.id()) && problem.isError());
+    }
+
+    /**
+     * Port stub with COUNT_AS_EXISTING semantics (step 5): the seed
+     * key counts as existing in every tenant, {@code customSla}
+     * exists only in {@code customTenant} (any tenant when null),
+     * everything else is dangling. Stubbing the exact policy keeps
+     * a wrong-policy call from passing silently.
+     */
+    private static SlaReferencePort slaPort(String customTenant) {
+        SlaReferencePort sla = mock(SlaReferencePort.class);
+        when(sla.definitionExists(anyString(),
+                eq("loanApplicationSLA"),
+                eq(SlaReferencePort.SeedPolicy.COUNT_AS_EXISTING)))
+                .thenReturn(true);
+        when(sla.definitionExists(
+                customTenant == null ? anyString() : eq(customTenant),
+                eq("customSla"),
+                eq(SlaReferencePort.SeedPolicy.COUNT_AS_EXISTING)))
+                .thenReturn(true);
+        return sla;
     }
 
     private JsonNode loanContent() throws Exception {
@@ -69,11 +88,8 @@ class BpmnDevWave2Vote2Round1Test {
 
     @Test
     void danglingSlaReferenceIsErrorNotWarning() throws Exception {
-        SlaDefinitionRepository sla = mock(SlaDefinitionRepository.class);
-        when(sla.findFirstByTenantIdAndSlaKeyOrderByVersionDesc(
-                anyString(), anyString())).thenReturn(Optional.empty());
         BpmnValidator tenantValidator = new BpmnValidator(
-                new XmlInspector(), sla, null, null, null);
+                new XmlInspector(), slaPort(null), null, null, null);
         // The seed SLA counts as existing in a fresh tenant: it
         // materialises per tenant on first use (ensureSeed), so
         // the seed process itself must deploy there.
@@ -103,14 +119,8 @@ class BpmnDevWave2Vote2Round1Test {
         // (the XML SLA existence check ran only for XML-only
         // definitions and the content/XML SLA compare ignored
         // presence mismatch).
-        SlaDefinitionRepository sla = mock(SlaDefinitionRepository.class);
-        when(sla.findFirstByTenantIdAndSlaKeyOrderByVersionDesc(
-                anyString(), anyString())).thenReturn(Optional.empty());
-        when(sla.findFirstByTenantIdAndSlaKeyOrderByVersionDesc(
-                anyString(), eq("customSla")))
-                .thenReturn(Optional.of(mock(SlaDefinitionEntity.class)));
         BpmnValidator tenantValidator = new BpmnValidator(
-                new XmlInspector(), sla, null, null, null);
+                new XmlInspector(), slaPort(null), null, null, null);
         String tenant = "army-bpmn-dev";
         String key = "loanApproval";
         String seedXml = loanXml(key);
@@ -195,14 +205,9 @@ class BpmnDevWave2Vote2Round1Test {
         // matched on both sides was blocked as a mismatch, a
         // process-level seed ran hidden, and a duplicate ghost
         // behind a seed was never existence-checked.
-        SlaDefinitionRepository sla = mock(SlaDefinitionRepository.class);
-        when(sla.findFirstByTenantIdAndSlaKeyOrderByVersionDesc(
-                anyString(), anyString())).thenReturn(Optional.empty());
-        when(sla.findFirstByTenantIdAndSlaKeyOrderByVersionDesc(
-                eq("tenant-a"), eq("customSla")))
-                .thenReturn(Optional.of(mock(SlaDefinitionEntity.class)));
         BpmnValidator tenantValidator = new BpmnValidator(
-                new XmlInspector(), sla, null, null, null);
+                new XmlInspector(), slaPort("tenant-a"),
+                null, null, null);
         String key = "loanApproval";
         String seedXml = loanXml(key);
         String seedRef = "<sla:reference key=\"loanApplicationSLA\"/>";

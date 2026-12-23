@@ -14,9 +14,7 @@ import com.example.spike.modeling.domain.ModelingDefaults;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
-import com.example.spike.sla.application.SlaDefinitionService;
-import com.example.spike.sla.domain.SlaDefaults;
-import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
+import com.example.spike.modeling.api.SlaReferencePort;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.dmn.api.DmnRepositoryService;
 import org.flowable.engine.RepositoryService;
@@ -28,9 +26,10 @@ import tools.jackson.databind.ObjectMapper;
  * Tenant-scoped existence checks for the references a CMMN graph can point
  * at: modeling definitions (process/case/decision), form definitions, SLA
  * definitions and pages (case view). Reads the other modules' repositories
- * directly — they do not depend on modeling, so there is no cycle — instead
- * of their services, whose not-found exceptions would have to be caught and
- * translated for what is only a validation warning.
+ * directly instead of their services, whose not-found exceptions would have
+ * to be caught and translated for what is only a validation warning; SLA
+ * existence goes through modeling's own driven port (step 5), so core
+ * modeling does not depend on the platform sla module.
  *
  * <p>Security policies live in the design module's repository; sequence
  * keys have no registry yet and stay format-checked only (known partial).
@@ -40,7 +39,7 @@ public class CmmnReferenceChecker {
 
     private final ModelingDefinitionService definitionService;
     private final FormDefinitionRepository formRepository;
-    private final SlaDefinitionRepository slaRepository;
+    private final SlaReferencePort slaReferencePort;
     private final PageDefinitionRepository pageRepository;
     private final DesignSecurityPolicyRepository securityPolicyRepository;
     private final RepositoryService processRepositoryService;
@@ -50,12 +49,34 @@ public class CmmnReferenceChecker {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final NotificationDefinitionRepository notificationRepository;
     private final FormDefinitionService formService;
-    private final SlaDefinitionService slaService;
+    /** True only for the Spring-wired checker: CMMN validate then
+     *  materialises the SLA seed (MATERIALISE). Hand-built checkers
+     *  had no seed service and never materialised; they keep that
+     *  exact behaviour via STORED_ONLY. */
+    private final boolean materialiseSlaSeed;
 
     @Autowired
     public CmmnReferenceChecker(ModelingDefinitionService definitionService,
                                 FormDefinitionRepository formRepository,
-                                SlaDefinitionRepository slaRepository,
+                                SlaReferencePort slaReferencePort,
+                                PageDefinitionRepository pageRepository,
+                                DesignSecurityPolicyRepository securityPolicyRepository,
+                                RepositoryService processRepositoryService,
+                                CmmnRepositoryService caseRepositoryService,
+                                DmnRepositoryService decisionRepositoryService,
+                                DecisionServiceDefinitionRepository decisionServiceRepository,
+                                NotificationDefinitionRepository notificationRepository,
+                                FormDefinitionService formService) {
+        this(definitionService, formRepository, slaReferencePort,
+                pageRepository, securityPolicyRepository,
+                processRepositoryService, caseRepositoryService,
+                decisionRepositoryService, decisionServiceRepository,
+                notificationRepository, formService, true);
+    }
+
+    private CmmnReferenceChecker(ModelingDefinitionService definitionService,
+                                FormDefinitionRepository formRepository,
+                                SlaReferencePort slaReferencePort,
                                 PageDefinitionRepository pageRepository,
                                 DesignSecurityPolicyRepository securityPolicyRepository,
                                 RepositoryService processRepositoryService,
@@ -64,10 +85,10 @@ public class CmmnReferenceChecker {
                                 DecisionServiceDefinitionRepository decisionServiceRepository,
                                 NotificationDefinitionRepository notificationRepository,
                                 FormDefinitionService formService,
-                                SlaDefinitionService slaService) {
+                                boolean materialiseSlaSeed) {
         this.definitionService = definitionService;
         this.formRepository = formRepository;
-        this.slaRepository = slaRepository;
+        this.slaReferencePort = slaReferencePort;
         this.pageRepository = pageRepository;
         this.securityPolicyRepository = securityPolicyRepository;
         this.processRepositoryService = processRepositoryService;
@@ -76,55 +97,55 @@ public class CmmnReferenceChecker {
         this.decisionServiceRepository = decisionServiceRepository;
         this.notificationRepository = notificationRepository;
         this.formService = formService;
-        this.slaService = slaService;
+        this.materialiseSlaSeed = materialiseSlaSeed;
     }
 
     public CmmnReferenceChecker(ModelingDefinitionService definitionService,
                                 FormDefinitionRepository formRepository,
-                                SlaDefinitionRepository slaRepository,
+                                SlaReferencePort slaReferencePort,
                                 PageDefinitionRepository pageRepository,
                                 DesignSecurityPolicyRepository securityPolicyRepository,
                                 RepositoryService processRepositoryService,
                                 CmmnRepositoryService caseRepositoryService,
                                 DmnRepositoryService decisionRepositoryService,
                                 DecisionServiceDefinitionRepository decisionServiceRepository) {
-        this(definitionService, formRepository, slaRepository,
+        this(definitionService, formRepository, slaReferencePort,
                 pageRepository, securityPolicyRepository,
                 processRepositoryService, caseRepositoryService,
                 decisionRepositoryService, decisionServiceRepository,
-                null, null, null);
+                null, null, false);
     }
 
     public CmmnReferenceChecker(ModelingDefinitionService definitionService,
                                 FormDefinitionRepository formRepository,
-                                SlaDefinitionRepository slaRepository,
+                                SlaReferencePort slaReferencePort,
                                 PageDefinitionRepository pageRepository,
                                 DecisionServiceDefinitionRepository decisionServiceRepository,
                                 NotificationDefinitionRepository notificationRepository) {
-        this(definitionService, formRepository, slaRepository,
+        this(definitionService, formRepository, slaReferencePort,
                 pageRepository, null, null, null, null,
                 decisionServiceRepository, notificationRepository,
-                null, null);
+                null, false);
     }
 
     public CmmnReferenceChecker(ModelingDefinitionService definitionService,
                                 FormDefinitionRepository formRepository,
-                                SlaDefinitionRepository slaRepository,
+                                SlaReferencePort slaReferencePort,
                                 PageDefinitionRepository pageRepository,
                                 DesignSecurityPolicyRepository securityPolicyRepository) {
-        this(definitionService, formRepository, slaRepository,
+        this(definitionService, formRepository, slaReferencePort,
                 pageRepository, securityPolicyRepository, null, null, null,
-                null, null, null, null);
+                null, null, null, false);
     }
 
     /** Convenience for unit tests wiring only some repositories. */
     public CmmnReferenceChecker(ModelingDefinitionService definitionService,
                                 FormDefinitionRepository formRepository,
-                                SlaDefinitionRepository slaRepository,
+                                SlaReferencePort slaReferencePort,
                                 PageDefinitionRepository pageRepository) {
-        this(definitionService, formRepository, slaRepository,
+        this(definitionService, formRepository, slaReferencePort,
                 pageRepository, null, null, null, null, null, null,
-                null, null);
+                null, false);
     }
 
     public boolean securityPolicyExists(String tenantId, String key) {
@@ -289,13 +310,12 @@ public class CmmnReferenceChecker {
     }
 
     public boolean slaExists(String tenantId, String key) {
-        if (slaService != null
-                && SlaDefaults.SEED_SLA_KEY.equals(key)) {
-            slaService.ensureSeed(tenantId);
-        }
-        return slaRepository
-                .findFirstByTenantIdAndSlaKeyOrderByVersionDesc(tenantId, key)
-                .isPresent();
+        // No null guard, as before: a checker wired without the
+        // port fails here exactly as it did without the repository.
+        return slaReferencePort.definitionExists(tenantId, key,
+                materialiseSlaSeed
+                        ? SlaReferencePort.SeedPolicy.MATERIALISE
+                        : SlaReferencePort.SeedPolicy.STORED_ONLY);
     }
 
     /** sr:reference notification key resolves at runtime in the

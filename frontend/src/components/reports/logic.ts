@@ -10,7 +10,6 @@ export const REPORT_KEYS = [
   'heat-map', 'human-tasks',
 ] as const;
 
-export type ReportKey = typeof REPORT_KEYS[number];
 
 function localized(vi: string, en: string): string {
   return getLocale() === 'vi' ? vi : en;

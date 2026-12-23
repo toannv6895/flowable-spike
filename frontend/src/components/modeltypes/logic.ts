@@ -350,8 +350,6 @@ export function normalizeWorkActions(raw: unknown): WorkAction[] {
 // --- Model types đợt 2 (dashboardComponent/notification/decisionService) ---
 // Schema theo demo observed 2026-12-18 tối; editor UI own-decision.
 
-export type ModelType2 = 'dashboardComponent' | 'notification'
-  | 'decisionService';
 
 export interface InputParameter {
   name: string; label?: string; type: string; required?: boolean;

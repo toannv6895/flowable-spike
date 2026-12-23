@@ -31,9 +31,6 @@ export const CSRF_HEADER = 'X-CSRF-Token';
 
 let current: IdentitySession | null = null;
 
-export function currentIdentitySession(): IdentitySession | null {
-  return current;
-}
 
 /** CSRF header for session-authenticated requests (empty otherwise). */
 export function csrfHeaders(): Record<string, string> {

@@ -12,14 +12,14 @@ import {
   InsertRowBelowOutlined, LayoutOutlined, LinkOutlined, LockOutlined,
   MenuOutlined, MinusOutlined, NumberOutlined, OrderedListOutlined,
   PaperClipOutlined, PartitionOutlined,
-  PictureOutlined, PlayCircleOutlined, PlusCircleOutlined, ProfileOutlined,
+  PictureOutlined, PlayCircleOutlined, PlusCircleOutlined,
   PushpinOutlined, ReadOutlined, ScheduleOutlined, SlidersOutlined,
   SnippetsOutlined,
   SolutionOutlined, SwapOutlined, TableOutlined, TagOutlined, TeamOutlined,
   ThunderboltOutlined, UnorderedListOutlined, UploadOutlined, UserOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import type { ComponentType, PageBlockType } from '../formspike/schema';
+import type { ComponentType } from '../formspike/schema';
 
 /** Icon antd nhất quán cho từng component type trong palette lưới. */
 const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
@@ -85,21 +85,5 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
 
 export function PaletteTypeIcon({ type }: { type: ComponentType }) {
   const Icon = TYPE_ICONS[type] ?? BlockOutlined;
-  return <Icon aria-hidden />;
-}
-
-const BLOCK_ICONS: Partial<Record<PageBlockType, ReactComponentType>> = {
-  heading: FontSizeOutlined,
-  text: AlignLeftOutlined,
-  kpi: DashboardOutlined,
-  chart: BarChartOutlined,
-  datatable: TableOutlined,
-  list: UnorderedListOutlined,
-  detail: ProfileOutlined,
-  filterBar: FilterOutlined,
-};
-
-export function PaletteBlockIcon({ type }: { type: PageBlockType }) {
-  const Icon = BLOCK_ICONS[type] ?? BlockOutlined;
   return <Icon aria-hidden />;
 }

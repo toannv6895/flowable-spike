@@ -42,7 +42,6 @@ export const fileDownloadUrl = (fileId: string): string =>
 export const WORK_TASKS_URL = `${WORK_API_BASE}/tasks`;
 
 export const IDENTITY_USERS_URL = `${IDENTITY_API_BASE}/users`;
-export const IDENTITY_GROUPS_URL = `${IDENTITY_API_BASE}/groups`;
 
 // List definition có paging (GF-3): picker xin size tối đa backend
 // cho phép (500) để không bị cắt ở mặc định 100; response

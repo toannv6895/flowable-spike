@@ -129,6 +129,15 @@ import static org.junit.jupiter.api.Assertions.fail;
  * api-clean today. A module missing from (or extra in) the TIER map
  * fails hard: a new module declares its tier in the same diff.
  *
+ * <p>Step 5 (SLA authoring validation behind a driven port): the
+ * core-to-platform {@code modeling->sla} edge is forbidden outright;
+ * the only {@code sla->modeling} pairs are the port adapter and the
+ * runtime's delegate to the pure recognition rule, both flat
+ * {@code modeling.api} classes on the PORT_CONSUMERS allowlist
+ * ({modeling, sla} only). The baseline ceiling
+ * {@code edge.sla->modeling=2} makes a third sla file touching
+ * modeling fail even though the direction is tier-correct.
+ *
  * <p>Scope and known limits: only {@code src/main/java} is scanned (test
  * code is white-box and its coupling is handled separately). Comments and
  * string/char/text-block literals are stripped before scanning, so an FQCN
@@ -183,11 +192,13 @@ class ArchitectureRatchetTest {
     private static final Map<String, Integer> TIER = tierMap();
     private static final Set<String> CLUSTER_MODULES =
             Set.of("content", "form", "page", "work");
-    // Edges cut in step 4: absent absolutely, baseline cannot reopen.
+    // Edges cut in steps 4-5: absent absolutely, baseline cannot
+    // reopen. modeling->sla (step 5) was core -> platform authoring
+    // validation; it now goes through modeling.api.SlaReferencePort.
     private static final Set<String> FORBIDDEN_EDGES = Set.of(
             "content->form", "content->design", "form->page", "form->work",
             "form->design", "page->work", "page->design",
-            "page->workspaceapp");
+            "page->workspaceapp", "modeling->sla");
     // Cluster edges that must be 100% flat-api (the step-4 contract
     // closure in place of API_ONLY for these modules, DL-4-1).
     private static final Set<String> CLUSTER_API_EDGES = Set.of(
@@ -238,7 +249,16 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.page.api.ModelRegistryPort",
                     Set.of("page", "design")),
             Map.entry("com.example.spike.page.api.PageDefinitions",
-                    Set.of("page", "workspaceapp")));
+                    Set.of("page", "workspaceapp")),
+            // Step 5: SLA existence is a write-capable port
+            // (MATERIALISE materialises the seed per tenant), and
+            // the recognition rule is its syntax twin; both are
+            // owner + adapter only, so no third module gains the
+            // capability by offsetting a pair on the same edge.
+            Map.entry("com.example.spike.modeling.api.SlaReferencePort",
+                    Set.of("modeling", "sla")),
+            Map.entry("com.example.spike.modeling.api.SlaReferenceSyntax",
+                    Set.of("modeling", "sla")));
     private static final Set<String> FRAMEWORK_PREFIXES = Set.of(
             "org.springframework.", "jakarta.", "javax.",
             "org.hibernate.", "tools.jackson.", "com.fasterxml.jackson.");
@@ -636,7 +656,7 @@ class ArchitectureRatchetTest {
         if (!target.equals(sourceModule)) {
             String edge = sourceModule + "->" + target;
             if (FORBIDDEN_EDGES.contains(edge)) {
-                violations.add("forbidden step-4 edge " + edge
+                violations.add("forbidden edge " + edge
                         + " must stay absent (" + reference + ")");
             }
             if (CLUSTER_API_EDGES.contains(edge) && !isFlatApiClass(reference)) {
@@ -1316,6 +1336,45 @@ class ArchitectureRatchetTest {
                 .isEmpty(), "controller exempt from api-clean");
         assertFalse(isContractFile("ContentCallerFactory.java"));
         assertTrue(isContractFile("ContentFileService.java"));
+        // Step 5: modeling->sla stays absent in every spelling,
+        // including a flat-api-shaped target and FQCN inline; the
+        // port and the recognition rule accept only modeling (owner)
+        // and sla (adapter/runtime delegate), never a third module.
+        assertFalse(step4ReferenceViolations("modeling", "application",
+                "X.java", "com.example.spike.sla.api.SlaWorkQuery")
+                .isEmpty(), "forbidden modeling->sla via api");
+        assertFalse(step4ReferenceViolations("modeling", "application",
+                "X.java",
+                "com.example.spike.sla.infrastructure.persistence"
+                        + ".SlaDefinitionRepository").isEmpty(),
+                "forbidden modeling->sla internal");
+        Extraction forbiddenSlaFqcn = references(
+                "class X { com.example.spike.sla.domain.SlaDefaults d; }",
+                "modeling", "application");
+        assertFalse(step4ReferenceViolations("modeling", "application",
+                "X.java",
+                forbiddenSlaFqcn.spikeReferences().iterator().next())
+                .isEmpty(), "forbidden modeling->sla via FQCN");
+        assertTrue(step4ReferenceViolations("sla", "application",
+                "SlaReferencePortAdapter.java",
+                "com.example.spike.modeling.api.SlaReferencePort")
+                .isEmpty(), "sla adapter may reference the port");
+        assertTrue(step4ReferenceViolations("sla", "engine",
+                "SlaReference.java",
+                "com.example.spike.modeling.api.SlaReferenceSyntax")
+                .isEmpty(), "sla runtime may delegate to the syntax rule");
+        assertTrue(step4ReferenceViolations("modeling", "application",
+                "BpmnValidator.java",
+                "com.example.spike.modeling.api.SlaReferencePort")
+                .isEmpty(), "modeling owner may reference the port");
+        assertFalse(step4ReferenceViolations("work", "application",
+                "X.java",
+                "com.example.spike.modeling.api.SlaReferencePort")
+                .isEmpty(), "sla port wrong consumer");
+        assertFalse(step4ReferenceViolations("design", "application",
+                "X.java",
+                "com.example.spike.modeling.api.SlaReferenceSyntax")
+                .isEmpty(), "sla syntax wrong consumer");
         // Domain framework imports: both Jackson namespaces, import
         // and inline FQCN.
         assertTrue(isDomainFrameworkExternal(

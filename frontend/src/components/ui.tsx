@@ -251,18 +251,6 @@ export const cueTabBar: NonNullable<
   </TabScrollCue>
 );
 
-/** Empty-state một pattern: icon + một dòng + tối đa một CTA chính. */
-export function EmptyState({ icon, text, action }: {
-  icon?: ReactNode; text: string; action?: ReactNode;
-}) {
-  return (
-    <div className="empty-state" role="status">
-      {icon}
-      <p className="muted">{text}</p>
-      {action}
-    </div>
-  );
-}
 
 /** Hint dài nằm trong tooltip icon ? thay đoạn text giải thích. */
 export function Hint({ text }: { text: string }) {

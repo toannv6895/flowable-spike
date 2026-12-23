@@ -3,6 +3,8 @@ package com.example.spike.sla.engine;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.modeling.api.SlaReferenceSyntax;
+
 import org.flowable.bpmn.model.ExtensionAttribute;
 import org.flowable.bpmn.model.ExtensionElement;
 
@@ -50,18 +52,16 @@ public record SlaReference(String key, Integer version) {
 
     /**
      * The one SLA-reference recognition rule, shared by the runtime
-     * (above) and the BPMN validator's XML extractor: the canonical
-     * {@code sla} prefix, or any prefix bound to a namespace ending
-     * {@code /sla} or {@code :sla}. Validator and runtime must never
-     * drift here — a reference the runtime reads but the validator
-     * cannot see validates clean, deploys, and only fails at start
-     * (GF-1 ghost alias, §7.1).
+     * (above) and the BPMN validator's XML extractor. The rule itself
+     * lives in {@link SlaReferenceSyntax} (step 5) so structural-only
+     * validation recognises references without a wired port; this
+     * delegate keeps the runtime API and guarantees validator and
+     * runtime never drift — a reference the runtime reads but the
+     * validator cannot see validates clean and deploys (GF-1 ghost
+     * alias, §7.1). Do not copy the rule back here.
      */
     public static boolean isSlaElement(String namespace, String prefix) {
-        if ("sla".equals(prefix)) {
-            return true;
-        }
-        return namespace != null && (namespace.endsWith("/sla") || namespace.endsWith(":sla"));
+        return SlaReferenceSyntax.isSlaReferenceElement(namespace, prefix);
     }
 
     private static String attribute(ExtensionElement element, String name) {

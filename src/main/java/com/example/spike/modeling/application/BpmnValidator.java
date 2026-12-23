@@ -18,9 +18,8 @@ import com.example.spike.decisionservice.domain.DecisionServiceConstants;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
-import com.example.spike.sla.domain.SlaDefaults;
-import com.example.spike.sla.engine.SlaReference;
-import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
+import com.example.spike.modeling.api.SlaReferencePort;
+import com.example.spike.modeling.api.SlaReferenceSyntax;
 import tools.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -67,7 +66,7 @@ public class BpmnValidator {
             "multipleboundary");
 
     private final XmlInspector xmlInspector;
-    private final SlaDefinitionRepository slaRepository;
+    private final SlaReferencePort slaReferencePort;
     private final FormDefinitionRepository formRepository;
     private final ServiceDefinitionService serviceRepository;
     private final ModelingDefinitionRepository definitionRepository;
@@ -80,35 +79,35 @@ public class BpmnValidator {
     }
 
     public BpmnValidator(XmlInspector xmlInspector,
-            SlaDefinitionRepository slaRepository,
+            SlaReferencePort slaReferencePort,
             FormDefinitionRepository formRepository,
             ServiceDefinitionService serviceRepository,
             ModelingDefinitionRepository definitionRepository) {
-        this(xmlInspector, slaRepository, formRepository,
+        this(xmlInspector, slaReferencePort, formRepository,
                 serviceRepository, definitionRepository, null, null);
     }
 
     public BpmnValidator(XmlInspector xmlInspector,
-            SlaDefinitionRepository slaRepository,
+            SlaReferencePort slaReferencePort,
             FormDefinitionRepository formRepository,
             ServiceDefinitionService serviceRepository,
             ModelingDefinitionRepository definitionRepository,
             DecisionServiceDefinitionRepository decisionServiceRepository) {
-        this(xmlInspector, slaRepository, formRepository,
+        this(xmlInspector, slaReferencePort, formRepository,
                 serviceRepository, definitionRepository,
                 decisionServiceRepository, null);
     }
 
     @Autowired
     public BpmnValidator(XmlInspector xmlInspector,
-            SlaDefinitionRepository slaRepository,
+            SlaReferencePort slaReferencePort,
             FormDefinitionRepository formRepository,
             ServiceDefinitionService serviceRepository,
             ModelingDefinitionRepository definitionRepository,
             DecisionServiceDefinitionRepository decisionServiceRepository,
             NotificationDefinitionRepository notificationRepository) {
         this.xmlInspector = xmlInspector;
-        this.slaRepository = slaRepository;
+        this.slaReferencePort = slaReferencePort;
         this.formRepository = formRepository;
         this.serviceRepository = serviceRepository;
         this.definitionRepository = definitionRepository;
@@ -119,18 +118,17 @@ public class BpmnValidator {
     /**
      * SLA reference existence with runtime seed semantics: the
      * {@code loanApplicationSLA} seed materialises per tenant on
-     * first use ({@code SlaDefinitionService.ensureSeed}, the same
-     * rule {@code CmmnReferenceChecker.slaExists} applies), so it
-     * counts as existing before it is stored — otherwise the seed
-     * process itself cannot deploy in a fresh tenant until some
-     * unrelated SLA read happens to materialise the seed.
-     * Custom keys still must exist in the caller's tenant.
+     * first use, so it counts as existing before it is stored —
+     * otherwise the seed process itself cannot deploy in a fresh
+     * tenant until some unrelated SLA read happens to materialise
+     * the seed. BPMN validate never materialises it itself
+     * ({@code COUNT_AS_EXISTING} writes nothing; the CMMN checker
+     * is the one that materialises). Custom keys still must exist
+     * in the caller's tenant.
      */
     private boolean slaExists(String tenantId, String slaKey) {
-        return SlaDefaults.SEED_SLA_KEY.equals(slaKey)
-                || slaRepository
-                        .findFirstByTenantIdAndSlaKeyOrderByVersionDesc(
-                                tenantId, slaKey).isPresent();
+        return slaReferencePort.definitionExists(tenantId, slaKey,
+                SlaReferencePort.SeedPolicy.COUNT_AS_EXISTING);
     }
 
     public List<ValidationProblem> validate(String key, JsonNode content, String xml) {
@@ -140,10 +138,9 @@ public class BpmnValidator {
     /**
      * Tenant-aware: a node {@code slaKey} (compiled by the editor to the
      * {@code sla:reference} extension the SLA runtime reads) that names no
-     * SLA definition in the tenant is an error: the SLA runtime fails
-     * process start for a dangling reference, so validate must block
-     * deploy first instead of warning and letting start fail with a
-     * generic error (sổ tay §7.1 validate ⇔ startable).
+     * SLA definition in the tenant is an error: validate must block
+     * deploy of a dangling reference instead of warning and letting
+     * it through (sổ tay §7.1 validate ⇔ deployable).
      */
     public List<ValidationProblem> validate(String tenantId, String key, JsonNode content,
                                             String xml) {
@@ -889,18 +886,18 @@ public class BpmnValidator {
     /**
      * Every SLA reference key one element carries, in document
      * order, recognised with the runtime's own rule
-     * ({@link SlaReference#isSlaElement}: {@code sla} prefix, or
+     * ({@link SlaReferenceSyntax#isSlaReferenceElement}:
+     * {@code sla} prefix, or
      * any prefix bound to a namespace ending {@code /sla} or
      * {@code :sla}). Extracting by canonical prefix only made an
      * alias-prefix ghost invisible to validate while the runtime
-     * still read it and failed at start (GF-1 ghost alias, §7.1);
-     * returning only the first occurrence hid a duplicate ghost
-     * behind a seed. A blank key (missing, empty or whitespace)
-     * is kept as {@code ""}: the runtime reads it, looks up a
-     * blank SLA key and fails at start, so skipping it here made
-     * validate/deploy pass and only test-run fail (GF-1 QA1
-     * blank key) — as an occurrence it now fails existence and
-     * presence like any other dangling reference.
+     * still read it (GF-1 ghost alias, §7.1); returning only the
+     * first occurrence hid a duplicate ghost behind a seed. A
+     * blank key (missing, empty or whitespace) is kept as
+     * {@code ""}: the runtime reads it and looks up a blank SLA
+     * key, so skipping it here made validate/deploy pass a
+     * dangling reference (GF-1 QA1 blank key) — as an occurrence
+     * it now fails existence and presence like any other.
      */
     private List<String> xmlSlaReferenceKeys(
             org.w3c.dom.Element element) {
@@ -911,7 +908,7 @@ public class BpmnValidator {
             for (int i = 0; i < children.getLength(); i++) {
                 if (children.item(i) instanceof org.w3c.dom.Element child
                         && "reference".equals(child.getLocalName())
-                        && SlaReference.isSlaElement(
+                        && SlaReferenceSyntax.isSlaReferenceElement(
                                 child.getNamespaceURI(),
                                 child.getPrefix())) {
                     String key = blankToNull(
@@ -1262,7 +1259,7 @@ public class BpmnValidator {
             if (slaKey == null) {
                 slaKey = propsText(node, "slaRef");
             }
-            if (slaKey != null && tenantId != null && slaRepository != null
+            if (slaKey != null && tenantId != null && slaReferencePort != null
                     && !slaExists(tenantId, slaKey)) {
                 problems.add(ValidationProblem.error(
                         ProblemIds.BPMN_SLA_REFERENCE_NOT_FOUND,
@@ -1858,12 +1855,12 @@ public class BpmnValidator {
     /**
      * Every XML SLA reference occurrence must name an SLA that
      * exists in the caller's tenant (seed key counts, see
-     * {@link #slaExists}): a dangling reference fails process start
-     * in the SLA runtime, so validate blocks it first (§7.1).
-     * Runs on both paths — XML-only definitions and graphs with
-     * nodes, whose XML may carry a reference the graph omits
-     * (GF-1 reopen: graph without slaKey + ghost XML reference
-     * validated clean and deployed, then start failed). Every
+     * {@link #slaExists}), so validate blocks a dangling
+     * reference before deploy (§7.1). Runs on both paths —
+     * XML-only definitions and graphs with nodes, whose XML may
+     * carry a reference the graph omits (GF-1 reopen: graph
+     * without slaKey + ghost XML reference validated clean and
+     * deployed). Every
      * occurrence is checked, recognised by the runtime's
      * namespace rule ({@link #xmlSlaReferenceKeys}): an
      * alias-prefix ghost, a ghost duplicated behind a seed on
@@ -1873,7 +1870,7 @@ public class BpmnValidator {
     private void validateXmlSlaReferences(String tenantId, String xml,
             List<ValidationProblem> problems) {
         if (xml == null || xml.isBlank() || tenantId == null
-                || slaRepository == null) {
+                || slaReferencePort == null) {
             return;
         }
         try {

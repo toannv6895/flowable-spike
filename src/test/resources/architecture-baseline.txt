@@ -1,4 +1,14 @@
-# Architecture ratchet baseline (step 4, 2026-12-23: content/form/page/
+# Architecture ratchet baseline (step 5, 2026-12-23: modeling->sla
+# authoring validation cut behind modeling.api.SlaReferencePort +
+# pure SlaReferenceSyntax, adapter/delegate in sla; cross 587->583
+# (-6 modeling->sla, +2 sla->modeling.api), internal 367->361,
+# nonApi 482->476, tier 87/22->81/21, edges 171 and pairs 24
+# unchanged (-1 modeling->sla edge, +1 sla->modeling edge, never a
+# bidirectional pair). edge.sla->modeling=2 is a hard ceiling: the
+# port adapter and the recognition delegate are the only sla files
+# that may touch modeling. modeling->notification (8) and
+# modeling->history (6) remain, carry-over to their own steps.
+# Step 4: 2026-12-23: content/form/page/
 # work cycles broken behind flat api contracts + driven ports, DAG
 # content<form<page<work; scope is src/main/java, test white-box
 # coupling is tracked separately).
@@ -35,13 +45,13 @@
 # admission tripwires - raising one needs architect review recorded
 # here, not a silent baseline edit.
 metric.modules=33
-metric.crossModuleImports=587
+metric.crossModuleImports=583
 metric.moduleEdges=171
 metric.bidirectionalPairs=24
-metric.internalLayerImports=367
-metric.nonApiCrossPairs=482
-metric.tierViolationPairs=87
-metric.tierViolationEdges=22
+metric.internalLayerImports=361
+metric.nonApiCrossPairs=476
+metric.tierViolationPairs=81
+metric.tierViolationEdges=21
 metric.domainFrameworkImports=10
 metric.apiOwnInfrastructureImports=3
 metric.kernelImports=73
@@ -188,7 +198,6 @@ edge.modeling->page=1
 edge.modeling->platform=2
 edge.modeling->security=2
 edge.modeling->serviceregistry=2
-edge.modeling->sla=6
 edge.modeltypes3->action=2
 edge.modeltypes3->design=9
 edge.modeltypes3->form=4
@@ -231,6 +240,7 @@ edge.serviceregistry->platform=1
 edge.serviceregistry->sla=1
 edge.sla->assignment=3
 edge.sla->auditmirror=6
+edge.sla->modeling=2
 edge.sla->notification=2
 edge.sla->org=6
 edge.sla->platform=14
@@ -361,10 +371,6 @@ internal.modeling->notification.application=2
 internal.modeling->notification.domain=2
 internal.modeling->notification.infrastructure=4
 internal.modeling->page.infrastructure=1
-internal.modeling->sla.application=1
-internal.modeling->sla.domain=2
-internal.modeling->sla.engine=1
-internal.modeling->sla.infrastructure=2
 internal.modeltypes3->action.application=1
 internal.modeltypes3->action.domain=1
 internal.modeltypes3->design.application=5
@@ -523,7 +529,6 @@ nonapi.modeling->notification=8
 nonapi.modeling->page=1
 nonapi.modeling->platform=2
 nonapi.modeling->security=2
-nonapi.modeling->sla=6
 nonapi.modeltypes3->action=2
 nonapi.modeltypes3->design=9
 nonapi.modeltypes3->form=3
@@ -594,7 +599,6 @@ tier.modeling->page=1
 tier.modeling->platform=2
 tier.modeling->security=2
 tier.modeling->serviceregistry=2
-tier.modeling->sla=6
 tier.notification->design=4
 tier.platform->design=1
 tier.platform->hub=3
