@@ -8,8 +8,7 @@ import com.example.spike.dashboard.api.DashboardReferenceRows;
 import com.example.spike.design.infrastructure.persistence.DesignModelEntity;
 import com.example.spike.design.infrastructure.persistence.DesignModelRepository;
 import com.example.spike.form.api.FormDefinitions;
-import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionEntity;
-import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
+import com.example.spike.engineshared.api.EngineDefinitionReader;
 import com.example.spike.page.api.PageDefinitions;
 import com.example.spike.design.api.ModelReferences;
 import com.example.spike.design.api.ModelTypes;
@@ -34,7 +33,7 @@ dashboardComponent/notification/decisionService). Scans the
 public class ModelReferenceScanner implements ModelReferences {
 
     private final DesignModelRepository designModels;
-    private final ModelingDefinitionRepository modelingDefinitions;
+    private final EngineDefinitionReader modelingDefinitions;
     private final FormDefinitions formDefinitions;
     private final PageDefinitions pageDefinitions;
     private final DashboardReferenceRows dashboards;
@@ -42,7 +41,7 @@ public class ModelReferenceScanner implements ModelReferences {
     private final Map<String, VersionedModelReadContribution> versioned;
 
     public ModelReferenceScanner(DesignModelRepository designModels,
-                                 ModelingDefinitionRepository modelingDefinitions,
+                                 EngineDefinitionReader modelingDefinitions,
                                  FormDefinitions formDefinitions,
                                  PageDefinitions pageDefinitions,
                                  DashboardReferenceRows dashboards,
@@ -102,20 +101,18 @@ public class ModelReferenceScanner implements ModelReferences {
                         row.getModelType() + "/" + row.getModelKey());
             }
         }
-        Map<String, ModelingDefinitionEntity> latestModeling =
+        Map<String, EngineDefinitionReader.ReferenceRow> latestModeling =
                 new LinkedHashMap<>();
-        for (ModelingDefinitionEntity row : modelingDefinitions
-                .findByTenantIdOrderByModelTypeAscDefinitionKeyAscVersionDesc(
-                        tenant)) {
+        for (EngineDefinitionReader.ReferenceRow row : modelingDefinitions
+                .referenceRows(tenant)) {
             latestModeling.putIfAbsent(
-                    row.getModelType() + "/" + row.getDefinitionKey(),
-                    row);
+                    row.type() + "/" + row.key(), row);
         }
-        for (ModelingDefinitionEntity row : latestModeling.values()) {
-            if (contains(row.getContentJson(), quoted)
-                    || contains(row.getXml(), quoted)) {
-                String label = row.getModelType() + "/"
-                        + row.getDefinitionKey();
+        for (EngineDefinitionReader.ReferenceRow row
+                : latestModeling.values()) {
+            if (contains(row.contentJson(), quoted)
+                    || contains(row.xml(), quoted)) {
+                String label = row.type() + "/" + row.key();
                 found.put(label, label);
             }
         }

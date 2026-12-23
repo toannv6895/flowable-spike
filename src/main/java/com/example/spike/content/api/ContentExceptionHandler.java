@@ -3,9 +3,7 @@ package com.example.spike.content.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.content.api.ContentConstants;
-import com.example.spike.content.api.ContentException;
-import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.engineshared.api.EngineException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -29,8 +27,8 @@ public class ContentExceptionHandler {
     }
 
     /** Design permission gate for document model authoring (DOC-04). */
-    @ExceptionHandler(ModelingException.class)
-    public ResponseEntity<Map<String, Object>> handleModeling(ModelingException e) {
+    @ExceptionHandler(EngineException.class)
+    public ResponseEntity<Map<String, Object>> handleModeling(EngineException e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode", e.getErrorCode());
         body.put("message", e.getMessage());

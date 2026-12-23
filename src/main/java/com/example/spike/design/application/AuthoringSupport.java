@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.design.application.VersionedModelDefinitionService.Model;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
@@ -14,10 +14,10 @@ import com.example.spike.form.api.FormAccessService;
 @Component
 public class AuthoringSupport {
 
-    private final ModelingAccessControl designAccess;
+    private final EngineAccess designAccess;
     private final FormAccessService workAccess;
 
-    public AuthoringSupport(ModelingAccessControl designAccess,
+    public AuthoringSupport(EngineAccess designAccess,
                             FormAccessService workAccess) {
         this.designAccess = designAccess;
         this.workAccess = workAccess;

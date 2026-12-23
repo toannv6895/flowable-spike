@@ -11,14 +11,15 @@ import java.util.regex.Pattern;
 
 import com.example.spike.inspect.domain.InspectConstants;
 import com.example.spike.inspect.domain.InspectException;
-import com.example.spike.modeling.application.BpmnRuntimeService;
-import com.example.spike.modeling.application.CmmnRuntimeService;
+import com.example.spike.bpmn.api.BpmnExecution;
+import com.example.spike.cmmn.api.CmmnDeployment;
+import com.example.spike.cmmn.api.CmmnExecution;
 import com.example.spike.testmodel.api.TestModels;
 import com.example.spike.audit.api.AuditDefaults;
-import com.example.spike.modeling.application.ModelingDefinitionService;
-import com.example.spike.modeling.domain.ErrorCodes;
-import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.engineshared.api.EngineDefinition;
+import com.example.spike.engineshared.api.EngineDefinitionReader;
+import com.example.spike.engineshared.api.ErrorCodes;
+import com.example.spike.engineshared.api.EngineException;
 import tools.jackson.databind.JsonNode;
 import com.example.spike.design.api.VersionedModelException;
 import org.springframework.stereotype.Service;
@@ -35,23 +36,26 @@ import com.example.spike.form.api.FormAccessService;
 @Service
 public class InspectTestService {
 
-    private final ModelingDefinitionService modelingDefinitions;
-    private final BpmnRuntimeService bpmnRuntime;
-    private final CmmnRuntimeService cmmnRuntime;
+    private final EngineDefinitionReader modelingDefinitions;
+    private final BpmnExecution bpmnRuntime;
+    private final CmmnExecution cmmnRuntime;
+    private final CmmnDeployment cmmnDeployment;
     private final TestModels testModels;
     private final InspectInstanceService instances;
     private final AuditTrail audit;
 
     public InspectTestService(
-            ModelingDefinitionService modelingDefinitions,
-            BpmnRuntimeService bpmnRuntime,
-            CmmnRuntimeService cmmnRuntime,
+            EngineDefinitionReader modelingDefinitions,
+            BpmnExecution bpmnRuntime,
+            CmmnExecution cmmnRuntime,
+            CmmnDeployment cmmnDeployment,
             TestModels testModels,
             InspectInstanceService instances,
             AuditTrail audit) {
         this.modelingDefinitions = modelingDefinitions;
         this.bpmnRuntime = bpmnRuntime;
         this.cmmnRuntime = cmmnRuntime;
+        this.cmmnDeployment = cmmnDeployment;
         this.testModels = testModels;
         this.instances = instances;
         this.audit = audit;
@@ -75,7 +79,7 @@ public class InspectTestService {
 
 
     private static Map<String, Object> definitionRow(
-            String type, ModelingDefinition definition) {
+            String type, EngineDefinition definition) {
         return InspectInstanceService.map(
                 "type", type,
                 "key", definition.key(),
@@ -103,7 +107,7 @@ public class InspectTestService {
      * and service-task input mappings in the XML. Own-decision
      * surface for error prevention; no model-specific names.
      */
-    static List<String> requiredVariables(ModelingDefinition definition) {
+    static List<String> requiredVariables(EngineDefinition definition) {
         Set<String> required = new LinkedHashSet<>();
         JsonNode content = definition == null ? null : definition.content();
         JsonNode variables = content == null ? null : content.get("variables");
@@ -207,7 +211,7 @@ public class InspectTestService {
         try {
             instanceId = startInstance(identity, tenant, type,
                     definitionKey, vars);
-        } catch (ModelingException e) {
+        } catch (EngineException e) {
             // A test run deploys the model under test itself
             // [docs: temporary deployment, no publish needed];
             // an undeployed case is deployed once and retried,
@@ -215,10 +219,10 @@ public class InspectTestService {
             if (InspectConstants.TYPE_CASE.equals(type)
                     && ErrorCodes.NOT_DEPLOYED.equals(e.getErrorCode())) {
                 try {
-                    cmmnRuntime.deploy(tenant, definitionKey);
+                    cmmnDeployment.deploy(tenant, definitionKey);
                     instanceId = startInstance(identity, tenant, type,
                             definitionKey, vars);
-                } catch (ModelingException retry) {
+                } catch (EngineException retry) {
                     throw mapStartError(retry, "Model definition");
                 }
             } else {
@@ -255,7 +259,7 @@ public class InspectTestService {
      * specific, actionable reason (plain language, no raw engine
      * message, no error code) instead of one generic conflict.
      */
-    private static InspectException mapStartError(ModelingException e,
+    private static InspectException mapStartError(EngineException e,
                                                   String what) {
         if (e.getStatus() == 404) {
             return InspectException.notFound(what);
@@ -342,7 +346,7 @@ public class InspectTestService {
                     identity.groups(), key);
         } catch (VersionedModelException e) {
             throw mapStartError(e.getStatus(), "Test model");
-        } catch (ModelingException e) {
+        } catch (EngineException e) {
             throw mapStartError(e, "Model definition");
         } catch (RuntimeException e) {
             throw InspectException.conflict(

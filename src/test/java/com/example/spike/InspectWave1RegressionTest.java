@@ -8,7 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.modeling.domain.ModelingSeedDefinitions;
+import com.example.spike.engineshared.domain.ModelingSeedDefinitions;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.engine.TaskService;
 import org.junit.jupiter.api.BeforeEach;

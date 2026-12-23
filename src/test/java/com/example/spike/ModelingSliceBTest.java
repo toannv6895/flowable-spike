@@ -16,8 +16,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.example.spike.eventregistry.application.EventRuntimeService;
-import com.example.spike.modeling.application.JdkModelingHttpTransport;
-import com.example.spike.modeling.application.ModelingHttpTransport;
+import com.example.spike.engineshared.application.JdkModelingHttpTransport;
+import com.example.spike.engineshared.application.ModelingHttpTransport;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import org.flowable.cmmn.api.CmmnHistoryService;

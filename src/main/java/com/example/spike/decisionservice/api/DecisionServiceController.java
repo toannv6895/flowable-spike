@@ -10,7 +10,7 @@ import com.example.spike.decisionservice.application.DecisionServiceDefinitionSe
 import com.example.spike.decisionservice.application.DecisionAuditScopeVerifier;
 import com.example.spike.decisionservice.application.DecisionServiceExecutionService;
 import com.example.spike.history.api.DecisionAudit;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -42,7 +42,7 @@ public class DecisionServiceController {
     private final DecisionServiceDefinitionService definitions;
     private final DecisionServiceExecutionService execution;
     private final DecisionAuditScopeVerifier scopeVerifier;
-    private final ModelingAccessControl designAccess;
+    private final EngineAccess designAccess;
     private final FormAccessService workAccess;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -50,7 +50,7 @@ public class DecisionServiceController {
             DecisionServiceDefinitionService definitions,
             DecisionServiceExecutionService execution,
             DecisionAuditScopeVerifier scopeVerifier,
-            ModelingAccessControl designAccess,
+            EngineAccess designAccess,
             FormAccessService workAccess) {
         this.definitions = definitions;
         this.execution = execution;

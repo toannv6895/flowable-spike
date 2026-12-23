@@ -13,7 +13,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.example.spike.content.api.ContentQuery;
-import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
+import com.example.spike.engineshared.api.EngineDefinitionReader;
 import com.example.spike.search.api.SearchConstants;
 import com.example.spike.search.api.SearchIndexAdmin;
 import com.example.spike.search.api.SearchIndexing;
@@ -72,7 +72,7 @@ public class SearchIndexingService implements SearchIndexing,
     private final ContentQuery contentItems;
     private final VariableExtractorService extractor;
     private final AbacAccess abacResources;
-    private final ModelingDefinitionRepository modelingDefinitions;
+    private final EngineDefinitionReader modelingDefinitions;
     private final SearchRebuildJobRepository jobs;
     private final RuntimeService runtimeService;
     private final RepositoryService repositoryService;
@@ -88,7 +88,7 @@ public class SearchIndexingService implements SearchIndexing,
                                  ContentQuery contentItems,
                                  VariableExtractorService extractor,
                                  AbacAccess abacResources,
-                                 ModelingDefinitionRepository modelingDefinitions,
+                                 EngineDefinitionReader modelingDefinitions,
                                  SearchRebuildJobRepository jobs,
                                  RuntimeService runtimeService,
                                  RepositoryService repositoryService,
@@ -902,13 +902,14 @@ public class SearchIndexingService implements SearchIndexing,
         addAll(policyKeys, variables.get("securityPolicyKey"));
         addAll(policyKeys, variables.get("securityPolicyKeys"));
         if (definitionKey != null) {
+            // Raw stored snapshot (step 7b): no seed materialisation
+            // and no content parse, exactly the repository read this
+            // replaces, so policy-key extraction cannot change.
             modelingDefinitions
-                    .findFirstByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(
-                            tenant, modelType, definitionKey)
-                    .ifPresent(entity -> {
-                        collectPolicyKeys(policyKeys,
-                                entity.getContentJson());
-                        collectPolicyKeys(policyKeys, entity.getXml());
+                    .latestReferenceRow(tenant, modelType, definitionKey)
+                    .ifPresent(row -> {
+                        collectPolicyKeys(policyKeys, row.contentJson());
+                        collectPolicyKeys(policyKeys, row.xml());
                     });
         }
         return new ResourceContext(type, id, definitionKey,

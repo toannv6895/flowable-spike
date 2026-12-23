@@ -1,7 +1,6 @@
 package com.example.spike.query.application;
 
 import com.example.spike.query.api.QueryDefinitions;
-import com.example.spike.query.application.QueryDefinitionService;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;

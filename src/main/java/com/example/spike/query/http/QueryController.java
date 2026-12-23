@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.query.application.QueryDefinitionService;
 import com.example.spike.query.application.QueryDefinitionService.QueryModel;
 import com.example.spike.query.application.QueryExecutionService;
@@ -34,12 +34,12 @@ public class QueryController {
 
     private final QueryDefinitionService definitions;
     private final QueryExecutionService execution;
-    private final ModelingAccessControl designAccess;
+    private final EngineAccess designAccess;
     private final FormAccessService workAccess;
 
     public QueryController(QueryDefinitionService definitions,
                            QueryExecutionService execution,
-                           ModelingAccessControl designAccess,
+                           EngineAccess designAccess,
                            FormAccessService workAccess) {
         this.definitions = definitions;
         this.execution = execution;

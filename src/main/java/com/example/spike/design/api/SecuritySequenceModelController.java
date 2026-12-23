@@ -6,7 +6,7 @@ import java.util.Map;
 
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.design.application.SequenceService;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
@@ -45,12 +45,12 @@ public class SecuritySequenceModelController {
 
     private final SecurityPolicyService securityPolicies;
     private final SequenceService sequences;
-    private final ModelingAccessControl accessControl;
+    private final EngineAccess accessControl;
 
     public SecuritySequenceModelController(
             SecurityPolicyService securityPolicies,
             SequenceService sequences,
-            ModelingAccessControl accessControl) {
+            EngineAccess accessControl) {
         this.securityPolicies = securityPolicies;
         this.sequences = sequences;
         this.accessControl = accessControl;
@@ -257,14 +257,14 @@ public class SecuritySequenceModelController {
         return view;
     }
 
-    private ModelingAccessControl.Identity read(String user, String tenant,
+    private EngineAccess.Identity read(String user, String tenant,
                                                 String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireRead(identity);
         return identity;
     }
 
-    private ModelingAccessControl.Identity write(String user,
+    private EngineAccess.Identity write(String user,
                                                  String tenant,
                                                  String groups) {
         var identity = accessControl.identity(user, tenant, groups);

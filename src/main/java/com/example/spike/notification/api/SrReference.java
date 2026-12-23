@@ -4,7 +4,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.notification.api.SrReferenceKeys;
 
 /**
  * Parsed sr:reference extension element: the editor's per-node props

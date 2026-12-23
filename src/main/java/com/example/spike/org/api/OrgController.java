@@ -17,8 +17,6 @@ import com.example.spike.org.api.OrgModels.UserRequest;
 import com.example.spike.org.api.OrgModels.UserView;
 import com.example.spike.org.application.OrgDirectoryService;
 import com.example.spike.org.application.OrgRoutingService;
-import com.example.spike.org.api.OrgDefaults;
-import com.example.spike.org.api.OrgException;
 import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

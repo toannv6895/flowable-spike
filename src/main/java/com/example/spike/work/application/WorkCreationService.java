@@ -8,11 +8,11 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.form.api.FormReference;
-import com.example.spike.modeling.application.BpmnRuntimeService;
-import com.example.spike.modeling.application.CmmnRuntimeService;
-import com.example.spike.modeling.application.ModelingDefinitionService;
-import com.example.spike.modeling.api.ModelingException;
-import com.example.spike.modeling.domain.ModelingTypes;
+import com.example.spike.bpmn.api.BpmnExecution;
+import com.example.spike.cmmn.api.CmmnExecution;
+import com.example.spike.engineshared.api.EngineDefinitionReader;
+import com.example.spike.engineshared.api.EngineModelTypes;
+import com.example.spike.engineshared.api.EngineException;
 import com.example.spike.work.api.ErrorCodes;
 import com.example.spike.work.domain.WorkDefaults;
 import com.example.spike.work.api.WorkException;
@@ -55,17 +55,17 @@ public class WorkCreationService {
     private final RuntimeService runtimeService;
     private final CmmnRepositoryService cmmnRepositoryService;
     private final org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService;
-    private final ModelingDefinitionService modelingDefinitions;
-    private final BpmnRuntimeService bpmnRuntime;
-    private final CmmnRuntimeService cmmnRuntime;
+    private final EngineDefinitionReader modelingDefinitions;
+    private final BpmnExecution bpmnRuntime;
+    private final CmmnExecution cmmnRuntime;
 
     public WorkCreationService(RepositoryService repositoryService,
                                RuntimeService runtimeService,
                                CmmnRepositoryService cmmnRepositoryService,
                                org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
-                               ModelingDefinitionService modelingDefinitions,
-                               BpmnRuntimeService bpmnRuntime,
-                               CmmnRuntimeService cmmnRuntime) {
+                               EngineDefinitionReader modelingDefinitions,
+                               BpmnExecution bpmnRuntime,
+                               CmmnExecution cmmnRuntime) {
         this.repositoryService = repositoryService;
         this.runtimeService = runtimeService;
         this.cmmnRepositoryService = cmmnRepositoryService;
@@ -159,7 +159,7 @@ public class WorkCreationService {
         }
         String instanceId;
         try {
-            if (modelingDefinitions.findLatest(tenant, ModelingTypes.BPMN, key)
+            if (modelingDefinitions.findLatest(tenant, EngineModelTypes.BPMN, key)
                     .isPresent()) {
                 instanceId = bpmnRuntime.start(tenant, key, variables,
                         groups == null ? Set.of() : groups, userId)
@@ -177,7 +177,7 @@ public class WorkCreationService {
                     Authentication.setAuthenticatedUserId(null);
                 }
             }
-        } catch (ModelingException e) {
+        } catch (EngineException e) {
             // Policy denial (403) and friends keep their status/code.
             throw new WorkException(e.getErrorCode(), e.getStatus(), e.getMessage());
         } catch (RuntimeException e) {
@@ -206,7 +206,7 @@ public class WorkCreationService {
         }
         String instanceId;
         try {
-            if (modelingDefinitions.findLatest(tenant, ModelingTypes.CMMN, key)
+            if (modelingDefinitions.findLatest(tenant, EngineModelTypes.CMMN, key)
                     .isPresent()) {
                 instanceId = cmmnRuntime.start(tenant, key, variables,
                         groups == null ? Set.of() : groups, userId)
@@ -227,7 +227,7 @@ public class WorkCreationService {
                     Authentication.setAuthenticatedUserId(null);
                 }
             }
-        } catch (ModelingException e) {
+        } catch (EngineException e) {
             // Policy denial (403) and friends keep their status/code.
             throw new WorkException(e.getErrorCode(), e.getStatus(), e.getMessage());
         } catch (RuntimeException e) {

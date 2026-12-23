@@ -3,7 +3,7 @@ package com.example.spike.workspaceapp.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.engineshared.api.EngineException;
 import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import org.springframework.http.HttpStatus;
@@ -26,8 +26,8 @@ public class WorkspaceAppExceptionHandler {
     }
 
     /**
-     * Design permission gates (ModelingAccessControl) throw
-     * ModelingException; without this handler a no-identity/no-group
+     * Design permission gates (EngineAccess) throw
+     * EngineException; without this handler a no-identity/no-group
      * config read/write escaped as 500 instead of fail-closed 403
      * (finding form-page-qa-adversarial-3, style guide 7.4).
      */
@@ -43,9 +43,9 @@ public class WorkspaceAppExceptionHandler {
         return ResponseEntity.status(HttpStatus.valueOf(status)).body(body);
     }
 
-    @ExceptionHandler(ModelingException.class)
+    @ExceptionHandler(EngineException.class)
     public ResponseEntity<Map<String, Object>> handleModeling(
-            ModelingException e) {
+            EngineException e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode", e.getErrorCode());
         body.put("message", e.getMessage());

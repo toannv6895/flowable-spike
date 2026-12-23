@@ -7,7 +7,7 @@ import java.util.Map;
 import com.example.spike.dashboard.component.application.DashboardComponentDataService;
 import com.example.spike.dashboard.component.application.DashboardComponentDefinitionService;
 import com.example.spike.dashboard.component.application.DashboardComponentDefinitionService.ComponentModel;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
@@ -33,13 +33,13 @@ public class DashboardComponentController {
 
     private final DashboardComponentDefinitionService definitions;
     private final DashboardComponentDataService data;
-    private final ModelingAccessControl designAccess;
+    private final EngineAccess designAccess;
     private final FormAccessService workAccess;
 
     public DashboardComponentController(
             DashboardComponentDefinitionService definitions,
             DashboardComponentDataService data,
-            ModelingAccessControl designAccess,
+            EngineAccess designAccess,
             FormAccessService workAccess) {
         this.definitions = definitions;
         this.data = data;

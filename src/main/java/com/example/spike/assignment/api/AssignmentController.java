@@ -10,8 +10,6 @@ import com.example.spike.assignment.api.AssignmentModels.ValidateRequest;
 import com.example.spike.assignment.api.AssignmentModels.ValidateView;
 import com.example.spike.assignment.application.AssignmentTargetService;
 import com.example.spike.assignment.domain.AssignmentDefaults;
-import com.example.spike.assignment.api.AssignmentException;
-import com.example.spike.assignment.api.ErrorCodes;
 import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.GetMapping;

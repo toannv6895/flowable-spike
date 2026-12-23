@@ -5,7 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.spike.modeling.domain.ModelingSeedDefinitions;
+import com.example.spike.engineshared.domain.ModelingSeedDefinitions;
 import com.example.spike.web.api.ApiErrorHandler;
 import org.flowable.common.engine.api.FlowableException;
 import org.flowable.engine.TaskService;

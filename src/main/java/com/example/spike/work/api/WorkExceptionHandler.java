@@ -4,8 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.form.api.FormException;
-import com.example.spike.modeling.api.ModelingException;
-import com.example.spike.work.api.WorkException;
+import com.example.spike.engineshared.api.EngineException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -112,9 +111,9 @@ public class WorkExceptionHandler {
     }
 
     /** ABAC/security-policy denials surface with their own status/code. */
-    @ExceptionHandler(ModelingException.class)
+    @ExceptionHandler(EngineException.class)
     public ResponseEntity<Map<String, Object>> handleModeling(
-            ModelingException e) {
+            EngineException e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode", e.getErrorCode());
         body.put("message", e.getMessage());

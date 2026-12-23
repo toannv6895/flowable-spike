@@ -13,7 +13,8 @@ import com.example.spike.decisionservice.api.DecisionServiceConstants;
 import com.example.spike.decisionservice.api.DecisionServiceException;
 import com.example.spike.history.api.DecisionAudit;
 import com.example.spike.history.api.HistoryConstants;
-import com.example.spike.modeling.application.DmnRuntimeService;
+import com.example.spike.dmn.api.DmnDeployment;
+import com.example.spike.dmn.api.DmnEvaluation;
 import org.springframework.stereotype.Service;
 
 /**
@@ -22,7 +23,7 @@ import org.springframework.stereotype.Service;
  * whose source is another entry's output variable, or
  * {@code decisionKey.field}). A dependency cycle is a 422. Each entry
  * evaluates through the real DMN engine
- * ({@link DmnRuntimeService#evaluateDecision}); output mappings write
+ * ({@link DmnEvaluation#evaluateDecision}); output mappings write
  * result fields back to variables, unmapped single-row results merge,
  * multi-row (COLLECT) results land in {@code <decisionKey>Results}.
  * Returns the output decisions' outputs plus per-step detail.
@@ -44,15 +45,18 @@ public class DecisionServiceExecutionService {
     }
 
     private final DecisionServiceDefinitionService definitions;
-    private final DmnRuntimeService dmnRuntime;
+    private final DmnDeployment dmnDeployment;
+    private final DmnEvaluation dmnEvaluation;
     private final DecisionAudit decisionAudit;
 
     public DecisionServiceExecutionService(
             DecisionServiceDefinitionService definitions,
-            DmnRuntimeService dmnRuntime,
+            DmnDeployment dmnDeployment,
+            DmnEvaluation dmnEvaluation,
             DecisionAudit decisionAudit) {
         this.definitions = definitions;
-        this.dmnRuntime = dmnRuntime;
+        this.dmnDeployment = dmnDeployment;
+        this.dmnEvaluation = dmnEvaluation;
         this.decisionAudit = decisionAudit;
     }
 
@@ -121,7 +125,7 @@ public class DecisionServiceExecutionService {
                     ? entry.decisionKey() : entry.decisionId().trim();
             List<String> declared;
             try {
-                declared = dmnRuntime.decisionIds(tenant,
+                declared = dmnDeployment.decisionIds(tenant,
                         entry.decisionKey());
             } catch (RuntimeException e) {
                 throw DecisionServiceException.unprocessable(
@@ -142,10 +146,10 @@ public class DecisionServiceExecutionService {
             for (String dmnKey : entries.stream()
                     .map(Entry::decisionKey).distinct().toList()) {
                 created.addAll(
-                        dmnRuntime.ensureDeployed(tenant, dmnKey));
+                        dmnDeployment.ensureDeployed(tenant, dmnKey));
             }
         } catch (RuntimeException e) {
-            dmnRuntime.deleteDeployments(created);
+            dmnDeployment.deleteDeployments(created);
             throw e;
         }
         return List.copyOf(created);
@@ -211,13 +215,13 @@ public class DecisionServiceExecutionService {
                 }
             }
             long startedAt = System.nanoTime();
-            DmnRuntimeService.EvaluateResult evaluated;
+            DmnEvaluation.EvaluateResult evaluated;
             try {
                 evaluated = refreshDraft
-                        ? dmnRuntime.evaluateDecision(tenant,
+                        ? dmnEvaluation.evaluateDecision(tenant,
                                 entry.decisionKey(),
                                 entry.decisionId(), inputs)
-                        : dmnRuntime.evaluateDeployedDecision(
+                        : dmnEvaluation.evaluateDeployedDecision(
                                 tenant, entry.decisionKey(),
                                 entry.decisionId(), inputs);
             } catch (RuntimeException e) {
@@ -225,7 +229,7 @@ public class DecisionServiceExecutionService {
                 // tenant: a blocked probe leaves no history row
                 // (dmn-qa-adversarial-5).
                 boolean notFound = e instanceof
-                        com.example.spike.modeling.api.ModelingException me
+                        com.example.spike.engineshared.api.EngineException me
                         && me.getStatus() == 404;
                 if (!notFound) {
                     decisionAudit.record(tenant,

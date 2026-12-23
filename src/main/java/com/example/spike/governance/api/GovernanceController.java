@@ -5,7 +5,7 @@ import java.util.Map;
 
 import com.example.spike.governance.application.GitAppService;
 import com.example.spike.governance.application.GovernanceService;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,11 +32,11 @@ public class GovernanceController {
 
     private final GovernanceService governance;
     private final GitAppService git;
-    private final ModelingAccessControl accessControl;
+    private final EngineAccess accessControl;
 
     public GovernanceController(GovernanceService governance,
                                 GitAppService git,
-                                ModelingAccessControl accessControl) {
+                                EngineAccess accessControl) {
         this.governance = governance;
         this.git = git;
         this.accessControl = accessControl;
@@ -408,19 +408,19 @@ public class GovernanceController {
                 workspaceKey, appKey, roleKey);
     }
 
-    private ModelingAccessControl.Identity read(String user,
+    private EngineAccess.Identity read(String user,
                                                 String tenant,
                                                 String groups) {
-        ModelingAccessControl.Identity identity =
+        EngineAccess.Identity identity =
                 accessControl.identity(user, tenant, groups);
         accessControl.requireRead(identity);
         return identity;
     }
 
-    private ModelingAccessControl.Identity write(String user,
+    private EngineAccess.Identity write(String user,
                                                  String tenant,
                                                  String groups) {
-        ModelingAccessControl.Identity identity =
+        EngineAccess.Identity identity =
                 accessControl.identity(user, tenant, groups);
         accessControl.requireWrite(identity);
         return identity;

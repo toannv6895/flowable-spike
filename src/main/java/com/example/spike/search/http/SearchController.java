@@ -6,7 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.search.application.SearchIndexingService;
 import com.example.spike.search.application.VariableExtractorService;
 import com.example.spike.search.application.WorkSearchService;
@@ -37,13 +37,13 @@ public class SearchController {
     private final SearchIndexingService indexing;
     private final VariableExtractorService extractors;
     private final FormAccessService workAccess;
-    private final ModelingAccessControl designAccess;
+    private final EngineAccess designAccess;
 
     public SearchController(WorkSearchService search,
                             SearchIndexingService indexing,
                             VariableExtractorService extractors,
                             FormAccessService workAccess,
-                            ModelingAccessControl designAccess) {
+                            EngineAccess designAccess) {
         this.search = search;
         this.indexing = indexing;
         this.extractors = extractors;

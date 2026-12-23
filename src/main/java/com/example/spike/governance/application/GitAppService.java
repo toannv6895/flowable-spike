@@ -15,7 +15,7 @@ import com.example.spike.design.api.AppPackages;
 import com.example.spike.design.api.DesignException;
 import com.example.spike.governance.api.GovernanceConstants;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyEntity;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.audit.api.AuditDefaults;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -56,7 +56,7 @@ public class GitAppService {
     }
 
     public Map<String, Object> status(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
@@ -82,7 +82,7 @@ public class GitAppService {
 
     /** Commit a snapshot of every app model into the bare repo. */
     public Map<String, Object> commit(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, JsonNode body) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.EDIT);
@@ -166,7 +166,7 @@ public class GitAppService {
     }
 
     public List<Map<String, Object>> history(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
@@ -204,7 +204,7 @@ public class GitAppService {
 
     /** Name-status + unified patch (truncated) for one commit. */
     public Map<String, Object> commitDiff(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String commit) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
@@ -239,7 +239,7 @@ public class GitAppService {
 
     /** Restore model snapshots from a commit through owning modules. */
     public Map<String, Object> restore(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String commit) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.EDIT);
@@ -298,7 +298,7 @@ public class GitAppService {
      * https remotes needing auth report BLOCKED (partial seam).
      */
     public Map<String, Object> pushRemote(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.DEPLOY);
@@ -346,7 +346,7 @@ public class GitAppService {
 
     /** Branch list from the bare repo; current = configured branch. */
     public Map<String, Object> branches(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
@@ -396,7 +396,7 @@ public class GitAppService {
      * rewritten by switching alone; pull/restore applies a commit.
      */
     public Map<String, Object> switchBranch(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, JsonNode body) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.EDIT);
@@ -448,7 +448,7 @@ public class GitAppService {
      * Non-fast-forward pulls report CONFLICT, never a fake merge.
      */
     public Map<String, Object> pullRemote(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.EDIT);
@@ -539,13 +539,13 @@ public class GitAppService {
                 : policy.getGitBranch();
     }
 
-    private Path bareRepo(ModelingAccessControl.Identity identity,
+    private Path bareRepo(EngineAccess.Identity identity,
                           String workspace, String appKey) {
         return baseDir.resolve(safe(identity.effectiveTenant()))
                 .resolve(safe(workspace)).resolve(safe(appKey) + ".git");
     }
 
-    private Path ensureWork(ModelingAccessControl.Identity identity,
+    private Path ensureWork(EngineAccess.Identity identity,
                             String workspace, String appKey,
                             String branch) {
         Path bare = bareRepo(identity, workspace, appKey);

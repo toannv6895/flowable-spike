@@ -3,7 +3,7 @@ package com.example.spike.governance.application;
 import java.util.Set;
 
 import com.example.spike.design.api.AppPermissionPort;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,7 +27,7 @@ public class AppPermissionAdapter implements AppPermissionPort {
                                      String appKey,
                                      String permission) {
         governance.requireAppPermission(
-                new ModelingAccessControl.Identity(user, tenant,
+                new EngineAccess.Identity(user, tenant,
                         groups),
                 workspaceKey, appKey, permission);
     }

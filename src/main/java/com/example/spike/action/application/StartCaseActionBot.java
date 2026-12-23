@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.action.api.ActionConstants;
-import com.example.spike.modeling.application.CmmnRuntimeService;
+import com.example.spike.cmmn.api.CmmnExecution;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,9 +17,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class StartCaseActionBot implements ActionBot {
 
-    private final CmmnRuntimeService cmmnRuntime;
+    private final CmmnExecution cmmnRuntime;
 
-    public StartCaseActionBot(CmmnRuntimeService cmmnRuntime) {
+    public StartCaseActionBot(CmmnExecution cmmnRuntime) {
         this.cmmnRuntime = cmmnRuntime;
     }
 
@@ -31,7 +31,7 @@ public class StartCaseActionBot implements ActionBot {
     @Override
     public Map<String, Object> execute(Context context) {
         String caseKey = context.action().signalName();
-        CmmnRuntimeService.StartResult started = cmmnRuntime.start(
+        CmmnExecution.StartResult started = cmmnRuntime.start(
                 context.tenant(), caseKey, context.variables(),
                 context.groups(), context.userId());
         Map<String, Object> result = new LinkedHashMap<>();

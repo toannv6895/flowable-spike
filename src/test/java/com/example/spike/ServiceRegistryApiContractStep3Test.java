@@ -13,9 +13,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
-import com.example.spike.modeling.application.BpmnValidator;
-import com.example.spike.modeling.application.XmlInspector;
-import com.example.spike.modeling.domain.ProblemIds;
+import com.example.spike.engineshared.api.ServiceReferencePort;
+import com.example.spike.bpmn.application.BpmnValidator;
+import com.example.spike.engineshared.api.XmlInspector;
+import com.example.spike.engineshared.api.ProblemIds;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceExecutionLog;
@@ -103,23 +104,23 @@ class ServiceRegistryApiContractStep3Test {
                 + "\"serviceKey\":\"step3ExistsService\"},"
                 + "{\"id\":\"end\",\"type\":\"endEvent\"}],\"edges\":[]}");
 
-        ServiceDefinitionService missing = mock(ServiceDefinitionService.class);
+        ServiceReferencePort missing = mock(ServiceReferencePort.class);
         when(missing.exists(TENANT, "step3ExistsService")).thenReturn(false);
         var problems = new BpmnValidator(new XmlInspector(), null, null, missing, null)
-                .validate(TENANT, "step3Process", content, null);
+                .validateProblems(TENANT, "step3Process", content, null);
         assertThat(problems).anyMatch(p ->
                 ProblemIds.BPMN_SERVICE_REFERENCE_NOT_FOUND.equals(p.id()));
 
-        ServiceDefinitionService present = mock(ServiceDefinitionService.class);
+        ServiceReferencePort present = mock(ServiceReferencePort.class);
         when(present.exists(TENANT, "step3ExistsService")).thenReturn(true);
         problems = new BpmnValidator(new XmlInspector(), null, null, present, null)
-                .validate(TENANT, "step3Process", content, null);
+                .validateProblems(TENANT, "step3Process", content, null);
         assertThat(problems).noneMatch(p ->
                 ProblemIds.BPMN_SERVICE_REFERENCE_NOT_FOUND.equals(p.id()));
 
         // Structural-only validation (no directory wired) skips the check.
         problems = new BpmnValidator(new XmlInspector())
-                .validate(TENANT, "step3Process", content, null);
+                .validateProblems(TENANT, "step3Process", content, null);
         assertThat(problems).noneMatch(p ->
                 ProblemIds.BPMN_SERVICE_REFERENCE_NOT_FOUND.equals(p.id()));
     }

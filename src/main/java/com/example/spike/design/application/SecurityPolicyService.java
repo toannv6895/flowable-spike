@@ -18,14 +18,14 @@ import com.example.spike.design.api.ModelTypes;
 import com.example.spike.design.domain.SecurityPermissions;
 import com.example.spike.design.infrastructure.persistence.DesignSecurityPolicyEntity;
 import com.example.spike.design.infrastructure.persistence.DesignSecurityPolicyRepository;
-import com.example.spike.modeling.domain.ModelingDefaults;
+import com.example.spike.engineshared.api.EngineDefaults;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.security.api.AbacEvaluator;
 import com.example.spike.security.api.AbacModels;
 import com.example.spike.security.api.AbacModels.Decision;
 import com.example.spike.security.api.AbacModels.ResourceContext;
 import com.example.spike.security.api.AbacModels.Rule;
-import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.engineshared.api.EngineException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -365,8 +365,8 @@ public class SecurityPolicyService {
                 continue;
             }
             if (!decision.allowed()) {
-                throw new ModelingException(
-                        com.example.spike.modeling.domain.ErrorCodes
+                throw new EngineException(
+                        com.example.spike.engineshared.api.ErrorCodes
                                 .SECURITY_POLICY_FORBIDDEN, 403,
                         "Security policy '" + policyKey + "' does not allow "
                                 + action + " for user " + callerUserId
@@ -433,8 +433,8 @@ public class SecurityPolicyService {
                 continue;
             }
             if (!decision.allowed()) {
-                throw new ModelingException(
-                        com.example.spike.modeling.domain.ErrorCodes
+                throw new EngineException(
+                        com.example.spike.engineshared.api.ErrorCodes
                                 .SECURITY_POLICY_FORBIDDEN, 403,
                         "Security policy '" + policyKey + "' does not allow "
                                 + permissionKey + " for user "
@@ -460,7 +460,7 @@ public class SecurityPolicyService {
                         false).allowed()) {
                     return false;
                 }
-            } catch (ModelingException e) {
+            } catch (EngineException e) {
                 return false;
             }
         }
@@ -507,7 +507,7 @@ public class SecurityPolicyService {
                         AuditDefaults.DENY,
                         "policy=" + policyKey + " undefined");
             }
-            throw new ModelingException(
+            throw new EngineException(
                     ErrorCodes.SECURITY_POLICY_UNDEFINED, 422,
                     "Security policy '" + policyKey + "' has no "
                             + "definition in tenant '" + tenant + "'; "
@@ -551,7 +551,7 @@ public class SecurityPolicyService {
                 : SecurityPermissions.fineKey(scope, normalized);
         if (matrix != null && fineKey != null
                 && SecurityPermissions.isKnown(fineKey)) {
-            if (groups.contains(ModelingDefaults.PERMISSION_ADMIN)) {
+            if (groups.contains(EngineDefaults.PERMISSION_ADMIN)) {
                 return decide(tenant, callerUserId, policyKey, fineKey,
                         resource, true, "admin bypass", auditDecision);
             }
@@ -564,7 +564,7 @@ public class SecurityPolicyService {
                 ctx.variables() == null ? java.util.Map.of()
                         : ctx.variables());
         boolean legacyAllow = groups.contains(
-                        ModelingDefaults.PERMISSION_ADMIN)
+                        EngineDefaults.PERMISSION_ADMIN)
                 || allowed.stream().anyMatch(groups::contains)
                 || targets.stream().anyMatch(target ->
                         assignmentTargets.subjectMatches(tenant,
@@ -603,7 +603,7 @@ public class SecurityPolicyService {
                         policyKey, action, resource, false).allowed()) {
                     return false;
                 }
-            } catch (ModelingException e) {
+            } catch (EngineException e) {
                 return false;
             }
         }

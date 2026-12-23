@@ -3,7 +3,7 @@ package com.example.spike.sla.engine;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.modeling.api.SlaReferenceSyntax;
+import com.example.spike.engineshared.api.SlaReferenceSyntax;
 
 import org.flowable.bpmn.model.ExtensionAttribute;
 import org.flowable.bpmn.model.ExtensionElement;

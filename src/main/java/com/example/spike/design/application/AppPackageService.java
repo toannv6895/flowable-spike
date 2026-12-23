@@ -40,11 +40,12 @@ import com.example.spike.form.api.FormDefinitions;
 import com.example.spike.masterdata.api.MasterDataService;
 import com.example.spike.masterdata.api.MasterDataCollection;
 import com.example.spike.masterdata.api.MasterDataDefaults;
-import com.example.spike.modeling.application.BpmnRuntimeService;
-import com.example.spike.modeling.application.CmmnRuntimeService;
-import com.example.spike.modeling.application.DmnRuntimeService;
-import com.example.spike.modeling.application.ModelingDefinitionService;
-import com.example.spike.modeling.domain.ModelingDefinition;
+import com.example.spike.bpmn.api.BpmnDeployment;
+import com.example.spike.cmmn.api.CmmnDeployment;
+import com.example.spike.dmn.api.DmnDeployment;
+import com.example.spike.engineshared.api.EngineDefinition;
+import com.example.spike.engineshared.api.EngineDefinitionReader;
+import com.example.spike.engineshared.api.EngineDefinitionWriter;
 import com.example.spike.page.api.PageDefinitions;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
@@ -131,10 +132,11 @@ public class AppPackageService implements AppPackages {
     private final DesignModelRepository models;
     private final DesignPackageRepository packages;
     private final DesignWorkspaceRepository workspaces;
-    private final ModelingDefinitionService modelingDefinitions;
-    private final BpmnRuntimeService bpmnRuntime;
-    private final CmmnRuntimeService cmmnRuntime;
-    private final DmnRuntimeService dmnRuntime;
+    private final EngineDefinitionReader modelingDefinitions;
+    private final EngineDefinitionWriter modelingDefinitionWriter;
+    private final BpmnDeployment bpmnRuntime;
+    private final CmmnDeployment cmmnRuntime;
+    private final DmnDeployment dmnRuntime;
     private final FormDefinitions formDefinitions;
     private final PageDefinitions pageDefinitions;
     private final ServiceDefinitionService serviceDefinitions;
@@ -166,10 +168,11 @@ public class AppPackageService implements AppPackages {
                              DesignModelRepository models,
                              DesignPackageRepository packages,
                              DesignWorkspaceRepository workspaces,
-                             ModelingDefinitionService modelingDefinitions,
-                             BpmnRuntimeService bpmnRuntime,
-                             CmmnRuntimeService cmmnRuntime,
-                             DmnRuntimeService dmnRuntime,
+                             EngineDefinitionReader modelingDefinitions,
+                             EngineDefinitionWriter modelingDefinitionWriter,
+                             BpmnDeployment bpmnRuntime,
+                             CmmnDeployment cmmnRuntime,
+                             DmnDeployment dmnRuntime,
                              FormDefinitions formDefinitions,
                              PageDefinitions pageDefinitions,
                              ServiceDefinitionService serviceDefinitions,
@@ -197,6 +200,7 @@ public class AppPackageService implements AppPackages {
         this.packages = packages;
         this.workspaces = workspaces;
         this.modelingDefinitions = modelingDefinitions;
+        this.modelingDefinitionWriter = modelingDefinitionWriter;
         this.bpmnRuntime = bpmnRuntime;
         this.cmmnRuntime = cmmnRuntime;
         this.dmnRuntime = dmnRuntime;
@@ -1205,7 +1209,7 @@ public class AppPackageService implements AppPackages {
     private Snapshot snapshotCurrent(String tenant, String type, String refKey) {
         return switch (type) {
             case ModelTypes.BPMN, ModelTypes.CMMN, ModelTypes.DMN -> {
-                ModelingDefinition definition = modelingDefinitions
+                EngineDefinition definition = modelingDefinitions
                         .getRequired(tenant, type, refKey);
                 ObjectNode snapshot = objectMapper.createObjectNode();
                 snapshot.put("name", definition.name());
@@ -1336,7 +1340,7 @@ public class AppPackageService implements AppPackages {
                 // Save the snapshot as a new modeling version first when it
                 // differs from the current latest, so rollback really
                 // redeploys the snapshot instead of the newest edit.
-                ModelingDefinition current = null;
+                EngineDefinition current = null;
                 try {
                     current = modelingDefinitions.getRequired(tenant, type, refKey);
                 } catch (RuntimeException ignored) {
@@ -1349,7 +1353,7 @@ public class AppPackageService implements AppPackages {
                         || !java.util.Objects.equals(
                                 String.valueOf(current.content()),
                                 String.valueOf(content))) {
-                    modelingDefinitions.save(tenant, type, refKey,
+                    modelingDefinitionWriter.save(tenant, type, refKey,
                             snapshot.path("name").asText(refKey), content, xml);
                 }
                 yield switch (type) {

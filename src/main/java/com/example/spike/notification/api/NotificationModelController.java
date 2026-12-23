@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.notification.application.NotificationDefinitionService;
 import com.example.spike.notification.application.NotificationDefinitionService.NotificationModel;
 import com.example.spike.notification.application.NotificationRuntimeService;
@@ -37,13 +37,13 @@ public class NotificationModelController {
 
     private final NotificationDefinitionService definitions;
     private final NotificationRuntimeService runtime;
-    private final ModelingAccessControl designAccess;
+    private final EngineAccess designAccess;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public NotificationModelController(
             NotificationDefinitionService definitions,
             NotificationRuntimeService runtime,
-            ModelingAccessControl designAccess) {
+            EngineAccess designAccess) {
         this.definitions = definitions;
         this.runtime = runtime;
         this.designAccess = designAccess;

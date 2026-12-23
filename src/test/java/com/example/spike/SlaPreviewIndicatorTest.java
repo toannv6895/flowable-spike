@@ -10,7 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
-import com.example.spike.modeling.application.ModelingValidationService;
+import com.example.spike.design.application.EngineValidationService;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaInstanceRepository;
@@ -51,7 +51,7 @@ class SlaPreviewIndicatorTest {
     @Autowired private CmmnRuntimeService cmmnRuntimeService;
     @Autowired private SlaInstanceRepository instanceRepository;
     @Autowired private SlaAuditRepository auditRepository;
-    @Autowired private ModelingValidationService validationService;
+    @Autowired private EngineValidationService validationService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockMvc mockMvc;

@@ -3,9 +3,8 @@ package com.example.spike.design.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.design.api.DesignException;
 import com.example.spike.design.domain.ErrorCodes;
-import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.engineshared.api.EngineException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -26,8 +25,8 @@ public class DesignExceptionHandler {
     }
 
     /** Permission gate shared with the Modeling API (403). */
-    @ExceptionHandler(ModelingException.class)
-    public ResponseEntity<Map<String, Object>> handleModeling(ModelingException e) {
+    @ExceptionHandler(EngineException.class)
+    public ResponseEntity<Map<String, Object>> handleModeling(EngineException e) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("errorCode", e.getErrorCode());
         body.put("message", e.getMessage());

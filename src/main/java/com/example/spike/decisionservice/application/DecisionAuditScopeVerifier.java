@@ -2,7 +2,7 @@ package com.example.spike.decisionservice.application;
 
 import com.example.spike.decisionservice.api.DecisionServiceConstants;
 import com.example.spike.decisionservice.api.DecisionServiceException;
-import com.example.spike.modeling.domain.ModelingDefaults;
+import com.example.spike.engineshared.api.EngineDefaults;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
@@ -118,9 +118,9 @@ public class DecisionAuditScopeVerifier {
 
     private boolean tenantMatches(String tenant, String engineTenant) {
         String effective = engineTenant == null || engineTenant.isBlank()
-                ? ModelingDefaults.DEFAULT_TENANT : engineTenant;
+                ? EngineDefaults.DEFAULT_TENANT : engineTenant;
         String caller = tenant == null || tenant.isBlank()
-                ? ModelingDefaults.DEFAULT_TENANT : tenant;
+                ? EngineDefaults.DEFAULT_TENANT : tenant;
         return caller.equals(effective);
     }
 

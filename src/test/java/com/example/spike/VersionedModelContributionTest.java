@@ -71,7 +71,7 @@ class VersionedModelContributionTest {
         return new AppPackageService(null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null,
-                null, null, null, contributions, null);
+                null, null, null, null, contributions, null);
     }
 
     @Test

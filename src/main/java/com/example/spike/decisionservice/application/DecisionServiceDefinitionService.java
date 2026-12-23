@@ -14,9 +14,9 @@ import com.example.spike.decisionservice.infrastructure.persistence.DecisionServ
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.security.api.ModelContentGuard;
 import com.example.spike.decisionservice.api.ModelReferencePort;
-import com.example.spike.modeling.application.DmnRuntimeService;
-import com.example.spike.modeling.application.ModelingDefinitionService;
-import com.example.spike.modeling.domain.ModelingTypes;
+import com.example.spike.dmn.api.DmnDeployment;
+import com.example.spike.engineshared.api.EngineDefinitionReader;
+import com.example.spike.engineshared.api.EngineModelTypes;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -41,19 +41,19 @@ public class DecisionServiceDefinitionService {
 
     private final DecisionServiceDefinitionRepository repository;
     private final ModelReferencePort references;
-    private final ModelingDefinitionService modelingDefinitions;
-    private final DmnRuntimeService dmnRuntime;
+    private final EngineDefinitionReader engineDefinitions;
+    private final DmnDeployment dmnDeployment;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DecisionServiceDefinitionService(
             DecisionServiceDefinitionRepository repository,
             ModelReferencePort references,
-            ModelingDefinitionService modelingDefinitions,
-            DmnRuntimeService dmnRuntime) {
+            EngineDefinitionReader engineDefinitions,
+            DmnDeployment dmnDeployment) {
         this.repository = repository;
         this.references = references;
-        this.modelingDefinitions = modelingDefinitions;
-        this.dmnRuntime = dmnRuntime;
+        this.engineDefinitions = engineDefinitions;
+        this.dmnDeployment = dmnDeployment;
     }
 
     /** One authored decision service (latest version of a key). */
@@ -209,7 +209,7 @@ public class DecisionServiceDefinitionService {
         // evaluation/task execution never hits an undeployed table.
         for (Entry entry : entries) {
             try {
-                modelingDefinitions.getRequired(tenant, ModelingTypes.DMN,
+                engineDefinitions.getRequired(tenant, EngineModelTypes.DMN,
                         entry.decisionKey());
             } catch (RuntimeException e) {
                 throw DecisionServiceException.unprocessable(
@@ -218,7 +218,7 @@ public class DecisionServiceDefinitionService {
                                 + "' not found in this tenant");
             }
             if (entry.decisionId() != null
-                    && !dmnRuntime.decisionIds(tenant, entry.decisionKey())
+                    && !dmnDeployment.decisionIds(tenant, entry.decisionKey())
                             .contains(entry.decisionId())) {
                 throw DecisionServiceException.unprocessable(
                         DecisionServiceConstants.ERR_DMN_NOT_FOUND,
@@ -229,7 +229,7 @@ public class DecisionServiceDefinitionService {
         }
         for (String dmnKey : entries.stream()
                 .map(Entry::decisionKey).distinct().toList()) {
-            dmnRuntime.deploy(tenant, dmnKey);
+            dmnDeployment.deploy(tenant, dmnKey);
         }
         List<DecisionServiceDefinitionEntity> versions = existing;
         int nextVersion = versions.isEmpty()
@@ -416,8 +416,8 @@ public class DecisionServiceDefinitionService {
         List<DecisionServiceDefinitionEntity> versions = repository
                 .findByTenantIdAndDecisionServiceKeyOrderByVersionDesc(
                         tenant, DecisionServiceConstants.SEED_KEY);
-        boolean dmnSeeded = modelingDefinitions.exists(tenant,
-                ModelingTypes.DMN, "loanDecision");
+        boolean dmnSeeded = engineDefinitions.exists(tenant,
+                EngineModelTypes.DMN, "loanDecision");
         if (!versions.isEmpty()) {
             DecisionServiceDefinitionEntity latest = versions.get(0);
             if (latest.getVersion() == 1 && !latest.isDeleted()) {

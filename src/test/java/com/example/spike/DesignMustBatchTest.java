@@ -21,7 +21,7 @@ import java.util.concurrent.Future;
 
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.design.application.SequenceService;
-import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.engineshared.api.EngineException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -180,9 +180,9 @@ class DesignMustBatchTest {
         String missing = "noSuchPolicy" + System.nanoTime();
         assertThatThrownBy(() -> securityPolicies.enforce("default",
                 Set.of("admin"), Set.of(missing), "start process"))
-                .isInstanceOf(ModelingException.class)
+                .isInstanceOf(EngineException.class)
                 .satisfies(e -> {
-                    ModelingException ex = (ModelingException) e;
+                    EngineException ex = (EngineException) e;
                     assertThat(ex.getStatus()).isEqualTo(422);
                     assertThat(ex.getErrorCode())
                             .isEqualTo("DESIGN_SECURITY_POLICY_UNDEFINED");
@@ -190,7 +190,7 @@ class DesignMustBatchTest {
         // Even the dev/system caller (no groups) is blocked.
         assertThatThrownBy(() -> securityPolicies.enforce("default",
                 Set.of(), Set.of(missing), "start process"))
-                .isInstanceOf(ModelingException.class);
+                .isInstanceOf(EngineException.class);
         // Defined policy still enforces groups as before.
         String key = "definedPolicy" + System.nanoTime();
         securityPolicies.save("default", objectMapper.readTree(
@@ -199,8 +199,8 @@ class DesignMustBatchTest {
                 Set.of(key), "start process")).isEmpty();
         assertThatThrownBy(() -> securityPolicies.enforce("default",
                 Set.of("others"), Set.of(key), "start process"))
-                .isInstanceOf(ModelingException.class)
-                .satisfies(e -> assertThat(((ModelingException) e).getStatus())
+                .isInstanceOf(EngineException.class)
+                .satisfies(e -> assertThat(((EngineException) e).getStatus())
                         .isEqualTo(403));
     }
 

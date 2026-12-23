@@ -41,8 +41,7 @@ class ExpW55SeedTenantTest {
             "access-modeling-write,access-forms,access-design";
 
     @Autowired private WebApplicationContext context;
-    @Autowired private com.example.spike.modeling.application
-            .ModelingDefinitionService definitions;
+    @Autowired private com.example.spike.engineshared.application.ModelingDefinitionService definitions;
     private final ObjectMapper mapper = new ObjectMapper();
     private MockMvc mvc;
 

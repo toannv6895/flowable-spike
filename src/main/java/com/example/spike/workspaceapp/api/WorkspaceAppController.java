@@ -7,7 +7,7 @@ import com.example.spike.workspaceapp.domain.ErrorCodes;
 import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.application.WorkspaceAppRuntimeService;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -36,7 +36,7 @@ public class WorkspaceAppController {
 
     private final WorkspaceAppConfigService configService;
     private final WorkspaceAppRuntimeService runtimeService;
-    private final ModelingAccessControl accessControl;
+    private final EngineAccess accessControl;
     private com.example.spike.governance.api.GovernanceAccess
             governance;
 
@@ -51,7 +51,7 @@ public class WorkspaceAppController {
      * viewer reads, edit writes, unassigned neither. Unknown app keeps
      * the config service's 404. */
     private void requireConfigPermission(
-            ModelingAccessControl.Identity identity, String appKey,
+            EngineAccess.Identity identity, String appKey,
             String permission) {
         if (governance == null) {
             return;
@@ -69,7 +69,7 @@ public class WorkspaceAppController {
 
     public WorkspaceAppController(WorkspaceAppConfigService configService,
                              WorkspaceAppRuntimeService runtimeService,
-                             ModelingAccessControl accessControl) {
+                             EngineAccess accessControl) {
         this.configService = configService;
         this.runtimeService = runtimeService;
         this.accessControl = accessControl;
@@ -172,7 +172,7 @@ public class WorkspaceAppController {
      * fail-closed: no X-User header means unauthenticated (403), never the
      * shared 'system' user (finding form-page-qa-adversarial-2).
      */
-    private ModelingAccessControl.Identity runtimeIdentity(
+    private EngineAccess.Identity runtimeIdentity(
             String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (identity.userId() == null || identity.userId().isBlank()) {
@@ -182,13 +182,13 @@ public class WorkspaceAppController {
         return identity;
     }
 
-    private ModelingAccessControl.Identity read(String user, String tenant, String groups) {
+    private EngineAccess.Identity read(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireRead(identity);
         return identity;
     }
 
-    private ModelingAccessControl.Identity write(String user, String tenant, String groups) {
+    private EngineAccess.Identity write(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireWrite(identity);
         return identity;

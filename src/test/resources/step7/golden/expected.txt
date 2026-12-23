@@ -1,0 +1,113 @@
+== validator bpmn-valid-xmlonly count=0
+== validator bpmn-empty count=1
+MODELING_CONTENT_MISSING|error|BPMN content object is required
+== validator bpmn-malformed count=3
+MODELING_CONTENT_MISSING|error|BPMN content object is required
+MODELING_XML_NOT_WELL_FORMED|error|XML is not well-formed: XML document structures must start and end within the same entity
+MODELING_XML_ID_MISMATCH|error|BPMN process id '<none>' differs from key 'p1'; deploy would register it under the XML id and start by key would fail
+== validator bpmn-dangling-flow count=1
+BPMN_EDGE_TARGET_UNKNOWN|error|XML sequence flow 'f1' target 'ghost' is not an element in the XML; deploy is blocked until it points at a real node
+== validator bpmn-duplicate-id count=1
+BPMN_NODE_ID_DUPLICATE|error|XML element id 'same' is used by both a startEvent and a userTask; element ids must be unique, rename one of them before deploying
+== validator bpmn-no-start-no-end count=1
+MODELING_CONTENT_MISSING|error|BPMN content object is required
+== validator bpmn-sr-reference-plain-and-expression count=0
+== validator bpmn-governing-decision count=0
+== validator bpmn-foreign-cmmn-element count=0
+== validator bpmn-content-graph-invalid count=4
+BPMN_END_MISSING|error|Process has no end event
+BPMN_EDGE_TARGET_UNKNOWN|error|Edge 'e1' target 'ghost' is not a node
+BPMN_NODE_UNREACHABLE|warning|Node 'task' (usertask) is not reachable from any start event; it will never run
+MODELING_XML_MISSING|error|BPMN XML is missing; content with nodes cannot be deployed or started without its XML
+== validator bpmn-timer-invalid count=1
+BPMN_TIMER_INVALID|error|Timer event 'start' timeDuration 'not-a-duration' is not an ISO-8601 duration/date/cycle or a valid expression
+== validator bpmn-blank-tenant count=0
+== validator cmmn-valid count=2
+CMMN_HUMAN_TASK_ASSIGNEE_MISSING|warning|Human task 'review' has no assignee or candidates
+CMMN_CONTENT_XML_MISMATCH|error|Sentry from 'review' to 'done' (entry) is in the XML but missing from the editor
+== validator cmmn-xmlonly-content-missing count=1
+MODELING_CONTENT_MISSING|error|CMMN content object is required
+== validator cmmn-empty-content count=1
+MODELING_CONTENT_MISSING|error|CMMN content object is required
+== validator cmmn-malformed count=3
+MODELING_CONTENT_MISSING|error|CMMN content object is required
+MODELING_XML_NOT_WELL_FORMED|error|XML is not well-formed: XML document structures must start and end within the same entity.
+MODELING_XML_ID_MISMATCH|error|CMMN case id '<none>' differs from key 'c1'
+== validator cmmn-dangling-sentry count=3
+MODELING_CONTENT_MISSING|error|CMMN content object is required
+CMMN_XML_SCHEMA_INVALID|error|CMMN XML does not match the CMMN schema at line 1, column 388: There is no ID/IDREF binding for IDREF 'ghost'. Fix the XML before deploying.
+CMMN_SENTRY_REF_UNKNOWN|error|Criterion 'entry' sentryRef 'ghost' is not a sentry in the model; fix the reference before deploying
+== validator cmmn-foreign-bpmn-element count=3
+MODELING_CONTENT_MISSING|error|CMMN content object is required
+CMMN_XML_SCHEMA_INVALID|error|CMMN XML does not match the CMMN schema at line 1, column 288: Invalid content was found starting with element 'userTask'. — check the element order and content here. Fix the XML before deploying.
+CMMN_DEFINITION_REF_UNKNOWN|error|Plan item 'piTask' definitionRef 'task' is not a plan item definition in the model; fix the reference before deploying
+== validator cmmn-content-graph-invalid count=2
+MODELING_XML_MISSING|error|CMMN XML is missing; content with plan items cannot be saved or deployed without its XML
+CMMN_NODE_TYPE_UNKNOWN|error|Node 'n1' has unknown CMMN type 'noSuchType'
+== validator cmmn-decision-service-reference-structural count=1
+MODELING_CONTENT_MISSING|error|CMMN content object is required
+== validator cmmn-blank-tenant count=1
+MODELING_CONTENT_MISSING|error|CMMN content object is required
+== validator dmn-valid count=0
+== validator dmn-empty count=2
+MODELING_XML_MISSING|error|The DMN model has no XML to deploy; save it from the editor or supply DMN XML
+MODELING_CONTENT_MISSING|error|DMN content or DMN XML is required
+== validator dmn-malformed count=2
+MODELING_XML_NOT_WELL_FORMED|error|The DMN XML is not well-formed; fix the XML syntax (DOCTYPE declarations are not allowed)
+MODELING_CONTENT_MISSING|error|DMN content or DMN XML is required
+== validator dmn-hitpolicy-and-duplicate-output count=2
+DMN_HIT_POLICY_INVALID|error|Decision 'd1': hitPolicy must be one of [ANY, COLLECT, FIRST, OUTPUT ORDER, PRIORITY, RULE ORDER, UNIQUE]
+DMN_DUPLICATE_ID|error|Decision 'd1': output name 'approved' is used twice
+== validator dmn-key-mismatch count=1
+MODELING_XML_ID_MISMATCH|error|DMN decision id 'd1' differs from key 'otherKey'; deploy/evaluate look the decision up by key, so rename the decision id to 'otherKey'
+== validator dmn-content-entry-syntax count=3
+DMN_HIT_POLICY_INVALID|error|Decision 'd1': hitPolicy must be one of [ANY, COLLECT, FIRST, OUTPUT ORDER, PRIORITY, RULE ORDER, UNIQUE]
+DMN_ENTRY_INVALID|error|Decision 'd1': rule 'r1' input entry '>>>' is not a valid condition: unexpected '>' at position 1
+DMN_CONTENT_XML_MISMATCH|error|Decision 'd1' differs between editor content and XML (hit policy, columns or rules); deploy runs the XML, so save from the editor to make both agree
+== compiler compile-unchanged-bpmn tenant=tenantA
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:sr="http://example.org/sr" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="http://example.org/step7"><process id="p1" isExecutable="true"><startEvent id="start"/><userTask id="review" name="Review"/><endEvent id="end"/><sequenceFlow id="f1" sourceRef="start" targetRef="review"/><sequenceFlow id="f2" sourceRef="review" targetRef="end"/></process><bpmndi:BPMNDiagram id="diagram"><bpmndi:BPMNPlane id="plane" bpmnElement="p1"><bpmndi:BPMNShape id="shapeStart" bpmnElement="start"><dc:Bounds x="10" y="10" width="36" height="36"/></bpmndi:BPMNShape></bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>
+byteIdentical=true
+== compiler compile-unchanged-cmmn tenant=tenantA
+<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:flowable="http://flowable.org/cmmn" xmlns:sr="http://example.org/sr" targetNamespace="http://example.org/step7"><case id="c1" name="Case"><casePlanModel id="plan"><planItem id="piReview" definitionRef="review"/><planItem id="piDone" definitionRef="done"><entryCriterion id="entryDone" sentryRef="sentryDone"/></planItem><sentry id="sentryDone"><planItemOnPart id="onPart" sourceRef="piReview"><standardEvent>complete</standardEvent></planItemOnPart></sentry><humanTask id="review" name="Review"/><milestone id="done" name="Done"/></casePlanModel></case></definitions>
+byteIdentical=true
+== compiler compile-null tenant=tenantA
+<null>
+byteIdentical=true
+== compiler compile-malformed-fail-open tenant=tenantA
+<definitions><process id="p1"
+byteIdentical=true
+== compiler compile-sr-notification tenant=tenantA
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:flowable="http://flowable.org/bpmn" xmlns:sr="http://example.org/sr" targetNamespace="http://example.org/step7"><process id="p1" isExecutable="true"><startEvent id="start"/><serviceTask flowable:delegateExpression="${notificationTask}" id="notify"><extensionElements><sr:reference notificationKey="loanTaskNotification"/></extensionElements></serviceTask><endEvent id="end"/></process></definitions>
+byteIdentical=false
+== compiler compile-sr-decision-service-cmmn tenant=tenantA
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:flowable="http://flowable.org/cmmn" xmlns:sr="http://example.org/sr" targetNamespace="http://example.org/step7"><case id="c1"><casePlanModel id="plan"><planItem definitionRef="decide" id="piDecide"/><task flowable:delegateExpression="${decisionServiceTask}" flowable:type="java" id="decide"><extensionElements><sr:reference decisionServiceKey="loanDecisionService"/></extensionElements></task></casePlanModel></case></definitions>
+byteIdentical=false
+== compiler compile-sr-conflict-throws tenant=tenantA
+THROWS EngineException|Task 'both' is both a notification task and a decision task; choose one
+== compiler compile-governing-decision tenant=tenantA
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:flowable="http://flowable.org/bpmn" xmlns:sr="http://example.org/sr" targetNamespace="http://example.org/step7"><process id="p1" isExecutable="true"><serviceTask flowable:type="dmn" id="decide"><extensionElements><flowable:field name="decisionTableReferenceKey"><flowable:string>loanDecision</flowable:string></flowable:field></extensionElements></serviceTask></process></definitions>
+byteIdentical=false
+== compiler compile-process-task-fallback-tenant tenant=tenantA
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:flowable="http://flowable.org/cmmn" xmlns:sr="http://example.org/sr" targetNamespace="http://example.org/step7"><case id="c1"><casePlanModel id="plan"><planItem definitionRef="child" id="piChild"/><processTask flowable:fallbackToDefaultTenant="false" id="child" processRef="childProcess"/></casePlanModel></case></definitions>
+byteIdentical=false
+== compiler compile-process-task-fallback-default-tenant tenant=<null>
+<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:flowable="http://flowable.org/cmmn" xmlns:sr="http://example.org/sr" targetNamespace="http://example.org/step7"><case id="c1"><casePlanModel id="plan"><planItem id="piChild" definitionRef="child"/><processTask id="child" processRef="childProcess" flowable:fallbackToDefaultTenant="true"/></casePlanModel></case></definitions>
+byteIdentical=true
+== compiler compile-foreign-cmmn-in-bpmn tenant=tenantA
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:sr="http://example.org/sr" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="http://example.org/step7"><process id="p1" isExecutable="true"><startEvent id="start"/><humanTask id="alien"/></process></definitions>
+byteIdentical=true
+== compiler compile-foreign-bpmn-in-cmmn tenant=tenantA
+<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:flowable="http://flowable.org/cmmn" xmlns:sr="http://example.org/sr" targetNamespace="http://example.org/step7"><case id="c1"><casePlanModel id="plan"><planItem id="piTask" definitionRef="task"/><userTask id="task"/></casePlanModel></case></definitions>
+byteIdentical=true
+== compiler compile-choreography tenant=tenantA
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:sr="http://example.org/sr" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="http://example.org/step7"><choreography id="ch1"><participant id="partA" name="A"/><participant id="partB" name="B"/><choreographyTask id="ct1" initiatingParticipantRef="partA"><participantRef>partA</participantRef><participantRef>partB</participantRef></choreographyTask></choreography></definitions>
+byteIdentical=true
+== compiler compile-case-file-cmmn tenant=tenantA
+<definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" xmlns:flowable="http://flowable.org/cmmn" xmlns:sr="http://example.org/sr" targetNamespace="http://example.org/step7"><case id="c1"><caseFileModel id="caseFile"><caseFileItem id="cfiDoc" name="document"/></caseFileModel><casePlanModel id="plan"><planItem id="piReview" definitionRef="review"/><humanTask id="review"/></casePlanModel></case></definitions>
+byteIdentical=true
+== compiler compile-documentation-and-metadata tenant=tenantA
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:sr="http://example.org/sr" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="http://example.org/step7"><process id="p1" isExecutable="true"><documentation id="doc1">  Review the loan  </documentation><startEvent id="start"/><userTask id="review"><extensionElements><sr:reference formKey="loanApplication"/></extensionElements></userTask><endEvent id="end"/></process></definitions>
+byteIdentical=true
+== compiler compile-http-task tenant=tenantA
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:flowable="http://flowable.org/bpmn" xmlns:sr="http://example.org/sr" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="http://example.org/step7"><process id="p1" isExecutable="true"><serviceTask id="callApi" flowable:delegateExpression="${modelingHttpTask}"><extensionElements><flowable:field name="httpMethod"><flowable:string>GET</flowable:string></flowable:field></extensionElements></serviceTask></process></definitions>
+byteIdentical=true

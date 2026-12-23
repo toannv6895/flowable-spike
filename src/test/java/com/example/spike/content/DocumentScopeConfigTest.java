@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import com.example.spike.modeling.application.ModelingDefinitionService;
+import com.example.spike.engineshared.application.ModelingDefinitionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

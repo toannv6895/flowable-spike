@@ -5,7 +5,7 @@ import java.util.Map;
 
 import com.example.spike.action.api.ActionConstants;
 import com.example.spike.action.api.ActionException;
-import com.example.spike.modeling.application.CmmnRuntimeService;
+import com.example.spike.cmmn.api.CmmnExecution;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,9 +16,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class CancelCaseActionBot implements ActionBot {
 
-    private final CmmnRuntimeService cmmnRuntime;
+    private final CmmnExecution cmmnRuntime;
 
-    public CancelCaseActionBot(CmmnRuntimeService cmmnRuntime) {
+    public CancelCaseActionBot(CmmnExecution cmmnRuntime) {
         this.cmmnRuntime = cmmnRuntime;
     }
 

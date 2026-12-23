@@ -5,7 +5,7 @@ import java.util.List;
 
 import tools.jackson.databind.JsonNode;
 import com.example.spike.content.api.ContentConstants;
-import com.example.spike.modeling.application.ModelingDefinitionService;
+import com.example.spike.engineshared.api.EngineDefinitionReader;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
@@ -44,12 +44,12 @@ public class DocumentScopePolicy {
     private final CmmnRuntimeService cmmnRuntimeService;
     private final CmmnHistoryService cmmnHistoryService;
     private final CmmnTaskService cmmnTaskService;
-    private final ModelingDefinitionService modelingDefinitions;
+    private final EngineDefinitionReader modelingDefinitions;
 
     public DocumentScopePolicy(CmmnRuntimeService cmmnRuntimeService,
                                CmmnHistoryService cmmnHistoryService,
                                CmmnTaskService cmmnTaskService,
-                               ModelingDefinitionService modelingDefinitions) {
+                               EngineDefinitionReader modelingDefinitions) {
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.cmmnHistoryService = cmmnHistoryService;
         this.cmmnTaskService = cmmnTaskService;

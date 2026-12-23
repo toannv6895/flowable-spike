@@ -1,23 +1,25 @@
 package com.example.spike;
 
+import com.example.spike.engineshared.application.ModelTypeTaskCompiler;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.modeling.application.CaseDataContractEnforcer;
-import com.example.spike.modeling.application.CaseRoleEnforcer;
-import com.example.spike.modeling.application.ModelingAccessControl;
-import com.example.spike.modeling.application.CmmnReferenceChecker;
-import com.example.spike.modeling.application.CmmnValidator;
-import com.example.spike.modeling.application.ModelingDefinitionService;
-import com.example.spike.modeling.application.ModelingErrorMessages;
-import com.example.spike.modeling.application.ModelingJsonCodec;
-import com.example.spike.modeling.application.SentryVariableSeeder;
-import com.example.spike.modeling.application.XmlInspector;
-import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.cmmn.application.CaseDataContractEnforcer;
+import com.example.spike.cmmn.application.CaseRoleEnforcer;
+import com.example.spike.engineshared.application.ModelingAccessControl;
+import com.example.spike.cmmn.application.CmmnReferenceChecker;
+import com.example.spike.cmmn.application.CmmnValidator;
+import com.example.spike.engineshared.application.ModelingDefinitionService;
+import com.example.spike.engineshared.api.EngineErrorMessages;
+import com.example.spike.engineshared.application.ModelingJsonCodec;
+import com.example.spike.cmmn.application.SentryVariableSeeder;
+import com.example.spike.engineshared.api.XmlInspector;
+import com.example.spike.engineshared.api.EngineDefinition;
+import com.example.spike.engineshared.api.EngineException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
@@ -29,9 +31,9 @@ class CmmnWave1RegressionTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
-    private ModelingDefinition definition(String contentJson, String xml)
+    private EngineDefinition definition(String contentJson, String xml)
             throws Exception {
-        return new ModelingDefinition("cmmn", "armyCase", "Army Case", 1,
+        return new EngineDefinition("cmmn", "armyCase", "Army Case", 1,
                 "default",
                 contentJson == null ? null : mapper.readTree(contentJson),
                 xml, null);
@@ -47,7 +49,7 @@ class CmmnWave1RegressionTest {
                 """, null);
         assertThatThrownBy(() -> enforcer.enforce(definition,
                 Map.of("approved", true)))
-                .isInstanceOf(ModelingException.class)
+                .isInstanceOf(EngineException.class)
                 .hasMessageContaining("amount");
         Map<String, Object> nullAmount = new java.util.HashMap<>();
         nullAmount.put("amount", null);
@@ -75,14 +77,14 @@ class CmmnWave1RegressionTest {
         var access = new ModelingAccessControl();
         var anonymous = access.identity(null, "some-tenant", null);
         assertThatThrownBy(() -> access.requireRead(anonymous))
-                .isInstanceOf(ModelingException.class)
+                .isInstanceOf(EngineException.class)
                 .hasMessageContaining("do not have permission");
         assertThatThrownBy(() -> access.requireWrite(anonymous))
-                .isInstanceOf(ModelingException.class);
+                .isInstanceOf(EngineException.class);
         var legacy = access.identity("olivia", "default",
                 "access-forms,access-slas,access-events,access-channels");
         assertThatThrownBy(() -> access.requireWrite(legacy))
-                .isInstanceOf(ModelingException.class);
+                .isInstanceOf(EngineException.class);
         access.requireWrite(access.identity("olivia", "default",
                 "access-modeling-write"));
         access.requireRead(access.identity("olivia", "default",
@@ -100,7 +102,7 @@ class CmmnWave1RegressionTest {
                 """, null);
         assertThatThrownBy(() -> enforcer.enforce(definition, "evtApprove",
                 Set.of(), "trigger"))
-                .isInstanceOf(ModelingException.class);
+                .isInstanceOf(EngineException.class);
         assertThat(enforcer.canAct(definition, "evtApprove", Set.of()))
                 .isFalse();
         assertThat(enforcer.canAct(definition, "evtApprove",
@@ -131,7 +133,7 @@ class CmmnWave1RegressionTest {
                 return true;
             }
         };
-        var validator = new CmmnValidator(new XmlInspector(), checker);
+        var validator = new CmmnValidator(new XmlInspector(), checker, new ModelTypeTaskCompiler());
         String xml = """
                 <definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL">
                   <case id="armyCase"><casePlanModel id="plan">
@@ -148,7 +150,7 @@ class CmmnWave1RegressionTest {
                    "props":{"assignee":"olivia"}}],
                  "edges":[]}
                 """);
-        assertThat(validator.validate("default", "armyCase", ghost, xml))
+        assertThat(validator.validateProblems("default", "armyCase", ghost, xml))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH")
                         && problem.severity().equals("error")
@@ -160,7 +162,7 @@ class CmmnWave1RegressionTest {
                    "props":{"assignee":"olivia"}}],
                  "edges":[]}
                 """);
-        assertThat(validator.validate("default", "armyCase", renamed, xml))
+        assertThat(validator.validateProblems("default", "armyCase", renamed, xml))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH")
                         && problem.message().contains("Review loan"));
@@ -170,7 +172,7 @@ class CmmnWave1RegressionTest {
                    "props":{"assignee":"olivia"}}],
                  "edges":[]}
                 """);
-        assertThat(validator.validate("default", "armyCase", matching, xml))
+        assertThat(validator.validateProblems("default", "armyCase", matching, xml))
                 .noneMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH"));
     }
@@ -197,7 +199,7 @@ class CmmnWave1RegressionTest {
                 return true;
             }
         };
-        var validator = new CmmnValidator(new XmlInspector(), checker);
+        var validator = new CmmnValidator(new XmlInspector(), checker, new ModelTypeTaskCompiler());
         var human = mapper.readTree("""
                 {"nodes":[{"id":"reviewLoan","type":"humanTask",
                    "label":"Review loan","props":{"assignee":"olivia"}}],
@@ -214,14 +216,14 @@ class CmmnWave1RegressionTest {
                   </casePlanModel></case>
                 </definitions>
                 """;
-        assertThat(validator.validate("default", "armyCase", human, serviceXml))
+        assertThat(validator.validateProblems("default", "armyCase", human, serviceXml))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH")
                         && problem.severity().equals("error")
                         && problem.message().contains("servicetask"));
         // Literal <serviceTask> element name is the same mismatch.
         String literalXml = serviceXml.replace("<task ", "<serviceTask ");
-        assertThat(validator.validate("default", "armyCase", human, literalXml))
+        assertThat(validator.validateProblems("default", "armyCase", human, literalXml))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH")
                         && problem.message().contains("servicetask"));
@@ -232,21 +234,21 @@ class CmmnWave1RegressionTest {
                    "props":{"delegateExpression":"${x}"}}],
                  "edges":[]}
                 """);
-        assertThat(validator.validate("default", "armyCase", service, serviceXml))
+        assertThat(validator.validateProblems("default", "armyCase", service, serviceXml))
                 .noneMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH"));
     }
 
     @Test
     void errorMessagesArePlainLanguage() {
-        String cleaned = ModelingErrorMessages.clean(
+        String cleaned = EngineErrorMessages.clean(
                 "javax.xml.transform.TransformerException: "
                         + "org.xml.sax.SAXParseException; lineNumber: 0; "
                         + "columnNumber: 18; nested error: unclosed tag",
                 "the model XML could not be deployed");
         assertThat(cleaned).doesNotContain("Exception")
                 .doesNotContain("nested error");
-        String uuid = ModelingErrorMessages.clean(
+        String uuid = EngineErrorMessages.clean(
                 "Unknown property used in expression: ${approved == true} "
                         + "with PlanItemInstance with id: "
                         + "d1ccdae4-fbb2-11f1-b96a-72dc7c342ffd, name: Task B",
@@ -280,7 +282,7 @@ class CmmnWave1RegressionTest {
                 Set.of("admin"))).isTrue();
         assertThatThrownBy(() -> enforcer.enforceCaseAccess(definition,
                 Set.of("access-modeling-write"), "case terminate"))
-                .isInstanceOf(ModelingException.class)
+                .isInstanceOf(EngineException.class)
                 .hasMessageContaining("case terminate");
     }
 
@@ -298,7 +300,7 @@ class CmmnWave1RegressionTest {
         assertThatThrownBy(() -> enforcer.enforceCaseAccess(definition,
                 Set.of("access-design", "access-modeling-write",
                         "access-forms"), "plan item start"))
-                .isInstanceOf(ModelingException.class)
+                .isInstanceOf(EngineException.class)
                 .hasMessageContaining("plan item start");
         enforcer.enforceCaseAccess(definition,
                 Set.of("loan-reviewers"), "plan item start");
@@ -326,13 +328,13 @@ class CmmnWave1RegressionTest {
                 return true;
             }
         };
-        var validator = new CmmnValidator(new XmlInspector(), checker);
+        var validator = new CmmnValidator(new XmlInspector(), checker, new ModelTypeTaskCompiler());
         var content = mapper.readTree("""
                 {"nodes":[{"id":"t1","type":"humanTask","label":"T1",
                            "props":{"assignee":"olivia"}}],
                  "edges":[{"id":"e1","kind":"entry","target":"t1"}]}
                 """);
-        assertThat(validator.validate("default", "armyCase", content, null))
+        assertThat(validator.validateProblems("default", "armyCase", content, null))
                 .anyMatch(problem -> problem.message()
                         .contains("missing its source")
                         && !problem.message().contains("'null'"));
@@ -376,7 +378,7 @@ class CmmnWave1RegressionTest {
                 return true;
             }
         };
-        var validator = new CmmnValidator(new XmlInspector(), checker);
+        var validator = new CmmnValidator(new XmlInspector(), checker, new ModelTypeTaskCompiler());
         var content = mapper.readTree("""
                 {"nodes":[{"id":"a","type":"humanTask","label":"A",
                            "props":{"assignee":"olivia"}},
@@ -386,7 +388,7 @@ class CmmnWave1RegressionTest {
                            "condition":"${approved == true}"}],
                  "variables":[]}
                 """);
-        assertThat(validator.validate("default", "armyCase", content, null))
+        assertThat(validator.validateProblems("default", "armyCase", content, null))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_VARIABLE_UNDECLARED")
                         && problem.message().contains("approved")
@@ -403,7 +405,7 @@ class CmmnWave1RegressionTest {
                 return true;
             }
         };
-        var validator = new CmmnValidator(new XmlInspector(), checker);
+        var validator = new CmmnValidator(new XmlInspector(), checker, new ModelTypeTaskCompiler());
         var content = mapper.readTree("""
                 {"nodes":[{"id":"a","type":"humanTask","label":"A",
                            "props":{"assignee":"olivia"}},
@@ -413,7 +415,7 @@ class CmmnWave1RegressionTest {
                            "condition":"${noSuchBeanXyz.check()}"}],
                  "variables":[]}
                 """);
-        assertThat(validator.validate("default", "armyCase", content, null))
+        assertThat(validator.validateProblems("default", "armyCase", content, null))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_BEAN_UNKNOWN")
                         && problem.message().contains("noSuchBeanXyz")
@@ -428,14 +430,14 @@ class CmmnWave1RegressionTest {
                            "condition":"${order.isReady() && caseInstance.getVariable('x') != null}"}],
                  "variables":[{"name":"order","type":"object"}]}
                 """);
-        assertThat(validator.validate("default", "armyCase", declared, null))
+        assertThat(validator.validateProblems("default", "armyCase", declared, null))
                 .noneMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_BEAN_UNKNOWN"));
     }
 
     @Test
     void unknownPropertyExpressionNeverReachesUser() {
-        String cleaned = ModelingErrorMessages.clean(
+        String cleaned = EngineErrorMessages.clean(
                 "Unknown property used in expression: "
                         + "${noSuchBeanXyz.check()}",
                 "the case could not be started");
@@ -444,7 +446,7 @@ class CmmnWave1RegressionTest {
 
     @Test
     void internalTransactionMessageNeverReachesUser() {
-        String cleaned = ModelingErrorMessages.clean(
+        String cleaned = EngineErrorMessages.clean(
                 "Transaction silently rolled back because it has been "
                         + "marked as rollback-only",
                 "the case could not continue");
@@ -454,12 +456,12 @@ class CmmnWave1RegressionTest {
     @Test
     void emptyXmlShellIsStillAnEmptyModel() throws Exception {
         var checker = new CmmnReferenceChecker(null, null, null, null);
-        var validator = new CmmnValidator(new XmlInspector(), checker);
+        var validator = new CmmnValidator(new XmlInspector(), checker, new ModelTypeTaskCompiler());
         var content = mapper.readTree("{\"nodes\":[],\"edges\":[]}");
         String shell = "<definitions xmlns=\"http://www.omg.org/spec/CMMN/20151109/MODEL\">"
                 + "<case id=\"armyCase\"><casePlanModel id=\"planModel\" "
                 + "autoComplete=\"true\"/></case></definitions>";
-        assertThat(validator.validate("default", "armyCase", content, shell))
+        assertThat(validator.validateProblems("default", "armyCase", content, shell))
                 .anyMatch(problem -> problem.id().equals("CMMN_NODES_EMPTY")
                         && problem.isError());
     }
@@ -472,7 +474,7 @@ class CmmnWave1RegressionTest {
                 "{\"nodes\":[{\"id\":\"a\",\"type\":\"humanTask\"}],\"edges\":[]}");
         assertThatThrownBy(() -> service.save("default", "olivia", "cmmn",
                 "armyCase", "Army", content, null, null))
-                .isInstanceOf(ModelingException.class)
+                .isInstanceOf(EngineException.class)
                 .hasMessageContaining("must be saved together");
     }
 
@@ -485,7 +487,7 @@ class CmmnWave1RegressionTest {
                 "[{\"id\":\"edge1\",\"kind\":\"entry\",\"source\":\"event1\","
                         + "\"target\":\"mile1\",\"standardEvent\":\"occur\","
                         + "\"condition\":\"${approved &&}\"}]"));
-        assertThat(validator().validate("default", "armyCase", content, null))
+        assertThat(validator().validateProblems("default", "armyCase", content, null))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_CONDITION_INVALID")
                         && problem.isError());
@@ -495,7 +497,7 @@ class CmmnWave1RegressionTest {
         var clean = mapper.readTree(sentryContent(
                 "[{\"id\":\"edge1\",\"kind\":\"entry\",\"source\":\"event1\","
                         + "\"target\":\"mile1\",\"standardEvent\":\"occur\"}]"));
-        assertThat(validator().validate("default", "armyCase", clean, xml))
+        assertThat(validator().validateProblems("default", "armyCase", clean, xml))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_CONDITION_INVALID")
                         && problem.isError());
@@ -504,7 +506,7 @@ class CmmnWave1RegressionTest {
                 "[{\"id\":\"edge1\",\"kind\":\"entry\",\"source\":\"event1\","
                         + "\"target\":\"mile1\",\"standardEvent\":\"occur\","
                         + "\"condition\":\"${approved && amount > 1000}\"}]"));
-        assertThat(validator().validate("default", "armyCase", ok, null))
+        assertThat(validator().validateProblems("default", "armyCase", ok, null))
                 .noneMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_CONDITION_INVALID"));
     }
@@ -518,15 +520,14 @@ class CmmnWave1RegressionTest {
                 "${approved ? true : false}", "${a ? b : c}",
                 "${a ? b:c}", "${status == '}'}",
                 "${cmmn:isStageCompletable()}", "approved")) {
-            assertThat(com.example.spike.modeling.application
-                    .ExpressionSyntaxChecker.conditionProblem(valid))
+            assertThat(com.example.spike.engineshared.api.ExpressionSyntaxChecker.conditionProblem(valid))
                     .as(valid).isEmpty();
         }
         var content = mapper.readTree(sentryContent(
                 "[{\"id\":\"edge1\",\"kind\":\"entry\",\"source\":\"event1\","
                         + "\"target\":\"mile1\",\"standardEvent\":\"occur\","
                         + "\"condition\":\"${approved ? true : false}\"}]"));
-        assertThat(validator().validate("default", "armyCase", content, null))
+        assertThat(validator().validateProblems("default", "armyCase", content, null))
                 .noneMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_CONDITION_INVALID"));
     }
@@ -538,15 +539,14 @@ class CmmnWave1RegressionTest {
         for (String invalid : java.util.List.of(
                 "${approved} xyz", "xyz ${approved}",
                 "${approved} ${amount}", "${approved")) {
-            assertThat(com.example.spike.modeling.application
-                    .ExpressionSyntaxChecker.conditionProblem(invalid))
+            assertThat(com.example.spike.engineshared.api.ExpressionSyntaxChecker.conditionProblem(invalid))
                     .as(invalid).isPresent();
         }
         var content = mapper.readTree(sentryContent(
                 "[{\"id\":\"edge1\",\"kind\":\"entry\",\"source\":\"event1\","
                         + "\"target\":\"mile1\",\"standardEvent\":\"occur\","
                         + "\"condition\":\"${approved} xyz\"}]"));
-        assertThat(validator().validate("default", "armyCase", content, null))
+        assertThat(validator().validateProblems("default", "armyCase", content, null))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_CONDITION_INVALID")
                         && problem.isError());
@@ -554,7 +554,7 @@ class CmmnWave1RegressionTest {
 
     @Test
     void expressionParserMessageNeverReachesUser() {
-        String cleaned = ModelingErrorMessages.clean(
+        String cleaned = EngineErrorMessages.clean(
                 "Error parsing '${approved &&}': syntax error at position 13",
                 "the case could not be started; check the sentry conditions");
         assertThat(cleaned)
@@ -566,10 +566,8 @@ class CmmnWave1RegressionTest {
     void saveWithoutExpectedVersionCannotOverwrite() throws Exception {
         // cmmn-qa-runtime-1: overwrite protection is not opt-in.
         var repository = org.mockito.Mockito.mock(
-                com.example.spike.modeling.infrastructure.persistence
-                        .ModelingDefinitionRepository.class);
-        var existing = new com.example.spike.modeling.infrastructure
-                .persistence.ModelingDefinitionEntity("default", "cmmn",
+                com.example.spike.engineshared.infrastructure.persistence.ModelingDefinitionRepository.class);
+        var existing = new com.example.spike.engineshared.infrastructure.persistence.ModelingDefinitionEntity("default", "cmmn",
                         "armyCase", "Army", 2, "{}", "<xml/>",
                         java.time.Instant.now());
         org.mockito.Mockito.when(repository
@@ -577,20 +575,19 @@ class CmmnWave1RegressionTest {
                         "default", "cmmn", "armyCase"))
                 .thenReturn(java.util.Optional.of(existing));
         var lock = org.mockito.Mockito.mock(
-                com.example.spike.modeling.application
-                        .ModelingLockService.class);
+                com.example.spike.engineshared.application.ModelingLockService.class);
         var service = new ModelingDefinitionService(repository, lock,
                 new ModelingJsonCodec());
         var content = mapper.readTree("{\"nodes\":[],\"edges\":[]}");
         assertThatThrownBy(() -> service.save("default", "olivia", "cmmn",
                 "armyCase", "Overwritten", content, "<xml/>", null))
-                .isInstanceOf(ModelingException.class)
+                .isInstanceOf(EngineException.class)
                 .hasMessageContaining("expectedVersion is required");
     }
 
     private CmmnValidator validator() {
         return new CmmnValidator(new XmlInspector(),
-                new CmmnReferenceChecker(null, null, null, null));
+                new CmmnReferenceChecker(null, null, null, null), new ModelTypeTaskCompiler());
     }
 
     private static final String SENTRY_XML = """
@@ -636,13 +633,13 @@ class CmmnWave1RegressionTest {
                 "sourceRef=\"ghostPi\"");
         var content = mapper.readTree(sentryContent(
                 "[{\"id\":\"edge1\",\"source\":\"event1\",\"target\":\"mile1\",\"kind\":\"entry\"}]"));
-        assertThat(validator().validate("default", "armyCase", content, xml))
+        assertThat(validator().validateProblems("default", "armyCase", content, xml))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_SOURCE_UNKNOWN")
                         && problem.isError()
                         && problem.message().contains("ghostPi"));
         // Deploy-time XSD wording never reaches the user either.
-        assertThat(ModelingErrorMessages.clean(
+        assertThat(EngineErrorMessages.clean(
                 "; lineNumber: 10; columnNumber: 38; cvc-id.1: There is no "
                         + "ID/IDREF binding for IDREF 'ghostPi'",
                 "the model XML could not be deployed"))
@@ -653,13 +650,13 @@ class CmmnWave1RegressionTest {
     void edgeSentryMismatchBothDirectionsAndSelfLoop() throws Exception {
         var matching = mapper.readTree(sentryContent(
                 "[{\"id\":\"edge1\",\"source\":\"event1\",\"target\":\"mile1\",\"kind\":\"entry\"}]"));
-        assertThat(validator().validate("default", "armyCase", matching,
+        assertThat(validator().validateProblems("default", "armyCase", matching,
                 SENTRY_XML))
                 .noneMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH"));
         // XML sentry the editor does not show.
         var noEdges = mapper.readTree(sentryContent("[]"));
-        assertThat(validator().validate("default", "armyCase", noEdges,
+        assertThat(validator().validateProblems("default", "armyCase", noEdges,
                 SENTRY_XML))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH")
@@ -668,7 +665,7 @@ class CmmnWave1RegressionTest {
         var extraEdge = mapper.readTree(sentryContent(
                 "[{\"id\":\"edge1\",\"source\":\"event1\",\"target\":\"mile1\",\"kind\":\"entry\"},"
                         + "{\"id\":\"edge2\",\"source\":\"task1\",\"target\":\"mile1\",\"kind\":\"entry\"}]"));
-        assertThat(validator().validate("default", "armyCase", extraEdge,
+        assertThat(validator().validateProblems("default", "armyCase", extraEdge,
                 SENTRY_XML))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH")
@@ -676,7 +673,7 @@ class CmmnWave1RegressionTest {
         // Self-loop entry can never fire.
         var selfLoop = mapper.readTree(sentryContent(
                 "[{\"id\":\"edge9\",\"source\":\"task1\",\"target\":\"task1\",\"kind\":\"entry\"}]"));
-        assertThat(validator().validate("default", "armyCase", selfLoop,
+        assertThat(validator().validateProblems("default", "armyCase", selfLoop,
                 SENTRY_XML))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_SOURCE_EQUALS_TARGET")
@@ -702,7 +699,7 @@ class CmmnWave1RegressionTest {
                   </casePlanModel></case>
                 </definitions>
                 """;
-        var problems = validator().validate("default", "armyCase",
+        var problems = validator().validateProblems("default", "armyCase",
                 content, dangling);
         assertThat(problems).anyMatch(problem -> problem.id()
                 .equals("CMMN_DEFINITION_REF_UNKNOWN")
@@ -715,7 +712,7 @@ class CmmnWave1RegressionTest {
         // SentryRef-only variant: definitionRef resolves, sentryRef hangs.
         String sentryOnly = dangling.replace(
                 "definitionRef=\"ghostTask\"", "definitionRef=\"main\"");
-        assertThat(validator().validate("default", "armyCase", content,
+        assertThat(validator().validateProblems("default", "armyCase", content,
                 sentryOnly))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_SENTRY_REF_UNKNOWN")
@@ -751,7 +748,7 @@ class CmmnWave1RegressionTest {
                 </definitions>
                 """;
         // Clean: definition + sentry of the right type, no ref errors.
-        assertThat(validator().validate("default", "armyCase", content,
+        assertThat(validator().validateProblems("default", "armyCase", content,
                 template.replace("DEFREF", "main")
                         .replace("SENTRYREF", "sentry1")))
                 .noneMatch(problem -> problem.id()
@@ -761,7 +758,7 @@ class CmmnWave1RegressionTest {
                                 .equals("CMMN_SENTRY_SOURCE_UNKNOWN"));
         // definitionRef at a planItem, then at the casePlanModel.
         for (String wrong : new String[] {"pi_main", "plan", "sentry1"}) {
-            assertThat(validator().validate("default", "armyCase", content,
+            assertThat(validator().validateProblems("default", "armyCase", content,
                     template.replace("DEFREF", wrong)
                             .replace("SENTRYREF", "sentry1")))
                     .as("definitionRef=%s", wrong)
@@ -771,7 +768,7 @@ class CmmnWave1RegressionTest {
                             && problem.message().contains(wrong));
         }
         // sentryRef at a humanTask definition.
-        assertThat(validator().validate("default", "armyCase", content,
+        assertThat(validator().validateProblems("default", "armyCase", content,
                 template.replace("DEFREF", "main")
                         .replace("SENTRYREF", "main")))
                 .anyMatch(problem -> problem.id()
@@ -779,7 +776,7 @@ class CmmnWave1RegressionTest {
                         && problem.isError()
                         && problem.message().contains("main"));
         // Sentry sourceRef at a definition instead of a plan item.
-        assertThat(validator().validate("default", "armyCase", content,
+        assertThat(validator().validateProblems("default", "armyCase", content,
                 template.replace("DEFREF", "main")
                         .replace("SENTRYREF", "sentry1")
                         .replace("sourceRef=\"pi_main\"",
@@ -806,7 +803,7 @@ class CmmnWave1RegressionTest {
                   </casePlanModel></case>
                 </definitions>
                 """;
-        assertThat(validator().validate("default", "armyCase", content,
+        assertThat(validator().validateProblems("default", "armyCase", content,
                 duplicate))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_XML_ID_DUPLICATE")
@@ -821,7 +818,7 @@ class CmmnWave1RegressionTest {
                   </casePlanModel></case>
                 </definitions>
                 """;
-        assertThat(validator().validate("default", "armyCase", content,
+        assertThat(validator().validateProblems("default", "armyCase", content,
                 clean))
                 .noneMatch(problem -> problem.id()
                         .equals("CMMN_XML_ID_DUPLICATE")
@@ -840,7 +837,7 @@ class CmmnWave1RegressionTest {
                    "props":{"assignee":"olivia"}}],
                  "edges":[]}
                 """);
-        assertThat(validator().validate("default", "armyCase", content, ""))
+        assertThat(validator().validateProblems("default", "armyCase", content, ""))
                 .anyMatch(problem -> problem.id()
                         .equals("MODELING_XML_MISSING") && problem.isError());
         // adversarial-2: explicit empty content + full XML is a
@@ -854,7 +851,7 @@ class CmmnWave1RegressionTest {
                   </casePlanModel></case>
                 </definitions>
                 """;
-        assertThat(validator().validate("default", "armyCase", empty, xml))
+        assertThat(validator().validateProblems("default", "armyCase", empty, xml))
                 .anyMatch(problem -> problem.id()
                         .equals("CMMN_CONTENT_XML_MISMATCH")
                         && problem.isError());
@@ -873,7 +870,7 @@ class CmmnWave1RegressionTest {
                 return false;
             }
         };
-        var validator = new CmmnValidator(new XmlInspector(), checker);
+        var validator = new CmmnValidator(new XmlInspector(), checker, new ModelTypeTaskCompiler());
         var content = mapper.readTree("""
                 {"nodes":[{"id":"main","type":"humanTask","label":"Main",
                    "props":{"assignee":"olivia","formKey":"missingForm",
@@ -888,7 +885,7 @@ class CmmnWave1RegressionTest {
                   </casePlanModel></case>
                 </definitions>
                 """;
-        var problems = validator.validate("default", "armyCase", content, xml);
+        var problems = validator.validateProblems("default", "armyCase", content, xml);
         assertThat(problems)
                 .filteredOn(problem -> problem.id().endsWith("_NOT_FOUND"))
                 .hasSize(2)
@@ -909,7 +906,7 @@ class CmmnWave1RegressionTest {
                 return true;
             }
         };
-        var validator = new CmmnValidator(new XmlInspector(), checker);
+        var validator = new CmmnValidator(new XmlInspector(), checker, new ModelTypeTaskCompiler());
         var content = mapper.readTree("""
                 {"nodes":[{"id":"main","type":"humanTask","label":"Main",
                    "props":{"assignee":"olivia","formKey":"my form!",
@@ -924,7 +921,7 @@ class CmmnWave1RegressionTest {
                   </casePlanModel></case>
                 </definitions>
                 """;
-        var problems = validator.validate("default", "armyCase", content, xml);
+        var problems = validator.validateProblems("default", "armyCase", content, xml);
         assertThat(problems)
                 .filteredOn(problem -> problem.id()
                         .equals("CMMN_REFERENCE_KEY_INVALID"))
@@ -942,7 +939,7 @@ class CmmnWave1RegressionTest {
                    "props":{"parentId":"s1"}}],
                  "edges":[]}
                 """);
-        var problems = validator().validate("default", "armyCase", content,
+        var problems = validator().validateProblems("default", "armyCase", content,
                 null);
         assertThat(problems.stream()
                 .filter(problem -> problem.id().equals("CMMN_PARENT_CYCLE"))

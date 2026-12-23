@@ -10,8 +10,8 @@ import java.util.Set;
 import com.example.spike.design.application.InstanceAccess;
 import com.example.spike.design.api.VersionedModelJson;
 import com.example.spike.action.api.ActionExecution;
-import com.example.spike.modeling.application.BpmnRuntimeService;
-import com.example.spike.modeling.application.CmmnRuntimeService;
+import com.example.spike.bpmn.api.BpmnExecution;
+import com.example.spike.cmmn.api.CmmnExecution;
 import com.example.spike.design.api.VersionedModelException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -35,16 +35,16 @@ public class BusinessApiRuntimeService {
     }
 
     private final BusinessApiDefinitionService definitions;
-    private final BpmnRuntimeService bpmnRuntime;
-    private final CmmnRuntimeService cmmnRuntime;
+    private final BpmnExecution bpmnRuntime;
+    private final CmmnExecution cmmnRuntime;
     private final ActionExecution actions;
     private final InstanceAccess instances;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public BusinessApiRuntimeService(
             BusinessApiDefinitionService definitions,
-            BpmnRuntimeService bpmnRuntime,
-            CmmnRuntimeService cmmnRuntime,
+            BpmnExecution bpmnRuntime,
+            CmmnExecution cmmnRuntime,
             ActionExecution actions,
             InstanceAccess instances) {
         this.definitions = definitions;

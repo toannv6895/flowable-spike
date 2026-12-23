@@ -12,13 +12,13 @@ import static org.mockito.Mockito.when;
 
 import java.util.Optional;
 
-import com.example.spike.modeling.api.SlaReferencePort;
-import com.example.spike.modeling.api.SlaReferenceSyntax;
-import com.example.spike.modeling.application.BpmnValidator;
-import com.example.spike.modeling.application.CmmnReferenceChecker;
-import com.example.spike.modeling.application.XmlInspector;
-import com.example.spike.modeling.domain.ModelingSeedDefinitions;
-import com.example.spike.modeling.domain.ProblemIds;
+import com.example.spike.engineshared.api.SlaReferencePort;
+import com.example.spike.engineshared.api.SlaReferenceSyntax;
+import com.example.spike.bpmn.application.BpmnValidator;
+import com.example.spike.cmmn.application.CmmnReferenceChecker;
+import com.example.spike.engineshared.api.XmlInspector;
+import com.example.spike.engineshared.domain.ModelingSeedDefinitions;
+import com.example.spike.engineshared.api.ProblemIds;
 import com.example.spike.sla.application.SlaDefinitionService;
 import com.example.spike.sla.application.SlaReferencePortAdapter;
 import com.example.spike.sla.engine.SlaReference;
@@ -221,7 +221,7 @@ class Step5SlaReferencePortTest {
         // for the node reference must still fire, with no existence
         // error invented and no compare lost to a swallowed NPE.
         BpmnValidator structural = new BpmnValidator(new XmlInspector());
-        var problems = structural.validate("tenant-a", "loanApproval",
+        var problems = structural.validateProblems("tenant-a", "loanApproval",
                 content, xml);
         assertThat(problems).anyMatch(problem ->
                 ProblemIds.BPMN_CONTENT_XML_MISMATCH.equals(problem.id())
@@ -240,7 +240,7 @@ class Step5SlaReferencePortTest {
                         + "<extensionElements>"
                         + "<sla:reference key=\"ghostSla\"/>"
                         + "</extensionElements>");
-        var ghostProblems = structural.validate("tenant-a",
+        var ghostProblems = structural.validateProblems("tenant-a",
                 "loanApproval",
                 mapper.readTree(ModelingSeedDefinitions.BPMN_CONTENT),
                 processGhost);

@@ -7,7 +7,7 @@ import com.example.spike.design.application.AppPackageService;
 import com.example.spike.design.application.DesignRegistryService;
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.design.application.SequenceService;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  * headers stand in for OIDC; reads require access-design or
  * access-modeling, writes/deploys access-modeling-write (admin passes
  * both; no X-Groups is the dev/system caller — see
- * ModelingAccessControl). Everything is scoped to the caller's tenant
+ * EngineAccess). Everything is scoped to the caller's tenant
  * and other tenants see empty lists / 404.
  */
 @RestController
@@ -39,7 +39,7 @@ public class DesignController {
     private final AppPackageService packages;
     private final SecurityPolicyService securityPolicies;
     private final SequenceService sequences;
-    private final ModelingAccessControl accessControl;
+    private final EngineAccess accessControl;
     private com.example.spike.identity.api.StepUpGuard stepUp;
     private com.example.spike.design.api.AppPermissionPort governance;
 
@@ -58,7 +58,7 @@ public class DesignController {
                             AppPackageService packages,
                             SecurityPolicyService securityPolicies,
                             SequenceService sequences,
-                            ModelingAccessControl accessControl) {
+                            EngineAccess accessControl) {
         this.registry = registry;
         this.packages = packages;
         this.securityPolicies = securityPolicies;
@@ -277,7 +277,7 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body,
             jakarta.servlet.http.HttpServletRequest request) {
-        ModelingAccessControl.Identity identity;
+        EngineAccess.Identity identity;
         try {
             identity = write(user, tenant, groups);
             if (stepUp != null) {
@@ -349,7 +349,7 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body,
             jakarta.servlet.http.HttpServletRequest request) {
-        ModelingAccessControl.Identity identity;
+        EngineAccess.Identity identity;
         try {
             identity = write(user, tenant, groups);
             requirePackagePermission(identity, text(body, "workspaceKey"),
@@ -387,7 +387,7 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
-        ModelingAccessControl.Identity identity;
+        EngineAccess.Identity identity;
         try {
             identity = read(user, tenant, groups);
             requirePackagePermission(identity, workspaceKey, appKey,
@@ -473,7 +473,7 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) JsonNode body,
             jakarta.servlet.http.HttpServletRequest request) {
-        ModelingAccessControl.Identity identity;
+        EngineAccess.Identity identity;
         try {
             identity = write(user, tenant, groups);
             requirePackagePermission(identity, text(body, "workspaceKey"),
@@ -629,7 +629,7 @@ public class DesignController {
     }
 
     private void requireModelPermission(
-            ModelingAccessControl.Identity identity,
+            EngineAccess.Identity identity,
             Map<String, Object> model, String permission) {
         if (governance == null) {
             return;
@@ -654,7 +654,7 @@ public class DesignController {
     }
 
     private void requirePackagePermission(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String permission) {
         if (governance == null) {
             return;
@@ -671,7 +671,7 @@ public class DesignController {
         }
     }
 
-    private boolean canViewApp(ModelingAccessControl.Identity identity,
+    private boolean canViewApp(EngineAccess.Identity identity,
                                String workspaceKey, String appKey) {
         try {
             governance.requireAppPermission(identity.effectiveTenant(),
@@ -683,17 +683,17 @@ public class DesignController {
         }
     }
 
-    private ModelingAccessControl.Identity read(String user, String tenant,
+    private EngineAccess.Identity read(String user, String tenant,
                                                 String groups) {
-        ModelingAccessControl.Identity identity =
+        EngineAccess.Identity identity =
                 accessControl.identity(user, tenant, groups);
         accessControl.requireRead(identity);
         return identity;
     }
 
-    private ModelingAccessControl.Identity write(String user, String tenant,
+    private EngineAccess.Identity write(String user, String tenant,
                                                  String groups) {
-        ModelingAccessControl.Identity identity =
+        EngineAccess.Identity identity =
                 accessControl.identity(user, tenant, groups);
         accessControl.requireWrite(identity);
         return identity;

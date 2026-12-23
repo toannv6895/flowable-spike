@@ -14,7 +14,7 @@ import com.example.spike.content.application.ContentService;
 import com.example.spike.content.application.RenditionService;
 import com.example.spike.content.application.TemplateEditorService;
 import com.example.spike.content.application.TemplateService;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.content.api.ContentCaller;
 import com.example.spike.content.api.ContentConstants;
 import com.example.spike.content.api.ContentException;
@@ -51,7 +51,7 @@ public class ContentController {
     private final RenditionService renditions;
     private final ContentSearchService search;
     private final ContentCallerFactory callers;
-    private final ModelingAccessControl designAccess;
+    private final EngineAccess designAccess;
 
     public ContentController(ContentService service,
                              ContentDefinitionService definitions,
@@ -59,7 +59,7 @@ public class ContentController {
                              RenditionService renditions,
                              ContentSearchService search,
                              ContentCallerFactory callers,
-                             ModelingAccessControl designAccess,
+                             EngineAccess designAccess,
                              TemplateEditorService templateEditor) {
         this.service = service;
         this.definitions = definitions;

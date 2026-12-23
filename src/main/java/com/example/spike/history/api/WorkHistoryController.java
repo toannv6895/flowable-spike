@@ -4,7 +4,6 @@ import java.util.Map;
 
 import com.example.spike.form.api.FormDefaults;
 import com.example.spike.history.application.WorkHistoryService;
-import com.example.spike.history.api.HistoryException;
 import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

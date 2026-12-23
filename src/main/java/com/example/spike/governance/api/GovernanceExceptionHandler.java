@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.design.api.DesignException;
-import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.engineshared.api.EngineException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -19,9 +19,9 @@ public class GovernanceExceptionHandler {
         return body(e.getErrorCode(), e.getMessage(), e.getStatus());
     }
 
-    @ExceptionHandler(ModelingException.class)
+    @ExceptionHandler(EngineException.class)
     public ResponseEntity<Map<String, Object>> handleModeling(
-            ModelingException e) {
+            EngineException e) {
         return body(e.getErrorCode(), e.getMessage(), e.getStatus());
     }
 

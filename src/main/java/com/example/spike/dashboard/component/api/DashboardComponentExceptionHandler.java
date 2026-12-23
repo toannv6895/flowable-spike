@@ -6,7 +6,7 @@ import java.util.Map;
 import com.example.spike.dashboard.api.ModelReferencePort;
 import com.example.spike.dashboard.component.domain.DashboardComponentException;
 import com.example.spike.form.api.FormException;
-import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.engineshared.api.EngineException;
 import com.example.spike.page.api.PageException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,11 +28,11 @@ public class DashboardComponentExceptionHandler {
         return body(e.getErrorCode(), e.getMessage(), e.getStatus());
     }
 
-    @ExceptionHandler({ModelingException.class, ModelReferencePort.PortException.class,
+    @ExceptionHandler({EngineException.class, ModelReferencePort.PortException.class,
             FormException.class, PageException.class})
     public ResponseEntity<Map<String, Object>> handleShared(
             RuntimeException e) {
-        if (e instanceof ModelingException modeling) {
+        if (e instanceof EngineException modeling) {
             return body(modeling.getErrorCode(), modeling.getMessage(),
                     modeling.getStatus());
         }

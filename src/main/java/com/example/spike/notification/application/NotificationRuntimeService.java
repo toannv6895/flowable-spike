@@ -14,7 +14,7 @@ import java.util.Set;
 
 import com.example.spike.content.api.ContentTemplates;
 import com.example.spike.identity.api.GroupMembers;
-import com.example.spike.modeling.application.SafeExpressionEvaluator;
+import com.example.spike.engineshared.api.ExpressionEvaluation;
 import com.example.spike.notification.application.NotificationDefinitionService.NotificationModel;
 import com.example.spike.notification.api.NotificationException;
 import com.example.spike.notification.api.NotificationModelConstants;
@@ -38,7 +38,7 @@ public class NotificationRuntimeService
     private final NotificationDefinitionService definitions;
     private final NotificationService queue;
     private final NotificationTemplateRenderer renderer;
-    private final SafeExpressionEvaluator expressions;
+    private final ExpressionEvaluation expressions;
     private final OrgDirectory orgRouting;
     private final GroupMembers groupMembers;
     private final ContentTemplates templates;
@@ -47,7 +47,7 @@ public class NotificationRuntimeService
             NotificationDefinitionService definitions,
             NotificationService queue,
             NotificationTemplateRenderer renderer,
-            SafeExpressionEvaluator expressions,
+            ExpressionEvaluation expressions,
             OrgDirectory orgRouting,
             GroupMembers groupMembers,
             ContentTemplates templates) {

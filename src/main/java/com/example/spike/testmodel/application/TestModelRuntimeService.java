@@ -10,9 +10,9 @@ import java.util.regex.Pattern;
 import com.example.spike.design.application.InstanceAccess;
 import com.example.spike.design.api.VersionedModelJson;
 import com.example.spike.form.api.FormDefinitions;
-import com.example.spike.modeling.application.BpmnRuntimeService;
-import com.example.spike.modeling.application.CmmnRuntimeService;
-import com.example.spike.modeling.application.DmnRuntimeService;
+import com.example.spike.bpmn.api.BpmnExecution;
+import com.example.spike.cmmn.api.CmmnExecution;
+import com.example.spike.dmn.api.DmnEvaluation;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.engine.TaskService;
@@ -35,9 +35,9 @@ import org.springframework.stereotype.Service;
 public class TestModelRuntimeService {
 
     private final TestModelDefinitionService definitions;
-    private final BpmnRuntimeService bpmnRuntime;
-    private final CmmnRuntimeService cmmnRuntime;
-    private final DmnRuntimeService dmnRuntime;
+    private final BpmnExecution bpmnRuntime;
+    private final CmmnExecution cmmnRuntime;
+    private final DmnEvaluation dmnRuntime;
     private final FormDefinitions formDefinitions;
     private final InstanceAccess instances;
     private final TaskService taskService;
@@ -45,9 +45,9 @@ public class TestModelRuntimeService {
 
     public TestModelRuntimeService(
             TestModelDefinitionService definitions,
-            BpmnRuntimeService bpmnRuntime,
-            CmmnRuntimeService cmmnRuntime,
-            DmnRuntimeService dmnRuntime,
+            BpmnExecution bpmnRuntime,
+            CmmnExecution cmmnRuntime,
+            DmnEvaluation dmnRuntime,
             FormDefinitions formDefinitions,
             InstanceAccess instances,
             TaskService taskService) {

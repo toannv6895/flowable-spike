@@ -92,7 +92,7 @@ class WebServerErrorConfigTest {
     void contentCapFitsThousandPlanItems() throws Exception {
         // adv-3: 1000 human tasks serialize to ~155k chars.
         Class<?> service = Class.forName(
-                "com.example.spike.modeling.application"
+                "com.example.spike.engineshared.application"
                         + ".ModelingDefinitionService");
         Field content = service.getDeclaredField("MAX_CONTENT_LENGTH");
         Field xml = service.getDeclaredField("MAX_XML_LENGTH");

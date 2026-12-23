@@ -1,3 +1,83 @@
+# Step 7f checkpoint (2026-12-23, integrator, DL7-15): validator
+# registry split. BpmnValidator/CmmnValidator/DmnValidator split
+# mechanically into package-private rule families in their own
+# application packages (+11/+7/+6 files; core main files
+# 114 -> 138: bpmn 28, cmmn 26, dmn 18, engineshared 66).
+# Cross 715 -> 793 exact: the ratchet counts file->class pairs,
+# so family files using engineshared.api vocabulary add pairs on
+# the existing standard->engineshared edges only
+# (bpmn 54->98, cmmn 60->85, dmn 28->37). No new module edge
+# (edges stay 179), bidirectional pair (5), tier (0/0),
+# internal/nonApi (14) or api-surface number moves. Design s6
+# "7f graph unchanged" was a counting error; DL7-15 locks the
+# measured exact values with no buffer.
+# Step 7d checkpoint (2026-12-23, integrator): physical split.
+# modeling (121 main files) is gone: 99 files moved to the flat
+# core modules bpmn (17) / cmmn (19) / dmn (12) / engineshared
+# (58), 15 adapters folded into their impls, 6 domain vocabulary
+# shells deleted, DeployValidationGuard split per standard over
+# engineshared.api.DeployValidationSupport, and 7 files added
+# (ModelElementCatalog, ModelTaskCompiler, DeployValidationSupport,
+# DecisionEnsurer, 3 per-standard guards) = 106 core main files.
+# Modules 35 -> 38; cross 571 -> 715 (ceiling 715, exact) and edges
+# 162 -> 179 (ceiling 190): the mechanical cost of internal
+# modeling pairs becoming cross-module pairs (bpmn->engineshared
+# 54, cmmn->engineshared 60, dmn->engineshared 28, design->core
+# 5/6/5/43 replacing design->modeling 59, bpmn/cmmn->dmn 1+1 for
+# DecisionEnsurer), partly offset by adapter/guard deletions.
+# Pairs stay 5 (no new bidirectional pair; core-internal edges
+# are one-directional), internal/nonApi stay 14 (model-type ->
+# design, step 8), tier 0/0, domainFramework 9 -> 8 (modeling
+# JsonNode gone), apiOwnInfrastructure 1 -> 0 (identity
+# controller/handler/paths api -> http in this slice),
+# kernelImports 97 unchanged. Api-surface tripwire widens to the
+# four core modules at exact measured values (DL7-13 for the
+# engineshared classes/files/framework excess over the 7a
+# projection; members locked down to the measured 295).
+# PORT_CONSUMERS locks every core contract/port/utility to its
+# measured consumers; FORBIDDEN_EDGES gains the core boundary.
+# Step 7b checkpoint (2026-12-23, integrator): inbound closure of
+# modeling. Every external consumer now reaches modeling only
+# through flat modeling.api contracts (temporary home until the 7d
+# physical split into bpmn/cmmn/dmn/engineshared); non-api inbound
+# into modeling 50 -> 0, so all nonapi.*->modeling and
+# internal.*->modeling.* lines are removed and internal/nonApi
+# drop 93 -> 43 (remaining: modeling outbound tier remainder 29,
+# closed at 7c, plus model-type -> design 14, step 8). Cross rises
+# 561 -> 563 and edge.inspect->modeling 6 -> 7 /
+# edge.decisionservice->modeling 8 -> 9: the mechanical cost of
+# splitting deploy/execution and deployment/evaluation into
+# separate contracts (design M4), inside the frozen 7b allowance
+# cross +<=8 (ceilings.properties slice.7b). No other edge, pair,
+# tier or api-surface number moves. PORT_CONSUMERS in the test
+# locks each new contract to its measured consumers.
+# Step 7c checkpoint (2026-12-23, integrator 7c+7c2): outbound
+# inversion complete. Modeling references no other module at all
+# (every platform need goes through a modeling.api driven port,
+# adapter in the target module; controller/simulation/validation
+# dispatch moved to design.http/design.application at 7c2), so
+# tierViolationPairs/Edges 55/11 -> 0/0, the step-6c modeling
+# remainder cap 22 -> 0, internal/nonApi 43 -> 14 (only the
+# model-type -> design debt of step 8 remains), and all six
+# bidirectional pairs touching modeling disappear (pairs 11 -> 5,
+# the step-7 ceiling, reached before the 7d split). Cross rises
+# 563 -> 571 and edges fall 167 -> 162: eleven modeling outbound
+# edges deleted, six adapter edges into modeling.api added
+# (assignment/audit/eventregistry/page/serviceregistry new,
+# design->history new from the moved controller), adapter edges
+# decisionservice->modeling 9->12, notification 3->5, history
+# 1->2, form 1->2, security 1->2, and design fan-out grows where
+# the moved controller/simulation now legitimately call platform
+# contracts (design->modeling 15->59 contract pairs,
+# design->decisionservice 2->3, design->notification 2->3,
+# design->serviceregistry 2->3). Form/page join API_ONLY_MODULES
+# (handlers moved to <module>.http). apiSurfaceDecisionservice
+# classes 2->3 is the new DecisionServiceEvaluation contract for
+# design simulation (members unchanged). PORT_CONSUMERS locks
+# every 7c port and 7c2 contract to its measured consumers and
+# removes modeling from the platform contracts it no longer
+# touches. No other number moves; domainFrameworkImports stays 9
+# until the 7d split removes the modeling domain JsonNode.
 # Architecture ratchet baseline (step 6c, 2026-12-23: DL-6-9 bulk
 # api closure. Action/query/search/comments/dashboard/sla are
 # API-only (inbound non-api zero, controllers in <module>.http,
@@ -29,16 +109,16 @@
 # kernelClasses/kernelPublicMembers and the apiSurface/frameworkApi
 # metrics are admission tripwires - raising one needs architect
 # review recorded here, not a silent baseline edit.
-metric.modules=35
-metric.crossModuleImports=561
-metric.moduleEdges=167
-metric.bidirectionalPairs=11
-metric.internalLayerImports=93
-metric.nonApiCrossPairs=93
-metric.tierViolationPairs=55
-metric.tierViolationEdges=11
-metric.domainFrameworkImports=9
-metric.apiOwnInfrastructureImports=1
+metric.modules=38
+metric.crossModuleImports=793
+metric.moduleEdges=179
+metric.bidirectionalPairs=5
+metric.internalLayerImports=14
+metric.nonApiCrossPairs=14
+metric.tierViolationPairs=0
+metric.tierViolationEdges=0
+metric.domainFrameworkImports=8
+metric.apiOwnInfrastructureImports=0
 metric.kernelImports=97
 metric.kernelClasses=5
 metric.kernelPublicMembers=34
@@ -90,7 +170,7 @@ metric.frameworkApiAction=3
 metric.apiSurfaceQueryClasses=3
 metric.apiSurfaceQueryPublicMembers=3
 metric.frameworkApiQuery=3
-metric.apiSurfaceDecisionserviceClasses=2
+metric.apiSurfaceDecisionserviceClasses=3
 metric.apiSurfaceDecisionservicePublicMembers=3
 metric.frameworkApiDecisionservice=2
 metric.apiSurfaceSearchClasses=3
@@ -117,39 +197,53 @@ metric.frameworkApiHistory=0
 metric.apiSurfaceDashboardClasses=3
 metric.apiSurfaceDashboardPublicMembers=3
 metric.frameworkApiDashboard=2
+metric.apiSurfaceBpmnClasses=3
+metric.apiSurfaceBpmnPublicMembers=0
+metric.frameworkApiBpmn=1
+metric.apiSurfaceCmmnClasses=5
+metric.apiSurfaceCmmnPublicMembers=0
+metric.frameworkApiCmmn=1
+metric.apiSurfaceDmnClasses=4
+metric.apiSurfaceDmnPublicMembers=0
+metric.frameworkApiDmn=1
+metric.apiSurfaceEnginesharedClasses=40
+metric.apiSurfaceEnginesharedPublicMembers=295
+metric.frameworkApiEngineshared=26
 pair.assignment<->form
 pair.assignment<->notification
-pair.decisionservice<->modeling
-pair.design<->modeling
 pair.form<->identity
-pair.form<->modeling
-pair.history<->modeling
 pair.identity<->notification
 pair.identity<->org
-pair.modeling<->notification
-pair.modeling<->security
+edge.action->cmmn=2
+edge.action->engineshared=2
 edge.action->form=3
-edge.action->modeling=4
 edge.assignment->audit=2
+edge.assignment->engineshared=2
 edge.assignment->form=1
 edge.assignment->identity=2
 edge.assignment->notification=1
 edge.assignment->org=2
+edge.audit->engineshared=1
 edge.audit->notification=2
+edge.bpmn->dmn=1
+edge.bpmn->engineshared=98
 edge.businessapimodel->action=1
+edge.businessapimodel->bpmn=1
+edge.businessapimodel->cmmn=1
 edge.businessapimodel->design=13
-edge.businessapimodel->modeling=2
+edge.cmmn->dmn=1
+edge.cmmn->engineshared=85
 edge.comments->audit=2
 edge.comments->identity=1
 edge.comments->notification=1
 edge.comments->web=1
 edge.content->assignment=1
 edge.content->audit=2
+edge.content->engineshared=3
 edge.content->identity=1
-edge.content->modeling=3
 edge.content->web=1
+edge.dashboard->engineshared=2
 edge.dashboard->form=4
-edge.dashboard->modeling=2
 edge.dashboard->page=4
 edge.dashboard->security=1
 edge.datadictionary->security=1
@@ -157,32 +251,39 @@ edge.dataobject->audit=3
 edge.dataobject->datadictionary=1
 edge.dataobject->security=1
 edge.dataobject->serviceregistry=3
+edge.decisionservice->dmn=3
+edge.decisionservice->engineshared=9
 edge.decisionservice->form=2
 edge.decisionservice->history=4
-edge.decisionservice->modeling=8
 edge.decisionservice->notification=3
 edge.decisionservice->page=1
 edge.decisionservice->security=1
 edge.design->action=3
 edge.design->assignment=2
 edge.design->audit=4
+edge.design->bpmn=5
+edge.design->cmmn=6
 edge.design->content=3
 edge.design->dashboard=3
 edge.design->datadictionary=2
 edge.design->dataobject=2
-edge.design->decisionservice=2
+edge.design->decisionservice=3
+edge.design->dmn=5
+edge.design->engineshared=43
 edge.design->eventregistry=2
 edge.design->form=6
+edge.design->history=2
 edge.design->identity=1
 edge.design->masterdata=3
-edge.design->modeling=15
-edge.design->notification=2
+edge.design->notification=3
 edge.design->page=3
 edge.design->query=2
 edge.design->security=6
-edge.design->serviceregistry=2
+edge.design->serviceregistry=3
 edge.design->sla=2
+edge.dmn->engineshared=37
 edge.eventregistry->audit=3
+edge.eventregistry->cmmn=1
 edge.eventregistry->form=1
 edge.eventregistry->secrets=1
 edge.eventregistry->web=1
@@ -190,21 +291,21 @@ edge.form->assignment=2
 edge.form->audit=2
 edge.form->content=10
 edge.form->dataobject=7
+edge.form->engineshared=2
 edge.form->identity=1
 edge.form->masterdata=3
-edge.form->modeling=1
 edge.form->org=1
 edge.form->security=2
 edge.form->serviceregistry=2
 edge.form->web=1
 edge.governance->audit=4
 edge.governance->design=7
-edge.governance->modeling=5
+edge.governance->engineshared=5
 edge.history->audit=3
 edge.history->content=2
+edge.history->engineshared=2
 edge.history->form=2
 edge.history->identity=1
-edge.history->modeling=1
 edge.history->security=2
 edge.hub->audit=20
 edge.hub->content=5
@@ -223,153 +324,81 @@ edge.identity->org=8
 edge.identity->secrets=7
 edge.identity->web=7
 edge.inspect->audit=5
+edge.inspect->bpmn=1
+edge.inspect->cmmn=2
 edge.inspect->design=1
+edge.inspect->engineshared=4
 edge.inspect->form=3
-edge.inspect->modeling=6
 edge.inspect->testmodel=1
 edge.masterdata->security=1
-edge.modeling->assignment=3
-edge.modeling->audit=2
-edge.modeling->decisionservice=15
-edge.modeling->design=5
-edge.modeling->eventregistry=5
-edge.modeling->form=4
-edge.modeling->history=6
-edge.modeling->notification=8
-edge.modeling->page=1
-edge.modeling->security=4
-edge.modeling->serviceregistry=2
 edge.notification->assignment=1
 edge.notification->content=2
+edge.notification->engineshared=5
 edge.notification->form=1
 edge.notification->identity=1
-edge.notification->modeling=3
 edge.notification->org=1
 edge.notification->secrets=1
 edge.notification->security=1
 edge.notification->web=1
 edge.org->identity=1
 edge.page->audit=2
+edge.page->engineshared=1
 edge.page->form=11
 edge.page->masterdata=3
 edge.page->query=2
 edge.page->sla=1
+edge.query->engineshared=2
 edge.query->form=2
-edge.query->modeling=2
 edge.query->search=2
 edge.search->assignment=1
 edge.search->content=1
+edge.search->engineshared=3
 edge.search->form=3
 edge.search->identity=1
-edge.search->modeling=3
 edge.search->security=4
 edge.security->assignment=3
-edge.security->modeling=1
+edge.security->engineshared=2
 edge.security->org=1
 edge.security->web=1
+edge.serviceregistry->engineshared=1
 edge.serviceregistry->secrets=4
 edge.serviceregistry->security=1
 edge.serviceregistry->sla=1
 edge.serviceregistry->web=5
 edge.sla->assignment=3
 edge.sla->audit=19
-edge.sla->modeling=2
+edge.sla->engineshared=2
 edge.sla->notification=2
 edge.sla->org=5
 edge.sla->web=1
+edge.testmodel->bpmn=1
+edge.testmodel->cmmn=1
 edge.testmodel->design=12
+edge.testmodel->dmn=1
 edge.testmodel->form=1
-edge.testmodel->modeling=3
 edge.usermodel->design=12
 edge.work->assignment=2
 edge.work->audit=5
+edge.work->bpmn=1
+edge.work->cmmn=1
 edge.work->content=4
+edge.work->engineshared=4
 edge.work->form=14
 edge.work->identity=4
-edge.work->modeling=6
 edge.work->page=1
 edge.work->search=2
 edge.work->security=5
 edge.work->sla=8
 edge.workspaceapp->design=6
+edge.workspaceapp->engineshared=2
 edge.workspaceapp->governance=1
-edge.workspaceapp->modeling=2
 edge.workspaceapp->page=3
-internal.action->modeling.application=3
 internal.businessapimodel->design.application=3
 internal.businessapimodel->design.infrastructure=2
-internal.businessapimodel->modeling.application=2
-internal.content->modeling.application=2
-internal.dashboard->modeling.application=1
-internal.decisionservice->modeling.application=4
-internal.decisionservice->modeling.domain=2
-internal.design->modeling.application=7
-internal.design->modeling.domain=3
-internal.design->modeling.infrastructure=2
-internal.governance->modeling.application=4
-internal.history->modeling.application=1
-internal.inspect->modeling.application=3
-internal.inspect->modeling.domain=2
-internal.modeling->assignment.application=1
-internal.modeling->decisionservice.application=5
-internal.modeling->decisionservice.infrastructure=6
-internal.modeling->design.application=2
-internal.modeling->design.infrastructure=1
-internal.modeling->eventregistry.application=2
-internal.modeling->eventregistry.domain=2
-internal.modeling->form.application=1
-internal.modeling->form.infrastructure=2
-internal.modeling->history.application=2
-internal.modeling->notification.infrastructure=4
-internal.modeling->page.infrastructure=1
-internal.notification->modeling.application=2
-internal.query->modeling.application=1
-internal.search->modeling.application=1
-internal.search->modeling.infrastructure=1
-internal.security->modeling.infrastructure=1
 internal.testmodel->design.application=3
 internal.testmodel->design.infrastructure=2
-internal.testmodel->modeling.application=3
 internal.usermodel->design.application=2
 internal.usermodel->design.infrastructure=2
-internal.work->modeling.application=3
-internal.work->modeling.domain=1
-internal.workspaceapp->modeling.application=1
-nonapi.action->modeling=3
 nonapi.businessapimodel->design=5
-nonapi.businessapimodel->modeling=2
-nonapi.content->modeling=2
-nonapi.dashboard->modeling=1
-nonapi.decisionservice->modeling=6
-nonapi.design->modeling=12
-nonapi.governance->modeling=4
-nonapi.history->modeling=1
-nonapi.inspect->modeling=5
-nonapi.modeling->assignment=1
-nonapi.modeling->decisionservice=11
-nonapi.modeling->design=3
-nonapi.modeling->eventregistry=4
-nonapi.modeling->form=3
-nonapi.modeling->history=2
-nonapi.modeling->notification=4
-nonapi.modeling->page=1
-nonapi.notification->modeling=2
-nonapi.query->modeling=1
-nonapi.search->modeling=2
-nonapi.security->modeling=1
 nonapi.testmodel->design=5
-nonapi.testmodel->modeling=3
 nonapi.usermodel->design=4
-nonapi.work->modeling=4
-nonapi.workspaceapp->modeling=1
-tier.modeling->assignment=3
-tier.modeling->audit=2
-tier.modeling->decisionservice=15
-tier.modeling->design=5
-tier.modeling->eventregistry=5
-tier.modeling->form=4
-tier.modeling->history=6
-tier.modeling->notification=8
-tier.modeling->page=1
-tier.modeling->security=4
-tier.modeling->serviceregistry=2

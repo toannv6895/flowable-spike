@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
+import com.example.spike.engineshared.api.EngineDefinitionReader;
 import com.example.spike.security.api.AbacModels.ParentContext;
 import com.example.spike.security.api.AbacModels.ResourceContext;
 import org.flowable.cmmn.api.CmmnRuntimeService;
@@ -45,14 +45,14 @@ public class AbacResourceService implements AbacAccess {
     private final CmmnTaskService cmmnTaskService;
     private final RuntimeService runtimeService;
     private final CmmnRuntimeService cmmnRuntimeService;
-    private final ModelingDefinitionRepository definitions;
+    private final EngineDefinitionReader definitions;
     private final HistoryService historyService;
 
     public AbacResourceService(TaskService taskService,
                                CmmnTaskService cmmnTaskService,
                                RuntimeService runtimeService,
                                CmmnRuntimeService cmmnRuntimeService,
-                               ModelingDefinitionRepository definitions,
+                               EngineDefinitionReader definitions,
                            HistoryService historyService) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
@@ -325,19 +325,19 @@ public class AbacResourceService implements AbacAccess {
         }
         java.util.Set<String> types = java.util.Set.of(modelTypes);
         java.util.Set<String> seen = new java.util.HashSet<>();
-        for (var entity : definitions
-                .findByTenantIdOrderByModelTypeAscDefinitionKeyAscVersionDesc(
-                        tenant)) {
-            if (!types.contains(entity.getModelType())) {
+        // Raw stored rows in repository order (step 7b): no seed
+        // materialisation, no content parse; the latest-version
+        // dedupe below is unchanged.
+        for (var row : definitions.referenceRows(tenant)) {
+            if (!types.contains(row.type())) {
                 continue;
             }
-            if (!seen.add(entity.getModelType() + ":"
-                    + entity.getDefinitionKey())) {
+            if (!seen.add(row.type() + ":" + row.key())) {
                 continue;
             }
             java.util.Set<String> keys = new LinkedHashSet<>();
-            collect(keys, entity.getContentJson());
-            collect(keys, entity.getXml());
+            collect(keys, row.contentJson());
+            collect(keys, row.xml());
             if (!keys.isEmpty()) {
                 return true;
             }
@@ -426,11 +426,10 @@ public class AbacResourceService implements AbacAccess {
         if (definitionKey == null) {
             return keys;
         }
-        definitions.findFirstByTenantIdAndModelTypeAndDefinitionKeyOrderByVersionDesc(
-                        tenant, modelType, definitionKey)
-                .ifPresent(entity -> {
-                    collect(keys, entity.getContentJson());
-                    collect(keys, entity.getXml());
+        definitions.latestReferenceRow(tenant, modelType, definitionKey)
+                .ifPresent(row -> {
+                    collect(keys, row.contentJson());
+                    collect(keys, row.xml());
                 });
         return keys;
     }

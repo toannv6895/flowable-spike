@@ -28,7 +28,7 @@ import com.example.spike.governance.infrastructure.persistence.GovRevisionEntity
 import com.example.spike.governance.infrastructure.persistence.GovRevisionRepository;
 import com.example.spike.governance.infrastructure.persistence.GovRoleEntity;
 import com.example.spike.governance.infrastructure.persistence.GovRoleRepository;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.audit.api.AuditDefaults;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -91,7 +91,7 @@ public class GovernanceService implements GovernanceAccess {
      * users/groups hold their role permissions; admin implies all.
      */
     public Set<String> appPermissions(
-            ModelingAccessControl.Identity identity,
+            EngineAccess.Identity identity,
             String workspaceKey, String appKey) {
         String tenant = identity.effectiveTenant();
         String workspace = packages.appWorkspace(tenant, appKey,
@@ -127,7 +127,7 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     public void requireAppPermission(
-            ModelingAccessControl.Identity identity,
+            EngineAccess.Identity identity,
             String workspaceKey, String appKey, String permission) {
         if (!appPermissions(identity, workspaceKey, appKey)
                 .contains(permission)) {
@@ -148,7 +148,7 @@ public class GovernanceService implements GovernanceAccess {
                                      String appKey,
                                      String permission) {
         requireAppPermission(
-                new ModelingAccessControl.Identity(user, tenant,
+                new EngineAccess.Identity(user, tenant,
                         groups),
                 workspaceKey, appKey, permission);
     }
@@ -156,7 +156,7 @@ public class GovernanceService implements GovernanceAccess {
     // --- policy ---
 
     public Map<String, Object> policy(
-            ModelingAccessControl.Identity identity,
+            EngineAccess.Identity identity,
             String workspaceKey, String appKey) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
@@ -168,7 +168,7 @@ public class GovernanceService implements GovernanceAccess {
 
     @Transactional
     public Map<String, Object> savePolicy(
-            ModelingAccessControl.Identity identity,
+            EngineAccess.Identity identity,
             String workspaceKey, String appKey, JsonNode body) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.ADMIN);
@@ -303,7 +303,7 @@ public class GovernanceService implements GovernanceAccess {
     /** History for one model; lazily captures a changed snapshot. */
     @Transactional
     public List<Map<String, Object>> revisionHistory(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String type, String key) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
@@ -319,7 +319,7 @@ public class GovernanceService implements GovernanceAccess {
 
     @Transactional
     public Map<String, Object> captureRevision(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String type, String key) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.EDIT);
@@ -336,7 +336,7 @@ public class GovernanceService implements GovernanceAccess {
     /** Capture every app model (approval submit / git commit). */
     @Transactional
     public int captureAppRevisions(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String source) {
         int captured = 0;
         for (AppPackages.ModelRef ref : packages.appModelRefs(
@@ -358,7 +358,7 @@ public class GovernanceService implements GovernanceAccess {
 
     @Transactional
     public Map<String, Object> revisionDiff(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String type, String key, Integer fromSeq,
             Integer toSeq) {
         requireAppPermission(identity, workspaceKey, appKey,
@@ -402,7 +402,7 @@ public class GovernanceService implements GovernanceAccess {
                         "Revision " + seq + " not found"));
     }
 
-    private int latestSeq(ModelingAccessControl.Identity identity,
+    private int latestSeq(EngineAccess.Identity identity,
                           AppPackages.ModelRef ref) {
         return revisions
                 .findFirstByTenantIdAndWorkspaceKeyAndAppKeyAndModelTypeAndModelKeyOrderBySeqDesc(
@@ -412,14 +412,14 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     GovRevisionEntity captureIfChanged(
-            ModelingAccessControl.Identity identity,
+            EngineAccess.Identity identity,
             AppPackages.ModelRef ref, String source) {
         return captureIfChanged(identity, ref.appKey(), ref, source);
     }
 
     @Transactional
     public GovRevisionEntity captureIfChanged(
-            ModelingAccessControl.Identity identity, String appKey,
+            EngineAccess.Identity identity, String appKey,
             AppPackages.ModelRef ref, String source) {
         JsonNode snapshot;
         try {
@@ -496,7 +496,7 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     AppPackages.ModelRef requireModel(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String type, String key) {
         if (!ModelTypes.isKnown(type)) {
             throw invalid("Unknown model type '" + type + "'");
@@ -515,7 +515,7 @@ public class GovernanceService implements GovernanceAccess {
 
     @Transactional
     public Map<String, Object> submitApproval(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, JsonNode body) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.DEPLOY);
@@ -614,14 +614,14 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     public List<Map<String, Object>> listApprovals(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
         return listApprovals(identity, workspaceKey, appKey, null);
     }
 
     /** scope: outstanding (pending) | historic (decided) | all. */
     public List<Map<String, Object>> listApprovals(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String scope) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
@@ -649,7 +649,7 @@ public class GovernanceService implements GovernanceAccess {
     // --- approval discussion comments ---
 
     public List<Map<String, Object>> listComments(
-            ModelingAccessControl.Identity identity, Long id) {
+            EngineAccess.Identity identity, Long id) {
         GovApprovalEntity row = requireApproval(identity, id);
         requireAppPermission(identity, row.getWorkspaceKey(),
                 row.getAppKey(), GovernanceConstants.VIEW);
@@ -659,7 +659,7 @@ public class GovernanceService implements GovernanceAccess {
     /** Requester and approvers discuss on the request; audited. */
     @Transactional
     public Map<String, Object> addComment(
-            ModelingAccessControl.Identity identity, Long id,
+            EngineAccess.Identity identity, Long id,
             JsonNode body) {
         GovApprovalEntity row = requireApproval(identity, id);
         requireAppPermission(identity, row.getWorkspaceKey(),
@@ -701,7 +701,7 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     public Map<String, Object> getApproval(
-            ModelingAccessControl.Identity identity, Long id) {
+            EngineAccess.Identity identity, Long id) {
         GovApprovalEntity row = requireApproval(identity, id);
         requireAppPermission(identity, row.getWorkspaceKey(),
                 row.getAppKey(), GovernanceConstants.VIEW);
@@ -711,7 +711,7 @@ public class GovernanceService implements GovernanceAccess {
     /** Approve (deploys) or reject. Self-approval is always blocked. */
     @Transactional
     public Map<String, Object> decideApproval(
-            ModelingAccessControl.Identity identity, Long id,
+            EngineAccess.Identity identity, Long id,
             boolean approve, JsonNode body) {
         GovApprovalEntity row = requireApproval(identity, id);
         requireAppPermission(identity, row.getWorkspaceKey(),
@@ -809,7 +809,7 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     private GovApprovalEntity requireApproval(
-            ModelingAccessControl.Identity identity, Long id) {
+            EngineAccess.Identity identity, Long id) {
         return approvals.findFirstByTenantIdAndId(
                         identity.effectiveTenant(), id)
                 .orElseThrow(() -> new DesignException(
@@ -931,7 +931,7 @@ public class GovernanceService implements GovernanceAccess {
     // --- custom roles ---
 
     public Map<String, Object> listRoles(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
@@ -954,7 +954,7 @@ public class GovernanceService implements GovernanceAccess {
 
     @Transactional
     public Map<String, Object> saveRole(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, JsonNode body) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.ADMIN);
@@ -1004,7 +1004,7 @@ public class GovernanceService implements GovernanceAccess {
 
     @Transactional
     public Map<String, Object> assignRole(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, JsonNode body) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.ADMIN);
@@ -1084,7 +1084,7 @@ public class GovernanceService implements GovernanceAccess {
 
     @Transactional
     public Map<String, Object> deleteRole(
-            ModelingAccessControl.Identity identity, String workspaceKey,
+            EngineAccess.Identity identity, String workspaceKey,
             String appKey, String roleKey) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.ADMIN);

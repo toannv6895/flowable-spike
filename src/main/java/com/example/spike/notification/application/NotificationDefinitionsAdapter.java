@@ -1,7 +1,6 @@
 package com.example.spike.notification.application;
 
 import com.example.spike.notification.api.NotificationDefinitions;
-import com.example.spike.notification.application.NotificationDefinitionService;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;

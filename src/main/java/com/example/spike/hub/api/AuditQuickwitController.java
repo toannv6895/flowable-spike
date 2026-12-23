@@ -6,8 +6,6 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.hub.application.HubAccessControl;
-import com.example.spike.hub.api.HubException;
-import com.example.spike.hub.api.AuditApiErrors;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.http.HttpStatus;

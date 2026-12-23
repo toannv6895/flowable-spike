@@ -11,7 +11,7 @@ import com.example.spike.action.application.ActionDefinitionService.ActionModel;
 import com.example.spike.action.application.ActionExecutionService;
 import com.example.spike.action.api.ActionConstants;
 import com.example.spike.form.api.ComponentPermissions;
-import com.example.spike.modeling.application.ModelingAccessControl;
+import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
@@ -38,13 +38,13 @@ public class ActionController {
 
     private final ActionDefinitionService definitions;
     private final ActionExecutionService execution;
-    private final ModelingAccessControl designAccess;
+    private final EngineAccess designAccess;
     private final FormAccessService workAccess;
     private final ComponentPermissions componentPermissions;
 
     public ActionController(ActionDefinitionService definitions,
                             ActionExecutionService execution,
-                            ModelingAccessControl designAccess,
+                            EngineAccess designAccess,
                             FormAccessService workAccess,
                             ComponentPermissions componentPermissions) {
         this.definitions = definitions;

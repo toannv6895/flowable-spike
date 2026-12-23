@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.Field;
 
-import com.example.spike.modeling.api.SlaReferencePort;
-import com.example.spike.modeling.application.BpmnValidator;
-import com.example.spike.modeling.application.CmmnReferenceChecker;
+import com.example.spike.engineshared.api.SlaReferencePort;
+import com.example.spike.bpmn.application.BpmnValidator;
+import com.example.spike.cmmn.application.CmmnReferenceChecker;
 import com.example.spike.sla.application.SlaReferencePortAdapter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
