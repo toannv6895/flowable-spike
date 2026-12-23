@@ -731,3 +731,11 @@ code Java GĐ1 chờ checkpoint bước 6 + chốt 6c; adapter BPMN/CMMN/Work ch
 package/Maven theo bước 8 hoặc chấp nhận 3–5 pw dời. Quyết định chặn D1–D9 §9.1, quan
 trọng nhất D1 chương trình hay vá hẹp, D8 wedge/người dùng, D2 lưu trữ có điều kiện số
 đo, D6 PostgreSQL dev/test. Chưa giao xây dựng.
+
+## Phụ lục 2026-12-23 — Quickwit projection (chốt sau GĐ0)
+
+PostgreSQL là nguồn sự thật và đường nóng của core generic: bản ghi hiện tại, số dư vật chất hoá, hành động canonical, khoá chống đua, ràng buộc. Quickwit không làm system of record (append-only, không transaction/khoá/ràng buộc, độ trễ thấy dữ liệu), mà là lớp chiếu rebuildable trên S3 cho lịch sử dài hạn, movement cũ, tìm kiếm toàn văn bản ghi và báo cáo quét lớn.
+
+Cơ chế chiếu là outbox GĐ4, không CDC: sự kiện ghi cùng giao dịch với thay đổi bản ghi, relay phát ít nhất một lần, consumer Quickwit dedup theo event_id, payload theo allowlist trường. CDC chỉ xét khi cần chiếu dữ liệu legacy không đi qua hành động canonical.
+
+Điều kiện thi công ghi vào GĐ1/GĐ4: chính sách cửa sổ nóng PostgreSQL và archive sang Quickwit; độ trễ chiếu chấp nhận được cho tìm kiếm; phân quyền loại/hàng/trường áp cả ở lớp Quickwit (kết quả search và số tổng cũng là dữ liệu); mất index dựng lại từ PostgreSQL/outbox; tenant tách bằng index riêng hoặc trường tenant có kiểm chứng cách ly. Tên công nghệ không lộ ra UI.
