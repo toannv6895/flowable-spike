@@ -36,7 +36,7 @@ jakarta.mail	jakarta.mail:jakarta.mail-api
 tools.jackson.databind	tools.jackson.core:jackson-databind
 tools.jackson.core	tools.jackson.core:jackson-core
 com.fasterxml.jackson.annotation	com.fasterxml.jackson.core:jackson-annotations
-com.fasterxml.jackson.databind	com.fasterxml.jackson.core:jackson-databind	app test only
+com.fasterxml.jackson.databind	com.fasterxml.jackson.core:jackson-databind	app only: Flyway runtime + one app test; modules use tools.jackson (Jackson 3)
 org.flowable.bpmn.model	org.flowable:flowable-bpmn-model
 org.flowable.cmmn.model	org.flowable:flowable-cmmn-model
 org.flowable.cmmn.api	org.flowable:flowable-cmmn-api	jar-verified; design table guessed cmmn-engine
