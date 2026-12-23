@@ -11,7 +11,7 @@ import enUS from 'antd/locale/en_US';
 import { ProTable } from '@ant-design/pro-components';
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { Identity } from '../api/types';
-import { DS_ANTD_THEME } from '../designSystem';
+import { DS_ANTD_THEME, DS_TOKENS } from '../designSystem';
 import { documentsApi, downloadFile, identityHeaders, requestJson, workApi } from '../formspike/api';
 import {
   clampHeight, clampMaxRows, clampPollingSeconds, effectiveDatasource,
@@ -1081,13 +1081,13 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
             ))}
           {c.chartType === 'line' ? (<>
             <polyline
-              fill="none" stroke="#0e7490" strokeWidth={2}
+              fill="none" stroke={DS_TOKENS.color.primary} strokeWidth={2}
               points={points.map((point, i) => `${xCenter(i)},${y(point.value)}`)
                 .join(' ')}
             />
             {points.map((point, i) => (
               <circle key={i} cx={xCenter(i)} cy={y(point.value)} r={4}
-                fill="#0e7490">
+                fill={DS_TOKENS.color.primary}>
                 <title>{`${point.label}: ${point.value}`}</title>
               </circle>
             ))}
@@ -1100,7 +1100,7 @@ export function ChartView(props: { component: FormComponent; locale: Locale }) {
                 key={i}
                 x={xCenter(i) - barWidth / 2}
                 width={barWidth}
-                y={top} height={Math.max(1, bottom - top)} fill="#0e7490"
+                y={top} height={Math.max(1, bottom - top)} fill={DS_TOKENS.color.primary}
               >
                 <title>{`${point.label}: ${point.value}`}</title>
               </rect>
@@ -1614,7 +1614,7 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
   if (props.block.chartType === 'pie') {
     const total = points.reduce((a, point) => a + point.value, 0) || 1;
     let acc = 0;
-    const colors = ['#0e7490', '#52c41a', '#faad14', '#f5222d', '#722ed1', '#13c2c2'];
+    const colors = DS_TOKENS.chart;
     const slices = points.map((point, index) => {
       const start = (acc / total) * 360;
       acc += point.value;
@@ -1641,11 +1641,11 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
     return (
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%' }} role="img"
         aria-label={tr('form.lineChart')}>
-        <polyline fill="none" stroke="#0e7490" strokeWidth="2"
+        <polyline fill="none" stroke={DS_TOKENS.color.primary} strokeWidth="2"
           points={coords.map(([x, y]) => `${x},${y}`).join(' ')} />
         {coords.map(([x, y], index) => (
           <g key={points[index].label}>
-            <circle cx={x} cy={y} r="4" fill="#0e7490" />
+            <circle cx={x} cy={y} r="4" fill={DS_TOKENS.color.primary} />
             <text x={x} y={height - 4} textAnchor="middle" fontSize="11"
               fill="currentColor">{points[index].label}</text>
           </g>
@@ -1665,7 +1665,7 @@ function BlockChart(props: { block: PageBlock; rows: Row[] }) {
           }}>
             {point.label}</span>
           <div style={{
-            height: 18, borderRadius: 4, background: '#0e7490',
+            height: 18, borderRadius: 4, background: DS_TOKENS.color.primary,
             width: `${Math.max(2, ((point.value - min) / range) * 60)}%`,
           }} />
           <strong>{point.value}</strong>
@@ -2277,7 +2277,7 @@ function RichDataTable(props: {
           const clickable = Boolean(c.rowClickScopeType) && !row.__groupHeader;
           return {
             style: row.__groupHeader
-              ? { background: '#fafafa', fontWeight: 600 }
+              ? { background: 'var(--ds-surface-2)', fontWeight: 600 }
               : { color: style.color, background: style.background,
                   cursor: clickable ? 'pointer' : undefined },
             onClick: clickable ? (event) => {

@@ -1,4 +1,5 @@
 import { t as tr } from '../../i18n';
+import { DS_TOKENS } from '../../designSystem';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Checkbox, Drawer, Input, Segmented, Select, Tag } from 'antd';
 import {
@@ -293,7 +294,8 @@ export function JobsPanel({ identity }: { identity: Identity }) {
         {detail && (
           <div className="hub-detail">
             <div className="hub-detail-head">
-              <Tag color={detail.kind === 'deadletter' ? 'red' : '#0e7490'}>
+              <Tag color={detail.kind === 'deadletter'
+                ? 'red' : DS_TOKENS.color.primary}>
                 {JOB_KIND_LABELS[detail.kind] ?? detail.kind}
               </Tag>
               <span className="muted">{detail.engine.toUpperCase()}</span>

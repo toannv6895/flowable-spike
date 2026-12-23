@@ -1,4 +1,5 @@
 import { formatDateTime, t as tr } from '../../i18n';
+import { DS_TOKENS } from '../../designSystem';
 import { useCallback, useEffect, useState } from 'react';
 import {
   LeftOutlined, RightOutlined, SearchOutlined,
@@ -20,7 +21,7 @@ function levelColor(level?: string | null): string {
     case 'ERROR': return 'red';
     case 'WARN': return 'gold';
     case 'DEBUG': return 'default';
-    default: return '#0e7490'; // DC-4 teal, không blue
+    default: return DS_TOKENS.color.primary; // DC-4 teal, không blue
   }
 }
 

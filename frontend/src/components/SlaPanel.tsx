@@ -30,7 +30,8 @@ import { SlaDoc, docString, docToJson } from './sla/slaEditorLogic';
 import {
   definitionLabel, formatViDateTime, holidayPickerYear,
   holidaysToImportContent, invalidHolidayRows, isRecurringHoliday,
-  newHoliday, scopeLabel, withHolidayDate, withHolidayRecurring,
+  newHoliday, scopeLabel, slaStateLabel, withHolidayDate,
+  withHolidayRecurring,
 } from './sla/slaDisplayLogic';
 import { Btn, Chip } from '../ui';
 /* Score-9 vòng 2: cue cuộn tab panel, cột số bảng căn phải tabular,
@@ -56,7 +57,7 @@ const LOCAL_CSS = `
   .sla9-panel .ant-tabs-tab{flex:1 1 auto;justify-content:center;
     margin:0;padding:8px 6px;min-height:40px}
   .sla9-panel .sla-panel-tabs .ant-tabs-ink-bar{display:none}
-  .sla9-panel .sla-panel-tabs .ant-tabs-tab-active{box-shadow:inset 0 -2px 0 #0e7490}
+  .sla9-panel .sla-panel-tabs .ant-tabs-tab-active{box-shadow:inset 0 -2px 0 var(--ds-primary)}
   /* Bảng theo định nghĩa mobile: thẻ nhãn:giá trị, header không gãy. */
   .sla9-panel .sla9-bydef{width:100%;min-width:0}
   .sla9-panel .sla9-bydef thead{display:none}
@@ -544,13 +545,16 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
               </strong>
               <span className="sla-instance-state">
                 <span className={`status-dot ${/breach|fail/i.test(i.state) ? 'new' : /suspend|pause/i.test(i.state) ? 'dirty' : 'clean'}`}
-                  role="img" aria-label={i.state} title={i.state} />
-                {i.state}
+                  role="img" aria-label={slaStateLabel(i.state)}
+                  title={slaStateLabel(i.state)} />
+                {slaStateLabel(i.state)}
               </span>
               <span className="muted">{scopeLabel(i.scopeType, i.scopeId)}</span>
               {(i.reactionBreached || i.completionBreached) && (
                 <span className="sla-instance-breach"
-                  title={[i.reactionBreached && 'reaction', i.completionBreached && 'completion'].filter(Boolean).join(', ')}
+                  title={[i.reactionBreached && tr('sla.react'),
+                    i.completionBreached && tr('common.complete')]
+                    .filter(Boolean).join(', ')}
                   aria-label={tr('common.breached')}><WarningOutlined /></span>
               )}
               <span className="sla-instance-actions">

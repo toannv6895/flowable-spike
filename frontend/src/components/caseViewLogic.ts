@@ -294,6 +294,13 @@ export function displayPersonName(value: unknown): string {
   const text = String(value).trim();
   if (text === '' || text === 'anonymousUser') return '—';
   if (text.includes(' ')) return text;
+  // Id mờ (UUID/token dài không khoảng trắng) không phải tên người:
+  // nhãn rõ + 4 ký tự cuối để phân biệt, không phơi id thô (F5-D).
+  // API có tên hiển thị thì caller truyền tên thay id.
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    .test(text) || (text.length > 24 && /^[A-Za-z0-9_-]+$/.test(text))) {
+    return `${tr('common.user')} …${text.slice(-4)}`;
+  }
   return text.split(/[._-]+/).filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ') || text;

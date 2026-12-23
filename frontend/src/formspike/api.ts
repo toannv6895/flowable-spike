@@ -1,4 +1,5 @@
 import { t as tr } from '../i18n';
+import { sanitizeApiErrorMessage } from '../api/errorSanitize';
 import { friendlyError } from '../components/errorText';
 import { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
@@ -116,12 +117,19 @@ export async function requestJson<T>(
   const body: unknown = text ? safeParse(text) : null;
   if (!response.ok) {
     const record = isRecord(body) ? body : {};
+    const errorCode = typeof record.errorCode === 'string'
+      ? record.errorCode : `HTTP_${response.status}`;
+    // Backend vắng/proxy trả HTML, statusText trần, JSON dump:
+    // message thô không bao giờ vào FormApiError (banner/toast
+    // render message); errorCode/status giữ cho logic + console.
+    const rawMessage = typeof record.message === 'string'
+      ? record.message : text;
+    const message = sanitizeApiErrorMessage(rawMessage, response.status);
+    if (rawMessage && rawMessage !== message) {
+      console.debug('[api-error]', errorCode, response.status, rawMessage);
+    }
     throw new FormApiError(
-      typeof record.errorCode === 'string' ? record.errorCode : `HTTP_${response.status}`,
-      typeof record.message === 'string' ? record.message : text || response.statusText,
-      response.status,
-      extractProblems(body),
-    );
+      errorCode, message, response.status, extractProblems(body));
   }
   return body as T;
 }
@@ -412,12 +420,17 @@ export function uploadFormFile(
       catch { body = xhr.responseText; }
       if (xhr.status < 200 || xhr.status >= 300 || !isRecord(body)) {
         const record = isRecord(body) ? body : {};
+        const errorCode = typeof record.errorCode === 'string'
+          ? record.errorCode : `HTTP_${xhr.status}`;
+        const rawMessage = typeof record.message === 'string'
+          ? record.message
+          : typeof body === 'string' ? body : '';
+        const message = sanitizeApiErrorMessage(rawMessage, xhr.status);
+        if (rawMessage && rawMessage !== message) {
+          console.debug('[api-error]', errorCode, xhr.status, rawMessage);
+        }
         reject(new FormApiError(
-          typeof record.errorCode === 'string'
-            ? record.errorCode : `HTTP_${xhr.status}`,
-          typeof record.message === 'string'
-            ? record.message : tr('form.uploadFailedHTTP', [xhr.status]),
-          xhr.status, extractProblems(body)));
+          errorCode, message, xhr.status, extractProblems(body)));
         return;
       }
       const fileId = String(body.fileId ?? body.id ?? '');
@@ -548,11 +561,15 @@ export async function fetchBlob(identity: Identity, url: string): Promise<Blob> 
     const text = await response.text().catch(() => '');
     const body: unknown = text ? safeParse(text) : null;
     const record = isRecord(body) ? body : {};
-    throw new FormApiError(
-      typeof record.errorCode === 'string' ? record.errorCode : `HTTP_${response.status}`,
-      typeof record.message === 'string' ? record.message : text || response.statusText,
-      response.status,
-    );
+    const errorCode = typeof record.errorCode === 'string'
+      ? record.errorCode : `HTTP_${response.status}`;
+    const rawMessage = typeof record.message === 'string'
+      ? record.message : text;
+    const message = sanitizeApiErrorMessage(rawMessage, response.status);
+    if (rawMessage && rawMessage !== message) {
+      console.debug('[api-error]', errorCode, response.status, rawMessage);
+    }
+    throw new FormApiError(errorCode, message, response.status);
   }
   return response.blob();
 }

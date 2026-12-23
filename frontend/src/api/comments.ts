@@ -8,6 +8,7 @@
 // chỉ hiện câu sạch, không mã lỗi/UUID thô.
 import type { Identity } from './types';
 import { identityHeaders, requestJson } from '../formspike/api';
+import { apiErrorFallback } from './errorSanitize';
 import { t } from '../i18n';
 
 export type CommentScopeType = 'TASK' | 'CASE' | 'PROCESS';
@@ -331,7 +332,12 @@ export const commentsApi = {
       commentsApi.attachmentUrl(commentId, attachment),
       { credentials: 'same-origin', headers: identityHeaders(identity) });
     if (!response.ok) {
-      throw Object.assign(new Error('download'), { status: response.status });
+      // Message là câu thân thiện theo status (UI render trực tiếp);
+      // status giữ kèm cho logic/console, body HTML không đọc lên UI.
+      console.debug('[api-error]', 'download', response.status);
+      throw Object.assign(
+        new Error(apiErrorFallback(response.status)),
+        { status: response.status });
     }
     return response.blob();
   },
@@ -365,7 +371,9 @@ export function subscribeComments(
           headers: { ...identityHeaders(identity), Accept: 'text/event-stream' },
           signal: controller.signal,
         });
-      if (!response.ok || !response.body) throw new Error('stream');
+      if (!response.ok || !response.body) {
+        throw new Error(apiErrorFallback(response.status));
+      }
       if (!closed) onOpen?.();
       const reader = response.body.getReader();
       const decoder = new TextDecoder();

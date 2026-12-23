@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+import { setLocale } from '../../i18n';
 import { isOrgFallbackError, orgApi, OrgApiError } from './api';
 
 const identity = { tenant: 'default', user: 'officer1', groups: 'admin' };
@@ -10,6 +13,10 @@ function stubFetch(body: unknown, status = 200) {
   return fetchMock;
 }
 
+beforeEach(() => {
+  setLocale('vi');
+  vi.spyOn(console, 'debug').mockImplementation(() => {});
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe('orgApi approval/resolve đúng contract BE', () => {
@@ -97,5 +104,34 @@ describe('isOrgFallbackError: chỉ network/5xx', () => {
     expect(isOrgFallbackError(new OrgApiError('NOT_FOUND', 'x', 404))).toBe(false);
     expect(isOrgFallbackError(new OrgApiError('CONFLICT', 'x', 409))).toBe(false);
     expect(isOrgFallbackError(new Error('boom'))).toBe(false);
+  });
+});
+
+describe('orgApi sanitization (F5-D)', () => {
+  const HTML_404 = '<!DOCTYPE html><html lang="en"><head>'
+    + '<title>404 Not Found</title></head><body>'
+    + '<h1>Not Found</h1><p>The requested URL /api/org/units '
+    + 'was not found on this server.</p><hr><address>nginx</address>'
+    + '</body></html>';
+
+  it('HTML 404 thành câu không tìm thấy, không lộ thẻ/mã/path', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(HTML_404, {
+      status: 404, headers: { 'Content-Type': 'text/html' },
+    })));
+    const error = await orgApi.resolve(identity, 'assigneeManager', 'officer1')
+      .catch((e: unknown) => e) as OrgApiError;
+    expect(error).toBeInstanceOf(OrgApiError);
+    expect(error.status).toBe(404);
+    expect(error.message).toBe('Không tìm thấy dữ liệu.');
+    expect(error.message).not.toMatch(/<|404|nginx|\/api\//);
+  });
+
+  it('statusText trần 503 thành câu máy chủ lỗi (vẫn fallback seed)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      'Service Unavailable', { status: 503 })));
+    const error = await orgApi.resolve(identity, 'assigneeManager', 'officer1')
+      .catch((e: unknown) => e) as OrgApiError;
+    expect(error.message).toBe('Máy chủ đang lỗi. Thử lại sau.');
+    expect(isOrgFallbackError(error)).toBe(true);
   });
 });

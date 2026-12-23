@@ -38,10 +38,10 @@ const LOCAL_CSS = `
 .sla9o-pct+.sla9o-pct{border-left:1px solid var(--border);padding-left:16px}
 .sla9o-flags{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .sla9o-kpi{display:grid;gap:2px;padding:10px 12px;
-  background:var(--surface,#fff);font-size:12px;color:var(--muted)}
+  background:var(--ds-surface);font-size:12px;color:var(--muted)}
 .sla9o-kpi strong{font-size:18px;line-height:22px;color:var(--text)}
-.sla9o-kpi.warn strong{color:var(--ds-warning,#b54708)}
-.sla9o-kpi.danger strong{color:var(--ds-danger,#b42318)}
+.sla9o-kpi.warn strong{color:var(--ds-warning)}
+.sla9o-kpi.danger strong{color:var(--ds-danger)}
 .sla9o-row{display:flex;justify-content:space-between;align-items:center;
   gap:8px 16px;padding:10px 0;color:inherit;text-decoration:none;
   border-bottom:1px solid var(--border);min-width:0}
@@ -54,10 +54,10 @@ const LOCAL_CSS = `
 .sla9o-side{display:flex;align-items:baseline;gap:12px;flex:0 0 auto;
   font-variant-numeric:tabular-nums;white-space:nowrap}
 .sla9o-due{font-size:13px;color:var(--muted)}
-.sla9o-due.overdue{color:var(--ds-danger,#b42318);font-weight:600}
+.sla9o-due.overdue{color:var(--ds-danger);font-weight:600}
 .sla9o-urgency{font-size:13px;font-weight:700;min-width:76px;text-align:right}
-.sla9o-urgency.danger{color:var(--ds-danger,#b42318)}
-.sla9o-urgency.warning{color:var(--ds-warning,#b54708)}
+.sla9o-urgency.danger{color:var(--ds-danger)}
+.sla9o-urgency.warning{color:var(--ds-warning)}
 @media (max-width:640px){
   .sla9o-kpis{grid-template-columns:1fr 1fr}
   .sla9o-kpi:last-child{grid-column:1/-1}
@@ -136,6 +136,36 @@ export function SlaOverviewPanel({ identity }: { identity: Identity }) {
       aria-label={tr('sla.sLADashboard')} aria-busy={loading}>
       <style>{LOCAL_CSS}</style>
       {header}
+      {kpis.total === 0 ? (
+        <>
+          {(overview.auditDegraded || isStaleOverview(overview)
+            || isScanTruncated(overview)) && (
+            <div className="sla9o-flags">
+              {isScanTruncated(overview) && (
+                <span className="badge warning">
+                  <WarningOutlined /> {tr('sla.scanTruncated')}
+                </span>
+              )}
+              {overview.auditDegraded && (
+                <span className="badge warning">
+                  <WarningOutlined /> {tr('sla.auditDegraded')}
+                </span>
+              )}
+              {isStaleOverview(overview) && (
+                <span className="badge warning">
+                  <WarningOutlined /> {tr('sla.staleData')}
+                </span>
+              )}
+            </div>
+          )}
+          {/* total=0: không hiện KPI 0/0 (0%) vô nghĩa — trạng thái
+              rỗng trung tính, cùng câu chữ dùng chung toàn hệ. */}
+          <div className="empty-state" role="status">
+            <span>{tr('common.noData')}</span>
+          </div>
+        </>
+      ) : (
+      <>
       {/* Vòng 5: thứ tự đọc Tổng → Đang hoạt động → rủi ro/vi phạm →
           Xong (trước rủi ro đứng trước Tổng); vi phạm ghi rõ mẫu số. */}
       <div className="sla9o-kpis">
@@ -243,6 +273,8 @@ export function SlaOverviewPanel({ identity }: { identity: Identity }) {
             <p className="muted">{tr('sla.inboxHasMore')}</p>
           )}
         </div>
+      )}
+      </>
       )}
     </section>
   );

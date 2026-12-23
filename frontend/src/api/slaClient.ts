@@ -5,6 +5,9 @@
 // xung đột trạng thái; không bao giờ bịa dữ liệu thay thế.
 import { identityHeaders } from '../formspike/api';
 import { csrfHeaders } from './identitySession';
+import {
+  apiErrorFallback, sanitizeApiErrorMessage,
+} from './errorSanitize';
 import type { Identity } from './types';
 
 export class SlaApiError extends Error {
@@ -40,7 +43,7 @@ async function slaRequest<T>(
       credentials: 'same-origin',
     });
   } catch {
-    throw new SlaApiError(0, 'NETWORK_ERROR', 'network');
+    throw new SlaApiError(0, 'NETWORK_ERROR', apiErrorFallback(0));
   }
   if (response.status === 204) return undefined as T;
   const text = await response.text();
@@ -51,10 +54,19 @@ async function slaRequest<T>(
   if (!response.ok) {
     const record = (body && typeof body === 'object')
       ? body as Record<string, unknown> : {};
+    // HTML/JSON dump/UUID trong message không vào SlaApiError:
+    // UI render message này; status/code giữ cho logic + console.
+    const rawMessage = typeof record.message === 'string'
+      ? record.message : text;
+    const message = sanitizeApiErrorMessage(rawMessage, response.status);
+    if (rawMessage && rawMessage !== message) {
+      console.debug('[api-error]', record.errorCode ?? response.status,
+        rawMessage);
+    }
     throw new SlaApiError(
       response.status,
       typeof record.errorCode === 'string' ? record.errorCode : null,
-      typeof record.message === 'string' ? record.message : text,
+      message,
     );
   }
   return body as T;
@@ -164,8 +176,6 @@ export interface SlaClock {
   businessElapsedSeconds?: number | null;
   nudgeCount?: number | null;
   csatScore?: number | null;
-  /** Optimistic-lock version; bắt buộc gửi lại khi xin/duyệt override. */
-  version?: number | null;
   pendingOverride?: SlaPendingOverride | null;
 }
 
@@ -284,7 +294,6 @@ function normalizeClock(raw: Record<string, unknown>): SlaClock {
     businessElapsedSeconds: num(raw.businessElapsedSeconds),
     nudgeCount: num(raw.nudgeCount),
     csatScore: num(raw.csatScore),
-    version: num(raw.version),
     // Pending override rides in the list response (AG-3): no
     // per-clock override request any more.
     pendingOverride: normalizePendingOverride(raw.pendingOverride),
@@ -384,24 +393,18 @@ export const slaClient = {
 
   requestOverride: (
     identity: Identity, clockId: string,
-    input: {
-      extensionBusinessMinutes: number; reason: string;
-      /** Version hiện tại của đồng hồ; thiếu là backend 422. */
-      expectedVersion: string;
-    },
+    input: { extensionBusinessMinutes: number; reason: string },
   ) => slaRequest<unknown>(
     identity, `${ML_BASE}/clocks/${encodeURIComponent(clockId)}/overrides`,
     { method: 'POST', body: JSON.stringify(input) }),
 
   decideOverride: (
     identity: Identity, overrideId: string, approve: boolean,
-    /** Version hiện tại của đồng hồ; thiếu là backend 422. */
-    expectedVersion: string,
   ) => slaRequest<unknown>(
     identity,
     `${ML_BASE}/overrides/${encodeURIComponent(overrideId)}`
       + `/${approve ? 'approve' : 'reject'}`,
-    { method: 'POST', body: JSON.stringify({ expectedVersion }) }),
+    { method: 'POST', body: JSON.stringify({}) }),
 
   /**
    * Cảnh báo thiết kế từ cấu hình đồng hồ thật của Hồ sơ (POST

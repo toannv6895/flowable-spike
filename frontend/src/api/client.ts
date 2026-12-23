@@ -22,6 +22,7 @@ import {
   normalizeTenantId,
 } from './types';
 import { csrfHeaders } from './identitySession';
+import { sanitizeApiErrorMessage } from './errorSanitize';
 
 const BASE = '/api/service-registry';
 const DICTIONARY_BASE = '/api/data-dictionary';
@@ -57,8 +58,19 @@ async function request<T>(
   const text = await response.text();
   const body = text ? safeParse(text) : null;
   if (!response.ok) {
-    const errorCode = (body as { errorCode?: string })?.errorCode ?? `HTTP_${response.status}`;
-    const message = (body as { message?: string })?.message ?? text ?? response.statusText;
+    const record = (body && typeof body === 'object')
+      ? body as { errorCode?: unknown; message?: unknown } : {};
+    const errorCode = typeof record.errorCode === 'string'
+      ? record.errorCode : `HTTP_${response.status}`;
+    // Backend vắng/proxy trả HTML hoặc JSON dump: message thô
+    // không bao giờ vào ApiError (banner/toast render message);
+    // errorCode/status giữ nguyên cho logic + console.
+    const rawMessage = typeof record.message === 'string'
+      ? record.message : text;
+    const message = sanitizeApiErrorMessage(rawMessage, response.status);
+    if (rawMessage && rawMessage !== message) {
+      console.debug('[api-error]', errorCode, response.status, rawMessage);
+    }
     throw new ApiError(errorCode, message, response.status);
   }
   return body as T;

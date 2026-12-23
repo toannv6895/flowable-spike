@@ -1,6 +1,9 @@
 import { t as tr } from '../i18n';
 import { Identity } from './types';
 import { FormApiError, identityHeaders, requestJson } from '../formspike/api';
+import {
+  apiErrorFallback, sanitizeApiErrorMessage,
+} from './errorSanitize';
 
 // Design shell registry client (/api/design): workspace/app/model metadata.
 // The real definitions stay in their owning modules (form/page/service/...).
@@ -182,17 +185,34 @@ export const designApi = {
   // DES-04: tải app package dạng zip (model hiện tại của app).
   exportAppPackage: async (identity: Identity, appKey: string,
     workspaceKey?: string): Promise<void> => {
-    const response = await fetch(
-      `${BASE}/apps/${encodeURIComponent(appKey)}/package/export`
-      + (workspaceKey
-        ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : ''),
-      { credentials: 'same-origin', headers: identityHeaders(identity) });
+    let response: Response;
+    try {
+      response = await fetch(
+        `${BASE}/apps/${encodeURIComponent(appKey)}/package/export`
+        + (workspaceKey
+          ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : ''),
+        { credentials: 'same-origin', headers: identityHeaders(identity) });
+    } catch {
+      throw new FormApiError('NETWORK_ERROR', apiErrorFallback(0), 0);
+    }
     if (!response.ok) {
-      const body = await response.json().catch(() => null) as
-        { errorCode?: string; message?: string } | null;
+      // Lỗi có thể là HTML của proxy (backend vắng), không chỉ JSON:
+      // đọc text rồi sanitize, statusText trần không lên UI.
+      const text = await response.text().catch(() => '');
+      type ErrorBody = { errorCode?: string; message?: string };
+      let body: ErrorBody | null = null;
+      try {
+        body = text ? JSON.parse(text) as ErrorBody : null;
+      } catch { /* HTML/text trần: sanitize theo status bên dưới */ }
+      const rawMessage = body?.message ?? text;
+      const message = sanitizeApiErrorMessage(rawMessage, response.status);
+      if (rawMessage && rawMessage !== message) {
+        console.debug('[api-error]', body?.errorCode ?? response.status,
+          rawMessage);
+      }
       throw new FormApiError(
         body?.errorCode ?? `HTTP_${response.status}`,
-        body?.message ?? response.statusText, response.status);
+        message, response.status);
     }
     const blob = await response.blob();
     const disposition = response.headers.get('Content-Disposition') ?? '';

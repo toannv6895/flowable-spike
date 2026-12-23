@@ -3,7 +3,8 @@ import type { Holiday } from '../../api/types';
 import {
   definitionLabel, formatViDateTime, holidayDateLabel, holidayPickerYear,
   holidaysToImportContent, invalidHolidayRows, isRecurringHoliday,
-  newHoliday, scopeLabel, withHolidayDate, withHolidayRecurring,
+  newHoliday, scopeLabel, slaStateLabel, withHolidayDate,
+  withHolidayRecurring,
 } from './slaDisplayLogic';
 
 const UUID = '3f8a2c1e-9b4d-4e6f-8a1b-2c3d4e5f6a7b';
@@ -94,5 +95,24 @@ describe('holidays round-trip', () => {
       .toEqual([1]);
     expect(invalidHolidayRows([{ ...halfDay, offStart: '12h' }])).toEqual([0]);
     expect(invalidHolidayRows([tet, halfDay])).toEqual([]);
+  });
+});
+
+describe('slaStateLabel (F5-D)', () => {
+  it('enum thô thành nhãn tiếng Việt, không render mã', () => {
+    expect(slaStateLabel('ACTIVE')).toBe('Đang chạy');
+    expect(slaStateLabel('RUNNING')).toBe('Đang chạy');
+    expect(slaStateLabel('SUSPENDED')).toBe('Đã tạm dừng');
+    expect(slaStateLabel('PAUSED')).toBe('Đã tạm dừng');
+    expect(slaStateLabel('COMPLETED')).toBe('Đã hoàn thành');
+    expect(slaStateLabel('BREACHED')).toBe('Đã vi phạm');
+    expect(slaStateLabel('CANCELLED')).toBe('Đã hủy');
+    expect(slaStateLabel('PENDING')).toBe('Đang chờ');
+  });
+  it('trạng thái lạ/rỗng thành câu trung tính, không lộ mã', () => {
+    expect(slaStateLabel('SOME_NEW_STATE')).toBe('Chưa rõ trạng thái');
+    expect(slaStateLabel('')).toBe('Chưa rõ trạng thái');
+    expect(slaStateLabel(null)).toBe('Chưa rõ trạng thái');
+    expect(slaStateLabel(undefined)).toBe('Chưa rõ trạng thái');
   });
 });

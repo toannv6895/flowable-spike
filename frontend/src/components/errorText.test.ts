@@ -224,3 +224,33 @@ describe('wave1b hub-audit dev round 2 locale (ui-4/adv-7)', () => {
       .toContain('Ngày bắt đầu');
   });
 });
+
+describe('friendlyErrorText — HTML proxy (F5-D)', () => {
+  const HTML_404 = '<!DOCTYPE html><html lang="en"><head>'
+    + '<title>404 Not Found</title></head><body>'
+    + '<h1>Not Found</h1><p>The requested URL /api/design/models '
+    + 'was not found on this server.</p><hr><address>nginx</address>'
+    + '</body></html>';
+
+  it('HTML nguyên khối không lên UI; có status thì câu theo loại lỗi', () => {
+    expect(friendlyErrorText(HTML_404, 404))
+      .toBe('Không tìm thấy dữ liệu.');
+    expect(friendlyErrorText(HTML_404))
+      .toBe('Có lỗi xảy ra. Thử lại sau.');
+    expect(friendlyErrorText(HTML_404, 404))
+      .not.toMatch(/<|404|nginx|\/api\//);
+  });
+
+  it('friendlyError mang status: HTML 404 thành câu không tìm thấy', () => {
+    const error = Object.assign(new Error(HTML_404), {
+      errorCode: 'HTTP_404', status: 404,
+    });
+    expect(friendlyError(error)).toBe('Không tìm thấy dữ liệu.');
+  });
+
+  it('thẻ inline trong message nghiệp vụ bị strip, giữ nội dung', () => {
+    expect(friendlyErrorText(
+      'Model <b>đang được tham chiếu</b> bởi app khác.'))
+      .toBe('Model đang được tham chiếu bởi app khác.');
+  });
+});

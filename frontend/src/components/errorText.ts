@@ -1,39 +1,22 @@
 import { getLocale, t as tr } from '../i18n';
+import {
+  apiErrorFallback, sanitizeApiErrorMessage,
+} from '../api/errorSanitize';
 // Chuẩn hoá text lỗi cho UI thường: bỏ errorCode/HTTP status/UUID thô,
 // giữ message người dùng hiểu được. Chi tiết kỹ thuật gốc vẫn giữ ở
 // errorDetail() để console hoặc <details> gập, không hiện mặc định.
+// Phần bóc kỹ thuật dùng chung sanitizeApiErrorMessage (F5-D) để mọi
+// đường lỗi (api client, formspike, eventregistry, org, toast) cùng
+// một luật; file này chỉ giữ map câu nghiệp vụ theo domain.
 
-const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 // "CODE (HTTP 400): " ở đầu hoặc sau dấu ": " (vd "Deploy thất bại: CODE (HTTP 400): msg").
 // Mã lỗi có thể đứng sau tiền tố câu (vd "Danh sách có thể đã cũ. "
 // + "NETWORK_ERROR (HTTP 0): ..." khi list cũ còn hiện) nên biên là
 // đầu chuỗi hoặc dấu câu, không chỉ đầu chuỗi / dấu hai chấm.
 const CODE_HTTP_RE = /(^|[\s:;.]+)[A-Z][A-Z0-9_]{2,}\s*\(HTTP\s*\d{1,3}\)\s*:\s*/g;
-// Mã SCREAMING_SNAKE đứng một mình giữa câu (không kèm HTTP):
-// "... cũ. NETWORK_ERROR: Không kết nối..." — UI thường không bao
-// giờ hiện mã như vậy, bỏ kèm dấu hai chấm theo sau nếu có.
-const CODE_TOKEN_RE = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b:?\s*/g;
-// "CODE: " ở đầu (vd "DESIGN_MODEL_IN_USE: ..."). Bắt buộc có gạch dưới
-// để không ăn nhãn thường như "SLA: ..." hay "Validate thất bại: ...".
-const CODE_PREFIX_RE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+:\s*/;
-const HTTP_PAREN_RE = /\s*\(HTTP\s*\d{1,3}\)/g;
-// "(404)" đứng một mình sau chữ (vd "trên server (404) — ...").
-const STATUS_PAREN_RE = /\s*\([45]\d{2}\)/g;
-const HTTP_BARE_RE = /\bHTTP\s*\d{1,3}\b/g;
-// "(VERSION_CONFLICT)" trong ngoặc đơn sau chữ.
-const CODE_PAREN_RE = /\s*\([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\)/g;
-
-// Key theo status, tra dictionary tại thời điểm gọi: bảng chuỗi
-// tính sẵn lúc import sẽ đóng băng locale ban đầu, đổi VI/EN xong
-// banner vẫn hiện ngôn ngữ cũ (wave1 regression locale).
-const STATUS_FALLBACK_KEYS: Record<number, Parameters<typeof tr>[0]> = {
-  400: 'common.invalidData',
-  401: 'common.notSignedInOrSessionExpired',
-  403: 'common.youDoNotHavePermissionForThis',
-  404: 'common.dataNotFound',
-  409: 'common.conflictWithCurrentDataReloadAndTry',
-  422: 'common.invalidData',
-};
+// Trang lỗi HTML nguyên khối (proxy/backend vắng) lọt vào chuỗi đã
+// format: chặn trước mọi map domain, sanitizer thay theo status.
+const HTML_DOCUMENT_RE = /<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]/i;
 
 // Stable backend errorCodes with a plain-language text per
 // locale (wave1b ui-4): the code itself never reaches the
@@ -65,20 +48,23 @@ export function errorCodeText(code?: unknown): string | null {
 }
 
 export function statusFallback(status?: number): string {
-  // Status 0 = fetch không tới được máy chủ (mất mạng/máy chủ tắt).
-  if (status === 0) return tr('common.cannotConnectToTheBackendCheckThe');
-  if (status != null && STATUS_FALLBACK_KEYS[status]) {
-    return tr(STATUS_FALLBACK_KEYS[status]);
-  }
-  if (status != null && status >= 500) return tr('common.serverErrorTryAgainLater');
-  return tr('common.somethingWentWrongTryAgainLater');
+  // Dùng chung câu theo loại lỗi với sanitizer (tra dictionary lúc
+  // gọi nên đổi VI/EN không đóng băng locale ban đầu).
+  return apiErrorFallback(status);
 }
 
-/** Bỏ phần kỹ thuật thô khỏi một chuỗi lỗi đã format sẵn. */
-export function friendlyErrorText(text: string): string {
+/**
+ * Bỏ phần kỹ thuật thô khỏi một chuỗi lỗi đã format sẵn.
+ * `status` (nếu caller biết) giúp sanitizer chọn đúng câu theo
+ * loại lỗi cho HTML/statusText trần/message tiếng Anh 401/403/404.
+ */
+export function friendlyErrorText(text: string, status?: number): string {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('<') || HTML_DOCUMENT_RE.test(trimmed)) {
+    return sanitizeApiErrorMessage(trimmed, status);
+  }
   // Raw JSON error dump (timestamp/status/error/path): never show it;
   // answer with the plain-language text for its status.
-  const trimmed = text.trim();
   const orgReason = trimmed.match(/^([A-Z][A-Z0-9_]*)\b/)?.[1];
   if (orgReason && ORG_REASON_KEYS[orgReason]) {
     return tr(ORG_REASON_KEYS[orgReason]);
@@ -212,25 +198,10 @@ export function friendlyErrorText(text: string): string {
   if (/^no \w+ definition .* in this tenant$/i.test(text.trim())) {
     return statusFallback(404);
   }
-  const cleaned = text
-    .replace(CODE_HTTP_RE, '$1')
-    .replace(CODE_PREFIX_RE, '')
-    .replace(HTTP_PAREN_RE, '')
-    .replace(STATUS_PAREN_RE, '')
-    .replace(HTTP_BARE_RE, '')
-    .replace(CODE_PAREN_RE, '')
-    .replace(CODE_TOKEN_RE, '')
-    .replace(UUID_RE, '…')
-    .replace(/\s+([:;,.])/g, '$1')
-    .replace(/:\s*([.;,])/g, '$1')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
-    .replace(/^[:;,.—-]\s*/, '')
-    .trim();
-  // Sau khi bỏ mã mà không còn nội dung (vd chỉ "HTTP 400") thì dùng
-  // câu chung thay vì hiện mảnh vỡ.
-  if (!cleaned || /^[:;,.—-]+$/.test(cleaned)) return statusFallback();
-  return cleaned;
+  // Bóc mã lỗi/HTTP status/UUID/URL/thẻ inline bằng sanitizer dùng
+  // chung; sau khi bóc chỉ còn mảnh vỡ thì sanitizer tự trả câu
+  // theo loại lỗi thay vì hiện mảnh vỡ.
+  return sanitizeApiErrorMessage(text, status);
 }
 
 /**
@@ -328,7 +299,7 @@ export function friendlyError(error: unknown, fallback?: string): string {
   const raw = typeof like?.message === 'string'
     ? like.message
     : error instanceof Error ? error.message : '';
-  const cleaned = raw ? friendlyErrorText(raw) : '';
+  const cleaned = raw ? friendlyErrorText(raw, status) : '';
   // Message chỉ là mã lỗi hoặc rỗng: dùng fallback/status thay vì mã thô.
   if (!cleaned || cleaned === statusFallback()
     || /^[A-Z][A-Z0-9_]{2,}$/.test(cleaned)) {

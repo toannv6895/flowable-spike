@@ -289,3 +289,37 @@ describe('wave1b vote fix (work-tasks)', () => {
     expect(panel).toContain('work.searchWork');
   });
 });
+
+describe('F6 Work chip/primary/thẻ many', () => {
+  it('chip lọc wrap, active có class active + dấu check', () => {
+    expect(styles).toContain(
+      '.work-list-filters{flex-wrap:wrap;overflow-x:visible;'
+      + 'overflow-y:visible}');
+    expect(panel).toContain("className={taskFilter === filter.value");
+    expect(panel).toContain("className={workFilter === value ? 'active'");
+    expect(panel.match(/<CanonicalIcon action="check" \/>/g))
+      .toHaveLength(2);
+  });
+
+  it('một primary chính: Tạo mới/Việc tiếp theo secondary, outcome form hạ cấp', () => {
+    expect(panel).toContain(
+      '<Btn variant="secondary" className="work-create"');
+    expect(panel).toContain(
+      '<Btn variant="secondary" className="work-get-next"');
+    expect(panel).not.toContain('variant="primary"');
+    // Primary còn lại nằm ở TaskDetailPanel (Hoàn thành/Nhận việc).
+    expect(detailPanel).toContain('<Btn variant="primary" loading={busy}');
+    expect(styles).toContain(
+      '.work-form-pane .flw-outcome-btn.ant-btn-primary'
+      + ':not(.ant-btn-dangerous){');
+  });
+
+  it('thẻ hiện tiêu đề instance 2 dòng thay cắt 1 dòng', () => {
+    expect(panel).toContain('className="work-card-instance"');
+    expect(panel).toContain('t.parentName !== t.rootName');
+    expect(styles).toContain(
+      '.work-listcard .work-card-title,'
+      + '.work-listcard .work-card-instance{');
+    expect(styles).toContain('-webkit-line-clamp:2');
+  });
+});

@@ -1,4 +1,5 @@
 import { t as tr } from '../../i18n';
+import { DS_TOKENS } from '../../designSystem';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Button, Checkbox, DatePicker, Input, Modal, Popconfirm, Segmented,
@@ -446,7 +447,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
             {(detail.currentActivities?.length ?? 0) > 0 && (
               <MetaRow label={tr('common.current')}>
                 {detail.currentActivities!.map((name) => (
-                  <Tag key={name} color="#0e7490">{activityLabel(name)}</Tag>
+                  <Tag key={name} color={DS_TOKENS.color.primary}>{activityLabel(name)}</Tag>
                 ))}
               </MetaRow>
             )}

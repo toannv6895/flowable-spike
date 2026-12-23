@@ -9,6 +9,7 @@ import {
   DeleteOutlined,
 } from '@ant-design/icons';
 import { Button, Dropdown, Modal, Tabs, Tooltip } from 'antd';
+import { DS_TOKENS } from '../designSystem';
 import type { Identity } from '../api/types';
 import {
   modelingApi, type CasePlanItemKind, type CaseView,
@@ -40,14 +41,15 @@ import { SlaMultilevelPanel } from './sla-multilevel/SlaMultilevelPanel';
 // POST .../user-events | .../discretionary {planItemDefinitionId};
 // sau action tải lại view và báo Work refresh task/instance.
 
+// Chữ trạng thái: token semantic đạt AA trên nền trắng
+// (UI-army W-K); terminated về danger thay đỏ antd cũ.
 const TONE_COLORS: Record<CaseStateTone, string> = {
-  active: '#0e7490',
-  // AA trên nền trắng (UI-army W-K): cũ #d48806 2.87 / #389e0d 3.46.
-  available: '#92400e',
-  completed: '#157347',
-  terminated: '#cf1322',
-  waiting: '#52616c',
-  unknown: '#52616c',
+  active: DS_TOKENS.color.primary,
+  available: DS_TOKENS.color.warning,
+  completed: DS_TOKENS.color.success,
+  terminated: DS_TOKENS.color.danger,
+  waiting: DS_TOKENS.color.textMuted,
+  unknown: DS_TOKENS.color.textMuted,
 };
 
 function formatDate(value?: string): string {

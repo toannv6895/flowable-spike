@@ -55,7 +55,7 @@ export const PALETTE: PaletteItem[] = [
   { type: 'actionButton', label: { vi: 'Nút hành động', en: 'Action button' } },
   { type: 'chart', label: { vi: 'Biểu đồ', en: 'Chart' } },
   { type: 'validationPanel', label: { vi: 'Panel lỗi kiểm tra', en: 'Validation panel' } },
-  { type: 'taskList', label: { vi: 'Danh sách Task', en: 'Task list' } },
+  { type: 'taskList', label: { vi: 'Danh sách việc', en: 'Task list' } },
   { type: 'processList', label: { vi: 'Danh sách quy trình', en: 'Process list' } },
   { type: 'caseList', label: { vi: 'Danh sách hồ sơ', en: 'Case list' } },
   { type: 'queryTable', label: { vi: 'Bảng truy vấn', en: 'Query table' } },
@@ -141,7 +141,7 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   wizard: { vi: 'Các bước', en: 'Wizard' }, accordion: { vi: 'Gập/mở', en: 'Accordion' },
   modal: { vi: 'Hộp thoại', en: 'Modal' }, subform: { vi: 'Biểu mẫu phụ', en: 'Subform' },
   masterDetail: { vi: 'Chi tiết', en: 'Master-detail' },
-  taskList: { vi: 'Task', en: 'Tasks' }, processList: { vi: 'Quy trình', en: 'Processes' },
+  taskList: { vi: 'Việc', en: 'Tasks' }, processList: { vi: 'Quy trình', en: 'Processes' },
   caseList: { vi: 'Hồ sơ', en: 'Cases' }, queryTable: { vi: 'Bảng truy vấn', en: 'Query table' },
   dataObjectTable: { vi: 'Bảng đối tượng', en: 'Data table' },
   serviceModelTable: { vi: 'Bảng dịch vụ', en: 'Service table' },
@@ -453,7 +453,7 @@ export function createComponent(
         break;
       case 'taskList':
         component.columns = [
-          { name: 'name', label: { vi: 'Task', en: 'Task' } },
+          { name: 'name', label: { vi: 'Việc', en: 'Task' } },
           { name: 'assignee', label: { vi: 'Người thực hiện', en: 'Assignee' } },
           { name: 'dueDate', label: { vi: 'Hạn', en: 'Due date' } },
         ];

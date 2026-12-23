@@ -6,9 +6,11 @@ import {
   SyncOutlined, TeamOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
+import { sanitizeApiErrorMessage } from '../api/errorSanitize';
 import { csrfHeaders } from '../api/identitySession';
 import { IconBtn, toastError, toastSuccess } from './ui';
 import { CanonicalIcon } from '../icons';
+import { displayPersonName } from './caseViewLogic';
 import { Btn, CheckboxField, SelectField, TextAreaField, TextField } from '../ui';
 // Batch4 access admin: app group/role + permission, department->OrgUnit,
 // availability/OOO (Organization) and deprovision/step-up/sync-schedule/
@@ -27,12 +29,59 @@ async function call<T>(identity: Identity, path: string,
     },
   });
   const text = await response.text();
-  const body = text ? JSON.parse(text) : null;
-  if (!response.ok) throw new Error(body?.message ?? `HTTP ${response.status}`);
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  if (!response.ok) {
+    // HTML/statusText trần từ proxy không lên toast; chi tiết gốc
+    // chỉ vào console (sanitizer dùng chung, F5-D).
+    const record = (body && typeof body === 'object' ? body : {}) as
+      Record<string, unknown>;
+    const rawMessage = typeof record.message === 'string'
+      ? record.message : text;
+    const message = sanitizeApiErrorMessage(rawMessage, response.status);
+    if (rawMessage && rawMessage !== message) {
+      console.debug('[api-error]', response.status, rawMessage);
+    }
+    throw new Error(message);
+  }
   return body as T;
 }
 
 const csv = (v: string) => v.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+
+// Tên người cho hàng OOO/incident: ưu tiên tên hiển thị nếu API có
+// (userName/displayName…), không thì nhãn rút gọn từ userId —
+// không render id thô (F5-D; API availability hiện chưa trả tên).
+function personRef(row: Record<string, unknown>, idKey: string,
+  nameKeys: string[]): string {
+  for (const key of nameKeys) {
+    const name = row[key];
+    if (typeof name === 'string' && name.trim()) return name.trim();
+  }
+  return displayPersonName(row[idKey]);
+}
+
+function incidentStatusLabel(status: unknown): string {
+  switch (String(status ?? '').trim().toUpperCase()) {
+    case 'OPEN': return tr('identity.incidentOpen');
+    case 'RESOLVED':
+    case 'CLOSED': return tr('identity.incidentResolved');
+    default: return tr('identity.incidentStatusUnknown');
+  }
+}
+
+/** Nhãn việc cho incident: id ngắn giữ kèm, UUID chỉ còn nhãn. */
+function taskRef(taskId: unknown): string {
+  const id = String(taskId ?? '').trim();
+  if (!id) return tr('common.task');
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    .test(id)) return tr('common.task');
+  return `${tr('common.task')} · ${id}`;
+}
 const join = (v?: string[] | null) => (v ?? []).join(', ');
 
 interface GroupRow {
@@ -132,9 +181,11 @@ export function AccessPanel({ identity, mode }:
               <option value="GROUP">GROUP</option>
               <option value="ROLE">ROLE</option>
             </SelectField>
-            <TextField aria-label={tr('common.key')} placeholder="key" value={form.key ?? ''}
+            <TextField aria-label={tr('common.key')}
+              placeholder={tr('identity.vdGroupKey')} value={form.key ?? ''}
               onChange={(e) => set('key', e.target.value)} />
-            <TextField aria-label={tr('common.name60f6')} placeholder={tr('common.name60f6')}
+            <TextField aria-label={tr('common.name60f6')}
+              placeholder={tr('identity.vdGroupName')}
               value={form.displayName ?? ''}
               onChange={(e) => set('displayName', e.target.value)} />
             <TextField aria-label={tr('common.members')} placeholder={tr('identity.membersU1U2')}
@@ -178,7 +229,8 @@ export function AccessPanel({ identity, mode }:
             </p>
           ))}
           <div className="access-form">
-            <TextField aria-label={tr('identity.department')} placeholder={tr('identity.department')}
+            <TextField aria-label={tr('identity.department')}
+              placeholder={tr('identity.vdDepartment')}
               value={form.department ?? ''}
               onChange={(e) => set('department', e.target.value)} />
             <TextField aria-label={tr('identity.orgUnitCode')} placeholder={tr('identity.unitCode')}
@@ -208,8 +260,12 @@ export function AccessPanel({ identity, mode }:
           {ooo.map((a) => (
             <p key={String(a.id)} className="access-row"
               title={`${String(a.startsAt)} → ${String(a.endsAt)}`}>
-              <strong>{String(a.userId)}</strong>
-              <span className="muted">→ {String(a.delegateUserId ?? '—')}</span>
+              <strong>{personRef(a, 'userId',
+                ['userName', 'displayName', 'fullName', 'name'])}</strong>
+              <span className="muted">→ {a.delegateUserId
+                ? personRef(a, 'delegateUserId',
+                  ['delegateName', 'delegateDisplayName'])
+                : '—'}</span>
               {a.oooNow ? <span className="org-count">OOO</span> : null}
               <IconBtn label={tr('identity.deleteOOO')} onClick={() => void run(
                 tr('common.deleted'), async () => {
@@ -219,10 +275,12 @@ export function AccessPanel({ identity, mode }:
             </p>
           ))}
           <div className="access-form">
-            <TextField aria-label={tr('common.user')} placeholder="user"
+            <TextField aria-label={tr('common.user')}
+              placeholder={tr('identity.vdUsername')}
               value={form.oooUser ?? ''}
               onChange={(e) => set('oooUser', e.target.value)} />
-            <TextField aria-label={tr('common.delegate')} placeholder="delegate"
+            <TextField aria-label={tr('common.delegate')}
+              placeholder={tr('identity.vdUsername')}
               value={form.oooDelegate ?? ''}
               onChange={(e) => set('oooDelegate', e.target.value)} />
             <TextField aria-label={tr('common.from')} type="datetime-local"
@@ -263,7 +321,10 @@ export function AccessPanel({ identity, mode }:
         {incidents.slice(0, 5).map((p, i) => (
           <p key={`inc-${i}`} className="access-row muted">
             <CanonicalIcon action="warning" context="inline" />{' '}
-            {String(p.userId)} · {String(p.taskId ?? '')} · {String(p.status)}
+            {personRef(p, 'userId',
+              ['userName', 'displayName', 'fullName', 'name'])}
+            {' · '}{taskRef(p.taskId)}
+            {' · '}{incidentStatusLabel(p.status)}
           </p>
         ))}
         <div className="access-form">
@@ -388,7 +449,8 @@ export function AccessPanel({ identity, mode }:
             {['generic', 'adfs', 'okta', 'wso2', 'entra', 'keycloak']
               .map((p) => <option key={p} value={p}>{p}</option>)}
           </SelectField>
-          <TextAreaField mono aria-label={tr('identity.idPMetadataXML')} placeholder={tr('identity.idPMetadataXML')}
+          <TextAreaField mono aria-label={tr('identity.idPMetadataXML')}
+              placeholder="<EntityDescriptor …>"
             rows={4} value={form.samlMetadata ?? ''}
             onChange={(e) => set('samlMetadata', e.target.value)} />
           <Btn variant="secondary" type="button" onClick={() => void run(tr('identity.imported'), async () => {

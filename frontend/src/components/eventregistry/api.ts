@@ -1,5 +1,6 @@
 // Client API cho Channel/Event: identity header như các module khác.
 import { t as tr } from '../../i18n';
+import { sanitizeApiErrorMessage } from '../../api/errorSanitize';
 import { Identity } from '../../api/types';
 import { identityHeaders } from '../../formspike/api';
 import {
@@ -53,11 +54,20 @@ async function request<T>(
     body = text;
   }
   if (!response.ok) {
-    const record = (body ?? {}) as Record<string, unknown>;
+    const record = (body && typeof body === 'object' ? body : {}) as
+      Record<string, unknown>;
+    const errorCode = typeof record.errorCode === 'string'
+      ? record.errorCode : `HTTP_${response.status}`;
+    // HTML/statusText trần/JSON dump từ proxy không lên UI:
+    // message qua sanitizer dùng chung, chi tiết gốc vào console.
+    const rawMessage = typeof record.message === 'string'
+      ? record.message : text;
+    const message = sanitizeApiErrorMessage(rawMessage, response.status);
+    if (rawMessage && rawMessage !== message) {
+      console.debug('[api-error]', errorCode, response.status, rawMessage);
+    }
     throw new EventApiError(
-      String(record.errorCode ?? `HTTP_${response.status}`),
-      String(record.message ?? text ?? response.statusText),
-      response.status,
+      errorCode, message, response.status,
       (record.validations as ValidationProblem[]) ?? [],
     );
   }
@@ -115,8 +125,15 @@ export const eventApi = {
       headers: identityHeaders(identity),
     });
     if (!response.ok) {
-      throw new EventApiError(`HTTP_${response.status}`,
-        await response.text(), response.status);
+      const rawMessage = await response.text().catch(() => '');
+      const message = sanitizeApiErrorMessage(
+        rawMessage, response.status);
+      if (rawMessage && rawMessage !== message) {
+        console.debug('[api-error]', `HTTP_${response.status}`,
+          response.status, rawMessage);
+      }
+      throw new EventApiError(
+        `HTTP_${response.status}`, message, response.status);
     }
     return response.text();
   },

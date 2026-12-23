@@ -47,6 +47,14 @@ describe('builder: createComponent', () => {
     expect(PALETTE).toHaveLength(62);
   });
 
+  it('thuật ngữ VI: taskList là Danh sách việc (F6 terminology)', () => {
+    const item = PALETTE.find((entry) => entry.type === 'taskList');
+    expect(item?.label).toEqual({ vi: 'Danh sách việc', en: 'Task list' });
+    expect(item && shortPaletteLabel(item, 'vi')).toBe('Việc');
+    const created = createComponent('taskList', []);
+    expect(created.columns?.[0].label).toEqual({ vi: 'Việc', en: 'Task' });
+  });
+
   it('creates unique id/variable and type defaults', () => {
     const existing = [text('c2', 'text'), text('c3', 'select')];
     const created = createComponent('text', existing);

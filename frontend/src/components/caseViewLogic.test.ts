@@ -246,6 +246,10 @@ describe('displayPersonName (wave-1 round-2)', () => {
     expect(displayPersonName('olivia')).toBe('Olivia');
     expect(displayPersonName('loan.officer1')).toBe('Loan Officer1');
     expect(displayPersonName('Olivia Nguyen')).toBe('Olivia Nguyen');
+    // F5-D: UUID/token dài không hiện thô, nhãn + 4 ký tự cuối
+    expect(displayPersonName('3f6b2c1e-1234-4abc-9def-0123456789ab'))
+      .toBe('Người dùng …89ab');
+    expect(displayPersonName('a'.repeat(40))).toBe('Người dùng …aaaa');
   });
 });
 

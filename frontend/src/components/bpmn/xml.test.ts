@@ -506,9 +506,10 @@ describe('complex/data/group/task/businessRule/cancel', () => {
     ].sort());
   });
 
-  it('problems: chỉ cảnh báo engine không execute complex/businessRule', () => {
+  it('problems: chỉ cảnh báo engine không execute complex gateway (businessRule chạy thật qua DMN)', () => {
     const problems = bpmnLocalProblems(graph);
-    expect(problems).toHaveLength(2);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('Complex join');
     expect(problems.every((p) => p.includes('engine không'))).toBe(true);
     const bad = structuredClone(graph);
     bad.nodes.find((n) => n.id === 'tx')!.props.transaction = false;

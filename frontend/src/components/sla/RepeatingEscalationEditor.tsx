@@ -252,7 +252,7 @@ export function RepeatingEscalationEditor({ identity, doc, onChange }: {
                   </span>
                 ) : (
                   <span style={{ fontWeight: 600,
-                    color: 'var(--ds-warning,#b54708)' }}>
+                    color: 'var(--ds-warning)' }}>
                     <WarningOutlined aria-hidden /> {tr('sla.tplNotDeployable')}
                   </span>
                 )}
@@ -283,7 +283,7 @@ export function RepeatingEscalationEditor({ identity, doc, onChange }: {
                   ])}
                   {missing?.has(step.stepId) && (
                     <span style={{ marginLeft: 8, fontWeight: 600,
-                      color: 'var(--ds-warning,#b54708)' }}>
+                      color: 'var(--ds-warning)' }}>
                       <WarningOutlined aria-hidden />{' '}
                       {tr('sla.tplMissing', [
                         missing.get(step.stepId)!.join(', '),

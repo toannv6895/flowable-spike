@@ -3,7 +3,7 @@
 // canvas-spike/diagram-js/src/diagram.js, palette chuyển sang React để
 // nhóm icon Events/Tasks/Gateways theo ui-ux-notes.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { t as tr } from '../../i18n';
+import { getLocale, t as tr } from '../../i18n';
 import Diagram from 'diagram-js';
 import ModelingModule from 'diagram-js/lib/features/modeling/index.js';
 import MoveModule from 'diagram-js/lib/features/move/index.js';
@@ -119,6 +119,134 @@ function wrappedText(
       svgAppend(el, title);
     }
   });
+}
+
+/** Nhãn canvas 12px; fit không xuống dưới sàn này (12×0,75=9px đọc
+ * được) thay vì thu cả graph vào 390px còn nhãn 5-6px. Graph rộng
+ * hơn viewport thì neo đầu graph, phần còn lại xem qua pan/minimap
+ * (viewport rect trên minimap là cue), cờ fitClipped cho QA/linter. */
+export const BPMN_FIT_MIN_SCALE = 0.75;
+/** Sàn zoom nút +/-: 12×0,6=7,2px, không thu về nhãn 2-3px. */
+export const BPMN_MIN_ZOOM = 0.6;
+export const BPMN_LABEL_FONT = 12;
+
+/**
+ * Hộp nhãn task: chừa gutter trái 30px cho icon loại task (icon
+ * 7..25px góc trên-trái) — nhãn căn giữa toàn node trước đây bị
+ * icon đè dòng đầu (baseline round2). Marker đáy giữ hàng riêng:
+ * nhãn dịch lên, tối đa 2 dòng.
+ */
+export function taskLabelBox(w: number, h: number, hasBottomMarker: boolean): {
+  cx: number; cy: number; maxWidth: number; maxLines: number;
+  iconRight: number; textLeft: number;
+} {
+  const gutter = 30;
+  const rightPad = 4;
+  const maxWidth = Math.max(40, w - gutter - rightPad);
+  const cx = gutter + (w - gutter - rightPad) / 2;
+  return {
+    cx,
+    cy: h / 2 + (hasBottomMarker ? -6 : 4),
+    maxWidth,
+    maxLines: hasBottomMarker ? 2 : 3,
+    iconRight: 25,
+    textLeft: cx - maxWidth / 2,
+  };
+}
+
+/** Viewbox fit-to-view có sàn scale; thuần logic để test. */
+export function computeFitView(input: {
+  width: number; height: number;
+  minX: number; minY: number; maxX: number; maxY: number;
+}): {
+  scale: number; clipped: boolean;
+  x: number; y: number; width: number; height: number;
+} {
+  const pad = 24;
+  const boundsW = Math.max(1, input.maxX - input.minX);
+  const boundsH = Math.max(1, input.maxY - input.minY);
+  const fitScale = Math.min(
+    (input.width - pad * 2) / boundsW,
+    (input.height - pad * 2) / boundsH,
+    1.15,
+  );
+  const scale = Math.max(fitScale, BPMN_FIT_MIN_SCALE);
+  const viewWidth = input.width / scale;
+  const viewHeight = input.height / scale;
+  const padCanvas = pad / scale;
+  // Trục nào vừa thì căn giữa; trục bị cắt neo đầu graph (trái/trên)
+  // để node đầu tiên luôn thấy, không căn giữa giấu cả hai đầu.
+  const x = viewWidth >= boundsW + padCanvas * 2
+    ? (input.minX + input.maxX) / 2 - viewWidth / 2
+    : input.minX - padCanvas;
+  const y = viewHeight >= boundsH + padCanvas * 2
+    ? (input.minY + input.maxY) / 2 - viewHeight / 2
+    : input.minY - padCanvas;
+  return {
+    scale, clipped: scale > fitScale + 1e-9,
+    x, y, width: viewWidth, height: viewHeight,
+  };
+}
+
+/**
+ * Vị trí context pad: mặc định trên node (đáy pad cách đỉnh node
+ * 8px, mép phải pad cách mép phải node 4px) — không đè node như
+ * transform -36px cũ khi pad wrap 2 hàng. Thiếu chỗ phía trên thì
+ * xuống dưới node (+ phần nhãn dưới node nếu có); kẹp trong canvas.
+ * anchor = left/top diagram-js đặt (mép phải node +8, đỉnh node).
+ */
+export function contextPadPlacement(input: {
+  anchorLeft: number; anchorTop: number;
+  padWidth: number; padHeight: number;
+  nodeHeightPx: number; labelBelowPx?: number;
+  containerWidth: number; containerHeight: number;
+}): { left: number; top: number; transform: string; below: boolean } {
+  const margin = 4;
+  let left = input.anchorLeft - input.padWidth - margin;
+  left = Math.min(
+    Math.max(left, margin),
+    Math.max(margin, input.containerWidth - input.padWidth - margin),
+  );
+  const aboveTop = input.anchorTop - input.padHeight - 8;
+  const belowTop = input.anchorTop + input.nodeHeightPx
+    + (input.labelBelowPx ?? 0) + 8;
+  const below = aboveTop < margin
+    && belowTop + input.padHeight <= input.containerHeight - margin;
+  let top = below ? belowTop : aboveTop;
+  top = Math.min(
+    Math.max(top, margin),
+    Math.max(margin, input.containerHeight - input.padHeight - margin),
+  );
+  return {
+    left, top, below,
+    transform: `translate(${Math.round(left - input.anchorLeft)}px, `
+      + `${Math.round(top - input.anchorTop)}px)`,
+  };
+}
+
+/**
+ * Nhãn context pad theo locale: VI dùng thuật ngữ đã chốt
+ * (Việc / Cổng rẽ nhánh, như palette) thay vì Task/Gateway trong
+ * key bpmn.contextTask/contextGateway; EN giữ nguyên. Title VI
+ * ghép từ nhãn vì key addSequential* còn lẫn tiếng Anh.
+ */
+export function bpmnContextPadLabels(): {
+  task: string; gateway: string; taskTitle: string; gatewayTitle: string;
+} {
+  if (getLocale() === 'vi') {
+    return {
+      task: tr('common.task'),
+      gateway: tr('bpmn.paletteGateways'),
+      taskTitle: `Thêm ${tr('common.task').toLowerCase()} nối tiếp`,
+      gatewayTitle: `Thêm ${tr('bpmn.paletteGateways').toLowerCase()} nối tiếp`,
+    };
+  }
+  return {
+    task: tr('common.task'),
+    gateway: tr('bpmn.contextGateway'),
+    taskTitle: tr('bpmn.addSequentialUserTask'),
+    gatewayTitle: tr('bpmn.addSequentialGateway'),
+  };
 }
 
 function shapeEl(
@@ -301,7 +429,7 @@ class Renderer extends BaseRenderer {
             fill: STROKE,
           });
         }
-        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
         break;
       }
       case 'dataObject': {
@@ -309,8 +437,8 @@ class Renderer extends BaseRenderer {
           d: `M 2 2 L ${w-14} 2 L ${w-2} 14 L ${w-2} ${h-2} L 2 ${h-2} Z`,
         });
         shapeEl(g, 'path', { d: `M ${w-14} 2 L ${w-14} 14 L ${w-2} 14`, fill: 'none' });
-        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
-        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 20, 10);
+        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
+        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, props.isCollection ? h - 26 : h - 20, 10);
         if (props.isCollection) collectionMarker(g, w, h);
         break;
       }
@@ -333,7 +461,7 @@ class Renderer extends BaseRenderer {
         shapeEl(g, 'path', {
           d: `M 2 22 A ${w / 2 - 2} 9 0 0 0 ${w - 2} 22`, fill: 'none',
         });
-        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
         if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 24, 10);
         if (props.isCollection) collectionMarker(g, w, h);
         break;
@@ -357,8 +485,8 @@ class Renderer extends BaseRenderer {
         shapeEl(g, 'path', {
           d: arrow, fill: el.type === 'dataOutput' ? STROKE : FILL,
         });
-        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
-        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 20, 10);
+        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
+        if (props.dataState) text(g, `[${props.dataState}]`, w / 2, props.isCollection ? h - 26 : h - 20, 10);
         if (props.isCollection) collectionMarker(g, w, h);
         break;
       }
@@ -367,7 +495,7 @@ class Renderer extends BaseRenderer {
           x: 0, y: 0, width: w, height: h, rx: 14, fill: 'none',
           'stroke-dasharray': '8 5 2 5',
         });
-        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
         break;
       }
       case 'choreographyTask':
@@ -476,7 +604,7 @@ class Renderer extends BaseRenderer {
           shapeEl(g, 'path', { d: `M ${w/2-6} ${h/2-6} L ${w/2+6} ${h/2+6} M ${w/2+6} ${h/2-6} L ${w/2-6} ${h/2+6}`, fill: 'none' });
         }
         shapeEl(g, 'path', { d: marker, fill: 'none', 'stroke-width': 2.5 });
-        wrappedText(g, label, w / 2, h + 14, 120, 11, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
         break;
       }
       case 'subProcess':
@@ -512,13 +640,8 @@ class Renderer extends BaseRenderer {
         } else {
           text(g, label, 10, 18, 12, 'start');
         }
-        if (isSub && props.expanded === false) {
-          shapeEl(g, 'rect', {
-            x: w / 2 - 9, y: h - 24, width: 18, height: 18, fill: '#fff',
-          });
-          drawCanvasIcon(g, 'plus', w / 2, h - 15, 14);
-        }
-        // Marker đáy SVG: ad-hoc/loop/multi-instance (round4).
+        // Marker đáy một hàng duy nhất: nút + (collapsed) xếp cùng
+        // hàng ad-hoc/loop/multi-instance, không chồng tâm nhau.
         const markers: CanvasIconKind[] = [
           ...(el.type === 'adHocSubProcess' || props.adHoc
             ? ['adhoc' as const] : []),
@@ -527,10 +650,19 @@ class Renderer extends BaseRenderer {
             ? [props.multiInstance === 'sequential'
               ? 'multiSequential' as const : 'multiParallel' as const]
             : []),
+          ...(isSub && props.expanded === false
+            ? ['plus' as const] : []),
         ];
         if (isSub) {
-          markers.forEach((kind, i) => drawCanvasIcon(g, kind,
-            w / 2 + (i - (markers.length - 1) / 2) * 18, h - 13, 14));
+          markers.forEach((kind, i) => {
+            const cx = w / 2 + (i - (markers.length - 1) / 2) * 20;
+            if (kind === 'plus') {
+              shapeEl(g, 'rect', {
+                x: cx - 9, y: h - 22, width: 18, height: 18, fill: '#fff',
+              });
+            }
+            drawCanvasIcon(g, kind, cx, h - 13, 14);
+          });
         }
         break;
       }
@@ -557,13 +689,14 @@ class Renderer extends BaseRenderer {
                             : 'service';
           drawCanvasIcon(g, icon, 16, 16, 18);
         }
-        // Marker đáy (loop/multi/compensation) giữ hàng riêng:
-        // nhãn dịch lên + tối đa 2 dòng khi có marker, không bị đè.
+        // Nhãn trong hộp chừa gutter icon trái + hàng marker đáy
+        // (taskLabelBox): icon/marker không đè chữ nhãn.
         const hasBottomMarker = props.loopType === 'standard'
           || (props.multiInstance && props.multiInstance !== 'none')
           || props.compensation;
-        wrappedText(g, label, w / 2, h / 2 + (hasBottomMarker ? -4 : 4),
-          Math.max(40, w - 16), 12, hasBottomMarker ? 2 : 3);
+        const labelBox = taskLabelBox(w, h, Boolean(hasBottomMarker));
+        wrappedText(g, label, labelBox.cx, labelBox.cy,
+          labelBox.maxWidth, BPMN_LABEL_FONT, labelBox.maxLines);
         // No reference key under the label: canvas stays minimal,
         // form/service/SLA detail lives in the properties panel.
         if (props.loopType === 'standard') {
@@ -633,11 +766,11 @@ class Renderer extends BaseRenderer {
           }
           remaining -= lengths[i];
         }
-        if (label) wrappedText(g, label, mid.x, mid.y - 6, 140, 11, 2);
+        if (label) wrappedText(g, label, mid.x, mid.y - 6, 150, BPMN_LABEL_FONT, 2);
         if (conditionText) {
           const shown = conditionText.length > 34
             ? `${conditionText.slice(0, 33)}…` : conditionText;
-          const w = shown.length * 6.4 + 12;
+          const w = shown.length * 6.8 + 12;
           const pill = shapeEl(g, 'rect', {
             x: mid.x - w / 2, y: mid.y + (label ? 2 : -27),
             width: w, height: 17, rx: 8,
@@ -647,9 +780,9 @@ class Renderer extends BaseRenderer {
           title.textContent = el.condition;
           svgAppend(pill, title);
           const conditionLabel = text(
-            g, shown, mid.x, mid.y + (label ? 14 : -15), 11);
+            g, shown, mid.x, mid.y + (label ? 15 : -15), BPMN_LABEL_FONT);
           conditionLabel.setAttribute('style',
-            'fill:#24313a;font-size:11px;font-family:sans-serif;'
+            'fill:#24313a;font-size:12px;font-family:sans-serif;'
             + 'text-anchor:middle');
         }
       }
@@ -835,6 +968,8 @@ export interface BpmnCanvasEditor {
   /** Lọc diagram riêng: 'choreography' chỉ hiện choreography/conversation. */
   setDiagramFilter: (mode: 'all' | 'choreography') => void;
   selectElement: (id: string) => void;
+  /** Bỏ chọn (đóng panel cấu hình mobile). */
+  deselect: () => void;
   alignSelected: (mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   distributeSelected: (axis: 'x' | 'y') => void;
   autoLayout: () => void;
@@ -875,6 +1010,7 @@ export function createBpmnEditor(
     };
     this.getContextPadEntries = (element: any) => {
       if (!element.type || element.waypoints) return {};
+      const padLabels = bpmnContextPadLabels();
       const entries: any = {
         connect: {
           group: 'connect', className: 'bpmn-pad bpmn-pad-connect',
@@ -887,14 +1023,14 @@ export function createBpmnEditor(
         },
         appendTask: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-task',
-          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-task" draggable="true">${contextPadIconSvg('appendTask')}<span>${tr('bpmn.contextTask')}</span></button>`,
-          title: tr('bpmn.addSequentialUserTask'),
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-task" draggable="true">${contextPadIconSvg('appendTask')}<span>${padLabels.task}</span></button>`,
+          title: padLabels.taskTitle,
           action: { click: () => append(element, 'userTask') },
         },
         appendGateway: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-gateway',
-          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-gateway" draggable="true">${contextPadIconSvg('appendGateway')}<span>${tr('bpmn.contextGateway')}</span></button>`,
-          title: tr('bpmn.addSequentialGateway'),
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-gateway" draggable="true">${contextPadIconSvg('appendGateway')}<span>${padLabels.gateway}</span></button>`,
+          title: padLabels.gatewayTitle,
           action: { click: () => append(element, 'exclusiveGateway') },
         },
         appendEnd: {
@@ -1026,6 +1162,47 @@ export function createBpmnEditor(
       });
     });
   }
+  // Context pad không đè node: diagram-js neo pad ở mép phải/đỉnh
+  // node và đặt vị trí qua Scheduler (setTimeout); xếp setTimeout
+  // sau nó để kẹp pad trên node (thiếu chỗ thì dưới node) trong
+  // canvas. CSS mặc định cũng đặt trên node cho frame đầu.
+  const labelBelowTypes = new Set<string>([
+    ...BPMN_START_TYPES, ...BPMN_END_TYPES, ...BPMN_DATA_TYPES,
+    'intermediateMessage', 'intermediateTimer', 'signalCatch',
+    'signalThrow', 'escalationThrow', 'conditionalCatch', 'linkCatch',
+    'linkThrow', 'multipleCatch', 'parallelMultipleCatch',
+    'exclusiveGateway', 'parallelGateway', 'inclusiveGateway',
+    'eventGateway', 'complexGateway', 'group',
+  ]);
+  const placeContextPad = () => {
+    window.setTimeout(() => {
+      const pad = container.querySelector<HTMLElement>(
+        '.djs-context-pad.open');
+      if (!pad) return;
+      const anchorLeft = Number.parseFloat(pad.style.left);
+      const anchorTop = Number.parseFloat(pad.style.top);
+      if (!Number.isFinite(anchorLeft) || !Number.isFinite(anchorTop)) return;
+      const selected = selection.get()[0];
+      const scale = canvas.zoom();
+      const placement = contextPadPlacement({
+        anchorLeft, anchorTop,
+        padWidth: pad.offsetWidth, padHeight: pad.offsetHeight,
+        nodeHeightPx: (selected?.height ?? 0) * scale,
+        labelBelowPx: selected && (labelBelowTypes.has(selected.type)
+          || isBoundary(selected.type)) ? 46 * scale : 0,
+        containerWidth: container.clientWidth,
+        containerHeight: container.clientHeight,
+      });
+      pad.style.transform = placement.transform;
+      pad.dataset.placement = placement.below ? 'below' : 'above';
+    }, 0);
+  };
+  eventBus.on('contextPad.open', placeContextPad);
+  eventBus.on('canvas.viewbox.changed', () => {
+    container.classList.toggle(
+      'scene-labels-small', canvas.zoom() < BPMN_FIT_MIN_SCALE);
+    placeContextPad();
+  });
   // Double-click gần một bendpoint giữa -> xóa điểm đó (qua commandStack).
   eventBus.on('element.dblclick', (event: any) => {
     const element = event.element;
@@ -1203,44 +1380,37 @@ export function createBpmnEditor(
         if (!el.type || el.waypoints || el.diffGhost
           || typeof el.x !== 'number') return;
         // Nhãn dưới node (event/gateway) căn giữa, có thể rộng hơn
-        // shape: tính cả nửa bề rộng nhãn đã wrap (tối đa 120) để
+        // shape: tính cả nửa bề rộng nhãn đã wrap (tối đa 132) để
         // node cuối không bị mép canvas cắt nhãn (ui-5).
-        const labelHalf = Math.min(60,
-          String(el.name || '').length * 3.1);
+        const labelHalf = Math.min(66,
+          String(el.name || '').length * 3.4);
         const cx = el.x + (el.width || 0) / 2;
         minX = Math.min(minX, el.x, cx - labelHalf);
         minY = Math.min(minY, el.y);
         maxX = Math.max(maxX, el.x + (el.width || 0), cx + labelHalf);
-        maxY = Math.max(maxY, el.y + (el.height || 0) + 32);
+        maxY = Math.max(maxY, el.y + (el.height || 0) + 36);
       });
       if (!Number.isFinite(minX)) {
+        container.dataset.fitClipped = 'false';
         canvas.zoom('fit-viewport');
         return;
       }
-      const pad = 24;
-      // Fit the whole graph at every width, mobile included: a
-      // minimum readable scale anchored at the start hid the rest
-      // of the process off-canvas with no cue it existed
-      // (ui-fresh-3). The user can zoom in from the full picture.
-      const scale = Math.min(
-        (width - pad * 2) / Math.max(1, maxX - minX),
-        (height - pad * 2) / Math.max(1, maxY - minY),
-        1.15,
-      );
-      // Cờ fit-to-view: scale < 0.55 thì nhãn 12px còn <7px, không
-      // đọc được — gắn data/class để linter/QA flag, không giấu.
-      container.dataset.fitScale = scale.toFixed(3);
-      container.classList.toggle('scene-labels-small', scale < 0.55);
-      const viewWidth = width / scale;
-      const viewHeight = height / scale;
+      // Sàn scale 0,75: nhãn 12px còn 9px thay vì 5-6px khi thu cả
+      // graph vào mobile. Graph không vừa thì neo đầu graph +
+      // fitClipped, minimap viewport rect cho thấy phần còn lại.
+      const view = computeFitView({
+        width, height, minX, minY, maxX, maxY,
+      });
+      container.dataset.fitScale = view.scale.toFixed(3);
+      container.dataset.fitClipped = String(view.clipped);
+      container.classList.toggle(
+        'scene-labels-small', view.scale < BPMN_FIT_MIN_SCALE);
       canvas.viewbox({
-        x: (minX + maxX) / 2 - viewWidth / 2,
-        y: (minY + maxY) / 2 - viewHeight / 2,
-        width: viewWidth,
-        height: viewHeight,
+        x: view.x, y: view.y, width: view.width, height: view.height,
       });
     },
-    zoomBy: (factor) => canvas.zoom(Math.min(3, Math.max(0.2, canvas.zoom() * factor))),
+    zoomBy: (factor) => canvas.zoom(
+      Math.min(3, Math.max(BPMN_MIN_ZOOM, canvas.zoom() * factor))),
     getGraph() {
       const nodes: BpmnNode[] = [];
       const edges: BpmnEdge[] = [];
@@ -1306,7 +1476,7 @@ export function createBpmnEditor(
     setDiagramFilter(mode) {
       diagramFilter = mode;
       refreshVisibility();
-      if (mode === 'choreography') canvas.zoom('fit-viewport');
+      if (mode === 'choreography') this.zoomFit();
     },
     setSimulationMarkers(active, visited, edgeIds) {
       elementRegistry.forEach((el: any) => {
@@ -1397,6 +1567,9 @@ export function createBpmnEditor(
         canvas.scrollToElement(element);
       }
     },
+    deselect() {
+      selection.select([]);
+    },
     alignSelected(mode) {
       const selected = selection.get().filter((el: any) => !el.waypoints && el.type);
       if (selected.length < 2) return;
@@ -1470,7 +1643,7 @@ export function createBpmnEditor(
         el.manualWaypoints = false;
         modeling.updateWaypoints(el, orthogonalWaypoints(el.source, el.target));
       });
-      canvas.zoom('fit-viewport');
+      this.zoomFit();
     },
     startLasso() {
       const lassoTool = diagram.get('lassoTool') as any;

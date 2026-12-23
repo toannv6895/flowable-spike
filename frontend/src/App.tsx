@@ -240,7 +240,7 @@ export default function App() {
               display: 'inline-flex', alignItems: 'center',
               justifyContent: 'center', fontSize: 22,
               color: 'var(--danger)',
-              background: 'color-mix(in srgb, var(--danger) 8%, #fff)',
+              background: 'color-mix(in srgb, var(--ds-danger-fill) 8%, var(--ds-surface))',
             }}>
               <ExclamationCircleOutlined aria-hidden />
             </span>
@@ -323,7 +323,9 @@ export default function App() {
                   ['org', tr('common.organization'), <ApartmentOutlined key="o" aria-hidden />, undefined],
                   ['identity', tr('common.identity'), <SafetyCertificateOutlined key="i" aria-hidden />, undefined],
                   ['logs', tr('common.logs'), <UnorderedListOutlined key="l" aria-hidden />, undefined],
-                  ['import', tr('design.importOpenAPI'), <CanonicalIcon key="p" action="import" />, tr('common.createServiceFromOpenAPI')],
+                  // Đồng bộ tile Design home: Import OpenAPI là đưa
+                  // nội dung lên hệ thống — icon upload (mũi tên lên).
+                  ['import', tr('design.importOpenAPI'), <CanonicalIcon key="p" action="upload" />, tr('common.createServiceFromOpenAPI')],
                 ] as const).map(([view, label, icon, hint]) => (
                   <Btn variant="ghost" key={view} role="menuitem" title={hint}
                     className={designView === view ? 'active' : ''}
