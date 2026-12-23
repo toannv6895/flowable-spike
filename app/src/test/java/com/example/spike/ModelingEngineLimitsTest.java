@@ -110,11 +110,7 @@ class ModelingEngineLimitsTest {
 
         // Timer branch wins on a second instance.
         String byTimer = startBpmn(key, "{}");
-        var timerJobs = managementService.createTimerJobQuery()
-                .processInstanceId(byTimer).list();
-        assertThat(timerJobs).hasSize(1);
-        managementService.moveTimerToExecutableJob(timerJobs.get(0).getId());
-        managementService.executeJob(timerJobs.get(0).getId());
+        fireTimerJob(byTimer);
         assertThat(tasks(byTimer)).containsExactly("review");
     }
 
@@ -485,8 +481,12 @@ class ModelingEngineLimitsTest {
                 """));
         deploy("bpmn", key);
         // Grouping metadata survives in the deployed definition.
+        // Deploy publishes blank + explicit-default tenant copies;
+        // the query must name its tenant or it returns both.
         var definition = repositoryService.createProcessDefinitionQuery()
-                .processDefinitionKey(key).latestVersion().singleResult();
+                .processDefinitionKey(key)
+                .processDefinitionTenantId("default")
+                .latestVersion().singleResult();
         var model = repositoryService.getBpmnModel(definition.getId());
         var groupings = model.getMainProcess().getExtensionElements()
                 .getOrDefault("conversation", List.of());
@@ -955,11 +955,7 @@ class ModelingEngineLimitsTest {
                 messageExecution(instance, "parBoundMsg"));
         // Message alone does not pass the parallel join; host runs on.
         assertThat(tasks(instance)).containsExactly("work");
-        var timerJobs = managementService.createTimerJobQuery()
-                .processInstanceId(instance).list();
-        assertThat(timerJobs).hasSize(1);
-        managementService.moveTimerToExecutableJob(timerJobs.get(0).getId());
-        managementService.executeJob(timerJobs.get(0).getId());
+        fireTimerJob(instance);
         assertThat(tasks(instance)).containsExactlyInAnyOrder(
                 "work", "escalated");
     }
@@ -1205,6 +1201,37 @@ class ModelingEngineLimitsTest {
             }
         }
         throw new AssertionError("No plan item " + definitionId);
+    }
+
+    /**
+     * Move the instance's timer job to executable and let it run.
+     * The async executor is always on and may execute the moved job
+     * before the manual executeJob call (JobNotFound / optimistic
+     * locking) -- that is the same effect exactly once, so tolerate
+     * it and wait for the job to leave every queue instead of
+     * racing the executor.
+     */
+    private void fireTimerJob(String processInstanceId)
+            throws Exception {
+        var timerJobs = managementService.createTimerJobQuery()
+                .processInstanceId(processInstanceId).list();
+        assertThat(timerJobs).hasSize(1);
+        String jobId = timerJobs.get(0).getId();
+        managementService.moveTimerToExecutableJob(jobId);
+        try {
+            managementService.executeJob(jobId);
+        } catch (org.flowable.job.api.JobNotFoundException
+                | org.flowable.common.engine.api
+                        .FlowableOptimisticLockingException raced) {
+            // Executor ran it first; verified by the poll below.
+        }
+        for (int i = 0; i < 100
+                && managementService.createJobQuery().jobId(jobId)
+                        .count() > 0; i++) {
+            Thread.sleep(100);
+        }
+        assertThat(managementService.createJobQuery().jobId(jobId)
+                .count()).isZero();
     }
 
     private List<String> tasks(String processInstanceId) {

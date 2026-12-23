@@ -182,6 +182,8 @@ class AuditTaskBackendTest {
                   </cmmn:case>
                 </cmmn:definitions>
                 """.formatted(key));
+        // Start never deploys implicitly (fail-closed 409 when the
+        // model was only saved): deploy first, like the BPMN case.
         postJson("/api/modeling/definitions/cmmn/" + key + "/deploy",
                 DESIGNER, tenant, "{}");
         JsonNode started = postJson(
@@ -194,7 +196,16 @@ class AuditTaskBackendTest {
         assertThat(caseId).isNotBlank();
 
         JsonNode trail = trail("cmmn", caseId, tenant);
+        // D5+D6 merged: exact trail size and exactly one entry for
+        // the audit task (no duplicate audit write).
         assertThat(trail.path("total").asLong()).isEqualTo(3);
+        java.util.List<JsonNode> auditEntries = new java.util.ArrayList<>();
+        trail.path("items").forEach(item -> {
+            if ("auditCaseTask".equals(item.path("subScopeId").asText())) {
+                auditEntries.add(item);
+            }
+        });
+        assertThat(auditEntries).hasSize(1);
         JsonNode entry = entryOfType(trail, "case", "auditCaseTask");
         assertThat(entry.path("scopeType").asText()).isEqualTo("cmmn");
         assertThat(entry.path("scopeId").asText()).isEqualTo(caseId);

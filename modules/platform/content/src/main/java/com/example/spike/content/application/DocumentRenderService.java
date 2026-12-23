@@ -2,6 +2,7 @@ package com.example.spike.content.application;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -178,7 +179,9 @@ public class DocumentRenderService {
             stream.close();
             pdf.save(out);
             return out.toByteArray();
-        } catch (IOException e) {
+        } catch (IOException | IllegalArgumentException e) {
+            // IllegalArgumentException: a glyph the font cannot
+            // encode — a clear render failure, never a raw 500.
             throw renderFailed("PDF generation failed: " + e.getMessage());
         }
     }
@@ -441,17 +444,33 @@ public class DocumentRenderService {
         }
     }
 
+    /** Bundled Unicode font (DejaVu Sans, see fonts/LICENSE-DejaVu):
+     *  PDF generation must not depend on host font packages — the
+     *  production Alpine image ships none, and Helvetica/WinAnsi
+     *  cannot encode Vietnamese (e.g. U+0110 D with stroke). */
+    private static final String BUNDLED_FONT = "/fonts/DejaVuSans.ttf";
+
     private PDFont loadFont(PDDocument pdf) throws IOException {
-        List<String> candidates = new ArrayList<>();
         if (pdfFontPath != null && !pdfFontPath.isBlank()) {
-            candidates.add(pdfFontPath);
+            File configured = new File(pdfFontPath);
+            if (configured.isFile()) {
+                return PDType0Font.load(pdf, configured);
+            }
+            throw renderFailed("Configured PDF font not found: "
+                    + pdfFontPath);
         }
-        // Unicode TTF so Vietnamese text survives; standard Helvetica is
-        // the last resort (WinAnsi only).
-        candidates.add("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
-        candidates.add("/usr/share/fonts/truetype/liberation"
-                + "/LiberationSans-Regular.ttf");
-        for (String candidate : candidates) {
+        try (InputStream bundled = DocumentRenderService.class
+                .getResourceAsStream(BUNDLED_FONT)) {
+            if (bundled != null) {
+                return PDType0Font.load(pdf, bundled);
+            }
+        }
+        // Host fallbacks if the bundled resource is ever stripped.
+        for (String candidate : List.of(
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation"
+                        + "/LiberationSans-Regular.ttf")) {
             File file = new File(candidate);
             if (file.isFile()) {
                 return PDType0Font.load(pdf, file);

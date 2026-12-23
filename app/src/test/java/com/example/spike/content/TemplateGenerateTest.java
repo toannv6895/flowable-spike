@@ -192,7 +192,8 @@ class TemplateGenerateTest {
                 .isEqualTo("%PDF-");
         try (PDDocument document = Loader.loadPDF(pdfBytes)) {
             String pdfText = new PDFTextStripper().getText(document);
-            assertThat(pdfText).contains("Nguyễn Văn A").contains("5000");
+            assertThat(pdfText).contains("Nguyễn Văn A").contains("5000")
+                    .contains("Đề nghị").contains("Số tiền");
         }
 
         // Missing variable fails clearly, naming the variable.

@@ -329,16 +329,26 @@ class DmnDevWave2Round1Test {
     }
 
     @Test
-    void freshTenantHasNoBrokenSeedService() throws Exception {
+    void freshTenantSeedServiceIsPresentAndNotBroken() throws Exception {
+        // EXP-W5-5: the loanDecision DMN + loanDecisionService seeds
+        // materialise per tenant, so a fresh tenant lists the seed
+        // service AND it evaluates (the old expectation -- no seed
+        // service at all -- predates per-tenant seeding; a listed
+        // service whose DMN is missing would be the broken state).
         JsonNode list = json(mvc.perform(as(get(
                         "/api/platform-api/decision-service-models")))
                 .andExpect(status().isOk()).andReturn());
-        assertThat(list.path("items").toString())
-                .doesNotContain("loanDecisionService");
-        mvc.perform(as(post("/api/platform-api/decision-service-models/"
+        assertThat(list.toString()).contains("loanDecisionService");
+        JsonNode evaluated = json(mvc.perform(as(post(
+                        "/api/platform-api/decision-service-models/"
                         + "loanDecisionService/evaluate"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"variables\":{}}"))
-                .andExpect(status().isNotFound());
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"variables\":{\"amount\":2000,"
+                        + "\"riskTier\":\"LOW\"}}"))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(evaluated.path("outputs").path("decision").asText())
+                .isEqualTo("APPROVE");
+        assertThat(evaluated.path("outputs").path("approved")
+                .asBoolean()).isTrue();
     }
 }

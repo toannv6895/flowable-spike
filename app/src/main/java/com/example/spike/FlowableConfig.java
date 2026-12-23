@@ -20,6 +20,12 @@ public class FlowableConfig {
             // their own, same as BPMN (wave1b inspect runtime-2);
             // never gated on sla.timer.mode.
             configuration.setAsyncExecutorActivate(true);
+            // Acquire cadence: application.properties
+            // (flowable.cmmn.async.executor.*), bound after this
+            // configurer -- see SlaEngineConfig. Failed-job wait
+            // (seconds, default 10) is set here like BPMN.
+            configuration.setAsyncFailedJobWaitTime(1);
+            configuration.setDefaultFailedJobWaitTime(1);
             configuration.setDisableCmmnXmlValidation(true);
             configuration.setEnableSafeCmmnXml(false);
         };

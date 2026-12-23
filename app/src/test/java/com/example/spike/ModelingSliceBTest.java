@@ -586,8 +586,15 @@ class ModelingSliceBTest {
                 .isEqualTo("active");
         assertThat(state.path("status").path("extra").asText())
                 .isEqualTo("available");
+        // CMMN runtime parity: parent active but entry sentry not
+        // fired reads "available" (not manually startable -- the
+        // trigger guard below proves it), like a real plan item.
         assertThat(state.path("status").path("after").asText())
-                .isEqualTo("waiting");
+                .isEqualTo("available");
+        JsonNode blocked = simStep("cmmn", key,
+                echo(state, "trigger", "after"));
+        assertThat(blocked.path("status").path("after").asText())
+                .isEqualTo("available");
 
         state = simStep("cmmn", key, echo(state, "trigger", "extra"));
         assertThat(state.path("status").path("extra").asText())

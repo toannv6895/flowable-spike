@@ -11,7 +11,9 @@ import java.util.Map;
 import com.example.spike.hub.domain.HubConstants;
 import com.example.spike.hub.api.HubException;
 import org.flowable.cmmn.api.CmmnManagementService;
+import org.flowable.common.engine.api.FlowableOptimisticLockingException;
 import org.flowable.engine.ManagementService;
+import org.flowable.job.api.JobNotFoundException;
 import org.flowable.job.api.HistoryJob;
 import org.flowable.job.api.Job;
 import org.springframework.stereotype.Service;
@@ -349,11 +351,47 @@ public class HubJobService {
     }
 
     private void execute(String engine, String id) {
-        if (HubConstants.ENGINE_CMMN.equals(engine)) {
-            cmmnManagementService.executeJob(id);
-        } else {
-            managementService.executeJob(id);
+        try {
+            if (HubConstants.ENGINE_CMMN.equals(engine)) {
+                cmmnManagementService.executeJob(id);
+            } else {
+                managementService.executeJob(id);
+            }
+        } catch (JobNotFoundException
+                | FlowableOptimisticLockingException e) {
+            // The async executor is always on: between moving a
+            // dead-letter/timer job to executable and this manual
+            // execute, the executor may run it first. If the job is
+            // gone from every queue, the requested effect happened
+            // exactly once — report executed, not a 400 for a job
+            // that already ran. If it is still queued (e.g. it
+            // failed again and was rescheduled), surface a conflict
+            // so the operator reloads instead of assuming success.
+            if (jobStillQueued(engine, id)) {
+                throw HubException.conflict(
+                        "Job changed while executing; reload and retry");
+            }
         }
+    }
+
+    private boolean jobStillQueued(String engine, String id) {
+        if (HubConstants.ENGINE_CMMN.equals(engine)) {
+            return cmmnManagementService.createJobQuery().jobId(id)
+                    .count() > 0
+                    || cmmnManagementService.createTimerJobQuery()
+                            .jobId(id).count() > 0
+                    || cmmnManagementService.createDeadLetterJobQuery()
+                            .jobId(id).count() > 0
+                    || cmmnManagementService.createSuspendedJobQuery()
+                            .jobId(id).count() > 0;
+        }
+        return managementService.createJobQuery().jobId(id).count() > 0
+                || managementService.createTimerJobQuery().jobId(id)
+                        .count() > 0
+                || managementService.createDeadLetterJobQuery().jobId(id)
+                        .count() > 0
+                || managementService.createSuspendedJobQuery().jobId(id)
+                        .count() > 0;
     }
 
     private void delete(FoundJob found) {
