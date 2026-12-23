@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigInteger;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -30,7 +31,9 @@ import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.IdentityException;
+import com.example.spike.identity.session.ClusterSessionStore;
 import com.example.spike.secrets.api.SecretResolver;
+import com.example.spike.web.api.EgressGuard;
 import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -113,8 +116,18 @@ class OidcBffTest {
                 IdentityProperties properties,
                 IdentityClaimMapper claimMapper,
                 SecretResolver secretResolver) {
+            // Fake IdP host never resolves in DNS: script the
+            // guard answer (public) and allowlist the fake host
+            // for http, instead of relying on real DNS (design
+            // P0 residual section 6.2.8).
+            EgressGuard guard = new EgressGuard(
+                    host -> List.of(InetAddress.getByAddress(
+                            new byte[] { 93, (byte) 184, (byte) 216,
+                                    34 })),
+                    List.of(), List.of("idp.test"), false);
             return new OidcClientService(properties, claimMapper,
-                    secretResolver, IDP);
+                    secretResolver, IDP, new ClusterSessionStore(),
+                    null, guard);
         }
     }
 

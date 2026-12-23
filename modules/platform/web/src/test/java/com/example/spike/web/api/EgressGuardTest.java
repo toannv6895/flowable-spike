@@ -320,6 +320,38 @@ class EgressGuardTest {
     }
 
     @Test
+    void targetPinsCheckedAddressesAndCanonicalAuthority()
+            throws Exception {
+        EgressGuard guard = guard(Map.of(
+                "api.example.com",
+                List.of(ip("93.184.216.34"), ip("2606:4700:4700::1111"),
+                        ip("93.184.216.34"))),
+                List.of(), List.of(), true);
+        EgressTarget target = guard.checkUserDefined(
+                "https://API.example.com./v1?x=1#frag");
+        assertEquals("api.example.com", target.host());
+        assertEquals(443, target.port());
+        assertEquals("https://api.example.com/v1?x=1",
+                target.uri().toString());
+        // Deduped, resolver order preserved (fallback order).
+        assertEquals(2, target.pinnedAddresses().size());
+        assertEquals("93.184.216.34",
+                target.pinnedAddresses().get(0).getHostAddress());
+        target.claim();
+        // Single-use: a replayed target is refused.
+        assertThrows(java.io.IOException.class, target::claim);
+    }
+
+    @Test
+    void internalUnresolvableIsRefusedForPinning() {
+        EgressGuard guard = guard();
+        assertEquals(Reason.NON_PUBLIC, assertThrows(
+                EgressBlockedException.class,
+                () -> guard.checkInternal(
+                        "http://quickwit.internal:7280")).reason());
+    }
+
+    @Test
     void blockedMessageCarriesNoUserinfoOrQuery() {
         EgressGuard guard = guard();
         EgressBlockedException e = assertThrows(

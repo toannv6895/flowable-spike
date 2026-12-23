@@ -6,7 +6,7 @@ import java.util.Map;
 /**
  * Transport seam for the modeling HTTP task so tests can substitute a
  * fake transport (no sockets) and production uses
- * {@link JdkModelingHttpTransport} over {@code java.net.http}. The
+ * {@link JdkModelingHttpTransport} (pinned-address connect). The
  * SSRF guard, timeouts and size caps live in the JDK implementation;
  * a fake must not be wired outside tests.
  */

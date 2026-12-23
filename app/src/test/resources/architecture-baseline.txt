@@ -1,3 +1,10 @@
+# P0 residual cum G checkpoint (2026-12-23, DNS pinning): web.api
+# gains EgressTarget (guard-checked pinned addresses, single-use)
+# and HttpTransport pinned-send overloads; apiSurfaceWeb 6/33 ->
+# 7/41, frameworkApiWeb unchanged. Consumers grow existing ->web
+# edges only (eventregistry 3 -> 6, identity 14 -> 26,
+# serviceregistry 7 -> 10), no new module edge, no cycle:
+# crossModuleImports 816 -> 834. Measured exact, no buffer.
 # Hub/Inspect/Governance/Search checkpoint (2026-12-23, integrator
 # merge to main): HubInstanceService imports identity.api
 # IdentityDirectory so assign/unassign/delegate validate the target
@@ -175,7 +182,7 @@
 # metrics are admission tripwires - raising one needs architect
 # review recorded here, not a silent baseline edit.
 metric.modules=38
-metric.crossModuleImports=816
+metric.crossModuleImports=834
 metric.moduleEdges=182
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -205,8 +212,8 @@ metric.frameworkApiAudit=0
 metric.apiSurfaceSecretsClasses=2
 metric.apiSurfaceSecretsPublicMembers=0
 metric.frameworkApiSecrets=0
-metric.apiSurfaceWebClasses=6
-metric.apiSurfaceWebPublicMembers=33
+metric.apiSurfaceWebClasses=7
+metric.apiSurfaceWebPublicMembers=41
 metric.frameworkApiWeb=13
 metric.apiSurfaceSecurityClasses=6
 metric.apiSurfaceSecurityPublicMembers=24
@@ -347,7 +354,7 @@ edge.eventregistry->audit=3
 edge.eventregistry->cmmn=1
 edge.eventregistry->form=1
 edge.eventregistry->secrets=1
-edge.eventregistry->web=3
+edge.eventregistry->web=6
 edge.form->assignment=2
 edge.form->audit=2
 edge.form->content=10
@@ -383,7 +390,7 @@ edge.hub->web=13
 edge.identity->audit=8
 edge.identity->org=9
 edge.identity->secrets=7
-edge.identity->web=14
+edge.identity->web=26
 edge.inspect->audit=5
 edge.inspect->bpmn=1
 edge.inspect->cmmn=2
@@ -426,7 +433,7 @@ edge.serviceregistry->engineshared=1
 edge.serviceregistry->secrets=4
 edge.serviceregistry->security=1
 edge.serviceregistry->sla=1
-edge.serviceregistry->web=7
+edge.serviceregistry->web=10
 edge.sla->assignment=3
 edge.sla->audit=19
 edge.sla->engineshared=2

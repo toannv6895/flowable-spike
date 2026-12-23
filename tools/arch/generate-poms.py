@@ -179,7 +179,10 @@ def scan_files(files):
                 if target in TIER:
                     internal.add(target)
                 continue
-            if fqcn.startswith(("java.", "javax.", "org.w3c.", "org.xml.")):
+            # com.sun.net.httpserver is the JDK jdk.httpserver module
+            # (test stub servers), not an external artifact.
+            if fqcn.startswith(("java.", "javax.", "org.w3c.", "org.xml.",
+                                "com.sun.net.httpserver.")):
                 continue
             artifact = artifact_for(fqcn)
             if artifact:

@@ -1,10 +1,8 @@
 package com.example.spike.identity.application;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -23,6 +21,8 @@ import com.example.spike.secrets.api.SecretRefs;
 import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.web.api.EgressBlockedException;
 import com.example.spike.web.api.EgressGuard;
+import com.example.spike.web.api.EgressTarget;
+import com.example.spike.web.api.HttpTransport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -109,9 +109,23 @@ public class OidcClientService {
         record Response(int status, String body) {
         }
 
+        /** Raw seam for test fakes; production refuses this form. */
         Response send(String method, String uri,
                       Map<String, String> headers, String body)
                 throws Exception;
+
+        /**
+         * Pinned send (DNS rebinding): connect only to the
+         * guard-checked addresses. Default delegates to the raw
+         * form for lambda test fakes; production delegates to the
+         * pinned web {@link HttpTransport}.
+         */
+        default Response send(EgressTarget target, String method,
+                              Map<String, String> headers, String body)
+                throws Exception {
+            return send(method, target.uri().toString(), headers,
+                    body);
+        }
     }
 
     private final IdentityProperties properties;
@@ -134,15 +148,18 @@ public class OidcClientService {
                              SecretResolver secretResolver,
                              ClusterSessionStore pendingStore,
                              ObjectProvider<TenantProviderRegistry> registry,
-                             EgressGuard egressGuard) {
-        this(properties, claimMapper, secretResolver, jdkTransport(),
+                             EgressGuard egressGuard,
+                             HttpTransport httpTransport) {
+        this(properties, claimMapper, secretResolver,
+                pinnedTransport(httpTransport),
                 pendingStore, registry, egressGuard);
     }
 
     public OidcClientService(IdentityProperties properties,
                              IdentityClaimMapper claimMapper,
                              SecretResolver secretResolver) {
-        this(properties, claimMapper, secretResolver, jdkTransport(),
+        this(properties, claimMapper, secretResolver,
+                unconfiguredTransport(),
                 new ClusterSessionStore(), null);
     }
 
@@ -197,9 +214,10 @@ public class OidcClientService {
      * allowlisted, metadata/link-local never (P0-07). Mapped to the
      * existing discovery/token error contract, 502.
      */
-    private void checkOperatorUrl(String uri, String errorCode) {
+    private EgressTarget checkOperatorUrl(String uri,
+                                          String errorCode) {
         try {
-            egressGuard.checkOperator(uri);
+            return egressGuard.checkOperator(uri);
         } catch (EgressBlockedException e) {
             throw new IdentityException(errorCode, 502, e.getMessage());
         }
@@ -224,26 +242,46 @@ public class OidcClientService {
                 + oidc.getClientId();
     }
 
-    private static Transport jdkTransport() {
-        HttpClient client = HttpClient.newBuilder()
-                .connectTimeout(HTTP_TIMEOUT)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .version(HttpClient.Version.HTTP_1_1)
-                .build();
-        return (method, uri, headers, body) -> {
-            HttpRequest.Builder request = HttpRequest
-                    .newBuilder(URI.create(uri)).timeout(HTTP_TIMEOUT);
-            headers.forEach(request::header);
-            if ("POST".equals(method)) {
-                request.POST(HttpRequest.BodyPublishers.ofString(
-                        body == null ? "" : body));
-            } else {
-                request.GET();
+    /**
+     * Production transport: the pinned web transport. The guard
+     * target is claimed there (single-use, TTL), so the IdP
+     * connect can only reach the checked addresses, with the
+     * canonical hostname kept for SNI/hostname verification/Host,
+     * no proxy, redirects never followed.
+     */
+    private static Transport pinnedTransport(
+            HttpTransport httpTransport) {
+        return new Transport() {
+            @Override
+            public Response send(String method, String uri,
+                                 Map<String, String> headers,
+                                 String body) throws IOException {
+                throw new IOException("Unpinned OIDC send refused: "
+                        + "the egress guard target is required");
             }
-            HttpResponse<String> response = client.send(request.build(),
-                    HttpResponse.BodyHandlers.ofString());
-            return new Transport.Response(response.statusCode(),
-                    response.body());
+
+            @Override
+            public Response send(EgressTarget target, String method,
+                                 Map<String, String> headers,
+                                 String body) throws Exception {
+                HttpTransport.Response response = httpTransport.send(
+                        target, method, headers, body, HTTP_TIMEOUT,
+                        HTTP_TIMEOUT);
+                return new Response(response.status(),
+                        response.body());
+            }
+        };
+    }
+
+    /**
+     * Manual construction without a transport (tests of URL
+     * derivation / secret-ref validation): any real IdP call
+     * fails closed instead of opening an unpinned socket.
+     */
+    private static Transport unconfiguredTransport() {
+        return (method, uri, headers, body) -> {
+            throw new IOException("OIDC transport is not configured "
+                    + "(pinned HttpTransport required)");
         };
     }
 
@@ -1073,10 +1111,10 @@ public class OidcClientService {
         // Guard at the point of send as well as at discovery, so
         // configured endpoint overrides are checked too, before
         // client-secret/bearer headers leave the process.
-        checkOperatorUrl(uri, errorCode);
+        EgressTarget target = checkOperatorUrl(uri, errorCode);
         try {
             Transport.Response response =
-                    transport.send(method, uri, headers, body);
+                    transport.send(target, method, headers, body);
             JsonNode node = response.body() == null
                     || response.body().isBlank()
                     ? objectMapper.createObjectNode()
