@@ -380,17 +380,39 @@ class ValidationEventBackendTest {
                  "outcomes":[{"value":"save","primary":true},
                              {"value":"draft","ignoreValidation":true}]}
                 """);
+        // Division by zero yields an empty computed result, matching the
+        // frontend (matrix runtime-5): no 422 on a field the user cannot
+        // edit, and the client-sent value is still dropped.
         var failed = submissionValidator.validate(definition, "save",
                 mapper.readTree("{\"a\":0,\"ratio\":42}"), "olivia");
-        assertThat(failed.problems()).anyMatch(p ->
-                p.problemId().equals("computedFailed")
-                        && "ratio".equals(p.variable()));
+        assertThat(failed.problems()).isEmpty();
         assertThat(failed.variables().has("ratio")).isFalse();
 
         var draft = submissionValidator.validate(definition, "draft",
                 mapper.readTree("{\"a\":0,\"ratio\":42}"), "olivia");
         assertThat(draft.problems()).isEmpty();
         assertThat(draft.variables().has("ratio")).isFalse();
+
+        // Any other computation failure is a computedFailed problem on a
+        // validating outcome, and silently dropped under ignoreValidation.
+        JsonNode broken = mapper.readTree("""
+                {"key":"brokenComputedForm","name":"Broken","components":[
+                  {"id":"a","type":"number","variable":"a"},
+                  {"id":"ratio","type":"number","variable":"ratio",
+                   "computed":"len(a)"}],
+                 "outcomes":[{"value":"save","primary":true},
+                             {"value":"draft","ignoreValidation":true}]}
+                """);
+        var brokenSave = submissionValidator.validate(broken, "save",
+                mapper.readTree("{\"a\":1,\"ratio\":42}"), "olivia");
+        assertThat(brokenSave.problems()).anyMatch(p ->
+                p.problemId().equals("computedFailed")
+                        && "ratio".equals(p.variable()));
+        assertThat(brokenSave.variables().has("ratio")).isFalse();
+        var brokenDraft = submissionValidator.validate(broken, "draft",
+                mapper.readTree("{\"a\":1,\"ratio\":42}"), "olivia");
+        assertThat(brokenDraft.problems()).isEmpty();
+        assertThat(brokenDraft.variables().has("ratio")).isFalse();
 
         // Chained computed fields see fresh server values, not client ones.
         JsonNode chained = mapper.readTree("""

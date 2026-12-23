@@ -488,9 +488,11 @@ class FormParityTest {
                 .andExpect(jsonPath("$.assignee").value("reviewer"))
                 .andExpect(jsonPath("$.candidateGroups[0]").value("approvers"));
 
-        // Another candidate now conflicts.
+        // Another candidate now conflicts. Olivia is a seed directory
+        // member of the default tenant (a non-directory caller would be
+        // refused 403 by the workspace-membership gate before the claim).
         mockMvc.perform(asGroups(post("/api/work/tasks/" + task.getId() + "/claim"),
-                        "secondReviewer", "default", APPROVER))
+                        "olivia", "default", APPROVER))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.problemId").value("taskAlreadyClaimed"));
     }

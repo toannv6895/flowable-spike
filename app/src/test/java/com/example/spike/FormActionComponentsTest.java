@@ -512,18 +512,62 @@ class FormActionComponentsTest {
         deployment.deploy();
     }
 
+
+    /**
+     * Fail-closed action binding (adv-1): the pure button-action
+     * endpoints require a componentRef naming a form component that
+     * declares exactly the requested action, in the caller's tenant.
+     * Each test deploys its own form (unique key, so the form
+     * version-lock never collides) declaring the buttons it clicks.
+     */
+    private void deployActionForm(String tenant, String formKey,
+                                  String components) throws Exception {
+        mockMvc.perform(as(post("/api/forms"), "olivia", tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"" + formKey + "\",\"name\":\""
+                                + formKey + "\",\"components\":[" + components
+                                + "],\"outcomes\":[{\"value\":\"save\","
+                                + "\"primary\":true}]}"))
+                .andExpect(status().isOk());
+    }
+
+    private String ref(String formKey, String componentId) {
+        return "\"componentRef\":{\"definitionKey\":\"" + formKey
+                + "\",\"modelType\":\"form\",\"componentId\":\""
+                + componentId + "\"}";
+    }
+
+    private String createButton(String id, String kind, String key) {
+        return "{\"id\":\"" + id + "\",\"type\":\"createInstanceButton\","
+                + "\"label\":\"" + id + "\",\"instanceKind\":\"" + kind
+                + "\",\"definitionKey\":\"" + key + "\"}";
+    }
+
+    private String userEventButton(String id, String planItemDefinitionId) {
+        return "{\"id\":\"" + id
+                + "\",\"type\":\"userEventListenerButton\",\"label\":\""
+                + id + "\",\"planItemDefinitionId\":\""
+                + planItemDefinitionId + "\"}";
+    }
+
     @Test
     void createInstanceStartsProcessAndCaseForTenant() throws Exception {
         deployActionProcess("actionParityProcess", null);
         deployActionCase("actionParityCase", null);
+        deployActionForm("default", "actionCreateForm",
+                createButton("createProcessBtn", "process", "actionParityProcess")
+                        + "," + createButton("createCaseBtn", "case",
+                                "actionParityCase"));
 
         String processBody = mockMvc.perform(as(post("/api/forms/actions/create-instance"),
                         "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"kind":"process","key":"actionParityProcess",
-                                 "variables":{"applicant":"Olivia","amount":1000}}
-                                """))
+                                 "variables":{"applicant":"Olivia","amount":1000},
+                                 %s}
+                                """.formatted(ref("actionCreateForm",
+                                        "createProcessBtn"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.kind").value("process"))
                 .andExpect(jsonPath("$.key").value("actionParityProcess"))
@@ -545,8 +589,10 @@ class FormActionComponentsTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"kind":"case","key":"actionParityCase",
-                                 "variables":{"applicant":"Olivia"}}
-                                """))
+                                 "variables":{"applicant":"Olivia"},
+                                 %s}
+                                """.formatted(ref("actionCreateForm",
+                                        "createCaseBtn"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.kind").value("case"))
                 .andExpect(jsonPath("$.caseInstanceId").isNotEmpty())
@@ -564,36 +610,70 @@ class FormActionComponentsTest {
     @Test
     void createInstanceErrorsAndTenantIsolation() throws Exception {
         deployActionProcess("actionParityTenantProcess", "acme");
+        deployActionForm("default", "actionCreateErrorsForm",
+                createButton("unknownProcessBtn", "process", "noSuchProcess")
+                        + "," + createButton("unknownCaseBtn", "case",
+                                "noSuchCase")
+                        + "," + createButton("tenantProcessBtn", "process",
+                                "actionParityTenantProcess")
+                        + "," + createButton("processBtn", "process",
+                                "actionParityProcess"));
+        deployActionForm("acme", "actionCreateAcmeForm",
+                createButton("tenantProcessBtn", "process",
+                        "actionParityTenantProcess"));
 
-        // Unknown definition keys: clear 404s per kind.
+        // Unknown definition keys: clear 404s per kind (the button
+        // declares the key, so the request reaches the definition lookup).
         mockMvc.perform(as(post("/api/forms/actions/create-instance"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kind\":\"process\",\"key\":\"noSuchProcess\"}"))
+                        .content("{\"kind\":\"process\",\"key\":\"noSuchProcess\","
+                                + ref("actionCreateErrorsForm",
+                                        "unknownProcessBtn") + "}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.problemId").value("processDefinitionNotFound"));
         mockMvc.perform(as(post("/api/forms/actions/create-instance"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kind\":\"case\",\"key\":\"noSuchCase\"}"))
+                        .content("{\"kind\":\"case\",\"key\":\"noSuchCase\","
+                                + ref("actionCreateErrorsForm",
+                                        "unknownCaseBtn") + "}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.problemId").value("caseDefinitionNotFound"));
 
-        // Malformed requests: 400.
+        // Malformed requests no component can declare (kind other than
+        // process/case, missing key): fail-closed 403 before the service
+        // validation, exactly like a missing componentRef (adv-1).
         mockMvc.perform(as(post("/api/forms/actions/create-instance"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kind\":\"task\",\"key\":\"actionParityProcess\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.problemId").value("invalidCreateInstanceRequest"));
+                        .content("{\"kind\":\"task\",\"key\":\"actionParityProcess\","
+                                + ref("actionCreateErrorsForm", "processBtn")
+                                + "}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.problemId")
+                        .value("componentPermissionDenied"));
         mockMvc.perform(as(post("/api/forms/actions/create-instance"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"kind\":\"process\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.problemId").value("invalidCreateInstanceRequest"));
+                        .content("{\"kind\":\"process\","
+                                + ref("actionCreateErrorsForm", "processBtn")
+                                + "}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.problemId")
+                        .value("componentPermissionDenied"));
+        // No componentRef at all: also fail-closed 403.
+        mockMvc.perform(as(post("/api/forms/actions/create-instance"), "olivia", "default")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kind\":\"process\","
+                                + "\"key\":\"actionParityProcess\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.problemId")
+                        .value("componentPermissionDenied"));
         mockMvc.perform(as(post("/api/forms/actions/create-instance"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"kind":"process","key":"actionParityProcess",
-                                 "variables":[1,2]}
-                                """))
+                                 "variables":[1,2],
+                                 %s}
+                                """.formatted(ref("actionCreateErrorsForm",
+                                        "processBtn"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.problemId").value("invalidCreateInstanceRequest"));
 
@@ -602,8 +682,10 @@ class FormActionComponentsTest {
         mockMvc.perform(as(post("/api/forms/actions/create-instance"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"kind":"process","key":"actionParityTenantProcess"}
-                                """))
+                                {"kind":"process","key":"actionParityTenantProcess",
+                                 %s}
+                                """.formatted(ref("actionCreateErrorsForm",
+                                        "tenantProcessBtn"))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.problemId").value("processDefinitionNotFound"));
         String body = mockMvc.perform(as(post("/api/forms/actions/create-instance"),
@@ -611,8 +693,10 @@ class FormActionComponentsTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"kind":"process","key":"actionParityTenantProcess",
-                                 "variables":{"applicant":"Acme"}}
-                                """))
+                                 "variables":{"applicant":"Acme"},
+                                 %s}
+                                """.formatted(ref("actionCreateAcmeForm",
+                                        "tenantProcessBtn"))))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String processInstanceId = objectMapper.readTree(body)
@@ -668,6 +752,8 @@ class FormActionComponentsTest {
     @Test
     void userEventTriggersRealCmmnListener() throws Exception {
         String caseInstanceId = startUserEventCase();
+        deployActionForm("default", "actionUserEventForm",
+                userEventButton("approveBtn", "approveListener"));
         // Review task waits behind the user event listener.
         assertThat(cmmnTaskService.createTaskQuery().caseInstanceId(caseInstanceId)
                 .count()).isZero();
@@ -676,8 +762,11 @@ class FormActionComponentsTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"caseInstanceId":"%s",
-                                 "planItemDefinitionId":"approveListener"}
-                                """.formatted(caseInstanceId)))
+                                 "planItemDefinitionId":"approveListener",
+                                 %s}
+                                """.formatted(caseInstanceId,
+                                        ref("actionUserEventForm",
+                                                "approveBtn"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.triggered").value(true))
                 .andExpect(jsonPath("$.caseInstanceId").value(caseInstanceId))
@@ -693,8 +782,11 @@ class FormActionComponentsTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"caseInstanceId":"%s",
-                                 "planItemDefinitionId":"approveListener"}
-                                """.formatted(caseInstanceId)))
+                                 "planItemDefinitionId":"approveListener",
+                                 %s}
+                                """.formatted(caseInstanceId,
+                                        ref("actionUserEventForm",
+                                                "approveBtn"))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.problemId")
                         .value("userEventListenerNotTriggerable"));
@@ -703,22 +795,33 @@ class FormActionComponentsTest {
     @Test
     void userEventErrorsAndTenantIsolation() throws Exception {
         String caseInstanceId = startUserEventCase();
+        deployActionForm("default", "actionUserEventErrorsForm",
+                userEventButton("approveBtn", "approveListener")
+                        + "," + userEventButton("noSuchBtn", "noSuchListener")
+                        + "," + userEventButton("reviewBtn", "reviewTask"));
+        deployActionForm("other", "actionUserEventOtherForm",
+                userEventButton("approveBtn", "approveListener"));
 
         // Unknown case / other tenant: 404 caseInstanceNotFound.
         mockMvc.perform(as(post("/api/forms/actions/user-event"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"caseInstanceId":"no-such-case",
-                                 "planItemDefinitionId":"approveListener"}
-                                """))
+                                 "planItemDefinitionId":"approveListener",
+                                 %s}
+                                """.formatted(ref("actionUserEventErrorsForm",
+                                        "approveBtn"))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.problemId").value("caseInstanceNotFound"));
         mockMvc.perform(as(post("/api/forms/actions/user-event"), "mallory", "other")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"caseInstanceId":"%s",
-                                 "planItemDefinitionId":"approveListener"}
-                                """.formatted(caseInstanceId)))
+                                 "planItemDefinitionId":"approveListener",
+                                 %s}
+                                """.formatted(caseInstanceId,
+                                        ref("actionUserEventOtherForm",
+                                                "approveBtn"))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.problemId").value("caseInstanceNotFound"));
 
@@ -727,8 +830,11 @@ class FormActionComponentsTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"caseInstanceId":"%s",
-                                 "planItemDefinitionId":"noSuchListener"}
-                                """.formatted(caseInstanceId)))
+                                 "planItemDefinitionId":"noSuchListener",
+                                 %s}
+                                """.formatted(caseInstanceId,
+                                        ref("actionUserEventErrorsForm",
+                                                "noSuchBtn"))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.problemId").value("userEventListenerNotFound"));
 
@@ -737,18 +843,26 @@ class FormActionComponentsTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"caseInstanceId":"%s",
-                                 "planItemDefinitionId":"reviewTask"}
-                                """.formatted(caseInstanceId)))
+                                 "planItemDefinitionId":"reviewTask",
+                                 %s}
+                                """.formatted(caseInstanceId,
+                                        ref("actionUserEventErrorsForm",
+                                                "reviewBtn"))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.problemId")
                         .value("userEventListenerNotTriggerable"));
 
-        // Malformed requests: 400. Missing permission: 403.
+        // Malformed request no component can declare (missing
+        // planItemDefinitionId): fail-closed 403 (adv-1).
+        // Missing permission: 403.
         mockMvc.perform(as(post("/api/forms/actions/user-event"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"caseInstanceId\":\"" + caseInstanceId + "\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.problemId").value("invalidUserEventRequest"));
+                        .content("{\"caseInstanceId\":\"" + caseInstanceId
+                                + "\"," + ref("actionUserEventErrorsForm",
+                                        "approveBtn") + "}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.problemId")
+                        .value("componentPermissionDenied"));
         mockMvc.perform(asGroups(post("/api/forms/actions/user-event"),
                         "mallory", "default", "users")
                         .contentType(MediaType.APPLICATION_JSON)

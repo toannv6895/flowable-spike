@@ -507,9 +507,9 @@ class FormHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.key").value("loanApplication"))
                 .andExpect(jsonPath("$.version").value(1))
-                // Seed mirrors frontend loanForm: badge/progress/image display
+                // Seed mirrors frontend loanForm: badge/progress display
                 // components first, then the applicant field.
-                .andExpect(jsonPath("$.components[3].variable").value("applicant"))
+                .andExpect(jsonPath("$.components[2].variable").value("applicant"))
                 .andExpect(jsonPath("$.outcomes[?(@.primary==true)].value").value("approve"));
     }
 }
