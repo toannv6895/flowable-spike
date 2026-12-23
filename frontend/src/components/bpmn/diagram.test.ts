@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { wrapLabelLines } from './diagram';
+import {
+  BPMN_FIT_MIN_SCALE, BPMN_LABEL_FONT, bpmnContextPadLabels,
+  computeFitView, contextPadPlacement, taskLabelBox, wrapLabelLines,
+} from './diagram';
+import { setLocale } from '../../i18n';
 import { starterBpmnGraph } from './model';
 import { bpmnGraphToXml } from './xml';
 
@@ -44,5 +48,101 @@ describe('text-anchor nhãn canvas (score9 design critic)', () => {
       expect(src).toContain("setAttribute('text-anchor'");
       expect(src).not.toMatch(/svgAttr\(el, \{[^}]*'text-anchor'/);
     }
+  });
+});
+
+describe('marker/icon không đè nhãn task (baseline round2)', () => {
+  it('hộp nhãn chừa gutter icon trái, marker đáy tối đa 2 dòng', () => {
+    const box = taskLabelBox(130, 80, false);
+    expect(box.textLeft).toBeGreaterThanOrEqual(box.iconRight + 4);
+    expect(box.maxWidth).toBe(96);
+    expect(box.maxLines).toBe(3);
+    const marked = taskLabelBox(130, 80, true);
+    expect(marked.maxLines).toBe(2);
+    expect(marked.cy).toBeLessThan(40);
+    // Đáy nhãn 2 dòng (cy+7 baseline + descender) trên hàng marker h-20.
+    expect(marked.cy + 7 + 4).toBeLessThan(80 - 20);
+  });
+});
+
+describe('fit-to-view sàn scale (nhãn không còn 5-6px)', () => {
+  it('mobile graph rộng: scale sàn 0,75, neo đầu graph, clipped', () => {
+    const view = computeFitView({
+      width: 358, height: 400, minX: 0, minY: 0, maxX: 820, maxY: 180,
+    });
+    expect(view.scale).toBe(BPMN_FIT_MIN_SCALE);
+    expect(BPMN_LABEL_FONT * view.scale).toBeGreaterThanOrEqual(9);
+    expect(view.clipped).toBe(true);
+    expect(view.x).toBeCloseTo(-24 / BPMN_FIT_MIN_SCALE);
+  });
+
+  it('desktop graph vừa: không clipped, căn giữa', () => {
+    const view = computeFitView({
+      width: 900, height: 520, minX: 0, minY: 0, maxX: 820, maxY: 180,
+    });
+    expect(view.clipped).toBe(false);
+    expect(view.scale).toBeGreaterThan(BPMN_FIT_MIN_SCALE);
+    expect(view.x + view.width / 2).toBeCloseTo(410);
+  });
+});
+
+describe('context pad không che node + nhãn VI', () => {
+  it('pad trên node, kẹp mép trái canvas', () => {
+    const placed = contextPadPlacement({
+      anchorLeft: 300, anchorTop: 200, padWidth: 330, padHeight: 56,
+      nodeHeightPx: 80, containerWidth: 800, containerHeight: 500,
+    });
+    expect(placed.below).toBe(false);
+    expect(placed.top + 56).toBe(200 - 8);
+    expect(placed.left).toBe(4);
+  });
+
+  it('thiếu chỗ phía trên thì xuống dưới node + nhãn dưới', () => {
+    const placed = contextPadPlacement({
+      anchorLeft: 400, anchorTop: 40, padWidth: 330, padHeight: 56,
+      nodeHeightPx: 38, labelBelowPx: 35,
+      containerWidth: 800, containerHeight: 500,
+    });
+    expect(placed.below).toBe(true);
+    expect(placed.top).toBe(40 + 38 + 35 + 8);
+  });
+
+  it('VI: Việc / Cổng rẽ nhánh; EN giữ Task / Gateway', () => {
+    try {
+      setLocale('vi');
+      expect(bpmnContextPadLabels()).toEqual({
+        task: 'Việc', gateway: 'Cổng rẽ nhánh',
+        taskTitle: 'Thêm việc nối tiếp',
+        gatewayTitle: 'Thêm cổng rẽ nhánh nối tiếp',
+      });
+      setLocale('en');
+      const en = bpmnContextPadLabels();
+      expect(en.task).toBe('Task');
+      expect(en.gateway).toBe('Gateway');
+    } finally {
+      setLocale('vi');
+    }
+  });
+});
+
+describe('mobile panel/minimap trong viewport (BpmnEditor local CSS)', () => {
+  it('minimap neo đầu canvas, panel chọn node là bottom sheet', async () => {
+    const { readFileSync } = await import('node:fs');
+    const editor = readFileSync(
+      new URL('./BpmnEditor.tsx', import.meta.url), 'utf8');
+    expect(editor).toContain('.bpmn-editor .bpmn-minimap{display:block;top:8px');
+    expect(editor).toContain(
+      '.bpmn-editor .bpmn-properties-selected{position:fixed');
+    expect(editor).toContain('max-height:42dvh');
+    // Tab ẩn (active=false) không được hiện sheet đè tab khác.
+    expect(editor).toContain('active && selection');
+    // Pad frame đầu đã trên node, không transform -36px đè node.
+    expect(editor).toContain(
+      'transform:translate(calc(-100% - 4px),calc(-100% - 8px))');
+    const diagram = readFileSync(
+      new URL('./diagram.ts', import.meta.url), 'utf8');
+    expect(diagram).not.toContain("tr('bpmn.contextTask')");
+    expect(diagram).toContain('contextPadPlacement({');
+    expect(diagram).toContain("container.dataset.fitClipped");
   });
 });

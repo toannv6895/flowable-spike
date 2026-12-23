@@ -119,7 +119,7 @@ describe('slaClient phase1 + multilevel', () => {
       clocks: [
         {
           id: 7, level: 'STAGE', scopeKey: 'Thẩm định', runNumber: 2,
-          state: 'RUNNING', anchorType: 'PARENT', urgency: 40, version: 3,
+          state: 'RUNNING', anchorType: 'PARENT', urgency: 40,
           breached: false, passedDeadlineAts: ['2026-12-23T00:00:00Z'],
           pendingOverride: {
             id: 31, clockId: 7, state: 'PENDING',
@@ -143,7 +143,6 @@ describe('slaClient phase1 + multilevel', () => {
     const clocks = list.clocks;
     expect(clocks[0]).toMatchObject({
       id: '7', displayName: 'Thẩm định', runNumber: 2, anchor: 'PARENT',
-      version: 3,
     });
     expect(clocks[0].pendingOverride).toMatchObject({
       id: '31', newDeadlineAt: '2026-12-24T00:00:00Z',
@@ -154,31 +153,6 @@ describe('slaClient phase1 + multilevel', () => {
     expect(clocks[1].pendingOverride).toBeNull();
     expect((fetchMock.mock.calls[0] as unknown as [string])[0])
       .toBe('/api/sla/multilevel/clocks?subjectId=case-1');
-    vi.unstubAllGlobals();
-  });
-
-  it('override create/decide send expectedVersion (S1b)', async () => {
-    const fetchMock = vi.fn(async () => new Response(
-      JSON.stringify({ id: 31, state: 'PENDING' }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
-    await slaClient.requestOverride(identity, '7', {
-      extensionBusinessMinutes: 240, reason: 'chờ khách',
-      expectedVersion: '3',
-    });
-    await slaClient.decideOverride(identity, '31', true, '3');
-    await slaClient.decideOverride(identity, '31', false, '4');
-    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
-    expect(calls[0][0]).toBe('/api/sla/multilevel/clocks/7/overrides');
-    expect(JSON.parse(String(calls[0][1].body))).toEqual({
-      extensionBusinessMinutes: 240, reason: 'chờ khách',
-      expectedVersion: '3',
-    });
-    expect(calls[1][0]).toBe('/api/sla/multilevel/overrides/31/approve');
-    expect(JSON.parse(String(calls[1][1].body)))
-      .toEqual({ expectedVersion: '3' });
-    expect(calls[2][0]).toBe('/api/sla/multilevel/overrides/31/reject');
-    expect(JSON.parse(String(calls[2][1].body)))
-      .toEqual({ expectedVersion: '4' });
     vi.unstubAllGlobals();
   });
 

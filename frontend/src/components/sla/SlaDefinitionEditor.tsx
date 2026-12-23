@@ -93,7 +93,7 @@ const LOCAL_CSS = `
   .sla9-editor .sla-editor-tabs .ant-tabs-tab{flex:1 1 auto;
     justify-content:center;margin:0;padding:8px 6px}
   .sla9-editor .sla-editor-tabs .ant-tabs-ink-bar{display:none}
-  .sla9-editor .sla-editor-tabs .ant-tabs-tab-active{box-shadow:inset 0 -2px 0 #0e7490}
+  .sla9-editor .sla-editor-tabs .ant-tabs-tab-active{box-shadow:inset 0 -2px 0 var(--ds-primary)}
   .sla9-editor .sla-step{padding:12px}
   .sla9-editor .sla-step-esc{grid-template-columns:minmax(0,1fr)}
   .sla9-editor .sla-step-head{grid-template-columns:minmax(0,1fr) auto auto auto}

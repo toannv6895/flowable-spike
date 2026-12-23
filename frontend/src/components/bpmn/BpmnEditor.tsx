@@ -1,4 +1,5 @@
 import { t as tr, useLocale } from '../../i18n';
+import { DS_TOKENS } from '../../designSystem';
 import { Btn, CheckboxField, SelectField, TextAreaField, TextField } from '../../ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -145,6 +146,35 @@ const PALETTE_GLYPH: Record<BpmnNodeType, React.ReactNode> = {
   callConversation: <PhoneOutlined aria-hidden />,
 };
 
+
+
+/**
+ * CSS cục bộ BPMN editor (không chạm styles.css dùng chung):
+ * context pad nằm trên node thay vì đè node; mobile minimap neo
+ * đầu canvas + panel cấu hình thành bottom sheet trong viewport
+ * khi có node/flow được chọn (trước đây cả hai dưới fold).
+ */
+const BPMN_LOCAL_CSS = `
+.bpmn-editor .bpmn-canvas .djs-context-pad.open{
+  transform:translate(calc(-100% - 4px),calc(-100% - 8px));
+  max-width:min(92vw,440px);z-index:7}
+.bpmn-editor .bpmn-properties-close{display:none}
+@media (max-width:640px){
+  .bpmn-editor .bpmn-minimap{display:block;top:8px;right:8px;
+    bottom:auto;width:104px;height:70px;z-index:6}
+  .bpmn-editor .bpmn-diff-panel{width:min(300px,calc(100% - 16px));
+    right:8px;top:8px}
+  .bpmn-editor .bpmn-canvas-wrap-diff .bpmn-minimap{display:none}
+  .bpmn-editor .bpmn-layout-selected{padding-bottom:44dvh}
+  .bpmn-editor .bpmn-properties-selected{position:fixed;left:8px;
+    right:8px;bottom:max(8px,env(safe-area-inset-bottom));z-index:60;
+    height:auto;max-height:42dvh;overflow-y:auto;border-radius:12px;
+    box-shadow:0 12px 32px rgba(15,40,50,.28)}
+  .bpmn-editor .bpmn-properties-selected .bpmn-properties-close{
+    display:inline-flex;position:sticky;top:0;float:right;z-index:2;
+    background:var(--surface,#fff)}
+}
+`;
 
 /** Diff chi tiết hai graph: node/edge add-remove-change kèm field đổi. */
 export interface BpmnDiffItem {
@@ -315,7 +345,7 @@ function BpmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
         return (
           <polyline key={edge.id}
             points={pts.map((pt) => `${pt.x},${pt.y}`).join(' ')}
-            fill="none" stroke="#b7c3cc" strokeWidth={Math.max(boundsW / 160, 2)} />
+            fill="none" stroke={DS_TOKENS.color.diagramEdge} strokeWidth={Math.max(boundsW / 160, 2)} />
         );
       })}
       {sortedNodes.map((node) => {
@@ -324,8 +354,9 @@ function BpmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
           <rect key={node.id} data-node-id={node.id}
             x={node.x} y={node.y} width={size.w} height={size.h}
             rx={Math.min(8, size.h / 4)}
-            fill={selectionId === node.id ? '#0e7490' : '#dbe7ec'}
-            stroke="#7a8791" strokeWidth={Math.max(boundsW / 220, 1.5)}
+            fill={selectionId === node.id
+              ? DS_TOKENS.color.primary : DS_TOKENS.color.diagramNode}
+            stroke={DS_TOKENS.color.diagramNodeStroke} strokeWidth={Math.max(boundsW / 220, 1.5)}
             onClick={() => onSelect(node.id)}>
             <title>{node.label}</title>
           </rect>
@@ -335,7 +366,7 @@ function BpmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
         <rect className="bpmn-minimap-viewport" aria-label={tr('common.viewport')}
           x={viewport.x} y={viewport.y}
           width={viewport.width} height={viewport.height}
-          fill="rgba(14,116,144,0.08)" stroke="#0e7490"
+          fill={DS_TOKENS.color.primaryTint08} stroke={DS_TOKENS.color.primary}
           strokeWidth={Math.max(boundsW / 120, 2.5)}
           pointerEvents="none" />
       )}
@@ -961,6 +992,7 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
 
   return (
     <section className="card modeling-editor bpmn-editor">
+      <style>{BPMN_LOCAL_CSS}</style>
       {/* UI-army round3: toolbar 14 cum thay duoc (toggle, undo, redo,
           zoom-fit/in/out, can-chinh, tim, xoa, lock, luu, kiem tra,
           trien khai, tran) + StatusDot chi bao; hanh dong phu vao menu
@@ -1152,7 +1184,8 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
         <XmlCodeEditor value={xmlText} onChange={setXmlText}
           ariaLabel="BPMN XML" />
       )}
-      <div className="bpmn-layout"
+      <div className={`bpmn-layout${active && selection
+        ? ' bpmn-layout-selected' : ''}`}
         style={editMode === 'xml' ? { display: 'none' } : undefined}>
         <ModelingPalette ariaLabel={tr('bpmn.paletteTasks')}
           region="bpmn.palette"
@@ -1169,7 +1202,9 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
           }))}
           onAdd={(type) => editorRef.current?.addShape(type as BpmnNodeType)} />
 
-        <div className="bpmn-canvas-wrap" data-region="bpmn.canvas" data-scene="bpmn"
+        <div className={`bpmn-canvas-wrap${showDiff
+          ? ' bpmn-canvas-wrap-diff' : ''}`}
+          data-region="bpmn.canvas" data-scene="bpmn"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
@@ -1284,7 +1319,16 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
           )}
         </div>
 
-        <aside className="bpmn-properties" data-region="bpmn.props" aria-label={tr('bpmn.properties')}>
+        <aside className={`bpmn-properties${active && selection
+          ? ' bpmn-properties-selected' : ''}`}
+          data-region="bpmn.props" aria-label={tr('bpmn.properties')}>
+          {selection && (
+            <IconBtn label={tr('common.close')}
+              className="bpmn-properties-close"
+              onClick={() => editorRef.current?.deselect()}>
+              <CloseOutlined />
+            </IconBtn>
+          )}
           {!selectedNode && !selectedEdge && (
             <>
               <div className="bpmn-properties-title">{tr('common.process')}</div>

@@ -108,7 +108,7 @@ describe('pageBuilder: datasource + payload', () => {
     }).join(' ')).toMatch(/trùng/);
     expect(localPageProblems({
       ...page, datasource: { type: 'masterData', collectionKey: ' ' },
-    }).join(' ')).toMatch(/collectionKey/);
+    }).join(' ')).toMatch(/mã tập dữ liệu/);
     expect(localPageProblems(blankPage('', ''))).not.toEqual([]);
   });
 

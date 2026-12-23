@@ -36,15 +36,15 @@ describe('auditQueryParams', () => {
 describe('nhãn không lộ UUID thô', () => {
   it('resource/actor UUID bị ẩn', () => {
     expect(resourceLabel({ resourceType: 'case', resourceId: UUID }))
-      .toBe('Case');
+      .toBe('Hồ sơ');
     // Regression wave1: id không-UUID cũng là id kỹ thuật, không lên list.
     expect(resourceLabel({ resourceType: 'case', resourceId: 'LN-1024' }))
-      .toBe('Case');
+      .toBe('Hồ sơ');
     expect(resourceLabel({ resourceType: 'job', resourceId: 'army-fake-job' }))
       .not.toContain('army-fake-job');
     expect(resourceLabel({
       resourceType: 'case', resourceId: 'army-hub-audit-qa-ui-scope',
-    })).toBe('Case');
+    })).toBe('Hồ sơ');
     expect(resourceLabel({ resourceType: 'hubInstance', resourceId: '2' }))
       .toBe('Phiên chạy');
     expect(resourceLabel({ resourceId: 'army-fake-job' })).toBe('—');
@@ -88,7 +88,7 @@ describe('detail resource/scope rút gọn (wave1)', () => {
     };
     expect(shortAuditId(UUID)).toBe('550e8400…');
     expect(resourceDetailLabel(item)).toBe('Tài liệu');
-    expect(scopeLabel(item)).toBe('Case');
+    expect(scopeLabel(item)).toBe('Hồ sơ');
     expect(scopeLabel({})).toBe('—');
   });
 });
@@ -132,7 +132,7 @@ describe('detail tiếng người + degraded (runtime-4/ui-2/ui-3)', () => {
     expect(text).not.toContain('scopeType');
     expect(text).not.toContain('processInstances');
     expect(text).toContain('365');
-    expect(text).toContain('Process + Case');
+    expect(text).toContain('Quy trình + Hồ sơ');
   });
 
   it('index tắt theo cấu hình không phải Dự phòng', () => {
@@ -190,13 +190,13 @@ describe('wave1 r2: detail tiếng người, chip toggle, resource content', () 
     expect(hk).toContain('Giữ dữ liệu: 365 ngày');
     expect(hk).toContain('Phạm vi: Quy trình');
     expect(hk).toContain('Quy trình: 0');
-    expect(hk).toContain('Case: 0');
+    expect(hk).toContain('Hồ sơ: 0');
     expect(toggleChipValue('FAILURE', 'FAILURE')).toBeUndefined();
     expect(toggleChipValue(undefined, 'FAILURE')).toBe('FAILURE');
     expect(toggleChipValue('SUCCESS', 'FAILURE')).toBe('FAILURE');
   });
 
-  it('content.download hiện loại + tên tài liệu, scope Case', () => {
+  it('content.download hiện loại + tên tài liệu, scope Hồ sơ', () => {
     const item = {
       action: 'content.download', resourceType: 'hubContentItem',
       resourceId: UUID, scopeType: 'cmmn', scopeId: UUID,
@@ -205,7 +205,7 @@ describe('wave1 r2: detail tiếng người, chip toggle, resource content', () 
     expect(resourceLabel(item)).toBe('Tài liệu');
     expect(resourceDetailLabel(item))
       .toBe('Tài liệu · loan-contract.pdf');
-    expect(scopeLabel(item)).toBe('Case');
+    expect(scopeLabel(item)).toBe('Hồ sơ');
     expect(resourceLabel({ resourceType: 'hubJob' })).toBe('Việc chờ');
   });
 });

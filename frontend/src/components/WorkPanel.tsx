@@ -839,7 +839,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           TabScrollCue cho cue bóng mép CÓ ĐIỀU KIỆN theo scroll thật
           ở mobile (CSS round4 tắt cue + trả cuộn dọc ở desktop). */}
       <TabScrollCue className="work-sidebar" label={tr('common.work')}>
-        <Btn variant="primary" className="work-create"
+        <Btn variant="secondary" className="work-create"
           onClick={() => setCreateOpen(true)}>
           <PlusOutlined aria-hidden /> {tr('work.createNew')}
         </Btn>
@@ -996,10 +996,12 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                  ['all', tr('common.all')]] as const).map(
                 ([value, label]) => (
                 <Chip key={value}
-                 
+                  className={workFilter === value ? 'active' : undefined}
                   active={workFilter === value}
                   onClick={() => setWorkFilter(value)}>
                   {/* Cùng pattern chip+count như Tasks (wave1b ui-3). */}
+                  {workFilter === value && (
+                    <CanonicalIcon action="check" />)}
                   {label}{instanceFilterCounts
                     ? <span className="work-chip-count">
                         ({instanceFilterCounts[value]})</span> : ''}
@@ -1011,9 +1013,12 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             <TabScrollCue className="work-list-filters">
               {TASK_FILTERS.map((filter) => (
                 <Chip key={filter.value}
-                 
+                  className={taskFilter === filter.value
+                    ? 'active' : undefined}
                   active={taskFilter === filter.value}
                   onClick={() => changeTaskFilter(filter.value)}>
+                  {taskFilter === filter.value && (
+                    <CanonicalIcon action="check" />)}
                   {filter.label}{(taskTotalCounts ?? taskCounts)
                     ? <span className="work-chip-count">
                         ({(taskTotalCounts ?? taskCounts)?.[filter.value] ?? 0})
@@ -1036,7 +1041,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 <option value="urgency">{tr('work.sortByUrgency')}</option>
               </SelectField>
               {section === 'tasks' && (
-                <Btn variant="primary" className="work-get-next"
+                <Btn variant="secondary" className="work-get-next"
                   disabled={gettingNext} aria-label={tr('work.getNext')}
                   title={tr('work.getNext')}
                   onClick={() => void getNextWork()}>
@@ -1088,8 +1093,18 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       onKeyDown={onCardKeyDown}
                       className={`work-listcard${detailTask?.taskId === t.taskId ? ' active' : ''}`}
                       onClick={() => { selectTask(t); scrollDetailIntoView(); }}>
-                      <strong title={t.name}>{t.name}</strong>
-                      {t.rootName && <span>{t.rootName}</span>}
+                      <strong className="work-card-title"
+                        title={t.name}>{t.name}</strong>
+                      {(t.rootName || t.parentName) && (
+                        <span className="work-card-instance"
+                          title={[t.rootName, t.parentName]
+                            .filter(Boolean).join(' · ')}>
+                          {[t.rootName,
+                            t.parentName !== t.rootName
+                              ? t.parentName : null]
+                            .filter(Boolean).join(' · ')}
+                        </span>
+                      )}
                       <span>
                         <CalendarOutlined aria-hidden />
                         <span className="work-meta-text">
@@ -1140,7 +1155,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       onKeyDown={onCardKeyDown}
                       className={`work-listcard${selectedWorkKey === `${i.kind}-${i.id}` ? ' active' : ''}`}
                       onClick={() => { selectWorkItem(i); scrollDetailIntoView(); }}>
-                      <strong title={i.name}>{i.name}</strong>
+                      <strong className="work-card-title"
+                        title={i.name}>{i.name}</strong>
                       <span>
                         <span className="badge">
                           {i.kind === 'Case'
@@ -1155,7 +1171,11 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                           {i.endTime
                             ? ` · ${tr('common.completed')} ${formatDate(i.endTime)}`
                             : ''}
-                          {i.businessKey ? ` · ${i.businessKey}` : ''}
+                          {i.businessKey ? (
+                            <span title={tr('work.businessKey')}>
+                              {` · ${i.businessKey}`}
+                            </span>
+                          ) : ''}
                         </span>
                       </span>
                       {i.sla && <span><SlaChip sla={i.sla} /></span>}
@@ -1583,7 +1603,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     {' '}{formatDate(selectedProcess.startTime)}
                   </span>
                   {selectedProcess.businessKey && (
-                    <span>{selectedProcess.businessKey}</span>
+                    <span className="work-meta-item">
+                      {tr('work.businessKey')}:{' '}
+                      {selectedProcess.businessKey}
+                    </span>
                   )}
                 </div>
                 {selectedProcess.status === 'suspended' && (

@@ -7,6 +7,9 @@ import {
 } from '../api/design';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
 import {
+  errorDetailForConsole, sanitizeApiErrorMessage, sanitizeErrorForUi,
+} from '../api/errorSanitize';
+import {
   defaultTemplateModelInput, describeError, documentsApi, FormApiError,
   templatesApi, workApi, type DocumentItem,
 } from '../formspike/api';
@@ -176,6 +179,44 @@ const recentId = (e: RecentEntry) => e.kind === 'model' && e.model
   ? `model/${e.model.type}/${e.model.key}`
   : `${e.kind}/${e.workspaceKey}/${e.appKey ?? ''}`;
 
+function readRecent(storageKey: string): RecentEntry[] {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed as RecentEntry[] : [];
+  } catch { return []; }
+}
+
+/**
+ * Gần đây ở Design home: mục vừa mở trên máy này trước, rồi lấp đầy
+ * bằng model sửa gần nhất của TOÀN tenant. Trước đây fallback lấy từ
+ * `models` — danh sách scope theo workspace/app đầu tiên — nên tenant
+ * nhiều model nhưng app đầu rỗng (hoặc model mới nằm app khác) thì
+ * Gần đây hiện rỗng/thưa dù API có dữ liệu.
+ */
+export function mergeHomeRecent(
+  recent: RecentEntry[], tenantModels: DesignModel[],
+): RecentEntry[] {
+  const seen = new Set(recent.map(recentId));
+  const fill = [...tenantModels]
+    .sort((a, b) => (Date.parse(b.updatedAt) || 0)
+      - (Date.parse(a.updatedAt) || 0))
+    .filter((model) => {
+      const id = recentId({ kind: 'model', label: model.name,
+        workspaceKey: model.workspaceKey, appKey: model.appKey,
+        model, at: 0 });
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    })
+    .map((model): RecentEntry => ({
+      kind: 'model', label: model.name,
+      workspaceKey: model.workspaceKey, appKey: model.appKey,
+      model, at: Date.parse(model.updatedAt) || 0,
+    }));
+  return [...recent, ...fill].slice(0, 8);
+}
+
 const QUICK_CREATE: { type: ModelType; label: string }[] = [
   { type: 'bpmn', label: 'BPMN' },
   { type: 'cmmn', label: 'CMMN' },
@@ -186,7 +227,19 @@ const QUICK_CREATE: { type: ModelType; label: string }[] = [
 ];
 
 function describe(e: unknown): string {
-  return e instanceof ApiError ? e.message : describeError(e);
+  // Mọi đường lỗi của Design shell (banner loadError + toast) qua
+  // sanitization tập trung: HTML 404 khi backend vắng, JSON dump,
+  // errorCode/HTTP status/UUID không lên UI; chi tiết gốc chỉ
+  // console. ApiError trước đây trả e.message thô — chính là
+  // đường phơi HTML/mã 404 trên banner Design home (F5-B).
+  const status = (e as { status?: unknown } | null)?.status;
+  const base = e instanceof ApiError
+    ? sanitizeErrorForUi(e) : describeError(e);
+  const safe = sanitizeApiErrorMessage(
+    base, typeof status === 'number' ? status : undefined);
+  const raw = e instanceof Error ? e.message : String(e);
+  if (safe !== raw) console.debug('[design-error]', errorDetailForConsole(e));
+  return safe;
 }
 
 export function DesignShell({ identity, utility, onUtilityChange,
@@ -271,7 +324,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
       if (e instanceof FormApiError && e.status === 403) {
         toastError(tr('design.noPermission', [action === 'deploy'
           ? tr('design.packageDeployShort')
-          : tr('design.packageRollbackShort')]) + `: ${e.message}`);
+          : tr('design.packageRollbackShort')]) + `: ${describe(e)}`);
       } else {
         toastError(describe(e));
       }
@@ -288,12 +341,20 @@ export function DesignShell({ identity, utility, onUtilityChange,
   // wrong URL, never the previous model still editable.
   const [linkNotFound, setLinkNotFound] = useState<string | null>(null);
   const recentStorageKey = `design-recent:${identity.tenant}:${identity.user}`;
-  const [recent, setRecent] = useState<RecentEntry[]>(() => {
-    try {
-      const raw = localStorage.getItem(recentStorageKey);
-      return raw ? JSON.parse(raw) as RecentEntry[] : [];
-    } catch { return []; }
-  });
+  const [recent, setRecent] = useState<RecentEntry[]>(
+    () => readRecent(recentStorageKey));
+  // Đổi tenant/user mà shell không remount: đọc lại đúng khoá của
+  // tenant mới, không giữ (và không ghi đè) Gần đây của tenant cũ.
+  useEffect(() => {
+    setRecent(readRecent(recentStorageKey));
+  }, [recentStorageKey]);
+  // Model toàn tenant cho Gần đây ở home (listModels không scope:
+  // backend trả latest theo type/key của tenant, đã lọc quyền app).
+  // `models: null` = tải hỏng (fallback danh sách app đang chọn);
+  // scope lệch tenant hiện tại = chưa tải xong, không hiện dữ liệu cũ.
+  const [homeRecent, setHomeRecent] = useState<{
+    scope: string; models: DesignModel[] | null;
+  } | null>(null);
   const recordRecent = useCallback((entry: Omit<RecentEntry, 'at'>) => {
     setRecent((list) => {
       const next = [{ ...entry, at: Date.now() },
@@ -342,7 +403,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
       const parts: string[] = [];
       if (result.saved.length) parts.push(tr('design.savedTabs', [result.saved.length]));
       if (result.failed.length) {
-        parts.push(tr('design.error', [result.failed.map((f) => `${f.label} (${f.message})`).join('; ')]));
+        parts.push(tr('design.error', [result.failed.map((f) => `${f.label} (${sanitizeApiErrorMessage(f.message)})`).join('; ')]));
       }
       if (unregisteredDirty.length) {
         parts.push(tr('design.couldNotSaveAll', [unregisteredDirty.map((m) => m.name).join(', ')]));
@@ -456,6 +517,17 @@ export function DesignShell({ identity, utility, onUtilityChange,
   const refresh = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    // Gần đây home cần model toàn tenant, không phải app đầu tiên:
+    // tải song song, hỏng thì fallback `models` scope app (merge ở
+    // dưới); không chặn loading của cả home — riêng khối Gần đây
+    // hiện trạng thái tải tới khi danh sách này về.
+    void designApi.listModels(identity)
+      .then((list) => {
+        setHomeRecent({ scope: recentStorageKey, models: list });
+      })
+      .catch(() => {
+        setHomeRecent({ scope: recentStorageKey, models: null });
+      });
     try {
       const [ws, appList] = await Promise.all([
         designApi.listWorkspaces(identity),
@@ -585,7 +657,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
     } catch (e) {
       if (e instanceof FormApiError && e.status === 403) {
         toastError(tr('design.noPermission',
-          [tr('design.packageUndeployShort')]) + `: ${e.message}`);
+          [tr('design.packageUndeployShort')]) + `: ${describe(e)}`);
       } else {
         toastError(describe(e));
       }
@@ -610,6 +682,26 @@ export function DesignShell({ identity, utility, onUtilityChange,
   const recentModels = useMemo(() => [...models]
     .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
     .slice(0, 6), [models]);
+
+  // Gần đây home: toàn tenant khi đã tải; chưa tải/hỏng thì tạm
+  // dùng model của app đang chọn thay vì hiện rỗng.
+  const homeRecentLoaded = homeRecent?.scope === recentStorageKey;
+  const homeRecentEntries = useMemo(() => mergeHomeRecent(
+    recent,
+    homeRecentLoaded && homeRecent.models
+      ? homeRecent.models : recentModels,
+  ), [recent, homeRecent, homeRecentLoaded, recentModels]);
+  const recentSubLabel = (entry: RecentEntry): string => {
+    if (entry.kind !== 'model' || !entry.model) {
+      return entry.kind === 'app'
+        ? tr('design.application') : tr('design.workspace');
+    }
+    const type = TYPE_LABEL.get(entry.model.type) ?? entry.model.type;
+    // Model đến từ app khác trong tenant: ghi app để phân biệt.
+    const appName = apps.find((a) => a.key === entry.appKey
+      && a.workspaceKey === entry.workspaceKey)?.name;
+    return appName ? `${type} · ${appName}` : type;
+  };
 
   const startCreate = (type: ModelType) => {
     setNewType(type);
@@ -819,12 +911,13 @@ export function DesignShell({ identity, utility, onUtilityChange,
               {index > 0 && <span aria-hidden>/</span>}
               <Btn variant="ghost"
                 aria-label={segment.key === 'home' ? tr('common.home') : undefined}
-                title={segment.key === 'home' ? tr('common.home') : undefined}
-                className={(segment.key === 'workspace' && screen === 'scope')
-                  || (segment.key === 'app' && screen === 'app') ? 'current' : ''}
+                title={segment.label}
+                className={`design-crumb-seg${(segment.key === 'workspace' && screen === 'scope')
+                  || (segment.key === 'app' && screen === 'app') ? ' current' : ''}`}
                 onClick={() => setScreen(segment.key === 'home' ? 'home'
                   : segment.key === 'workspace' ? 'scope' : 'app')}>
-                {segment.key === 'home' && <HomeOutlined aria-hidden />} {segment.label}
+                {segment.key === 'home' && <HomeOutlined aria-hidden />}
+                <span className="design-crumb-label">{segment.label}</span>
               </Btn>
             </Fragment>
           ))}
@@ -841,8 +934,10 @@ export function DesignShell({ identity, utility, onUtilityChange,
             aria-label={tr('design.designHome')}>
             <div className="design-home-head">
               <h2>{tr('design.designHome')}</h2>
-              <Btn variant={!loading && workspaces.length === 0
-                  && apps.length === 0 ? 'secondary' : 'primary'}
+              {/* Tenant rỗng: bước 1 ở khối Bắt đầu là lối vào duy
+                  nhất của "tạo workspace" — không lặp nút ở đầu trang. */}
+              {(loading || workspaces.length > 0 || apps.length > 0) && (
+              <Btn variant="primary"
                 onClick={() => {
                   setScreen('scope');
                   setCreatingScope('workspace');
@@ -850,6 +945,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 }}>
                 <PlusOutlined aria-hidden /> {tr('design.workspace')}
               </Btn>
+              )}
             </div>
             <div className="design-home-grid">
               <Btn variant="ghost" className="design-home-tile"
@@ -880,7 +976,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
               <Btn variant="ghost" className="design-home-tile"
                 title={tr('common.createServiceFromOpenAPI')}
                 onClick={() => setUtility('import')}>
-                <CanonicalIcon action="import" /><span>{tr('design.importOpenAPI')}</span>
+                {/* Import OpenAPI là đưa file/nội dung lên hệ thống:
+                    mũi tên hướng lên (upload), đoán được không cần nhãn. */}
+                <CanonicalIcon action="upload" /><span>{tr('design.importOpenAPI')}</span>
                 <small>{tr('design.tileImportSub')}</small>
               </Btn>
               <Btn variant="ghost" className="design-home-tile"
@@ -894,11 +992,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <ClockCircleOutlined aria-hidden /> {tr('design.recent')}
               </div>
               <div className="design-recent-models">
-                {(recent.length > 0 ? recent : recentModels.map((model) => ({
-                  kind: 'model' as const, label: model.name,
-                  workspaceKey: model.workspaceKey, appKey: model.appKey,
-                  model, at: 0,
-                }))).map((entry) => (
+                {homeRecentEntries.map((entry) => (
                   <Btn variant="ghost" key={recentId(entry)}
                     data-row="design.recent" title={entry.label}
                     onClick={() => void openRecent(entry)}>
@@ -909,20 +1003,19 @@ export function DesignShell({ identity, utility, onUtilityChange,
                     </span>
                     <span className="design-recent-main">
                       <strong>{entry.label}</strong>
-                      <span>{entry.kind === 'model' && entry.model
-                        ? `${TYPE_LABEL.get(entry.model.type) ?? entry.model.type}`
-                        : entry.kind === 'app' ? tr('design.application') : tr('design.workspace')}</span>
+                      <span>{recentSubLabel(entry)}</span>
                     </span>
                     <RightOutlined aria-hidden />
                   </Btn>
                 ))}
-                {recent.length === 0 && recentModels.length === 0 && (
+                {homeRecentEntries.length === 0 && (
                   <div className="design-recent-empty" role="status">
                     <ClockCircleOutlined aria-hidden className="editor-empty-icon" />
-                    <p className="muted">{loading ? tr('common.loading01fc') : tr('common.noItemsYet')}</p>
-                    {/* Không CTA ở đây: nút tạo không gian đã có ở
-                        đầu trang (và bước 1 khi tenant rỗng) —
-                        một hành động một lối vào. */}
+                    <p className="muted">{loading || !homeRecentLoaded
+                      ? tr('common.loading01fc') : tr('common.noItemsYet')}</p>
+                    {/* Không CTA ở đây: tạo workspace chỉ ở bước 1
+                        khi tenant rỗng (nút đầu trang khi đã có dữ
+                        liệu) — một hành động một lối vào. */}
                   </div>
                 )}
               </div>
@@ -1072,11 +1165,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
               <div className="field design-scope-create">
                 <TextField aria-label={creatingScope === 'workspace'
                   ? tr('design.newWorkspaceKey') : tr('design.newApplicationKey')}
-                  placeholder={tr('common.key')} value={scopeKey} autoFocus
+                  placeholder={tr('design.vdScopeKey')} value={scopeKey} autoFocus
                   onChange={(e) => setScopeKey(e.target.value)} />
                 <TextField aria-label={creatingScope === 'workspace'
                   ? tr('design.newWorkspaceName') : tr('design.newApplicationName')}
-                  placeholder={tr('common.name60f6')} value={scopeName}
+                  placeholder={tr('design.vdScopeName')} value={scopeName}
                   onChange={(e) => setScopeName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') void createScope(); }} />
                 <Btn variant="primary"
@@ -1323,16 +1416,23 @@ export function DesignShell({ identity, utility, onUtilityChange,
               <DsIconBtn label={tr('common.home')} size="sm"
                 icon={<HomeOutlined aria-hidden />} dataIcon="home"
                 onClick={() => setScreen('home')} />
-              <span aria-hidden className="design-crumb-seg">/</span>
+              <span aria-hidden className="design-crumb-sep">/</span>
               <Btn variant="ghost" className="design-crumb-seg"
-                onClick={() => setScreen('scope')}>
-                {workspaceLabel(workspaces.find(
+                title={workspaceLabel(workspaces.find(
                   (w) => w.key === workspaceKey)?.name ?? workspaceKey)}
+                onClick={() => setScreen('scope')}>
+                <span className="design-crumb-label">
+                  {workspaceLabel(workspaces.find(
+                    (w) => w.key === workspaceKey)?.name ?? workspaceKey)}
+                </span>
               </Btn>
-              <span aria-hidden className="design-crumb-seg">/</span>
+              <span aria-hidden className="design-crumb-sep">/</span>
               <Btn variant="ghost" className="design-crumb-seg"
+                title={apps.find((a) => a.key === appKey)?.name ?? appKey}
                 onClick={() => setScreen('app')}>
-                {apps.find((a) => a.key === appKey)?.name ?? appKey}
+                <span className="design-crumb-label">
+                  {apps.find((a) => a.key === appKey)?.name ?? appKey}
+                </span>
               </Btn>
             </span>
             <span className="design-model-tablist" role="tablist"
@@ -1541,7 +1641,7 @@ function EditorShellHeader({ identity, model, models, appName, onOpen }: {
             toastWarning(isNotFound(e)
               ? tr('design.noDefinitionOnTheServerNoVersions')
                 + tr('design.saveInTheEditorToCreateNew')
-              : tr('design.couldNotLoadVersionList', [describeError(e)]));
+              : tr('design.couldNotLoadVersionList', [describe(e)]));
             return null;
           });
         // list null = chưa có definition/lỗi tải: bảng rỗng, không bịa

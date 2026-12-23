@@ -9,6 +9,7 @@ import React, {
   useState,
 } from 'react';
 import { Identity } from '../api/types';
+import { DS_TOKENS } from '../designSystem';
 import {
   CloseOutlined, DeleteOutlined, DesktopOutlined, MinusOutlined,
   ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined as DeleteIcon,
@@ -152,6 +153,61 @@ interface DropTarget {
 const dropKey = (target: DropTarget): string =>
   `${target.parentId ?? 'root'}:${target.tabIndex ?? ''}`
   + `:${target.listKey ?? ''}:${target.index}`;
+
+/* F6 form-builder (2026-12-23): scroll cue palette/thuộc tính phải
+   nhìn thấy ngay khi mở editor (trước đây palette cao 100vh-24px
+   bắt đầu dưới chrome nên chip/fade nằm dưới fold, thuộc tính
+   desktop không có max-height nên không cuộn trong panel), chrome
+   builder không tràn ngang mobile 390, breadcrumb thành phần cắt
+   bằng ellipsis + title thay vì đẩy tràn canvas. Chỉ rule builder,
+   neo dưới .form-builder-root; màu/kích thước control vẫn từ token
+   --ds-* và primitive src/ui. 176px = chrome editor + topbar
+   builder phía trên layout (đo capture F6: palette top 163px). */
+const LOCAL_CSS = `
+.form-builder-root{min-width:0;max-width:100%}
+.form-builder-root .builder-layout>.scroll-cue-wrap{
+  max-height:max(240px,calc(100dvh - 176px))}
+.form-builder-root .builder-layout>.scroll-cue-wrap>.scroll-cue{
+  flex:1 1 auto;min-height:0;max-height:none}
+.form-builder-root .builder-layout>.scroll-cue-wrap.has-more::after{
+  bottom:36px}
+.form-builder-root .builder-breadcrumb{
+  flex-wrap:nowrap;min-width:0;max-width:100%}
+.form-builder-root .builder-crumb-root{flex:0 0 auto}
+.form-builder-root .builder-crumb-seg{
+  display:inline-flex;align-items:center;gap:4px;
+  flex:0 2 auto;min-width:64px}
+.form-builder-root .builder-crumb-seg:last-child{
+  flex:0 1 auto;min-width:96px}
+.form-builder-root .builder-crumb-chevron{
+  display:inline-flex;flex:0 0 auto}
+.form-builder-root .builder-breadcrumb .ds-btn{
+  min-width:0;max-width:100%}
+.form-builder-root .builder-crumb-label{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:760px){
+  .form-builder-root .builder-layout>.scroll-cue-wrap{max-height:none}
+  .form-builder-root .builder-layout>.scroll-cue-wrap>.builder-palette{
+    max-height:40dvh}
+  .form-builder-root .builder-layout>.scroll-cue-wrap>.builder-properties{
+    max-height:70dvh}
+}
+@media (max-width:640px){
+  .form-builder-root .builder-topbar{gap:8px;padding:8px;max-width:100%}
+  .form-builder-root .builder-topbar-title{flex:0 1 auto;min-width:0}
+  .form-builder-root .builder-topbar-tools{
+    flex:1 1 100%;min-width:0;gap:4px}
+  .form-builder-root .builder-topbar-tools>*{max-width:100%}
+  .form-builder-root .builder-topbar-sep{display:none}
+  .form-builder-root .builder-mode-toggle button{padding:2px 8px}
+  .form-builder-root .builder-topbar .builder-deploy{
+    order:1;flex:1 1 100%}
+  .form-builder-root .builder-canvas-head{gap:8px;min-width:0}
+  .form-builder-root .builder-history{
+    flex-wrap:wrap;min-width:0;max-width:100%}
+  .form-builder-root .builder-zoom-label select{max-width:100%}
+}
+`;
 
 export interface FormBuilderProps {
   identity: Identity;
@@ -707,7 +763,8 @@ export function FormBuilder({
   });
 
   return (
-    <div>
+    <div className="form-builder-root">
+      <style>{LOCAL_CSS}</style>
       {/* Top bar editor: trạng thái, undo/redo, thiết bị/locale,
           Validate, Deploy nổi bật, đóng editor. Tên/key/version ở
           shell header, không lặp ở đây. */}
@@ -871,17 +928,25 @@ export function FormBuilder({
             </div>
             {selected && (
               <nav data-row className="builder-breadcrumb" aria-label={tr('formBuilder.componentPath')}>
-                <Btn variant="ghost" onClick={() => setSelectedId(null)}>{tr('common.form')}</Btn>
-                {componentBreadcrumb(schema.components, selected.id).map((crumb) => (
-                  <span key={crumb.id}>
-                    {' '}<CanonicalIcon action="chevronRight"
-                      context="navigation" />{' '}
-                    <Btn variant="ghost" className={crumb.id === selected.id ? 'active' : ''} onClick={() => setSelectedId(crumb.id)}>
-                      <PaletteTypeIcon type={crumb.type} />{' '}
-                      {resolveLabel(crumb.label, locale) || crumb.type}
+                <Btn variant="ghost" className="builder-crumb-root" title={tr('common.form')} onClick={() => setSelectedId(null)}>
+                  <span className="builder-crumb-label">{tr('common.form')}</span>
+                </Btn>
+                {componentBreadcrumb(schema.components, selected.id).map((crumb) => {
+                  const crumbLabel = resolveLabel(crumb.label, locale)
+                    || crumb.type;
+                  return (
+                  <span key={crumb.id} className="builder-crumb-seg">
+                    <span aria-hidden className="builder-crumb-chevron">
+                      <CanonicalIcon action="chevronRight"
+                        context="navigation" />
+                    </span>
+                    <Btn variant="ghost" className={crumb.id === selected.id ? 'active' : ''} title={crumbLabel} aria-current={crumb.id === selected.id ? 'page' : undefined} onClick={() => setSelectedId(crumb.id)}>
+                      <PaletteTypeIcon type={crumb.type} />
+                      <span className="builder-crumb-label">{crumbLabel}</span>
                     </Btn>
                   </span>
-                ))}
+                  );
+                })}
               </nav>
             )}
             <div className="builder-canvas-stage">
@@ -1033,14 +1098,14 @@ export function FormBuilder({
                   })} icon={<DeleteOutlined />} dataIcon="trash" />
                 <details className="builder-outcome-more">
                   <summary>{tr('common.advanced')}</summary>
-                  <ConditionEditor title={tr('formBuilder.showWhen')} hint="visibleWhen"
+                  <ConditionEditor title={tr('formBuilder.showWhen')} hint={tr('formBuilder.hintVisibleWhen')}
                     condition={outcome.visibleWhen} variables={variables}
                     onChange={(condition) => applySchema({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { visibleWhen: condition }),
                     })} />
-                  <ConditionEditor title={tr('formBuilder.enableWhen')} hint="enabledWhen"
+                  <ConditionEditor title={tr('formBuilder.enableWhen')} hint={tr('formBuilder.hintEnabledWhen')}
                     condition={outcome.enabledWhen} variables={variables}
                     onChange={(condition) => applySchema({
                       ...schema,
@@ -1052,7 +1117,7 @@ export function FormBuilder({
                       <Hint text={tr('formBuilder.formDefinitionKeyOpenedWithThisOutcome')} /></label>
                     <TextField aria-label={tr('formBuilder.optionalOutcomeForm')}
                       value={outcome.optionalOutcomeFormKey ?? ''}
-                      placeholder="formKey"
+                      placeholder={tr('formBuilder.vdFormKey')}
                       onChange={(event) => applySchema({
                         ...schema,
                         outcomes: updateOutcome(schema.outcomes, index,
@@ -1188,7 +1253,7 @@ function WorkActionProps({ identity, component, onPatch }: {
     <div className="field">
       <label htmlFor="prop-action-key">{tr('common.action')}</label>
       <TextField id="prop-action-key" list="work-action-options"
-        value={value} placeholder="actionKey"
+        value={value} placeholder={tr('formBuilder.vdActionKey')}
         onChange={(event) => onPatch({
           actionKey: event.target.value,
           actiondefinitionkey: event.target.value
@@ -1409,9 +1474,9 @@ function StyleEditor({ component, onPatch }: {
         </div>
       )}
       <div className="builder-style-colors">
-        {colorField(tr('formBuilder.background'), 'background', '#ffffff')}
-        {colorField(tr('formBuilder.border'), 'borderColor', '#d9d9d9')}
-        {colorField(tr('formBuilder.text'), 'textColor', '#1f1f1f')}
+        {colorField(tr('formBuilder.background'), 'background', DS_TOKENS.color.surface)}
+        {colorField(tr('formBuilder.border'), 'borderColor', DS_TOKENS.color.borderSubtle)}
+        {colorField(tr('formBuilder.text'), 'textColor', DS_TOKENS.color.text)}
       </div>
       <div className="grid-3">
         <div className="field">
@@ -1818,14 +1883,14 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
           onPatch={onPatch} />
       )}
       {propTab === 'condition' && (<>
-      <ConditionEditor title={tr('formBuilder.showWhen')} hint="visibleWhen" condition={component.visibleWhen}
+      <ConditionEditor title={tr('formBuilder.showWhen')} hint={tr('formBuilder.hintVisibleWhen')} condition={component.visibleWhen}
         variables={variables}
         onChange={(condition) => onPatch({ visibleWhen: condition })} />
-      <ConditionEditor title={tr('formBuilder.enableWhen')} hint="enabledWhen"
+      <ConditionEditor title={tr('formBuilder.enableWhen')} hint={tr('formBuilder.hintEnabledWhen')}
         condition={component.enabledWhen} variables={variables}
         onChange={(condition) => onPatch({ enabledWhen: condition })} />
       {!display && (
-        <ConditionEditor title={tr('formBuilder.requiredWhen')} hint="requiredWhen"
+        <ConditionEditor title={tr('formBuilder.requiredWhen')} hint={tr('formBuilder.hintRequiredWhen')}
           condition={component.requiredWhen} variables={variables}
           onChange={(condition) => onPatch({ requiredWhen: condition })} />
       )}
@@ -1953,7 +2018,7 @@ function DatatableOptionsEditor({ component, onPatch }: {
           </div>
         ))}
         <DsIconBtn label={tr('common.addRule')} onClick={() => setRules([...rules,
-          { field: 'status', operator: 'eq', value: '', background: '#f6ffed' }])} icon={<PlusOutlined />} dataIcon="plus" />
+          { field: 'status', operator: 'eq', value: '', background: DS_TOKENS.color.successBg }])} icon={<PlusOutlined />} dataIcon="plus" />
       </div>
     </div>
   );
@@ -2359,7 +2424,8 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
         <div className="field">
           <label htmlFor="prop-maxrows">{tr('formBuilder.maxRows')}
             <Hint text={type === 'queryTable' || type === 'dataObjectTable'
-              ? 'maxRows = perPage.' : 'maxRows.'} />
+              ? tr('formBuilder.hintMaxRowsPerPage')
+              : tr('formBuilder.hintMaxRows')} />
           </label>
           <TextField id="prop-maxrows" type="number" min={1}
             value={component.maxRows ?? ''}
@@ -2371,7 +2437,7 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
       )}
       {type === 'queryTable' && (
         <div className="field">
-          <label htmlFor="prop-query-source">{tr('common.source')} <Hint text="query.source" /></label>
+          <label htmlFor="prop-query-source">{tr('common.source')} <Hint text={tr('formBuilder.hintQuerySource')} /></label>
           <SelectField id="prop-query-source" value={query.source}
             onChange={(event) => onPatch({
               query: {
@@ -2385,12 +2451,12 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
           <div className="field" style={{ marginTop: 8 }}>
             <label htmlFor="prop-query-key">{tr('common.definitionKey')}</label>
             <TextField id="prop-query-key" value={query.definitionKey ?? ''}
-              placeholder="definitionKey"
+              placeholder={tr('formBuilder.vdDefinitionKey')}
               onChange={(event) => onPatch({
                 query: { ...query, definitionKey: event.target.value },
               })}  />
           </div>
-          <label>{tr('common.filter')} <Hint text="field / operator / value. POST /api/forms/query-table {source, definitionKey, filters, page, perPage}." /></label>
+          <label>{tr('common.filter')} <Hint text={tr('formBuilder.hintQueryFilter')} /></label>
           {query.filters.map((filter, index) => (
             <div key={index} className="builder-option" style={{ marginTop: 6 }}>
               <TextField aria-label={tr('formBuilder.filterField')} placeholder="field"
@@ -2516,7 +2582,7 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
       {type === 'createInstanceButton' && (
         <>
           <div className="field">
-            <label htmlFor="prop-instance-kind">{tr('common.kind')} <Hint text="instanceKind" /></label>
+            <label htmlFor="prop-instance-kind">{tr('common.kind')} <Hint text={tr('formBuilder.hintInstanceKind')} /></label>
             <SelectField id="prop-instance-kind"
               value={component.instanceKind ?? 'process'}
               onChange={(event) => onPatch({
@@ -2533,7 +2599,7 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
             </label>
             <TextField id="prop-definition-key"
               value={component.definitionKey ?? ''}
-              placeholder="definitionKey"
+              placeholder={tr('formBuilder.vdDefinitionKey')}
               onChange={(event) => onPatch({
                 definitionKey: event.target.value,
               })}  />
@@ -2550,7 +2616,7 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
             <label htmlFor="prop-plan-item">{tr('formBuilder.planItemID')}</label>
             <TextField id="prop-plan-item"
               value={component.planItemDefinitionId ?? ''}
-              placeholder="planItemDefinitionId"
+              placeholder={tr('formBuilder.vdPlanItem')}
               onChange={(event) => onPatch({
                 planItemDefinitionId: event.target.value,
               })}  />
@@ -2561,7 +2627,7 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
             </label>
             <TextField id="prop-case-var"
               value={component.caseInstanceIdVariable ?? ''}
-              placeholder="caseInstanceId"
+              placeholder={tr('formBuilder.vdCaseVariable')}
               onChange={(event) => onPatch({
                 caseInstanceIdVariable: event.target.value || undefined,
               })}  />
@@ -2586,7 +2652,7 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
           <label htmlFor="prop-do-table-key">{tr('common.definitionKey')}</label>
           <TextField id="prop-do-table-key"
             value={component.definitionKey ?? query.definitionKey ?? ''}
-            placeholder="definitionKey"
+            placeholder={tr('formBuilder.vdDefinitionKey')}
             onChange={(event) => onPatch({
               definitionKey: event.target.value,
               query: {
@@ -2824,7 +2890,7 @@ function SectionsEditor({ component, variables, onPatch }: {
         <div style={{ marginLeft: 12 }}>
           <ConditionEditor
             title={`${noun} ${index + 1} — ${tr('formBuilder.showWhen')}`}
-            hint="visibleWhen" condition={section.visibleWhen}
+            hint={tr('formBuilder.hintVisibleWhen')} condition={section.visibleWhen}
             variables={variables}
             onChange={(condition) => {
               const patch = patchSection(component, index,
@@ -2833,7 +2899,7 @@ function SectionsEditor({ component, variables, onPatch }: {
             }} />
           <ConditionEditor
             title={`${noun} ${index + 1} — ${tr('formBuilder.enableWhen')}`}
-            hint="enabledWhen" condition={section.enabledWhen}
+            hint={tr('formBuilder.hintEnabledWhen')} condition={section.enabledWhen}
             variables={variables}
             onChange={(condition) => {
               const patch = patchSection(component, index,
@@ -2935,7 +3001,7 @@ function ActionEditor({ component, onPatch }: {
               })}  />
           </div>
           <div className="field">
-            <label htmlFor="prop-action-parameters">{tr('common.parameters')} <Hint text="JSON." /></label>
+            <label htmlFor="prop-action-parameters">{tr('common.parameters')} <Hint text={tr('formBuilder.hintActionParametersJson')} /></label>
             <TextAreaField id="prop-action-parameters" rows={2}
               style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
               defaultValue={JSON.stringify(action.parameters ?? {})}
@@ -3472,7 +3538,7 @@ function BuilderList(props: BuilderListProps) {
     <div
       className={(depth === 0 ? 'builder-canvas' : 'builder-nested')
         + (props.showGrid ? ' grid-on' : '')}
-      style={blocked ? { outline: '2px dashed var(--danger, #dc2626)' } : undefined}
+      style={blocked ? { outline: '2px dashed var(--ds-danger-fill)' } : undefined}
       onDragOver={(event) => {
         event.preventDefault();
         event.stopPropagation();

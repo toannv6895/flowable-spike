@@ -133,11 +133,12 @@ describe('§13 ds-4/ds-8 button thô + mã lỗi Org', () => {
     // F4D: nút hành động qua primitive src/ui Btn (variant thay class btn).
     expect(identity).toContain('<Btn variant="primary" type="button"\n            aria-label=');
     expect(identity).toContain('<Btn variant="secondary" type="button"');
-    // Việc tiếp theo: primary gọn nhãn ngắn + mũi tên, không rocket.
+    // Việc tiếp theo: secondary gọn nhãn ngắn + mũi tên, không rocket
+    // (F6: primary chính duy nhất của Work là Hoàn thành ở detail).
     // Refresh icon-only + tooltip/aria-label, không chữ (Olivia 20:53).
     const work = read('./components/WorkPanel.tsx');
     expect(work).toContain(
-      '<Btn variant="primary" className="work-get-next"');
+      '<Btn variant="secondary" className="work-get-next"');
     expect(work).toContain("tr('work.getNextShort')");
     // F4C: refresh qua IconBtn src/ui (label = aria-label/tooltip,
     // không chữ hiển thị), dataIcon canonical cho linter.

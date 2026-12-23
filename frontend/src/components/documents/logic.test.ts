@@ -296,7 +296,7 @@ describe('DOC-10 search payload/result', () => {
     expect(hasActiveSearch({ nameLike: '  ' })).toBe(false);
     expect(hasActiveSearch({ nameLike: 'a' })).toBe(true);
     expect(hasActiveSearch({ nameLike: '', scopeType: 'user' })).toBe(true);
-    expect(scopeLabel('cmmn')).toBe('Case');
+    expect(scopeLabel('cmmn')).toBe('Hồ sơ');
     expect(scopeLabel('nope')).toBeNull();
     expect(scopeLabel(undefined)).toBeNull();
   });

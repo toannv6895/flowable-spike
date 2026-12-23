@@ -61,6 +61,39 @@ export function definitionLabel(
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 }
 
+/**
+ * Nhãn trạng thái SLA instance/clock theo locale: enum thô của API
+ * (ACTIVE/SUSPENDED/PAUSED…) không bao giờ render trực tiếp; trạng
+ * thái lạ từ backend mới hiện câu trung tính thay vì mã thô (F5-D).
+ */
+export function slaStateLabel(state?: string | null): string {
+  switch ((state ?? '').trim().toUpperCase()) {
+    case 'ACTIVE':
+    case 'RUNNING':
+      return tr('common.running');
+    case 'SUSPENDED':
+    case 'PAUSED':
+      return tr('sla.statusSuspended');
+    case 'COMPLETED':
+    case 'DONE':
+      return tr('sla.statusCompleted');
+    case 'BREACHED':
+      return tr('sla.statusBreached');
+    case 'CANCELLED':
+    case 'CANCELED':
+      return tr('sla.stateCancelled');
+    case 'PENDING':
+      return tr('sla.statePending');
+    case 'WAITING':
+      return tr('sla.stateWaiting');
+    case 'FAILED':
+    case 'ERROR':
+      return tr('sla.stateFailed');
+    default:
+      return tr('sla.stateUnknown');
+  }
+}
+
 // --- Holidays: semantics khớp backend HolidayCalendar.Holiday ---
 // recurring = recurring=true HOẶC year=null; offStart/offEnd rỗng = nghỉ
 // cả ngày, có giờ = nghỉ một phần ngày. Sửa một hàng chỉ chạm hàng đó,

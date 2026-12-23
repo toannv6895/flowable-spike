@@ -1,4 +1,5 @@
 import { formatDateTime, t as tr } from '../../i18n';
+import { DS_TOKENS } from '../../designSystem';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ClearOutlined, PlayCircleOutlined,
@@ -271,7 +272,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
     const key = (s ?? '').toLowerCase();
     return key === 'completed' || key === 'success' ? 'green'
       : key === 'failed' || key === 'error' ? 'red'
-        : key === 'running' ? '#0e7490' : 'default';
+        : key === 'running' ? DS_TOKENS.color.primary : 'default';
   };
   const statusText = (s?: string) => {
     const key = (s ?? '').toLowerCase();
@@ -479,7 +480,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
               )}
             </label>
             <Input value={definitionKey}
-              placeholder={tr('housekeeping.definitionKey')}
+              placeholder={tr('housekeeping.vdDefinitionKey')}
               aria-label={tr('housekeeping.definitionKey')}
               onChange={(e) => {
                 setDefinitionKey(e.target.value);
@@ -526,7 +527,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
             </p>
             <CountsChips counts={preview?.counts} />
             <Input value={runName}
-              placeholder={tr('housekeeping.runName')}
+              placeholder={tr('housekeeping.vdRunName')}
               aria-label={tr('housekeeping.runName')}
               onChange={(e) => setRunName(e.target.value)} />
             <label>

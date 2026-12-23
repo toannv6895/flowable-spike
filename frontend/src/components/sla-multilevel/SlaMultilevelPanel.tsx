@@ -31,7 +31,7 @@ const LOCAL_CSS = `
 .sla9-body,.sla9-body>*{min-width:0;max-width:100%}
 .sla9-clock{border:1px solid var(--border);border-left:3px solid var(--border);
   border-radius:8px;padding:12px 16px;display:grid;gap:12px;min-width:0;
-  max-width:100%;box-sizing:border-box;background:var(--surface,#fff)}
+  max-width:100%;box-sizing:border-box;background:var(--ds-surface)}
 .sla9-clock-head{display:flex;justify-content:space-between;align-items:flex-start;
   gap:8px 16px;flex-wrap:wrap;min-width:0}
 .sla9-clock-id{min-width:0;flex:1 1 220px}
@@ -45,8 +45,8 @@ const LOCAL_CSS = `
   justify-content:flex-end}
 .sla9-urgency{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;
   white-space:nowrap}
-.sla9-urgency.danger{color:var(--ds-danger,#b42318)}
-.sla9-urgency.warning{color:var(--ds-warning,#b54708)}
+.sla9-urgency.danger{color:var(--ds-danger)}
+.sla9-urgency.warning{color:var(--ds-warning)}
 /* Vòng 5: mốc giờ giãn đầy card (trước khóa cột 330px, nửa phải
    card trống khi chỉ 2 mốc); dải tóm tắt đầu tab Hồ sơ. */
 .sla9-milestones{display:grid;gap:8px 24px;margin:0;min-width:0;
@@ -56,24 +56,24 @@ const LOCAL_CSS = `
   background:var(--border);border:1px solid var(--border);
   border-radius:8px;overflow:hidden;font-variant-numeric:tabular-nums}
 .sla9-summary>span{display:grid;gap:2px;padding:10px 12px;
-  background:var(--surface,#fff);font-size:12px;color:var(--muted)}
+  background:var(--ds-surface);font-size:12px;color:var(--muted)}
 .sla9-summary strong{font-size:18px;line-height:22px;color:var(--text)}
-.sla9-summary .danger strong{color:var(--ds-danger,#b42318)}
+.sla9-summary .danger strong{color:var(--ds-danger)}
 .sla9-milestone{display:grid;grid-template-columns:112px minmax(0,1fr);
   gap:8px;align-items:baseline;min-width:0}
 .sla9-milestone dt{font-size:12px;color:var(--muted);line-height:16px}
 .sla9-milestone dd{margin:0;font-size:13px;line-height:18px;
   font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.sla9-milestone dd.passed{color:var(--ds-danger,#b42318);font-weight:600}
+.sla9-milestone dd.passed{color:var(--ds-danger);font-weight:600}
 .sla9-actions{display:flex;gap:8px;flex-wrap:wrap}
 .sla9-pairs{display:grid;gap:8px 24px;min-width:0;
   grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
-.sla9-required{color:var(--ds-danger,#b42318);font-weight:700}
+.sla9-required{color:var(--ds-danger);font-weight:700}
 .sla9-hint{font-size:12px;color:var(--muted)}
 /* Vòng 3: disclosure là hàng có khung rõ (không trần), chevron của
    ds-disclosure giữ nguyên; rỗng gộp một empty-state. */
 .sla9-body .ds-disclosure{border:1px solid var(--border);border-radius:8px;
-  padding:0 12px;background:var(--surface,#fff);box-sizing:border-box}
+  padding:0 12px;background:var(--ds-surface);box-sizing:border-box}
 .sla9-body .ds-disclosure>summary{min-height:44px;padding:6px 0}
 .sla9-body .ds-disclosure[open]{padding-bottom:12px}
 .sla9-empty{border:1px dashed var(--border);border-radius:8px;
@@ -241,9 +241,9 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
     const urgencyTone = deadlinePassed(clock) ? 'sla9-urgency danger'
       : goalPassed(clock) ? 'sla9-urgency warning' : 'sla9-urgency';
     const accent = deadlinePassed(clock)
-      ? 'var(--ds-danger,#b42318)'
+      ? 'var(--ds-danger)'
       : goalPassed(clock) || canResume(clock)
-        ? 'var(--ds-warning,#b54708)' : undefined;
+        ? 'var(--ds-warning)' : undefined;
     return (
       <article key={clock.id} className="sla9-clock"
         style={{ borderLeftColor: accent }}>
@@ -308,8 +308,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
                     icon={<CheckOutlined />}
                     onClick={() => void act(clock,
                       () => slaClient.decideOverride(
-                        identity, clock.pendingOverride!.id, true,
-                        String(clock.version ?? '')),
+                        identity, clock.pendingOverride!.id, true),
                       tr('sla.mlOverrideApproved'))}>
                     {tr('sla.mlApprove')}
                   </Button>
@@ -317,8 +316,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
                     icon={<CloseOutlined />}
                     onClick={() => void act(clock,
                       () => slaClient.decideOverride(
-                        identity, clock.pendingOverride!.id, false,
-                        String(clock.version ?? '')),
+                        identity, clock.pendingOverride!.id, false),
                       tr('sla.mlOverrideRejected'))}>
                     {tr('sla.mlReject')}
                   </Button>
@@ -629,7 +627,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
     <>
       <style>{LOCAL_CSS}</style>
       {variant === 'overview' ? (
-        <section className="card" style={{ marginBottom: 16 }}
+        <section data-region="sla.multilevel" className="card" style={{ marginBottom: 16 }}
           aria-label={tr('sla.mlTitle')}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0 }}>{tr('sla.mlTitle')}</h2>
@@ -691,15 +689,10 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
           if (!overrideTarget || !(overrideHours > 0)) return;
           const target = overrideTarget;
           setOverrideTarget(null);
-          // Version mới nhất trong list (modal mở lâu có thể cũ).
-          const latest = clocks.status === 'ok'
-            ? clocks.data.find((c) => c.id === target.id) : undefined;
           void act(target, () => slaClient.requestOverride(
             identity, target.id, {
               extensionBusinessMinutes: Math.round(overrideHours * 60),
               reason: overrideReason.trim(),
-              expectedVersion: String(
-                latest?.version ?? target.version ?? ''),
             }), tr('sla.mlOverrideSent'));
           setOverrideReason('');
         }}>

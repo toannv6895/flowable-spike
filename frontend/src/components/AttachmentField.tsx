@@ -676,7 +676,7 @@ function MetadataModal(props: {
       <div data-testid="attachment-metadata">
         <Select
           allowClear={!props.required}
-          placeholder={tr('common.documentType')}
+          placeholder={tr('form.selectADocumentType')}
           aria-label={tr('common.documentType')}
           style={{ width: '100%', marginBottom: 8 }}
           value={definitionKey}
@@ -695,11 +695,13 @@ function MetadataModal(props: {
             <div>
               {rows.map((row, index) => (
                 <Space key={index} style={{ marginBottom: 6 }} wrap>
-                  <Input placeholder={tr('common.key')} aria-label={tr('common.key')} value={row.key}
+                  <Input placeholder={tr('form.vdMetadataKey')}
+                    aria-label={tr('common.key')} value={row.key}
                     onChange={(event) => setRows((current) => current.map(
                       (entry, i) => i === index
                         ? { ...entry, key: event.target.value } : entry))} />
-                  <Input placeholder={tr('common.value')} aria-label={tr('common.value')}
+                  <Input placeholder={tr('form.vdMetadataValue')}
+                    aria-label={tr('common.value')}
                     value={row.value}
                     onChange={(event) => setRows((current) => current.map(
                       (entry, i) => i === index

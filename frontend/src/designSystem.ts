@@ -56,10 +56,17 @@ export const DS_TOKENS = {
     warningFill: '#d9930d',
     scrollThumb: 'rgba(82,97,108,.55)',
     scrollThumbHover: 'rgba(82,97,108,.8)',
+    // Minimap diagram (BPMN/CMMN, F5-C): SVG presentation attr
+    // không qua CSS var tin cậy nên component đọc DS_TOKENS trực
+    // tiếp; giữ nguyên màu minimap cũ.
+    diagramNode: '#dbe7ec',
+    diagramNodeStroke: '#7a8791',
+    diagramEdge: '#b7c3cc',
+    primaryTint08: 'rgba(14,116,144,0.08)',
   },
-  // Palette biểu đồ: giữ nguyên 8 màu PIE_COLORS hiện tại ở
-  // DashboardsPanel (F1 chỉ khai báo nguồn token + --ds-chart-1..8;
-  // component chưa chuyển sang đọc token vì ngoài phạm vi file F1).
+  // Palette biểu đồ 8 màu: DashboardsPanel đọc --ds-chart-1..8,
+  // pie ở AntdDisplay đọc DS_TOKENS.chart (F5-C, thay palette
+  // antd mặc định cũ).
   // Debt ghi rõ: #7c3aed (tím) và #db2777 (hồng) ngoài họ teal,
   // pie gán màu theo thứ tự dữ liệu — chốt palette + ánh xạ trạng
   // thái cố định là quyết định thị giác F5 (design.md §3.3/§13.1).
@@ -131,6 +138,10 @@ export function dsCssVars(): Record<string, string> {
     '--ds-warning-fill': c.warningFill,
     '--ds-scroll-thumb': c.scrollThumb,
     '--ds-scroll-thumb-hover': c.scrollThumbHover,
+    '--ds-diagram-node': c.diagramNode,
+    '--ds-diagram-node-stroke': c.diagramNodeStroke,
+    '--ds-diagram-edge': c.diagramEdge,
+    '--ds-primary-tint-08': c.primaryTint08,
     '--ds-radius-sm': px(DS_TOKENS.radius.sm),
     '--ds-radius': px(DS_TOKENS.radius.md),
     '--ds-radius-lg': px(DS_TOKENS.radius.lg),

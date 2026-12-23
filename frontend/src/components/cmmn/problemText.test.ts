@@ -211,7 +211,7 @@ describe('cmmn problem text', () => {
       id: 'CMMN_NODES_EMPTY', severity: 'error',
       message: 'At least one plan item node is required',
     });
-    expect(text).toBe('Case chưa có plan item nào.');
+    expect(text).toBe('Hồ sơ chưa có plan item nào.');
   });
 
   it('sentry condition syntax error is plain language', () => {

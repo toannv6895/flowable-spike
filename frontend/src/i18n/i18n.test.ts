@@ -43,6 +43,25 @@ describe('i18n dictionary', () => {
       .toBe('Không gian làm việc, ứng dụng, mô hình, tài liệu…');
   });
 
+  it('thuật ngữ chốt VI: Case/Form/Page/Dashboard không còn trong chuỗi hiển thị', () => {
+    // Chốt Toàn 2026-12-22: Case=Hồ sơ, Form=Biểu mẫu,
+    // Page=Trang mẫu, Dashboard=Tổng quan. Miễn trừ kỹ thuật:
+    // tên phần tử XML cmmn:Case và enum case-instances.
+    const exempt = new Set([
+      'cmmn.xMLHasNoCmmnCaseCasePlanModel',
+      'formBuilder.caseInstances',
+    ]);
+    const banned = /\b(case|form|page|dashboard|paused)\b/i;
+    const rawField = /\b(definitionKey|businessKey|userId)\b/;
+    for (const [key, value] of Object.entries(messages.vi)) {
+      if (exempt.has(key)) continue;
+      expect(value, key).not.toMatch(banned);
+      expect(value, key).not.toMatch(rawField);
+    }
+    expect(messages.vi['work.stages']).toBe('Giai đoạn');
+    expect(messages.vi['work.businessKey']).toBe('Mã nghiệp vụ');
+  });
+
   it('t() theo locale, thay tham số, fallback key lạ', () => {
     setLocale('vi');
     expect(t('common.refresh')).toBe('Tải lại');

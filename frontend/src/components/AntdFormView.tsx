@@ -12,7 +12,7 @@ import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import dayjs from 'dayjs';
 import { Identity } from '../api/types';
-import { DS_ANTD_THEME } from '../designSystem';
+import { DS_ANTD_THEME, DS_TOKENS } from '../designSystem';
 import { identityHeaders, requestJson } from '../formspike/api';
 import {
   clampHeight, collectPayload, effectiveDatasource, fieldNames,
@@ -370,7 +370,7 @@ function SignatureField(props: {
         ref={ref} width={420} height={140} data-testid="antd-signature"
         style={{
           border: '1px solid rgba(128,128,128,.45)', borderRadius: 6,
-          touchAction: 'none', background: '#fff', maxWidth: '100%',
+          touchAction: 'none', background: 'var(--ds-surface)', maxWidth: '100%',
         }}
         onPointerDown={(e) => {
           if (props.disabled) return;
@@ -1053,7 +1053,7 @@ function renderComponent(
       return (
         <div>
           {label ? <Typography.Text>{label}</Typography.Text> : null}
-          <Progress percent={percent} strokeColor="#0e7490" />
+          <Progress percent={percent} strokeColor={DS_TOKENS.color.primary} />
         </div>
       );
     }
@@ -1372,7 +1372,7 @@ function renderComponent(
       const title = label ? (
         <span>
           {subRequired ? (
-            <span style={{ color: '#ff4d4f', marginRight: 4 }}>*</span>
+            <span style={{ color: 'var(--ds-danger)', marginRight: 4 }}>*</span>
           ) : null}
           {label}
         </span>
