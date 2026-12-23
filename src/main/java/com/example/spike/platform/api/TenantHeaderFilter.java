@@ -6,7 +6,7 @@ import java.util.Enumeration;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

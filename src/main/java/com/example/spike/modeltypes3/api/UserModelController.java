@@ -5,7 +5,7 @@ import java.util.Map;
 
 import com.example.spike.modeltypes3.application.UserModelDefinitionService;
 import com.example.spike.modeltypes3.application.UserModelRuntimeService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

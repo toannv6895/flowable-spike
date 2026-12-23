@@ -17,7 +17,7 @@ import com.example.spike.modeling.application.SimulationService;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.modeling.domain.ModelingLock;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

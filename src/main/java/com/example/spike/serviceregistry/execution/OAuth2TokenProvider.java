@@ -6,7 +6,7 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.domain.AuthTypes;
 import com.example.spike.serviceregistry.domain.ErrorCodes;
 import com.example.spike.serviceregistry.domain.ServiceDefinition;

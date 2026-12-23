@@ -15,7 +15,7 @@ import com.example.spike.hub.application.HubInstanceService;
 import com.example.spike.hub.application.HubJobService;
 import com.example.spike.hub.application.HubSupport;
 import com.example.spike.hub.domain.HubException;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;

@@ -7,16 +7,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.datadictionary.application.DataDictionaryService;
-import com.example.spike.datadictionary.domain.DataDictionaryException;
-import com.example.spike.dataobject.application.DataObjectDefinitionService;
-import com.example.spike.dataobject.application.DataObjectInstanceService;
-import com.example.spike.dataobject.domain.DataObjectDefinition;
-import com.example.spike.dataobject.domain.DataObjectException;
-import com.example.spike.dataobject.domain.DataObjectInstance;
-import com.example.spike.masterdata.application.MasterDataService;
-import com.example.spike.masterdata.domain.MasterDataCollection;
-import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.datadictionary.api.DataDictionaryService;
+import com.example.spike.datadictionary.api.DataDictionaryException;
+import com.example.spike.dataobject.api.DataObjectDefinitionService;
+import com.example.spike.dataobject.api.DataObjectInstanceService;
+import com.example.spike.dataobject.api.DataObjectAuditTrail;
+import com.example.spike.dataobject.api.DataObjectDefinition;
+import com.example.spike.dataobject.api.DataObjectException;
+import com.example.spike.dataobject.api.DataObjectInstance;
+import com.example.spike.masterdata.api.MasterDataService;
+import com.example.spike.masterdata.api.MasterDataCollection;
+import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.infrastructure.HttpTransport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -43,6 +44,8 @@ class DataObjectEpicTest {
     private DataObjectDefinitionService definitionService;
     @Autowired
     private DataObjectInstanceService instanceService;
+    @Autowired
+    private DataObjectAuditTrail auditTrail;
     @Autowired
     private MasterDataService masterDataService;
     @Autowired
@@ -129,7 +132,7 @@ class DataObjectEpicTest {
         assertThat(instanceService.links(created.id()))
                 .anyMatch(l -> l.targetId().equals("proc-123") && l.targetType().equals("processInstance"));
         assertThat(instanceService.get("customerCrud", created.id()).identityLinks()).hasSize(1);
-        assertThat(instanceService.auditLog()).anyMatch(a -> a.getDefinitionKey().equals("customerCrud"));
+        assertThat(auditTrail.recentAudit()).anyMatch(a -> a.definitionKey().equals("customerCrud"));
 
         instanceService.delete("customerCrud", created.id());
         assertThatThrownBy(() -> instanceService.lookup("customerCrud", "C-301"))

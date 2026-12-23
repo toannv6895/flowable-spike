@@ -8,7 +8,7 @@ import com.example.spike.hub.application.AuditSiloBackfillService;
 import com.example.spike.hub.application.HubAccessControl;
 import com.example.spike.platform.audit.AuditDefaults;
 import com.example.spike.platform.audit.UnifiedAuditService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;

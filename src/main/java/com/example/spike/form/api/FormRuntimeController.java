@@ -12,7 +12,7 @@ import com.example.spike.form.application.FormScopeService;
 import com.example.spike.form.application.FormSubmissionService;
 import com.example.spike.form.application.FormTaskService;
 import com.example.spike.form.domain.FormFields;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

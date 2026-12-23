@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.identity.admin.IdentityAdminService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

@@ -16,7 +16,7 @@ import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.content.domain.ContentCaller;
 import com.example.spike.content.domain.ContentConstants;
 import com.example.spike.content.domain.ContentException;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;

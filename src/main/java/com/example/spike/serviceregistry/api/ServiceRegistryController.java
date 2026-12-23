@@ -5,8 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.serviceregistry.application.CurrentUserContext;
-import com.example.spike.serviceregistry.application.ManagementAccessControl;
+import com.example.spike.kernel.http.ApiHeaders;
+import com.example.spike.kernel.context.CurrentUserContext;
+import com.example.spike.kernel.access.ManagementAccessControl;
 import com.example.spike.serviceregistry.application.OpenApiImporter;
 import com.example.spike.serviceregistry.application.ServiceDefinitionService;
 import com.example.spike.serviceregistry.application.ServiceExecutionService;

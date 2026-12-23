@@ -9,7 +9,7 @@ import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.notification.application.NotificationDefinitionService;
 import com.example.spike.notification.application.NotificationDefinitionService.NotificationModel;
 import com.example.spike.notification.application.NotificationRuntimeService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.http.ResponseEntity;

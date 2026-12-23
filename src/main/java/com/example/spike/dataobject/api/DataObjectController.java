@@ -5,17 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.dataobject.application.DataObjectDefinitionService;
-import com.example.spike.dataobject.application.DataObjectInstanceService;
-import com.example.spike.dataobject.domain.DataObjectDefaults;
-import com.example.spike.dataobject.domain.DataObjectDefinition;
-import com.example.spike.dataobject.domain.DataObjectInstance;
-import com.example.spike.dataobject.infrastructure.persistence.AuditLogEntity;
-import com.example.spike.serviceregistry.api.ApiHeaders;
-import com.example.spike.dataobject.domain.ErrorCodes;
-import com.example.spike.dataobject.domain.DataObjectException;
-import com.example.spike.serviceregistry.application.CurrentUserContext;
-import com.example.spike.serviceregistry.application.ManagementAccessControl;
+import com.example.spike.kernel.http.ApiHeaders;
+import com.example.spike.kernel.context.CurrentUserContext;
+import com.example.spike.kernel.access.ManagementAccessControl;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -36,15 +28,18 @@ public class DataObjectController {
 
     private final DataObjectDefinitionService definitionService;
     private final DataObjectInstanceService instanceService;
+    private final DataObjectAuditTrail auditTrail;
     private final CurrentUserContext userContext;
     private final ManagementAccessControl accessControl;
 
     public DataObjectController(DataObjectDefinitionService definitionService,
                                 DataObjectInstanceService instanceService,
+                                DataObjectAuditTrail auditTrail,
                                 CurrentUserContext userContext,
                                 ManagementAccessControl accessControl) {
         this.definitionService = definitionService;
         this.instanceService = instanceService;
+        this.auditTrail = auditTrail;
         this.userContext = userContext;
         this.accessControl = accessControl;
     }
@@ -213,13 +208,13 @@ public class DataObjectController {
     }
 
     @GetMapping(ApiPaths.AUDIT)
-    public List<AuditLogEntity> audit(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+    public List<DataObjectAuditTrail.AuditEntry> audit(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                       @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                       @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireDesign(user, tenant, groups);
         authenticate(user, accessControl.tenantForRead(identity, tenant, DataObjectDefaults.DEFAULT_TENANT), groups);
         try {
-            return instanceService.auditLog();
+            return auditTrail.recentAudit();
         } finally {
             userContext.clear();
         }

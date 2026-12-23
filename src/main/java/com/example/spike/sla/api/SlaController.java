@@ -3,7 +3,7 @@ package com.example.spike.sla.api;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.sla.application.HolidayCalendarService;
 import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.application.SlaDashboardService;

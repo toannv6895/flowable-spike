@@ -15,7 +15,7 @@ import com.example.spike.assignment.domain.ErrorCodes;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.org.domain.OrgDefaults;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;

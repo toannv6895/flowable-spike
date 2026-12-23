@@ -4,7 +4,7 @@ import java.util.Map;
 
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.application.FormQueryTableService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;

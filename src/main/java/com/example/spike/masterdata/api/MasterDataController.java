@@ -2,13 +2,8 @@ package com.example.spike.masterdata.api;
 
 import java.util.List;
 
-import com.example.spike.masterdata.application.MasterDataService;
-import com.example.spike.masterdata.domain.MasterDataCollection;
-import com.example.spike.masterdata.domain.ErrorCodes;
-import com.example.spike.masterdata.domain.MasterDataDefaults;
-import com.example.spike.masterdata.domain.MasterDataException;
-import com.example.spike.serviceregistry.application.ManagementAccessControl;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.access.ManagementAccessControl;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;

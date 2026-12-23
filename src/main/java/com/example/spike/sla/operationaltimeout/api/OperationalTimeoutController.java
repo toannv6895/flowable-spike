@@ -2,7 +2,7 @@ package com.example.spike.sla.operationaltimeout.api;
 
 import java.time.Instant;
 
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.sla.domain.SlaException;
 import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.operationaltimeout.application.OperationalTimeoutService;

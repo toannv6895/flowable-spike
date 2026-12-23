@@ -9,7 +9,7 @@ import com.example.spike.dashboardcomponent.application.DashboardComponentDefini
 import com.example.spike.dashboardcomponent.application.DashboardComponentDefinitionService.ComponentModel;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.modeling.application.ModelingAccessControl;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

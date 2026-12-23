@@ -6,6 +6,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.domain.ErrorCodes;
 import com.example.spike.serviceregistry.domain.ErrorMapping;
 import com.example.spike.serviceregistry.domain.ExecutionStatuses;
@@ -97,7 +98,7 @@ public class ServiceExecutionService {
         long start = System.currentTimeMillis();
         ServiceDefinition definition = definitionService.getRequired(tenant, serviceKey, version);
         try {
-            userContext.checkAllowed(definition);
+            checkAllowed(definition);
             ServiceDefinition.OperationDefinition operation = requireOperation(definition, serviceKey, operationKey);
             Map<String, Object> inputs = inputCollector.collect(operation, inputMappings, variableReader);
             JsonNode result;
@@ -127,7 +128,7 @@ public class ServiceExecutionService {
         long start = System.currentTimeMillis();
         ServiceDefinition definition = definitionService.getRequired(tenant, serviceKey);
         try {
-            userContext.checkAllowed(definition);
+            checkAllowed(definition);
             ServiceDefinition.OperationDefinition operation = requireOperation(definition, serviceKey, operationKey);
             inputValidator.validate(operation, inputs);
             JsonNode result = dispatch(definition, operation, inputs, List.of());
@@ -141,6 +142,18 @@ public class ServiceExecutionService {
             executionLogger.log(tenant, definition, operationKey, ExecutionStatuses.ERROR, e.getErrorCode(), start,
                     e.getMessage());
             throw e;
+        }
+    }
+
+    private void checkAllowed(ServiceDefinition definition) {
+        CurrentUserContext.Principal p = userContext.get();
+        if (p == null || definition.allowedGroups() == null || definition.allowedGroups().isEmpty()) {
+            return;
+        }
+        boolean allowed = definition.allowedGroups().stream().anyMatch(p.groups()::contains);
+        if (!allowed) {
+            throw new ServiceRegistryException(ErrorCodes.SERVICE_FORBIDDEN, 403,
+                    "User " + p.userId() + " is not in an allowed group for service " + definition.key());
         }
     }
 

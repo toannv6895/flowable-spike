@@ -19,7 +19,7 @@ import com.example.spike.eventregistry.external.ChannelPollService;
 import com.example.spike.eventregistry.domain.ErrorCodes;
 import com.example.spike.eventregistry.domain.EventRegistryException;
 import com.example.spike.form.application.ComponentPermissionService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.flowable.eventregistry.api.EventRepositoryService;
 import org.springframework.http.MediaType;

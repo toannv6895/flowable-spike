@@ -14,7 +14,7 @@ import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.domain.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -51,10 +51,10 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
     private final IdentityClaimMapper claimMapper;
     private final TenantProviderRegistry registry;
     private final com.example.spike.identity.access.AppAccessService access;
-    private com.example.spike.serviceregistry.application
+    private com.example.spike.kernel.context
             .CurrentUserContext userContext;
 
-    void setUserContext(com.example.spike.serviceregistry.application
+    void setUserContext(com.example.spike.kernel.context
             .CurrentUserContext userContext) {
         this.userContext = userContext;
     }

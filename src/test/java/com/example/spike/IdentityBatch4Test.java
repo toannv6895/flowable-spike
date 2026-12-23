@@ -36,7 +36,7 @@ import com.example.spike.identity.saml.SamlAssertionDecryptor;
 import com.example.spike.identity.saml.SamlCredentialLoader;
 import com.example.spike.identity.saml.SamlProperties;
 import com.example.spike.identity.saml.SamlXml;
-import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.domain.ServiceDefinition;
 import com.example.spike.serviceregistry.execution.OAuth2TokenProvider;
 import com.example.spike.serviceregistry.execution.UrlCodec;

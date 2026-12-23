@@ -14,7 +14,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.multilevel.application.MlClockService;
 import com.example.spike.sla.multilevel.application.MlReportService;

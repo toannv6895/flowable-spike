@@ -98,7 +98,7 @@ public class IdentitySecurityConfiguration {
     private final org.springframework.beans.factory.ObjectProvider<
             com.example.spike.identity.access.AppAccessService> access;
     private final org.springframework.beans.factory.ObjectProvider<
-            com.example.spike.serviceregistry.application.CurrentUserContext>
+            com.example.spike.kernel.context.CurrentUserContext>
             userContext;
 
     public IdentitySecurityConfiguration(
@@ -112,7 +112,7 @@ public class IdentitySecurityConfiguration {
             org.springframework.beans.factory.ObjectProvider<
                     com.example.spike.identity.access.AppAccessService> access,
             org.springframework.beans.factory.ObjectProvider<
-                    com.example.spike.serviceregistry.application
+                    com.example.spike.kernel.context
                             .CurrentUserContext> userContext) {
         this.properties = properties;
         this.jwtDecoderProvider = jwtDecoderProvider;

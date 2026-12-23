@@ -6,7 +6,7 @@ import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.search.application.ReportService;
 import com.example.spike.search.application.WorkSearchService;
 import com.example.spike.search.domain.SearchConstants;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

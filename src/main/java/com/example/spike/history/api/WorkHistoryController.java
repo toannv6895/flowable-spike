@@ -6,7 +6,7 @@ import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.domain.FormDefaults;
 import com.example.spike.history.application.WorkHistoryService;
 import com.example.spike.history.domain.HistoryException;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;

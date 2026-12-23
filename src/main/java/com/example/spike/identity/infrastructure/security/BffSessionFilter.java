@@ -61,11 +61,11 @@ public class BffSessionFilter extends OncePerRequestFilter {
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
     private final TenantProviderRegistry registry;
-    private com.example.spike.serviceregistry.application
+    private com.example.spike.kernel.context
             .CurrentUserContext userContext;
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
 
-    void setUserContext(com.example.spike.serviceregistry.application
+    void setUserContext(com.example.spike.kernel.context
             .CurrentUserContext userContext) {
         this.userContext = userContext;
     }

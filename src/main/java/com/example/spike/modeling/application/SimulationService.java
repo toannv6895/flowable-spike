@@ -15,7 +15,7 @@ import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.modeling.domain.ModelingTypes;
-import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.application.ServiceExecutionService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;

@@ -6,11 +6,11 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-import com.example.spike.dataobject.application.DataObjectInstanceService;
+import com.example.spike.dataobject.api.DataObjectInstanceService;
 import com.example.spike.dataobject.domain.Actions;
-import com.example.spike.dataobject.domain.DataObjectException;
-import com.example.spike.dataobject.domain.DataObjectInstance;
-import com.example.spike.dataobject.domain.ErrorCodes;
+import com.example.spike.dataobject.api.DataObjectException;
+import com.example.spike.dataobject.api.DataObjectInstance;
+import com.example.spike.dataobject.api.ErrorCodes;
 import com.example.spike.serviceregistry.application.OutputMapper;
 import com.example.spike.serviceregistry.domain.ParameterMapping;
 import tools.jackson.core.type.TypeReference;

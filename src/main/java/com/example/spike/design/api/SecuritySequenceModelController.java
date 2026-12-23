@@ -7,7 +7,7 @@ import java.util.Map;
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.design.application.SequenceService;
 import com.example.spike.modeling.application.ModelingAccessControl;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

@@ -3,13 +3,8 @@ package com.example.spike.datadictionary.api;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.datadictionary.application.DataDictionaryService;
-import com.example.spike.datadictionary.domain.DataDictionaryDefinition;
-import com.example.spike.datadictionary.domain.DataDictionaryException;
-import com.example.spike.datadictionary.domain.DictionaryDefaults;
-import com.example.spike.datadictionary.domain.ErrorCodes;
-import com.example.spike.serviceregistry.application.ManagementAccessControl;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.access.ManagementAccessControl;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

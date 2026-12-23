@@ -5,7 +5,7 @@ import java.util.List;
 import com.example.spike.notification.application.ApprovalLinkService;
 import com.example.spike.notification.application.NotificationAccessControl;
 import com.example.spike.notification.application.NotificationService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;

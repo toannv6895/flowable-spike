@@ -9,7 +9,7 @@ import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.query.application.QueryDefinitionService;
 import com.example.spike.query.application.QueryDefinitionService.QueryModel;
 import com.example.spike.query.application.QueryExecutionService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

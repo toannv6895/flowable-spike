@@ -3,10 +3,10 @@ package com.example.spike.datadictionary.application;
 import java.util.HashSet;
 import java.util.Set;
 
-import com.example.spike.datadictionary.domain.DataDictionaryDefinition;
-import com.example.spike.datadictionary.domain.DataDictionaryException;
-import com.example.spike.datadictionary.domain.ErrorCodes;
-import com.example.spike.datadictionary.domain.TypeKinds;
+import com.example.spike.datadictionary.api.DataDictionaryDefinition;
+import com.example.spike.datadictionary.api.DataDictionaryException;
+import com.example.spike.datadictionary.api.ErrorCodes;
+import com.example.spike.datadictionary.api.TypeKinds;
 import org.springframework.stereotype.Component;
 
 /** Validates dictionary definitions at deploy time: keys, unique types, resolvable type references. */

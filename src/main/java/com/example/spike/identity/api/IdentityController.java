@@ -19,7 +19,7 @@ import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.identity.domain.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.infrastructure.security.JwtIdentityBridgeFilter;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

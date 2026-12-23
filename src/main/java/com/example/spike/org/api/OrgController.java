@@ -19,7 +19,7 @@ import com.example.spike.org.application.OrgDirectoryService;
 import com.example.spike.org.application.OrgRoutingService;
 import com.example.spike.org.domain.OrgDefaults;
 import com.example.spike.org.domain.OrgException;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

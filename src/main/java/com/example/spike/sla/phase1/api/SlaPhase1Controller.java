@@ -3,7 +3,7 @@ package com.example.spike.sla.phase1.api;
 import java.time.Instant;
 import java.util.List;
 
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.domain.ErrorCodes;
 import com.example.spike.sla.domain.SlaDefinition;

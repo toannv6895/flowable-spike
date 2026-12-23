@@ -10,7 +10,7 @@ import com.example.spike.search.application.SearchIndexingService;
 import com.example.spike.search.application.VariableExtractorService;
 import com.example.spike.search.application.WorkSearchService;
 import com.example.spike.search.domain.SearchConstants;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

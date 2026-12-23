@@ -12,7 +12,7 @@ import com.example.spike.decisionservice.application.DecisionServiceExecutionSer
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.history.application.DecisionAuditRecorder;
 import com.example.spike.modeling.application.ModelingAccessControl;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.http.ResponseEntity;

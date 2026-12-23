@@ -8,7 +8,7 @@ import com.example.spike.workspaceapp.domain.WorkspaceAppException;
 import com.example.spike.workspaceapp.application.WorkspaceAppRuntimeService;
 import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
 import com.example.spike.modeling.application.ModelingAccessControl;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;

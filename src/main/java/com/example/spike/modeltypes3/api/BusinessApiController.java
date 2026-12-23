@@ -6,7 +6,7 @@ import java.util.Map;
 
 import com.example.spike.modeltypes3.application.BusinessApiDefinitionService;
 import com.example.spike.modeltypes3.application.BusinessApiRuntimeService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import jakarta.servlet.http.HttpServletRequest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;

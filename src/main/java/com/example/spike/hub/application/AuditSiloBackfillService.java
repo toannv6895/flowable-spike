@@ -4,9 +4,7 @@ import java.util.List;
 import java.util.function.Function;
 
 import com.example.spike.auditmirror.AuditMirror;
-import com.example.spike.dataobject.application.DataObjectAuditWriter;
-import com.example.spike.dataobject.infrastructure.persistence.AuditLogEntity;
-import com.example.spike.dataobject.infrastructure.persistence.AuditLogRepository;
+import com.example.spike.dataobject.api.DataObjectAuditTrail;
 import com.example.spike.eventregistry.application.EventAuditWriter;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditEntity;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository;
@@ -57,25 +55,22 @@ public class AuditSiloBackfillService {
 
     private final EventAuditRepository eventRepository;
     private final SlaAuditRepository slaRepository;
-    private final AuditLogRepository dataObjectRepository;
+    private final DataObjectAuditTrail dataObjectAuditTrail;
     private final EventAuditWriter eventWriter;
     private final SlaAuditWriter slaWriter;
-    private final DataObjectAuditWriter dataObjectWriter;
     private final UnifiedAuditRepository unifiedRepository;
 
     public AuditSiloBackfillService(EventAuditRepository eventRepository,
                                     SlaAuditRepository slaRepository,
-                                    AuditLogRepository dataObjectRepository,
+                                    DataObjectAuditTrail dataObjectAuditTrail,
                                     EventAuditWriter eventWriter,
                                     SlaAuditWriter slaWriter,
-                                    DataObjectAuditWriter dataObjectWriter,
                                     UnifiedAuditRepository unifiedRepository) {
         this.eventRepository = eventRepository;
         this.slaRepository = slaRepository;
-        this.dataObjectRepository = dataObjectRepository;
+        this.dataObjectAuditTrail = dataObjectAuditTrail;
         this.eventWriter = eventWriter;
         this.slaWriter = slaWriter;
-        this.dataObjectWriter = dataObjectWriter;
         this.unifiedRepository = unifiedRepository;
     }
 
@@ -106,11 +101,12 @@ public class AuditSiloBackfillService {
                         row -> slaWriter.mirror(row, true)),
                 backfillSource(tenant, AuditMirror.SOURCE_DATA_OBJECT,
                         limit,
-                        (afterId, page) -> dataObjectRepository
-                                .findByTenantIdAndIdGreaterThanOrderByIdAsc(
-                                        tenant, afterId, page),
-                        AuditLogEntity::getId,
-                        row -> dataObjectWriter.mirror(row, true))));
+                        (afterId, page) -> dataObjectAuditTrail
+                                .auditIdsAfter(tenant, afterId,
+                                        page.getPageSize()),
+                        id -> id,
+                        id -> dataObjectAuditTrail
+                                .mirrorAuditById(tenant, id, true))));
     }
 
     private <T> SourceResult backfillSource(

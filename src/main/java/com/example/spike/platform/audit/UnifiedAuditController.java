@@ -8,7 +8,7 @@ import java.util.Set;
 
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.hub.application.HubAccessControl;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;

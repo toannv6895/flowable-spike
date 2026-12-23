@@ -6,7 +6,7 @@ import com.example.spike.assignment.application.AssignmentTargetService;
 import com.example.spike.identity.domain.IdentityDefaults;
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.work.application.SampleCaseService;
 import com.example.spike.work.application.WorkCreationService;
 import com.example.spike.work.application.SampleProcessService;

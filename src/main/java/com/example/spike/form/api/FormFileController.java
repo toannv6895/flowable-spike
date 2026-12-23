@@ -7,7 +7,7 @@ import java.util.Map;
 
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.application.FormFileService;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;

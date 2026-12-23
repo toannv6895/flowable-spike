@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.dataobject.application.DataObjectDefinitionService;
-import com.example.spike.dataobject.application.DataObjectInstanceService;
-import com.example.spike.dataobject.domain.DataObjectDefinition;
+import com.example.spike.dataobject.api.DataObjectDefinitionService;
+import com.example.spike.dataobject.api.DataObjectInstanceService;
+import com.example.spike.dataobject.api.DataObjectDefinition;
 import com.example.spike.dataobject.infrastructure.persistence.DataObjectInstanceEntity;
 import com.example.spike.dataobject.infrastructure.persistence.DataObjectInstanceRepository;
-import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.kernel.context.CurrentUserContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.engine.RepositoryService;

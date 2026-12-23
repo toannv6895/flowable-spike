@@ -6,7 +6,7 @@ import com.example.spike.history.application.DomainEventTrendService;
 import com.example.spike.history.application.HousekeepingService;
 import com.example.spike.history.domain.HistoryConstants;
 import com.example.spike.hub.application.HubAccessControl;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;

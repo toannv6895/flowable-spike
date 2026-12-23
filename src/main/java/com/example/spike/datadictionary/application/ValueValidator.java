@@ -4,10 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-import com.example.spike.datadictionary.domain.DataDictionaryDefinition;
-import com.example.spike.datadictionary.domain.ErrorCodes;
-import com.example.spike.datadictionary.domain.DataDictionaryException;
-import com.example.spike.datadictionary.domain.TypeKinds;
+import com.example.spike.datadictionary.api.DataDictionaryDefinition;
+import com.example.spike.datadictionary.api.ErrorCodes;
+import com.example.spike.datadictionary.api.DataDictionaryException;
+import com.example.spike.datadictionary.api.TypeKinds;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 

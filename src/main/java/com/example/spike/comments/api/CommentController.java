@@ -14,7 +14,7 @@ import com.example.spike.comments.application.CommentScopeValidator;
 import com.example.spike.comments.application.CommentService;
 import com.example.spike.comments.domain.CommentConstants;
 import com.example.spike.comments.domain.CommentException;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;

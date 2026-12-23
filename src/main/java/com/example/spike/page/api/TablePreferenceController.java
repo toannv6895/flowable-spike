@@ -4,7 +4,7 @@ import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.page.application.TablePreferenceService;
 import com.example.spike.page.domain.ErrorCodes;
 import com.example.spike.page.domain.PageException;
-import com.example.spike.serviceregistry.api.ApiHeaders;
+import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

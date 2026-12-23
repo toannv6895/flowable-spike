@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
-import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.infrastructure.HttpTransport;
 import com.example.spike.serviceregistry.domain.ParameterMapping;
 import com.example.spike.serviceregistry.domain.ServiceDefinition;

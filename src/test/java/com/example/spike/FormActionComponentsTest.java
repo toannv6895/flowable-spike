@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.dataobject.application.DataObjectInstanceService;
-import com.example.spike.serviceregistry.application.CurrentUserContext;
+import com.example.spike.dataobject.api.DataObjectInstanceService;
+import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.application.ServiceDefinitionService;
 import com.example.spike.serviceregistry.domain.ServiceDefinition;
 
