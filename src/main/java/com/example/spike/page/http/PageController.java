@@ -6,7 +6,7 @@ import java.util.Map;
 import com.example.spike.page.api.PageAccessPort;
 import com.example.spike.page.api.PageQueryParams;
 import com.example.spike.page.api.ApiPaths;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.page.application.PageDataService;
 import com.example.spike.page.application.PageDefinitionService;
 import com.example.spike.page.domain.ErrorCodes;
@@ -52,11 +52,11 @@ public class PageController {
 
     private final PageDefinitionService definitionService;
     private final PageDataService dataService;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
     private final PageAccessPort workspaceApps;
 
     public PageController(PageDefinitionService definitionService, PageDataService dataService,
-                          FormAccessService accessControl, PageAccessPort workspaceApps) {
+                          HeaderAccessService accessControl, PageAccessPort workspaceApps) {
         this.definitionService = definitionService;
         this.dataService = dataService;
         this.accessControl = accessControl;
@@ -236,7 +236,7 @@ public class PageController {
      * enabled Workspace App mounting it. Everyone else gets 403; the Design
      * definition endpoints above keep requiring access-forms.
      */
-    private FormAccessService.Identity requireDataAccess(String key, String user,
+    private HeaderAccessService.Identity requireDataAccess(String key, String user,
                                                          String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (accessControl.hasAccessForms(identity)
@@ -249,7 +249,7 @@ public class PageController {
                         + " or Workspace App access to page '" + key + "' is required");
     }
 
-    private FormAccessService.Identity requireAccess(String user, String tenant, String groups) {
+    private HeaderAccessService.Identity requireAccess(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (!accessControl.hasAccessForms(identity)) {
             throw new PageException(ErrorCodes.FORBIDDEN, 403,

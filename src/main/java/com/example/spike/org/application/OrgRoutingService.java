@@ -10,6 +10,7 @@ import java.util.Set;
 
 import com.example.spike.org.api.OrgModels.ApprovalCheckView;
 import com.example.spike.org.api.OrgDirectory;
+import com.example.spike.org.api.UserAvailabilityPort;
 import com.example.spike.org.api.OrgModels.ResolveView;
 import com.example.spike.org.api.ErrorCodes;
 import com.example.spike.org.api.OrgDefaults;
@@ -53,11 +54,10 @@ public class OrgRoutingService {
     private final UserProfileRepository users;
     private final UserPositionRepository userPositions;
     private final DelegateRuleRepository delegates;
-    private com.example.spike.identity.api.UserAvailabilityQuery availability;
+    private UserAvailabilityPort availability;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    void setAvailability(com.example.spike.identity.api
-            .UserAvailabilityQuery availability) {
+    void setAvailability(UserAvailabilityPort availability) {
         this.availability = availability;
     }
 

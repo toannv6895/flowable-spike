@@ -1,3 +1,34 @@
+# Step 8a checkpoint (2026-12-23, integrator, DL8-8): cycle-breaking
+# complete (8a-1 access contract, cluster A SrReference/deprovision/
+# dead handler, cluster B org port + AuthoringGate/InstanceAccess,
+# 8a-5 F3 controllers api->http). Measured exact, no buffer:
+# cross 800 -> 804, edges 188 -> 182, pairs 3 -> 0,
+# internal/nonApi 14 -> 9 (SHARED_AUTHORING_KIT, DL8-4; not 0),
+# tier 0/0. Lost edges assignment/audit/decisionservice/identity
+# ->notification, notification->form, org->identity; growth only
+# on existing edges (assignment/audit/decisionservice/notification
+# ->engineshared, design->web, identity->org, notification->identity).
+# Forecast deviation DL8-8: cross 804 vs 803 (design->web 1->2 from
+# AuthoringGate return type, slice 8a-4 outside the 8a-3 simulation);
+# apiSurfaceEngineshared 40/295 -> 42/342 (+2/+47, SrReferenceKeys is
+# counted: ratchet excludes only *Constants/*Defaults/*Exception/
+# ErrorCodes files), frameworkApiEngineshared stays 26 (inline FQCN
+# ExtensionElement is not an import, forecast +2 not measured).
+# apiSurface: identity 5->6, org 3->4, design 9->12,
+# frameworkApiDesign 5->6, notification 10/73/3 -> 7/24/2.
+# Independent SCC (integrator script, Tarjan): 38 SCCs, largest 1,
+# pairs 0, topo covers 38/38 (kernel excluded from edges as here).
+# Step 8a-1 checkpoint (2026-12-23, dev, DL8-1/DL8-2): shared access
+# contract form.api.FormAccessService -> web.api.HeaderAccessService
+# (impl stays form.application.FormAccessControl, FormException
+# FORM_FORBIDDEN/403 unchanged). Measured exact vs step8-design
+# s2.2 simulation for this slice: cross 793 -> 800, edges 179 -> 188,
+# pairs 5 -> 3 (assignment<->form and form<->identity gone).
+# Lost edges assignment/identity/inspect->form; 12 new ->web edges
+# (web is a sink); hub->form 14 -> 1 (FormDefaults FQCN remains).
+# apiSurfaceFormClasses 17 -> 16, apiSurfaceWebClasses 3 -> 4;
+# members/framework unchanged. PORT_CONSUMERS entry renamed,
+# consumer set unchanged (14 modules incl. form).
 # Step 7f checkpoint (2026-12-23, integrator, DL7-15): validator
 # registry split. BpmnValidator/CmmnValidator/DmnValidator split
 # mechanically into package-private rule families in their own
@@ -110,11 +141,11 @@
 # metrics are admission tripwires - raising one needs architect
 # review recorded here, not a silent baseline edit.
 metric.modules=38
-metric.crossModuleImports=793
-metric.moduleEdges=179
-metric.bidirectionalPairs=5
-metric.internalLayerImports=14
-metric.nonApiCrossPairs=14
+metric.crossModuleImports=804
+metric.moduleEdges=182
+metric.bidirectionalPairs=0
+metric.internalLayerImports=9
+metric.nonApiCrossPairs=9
 metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
@@ -125,7 +156,7 @@ metric.kernelPublicMembers=34
 metric.apiSurfaceContentClasses=11
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
-metric.apiSurfaceFormClasses=17
+metric.apiSurfaceFormClasses=16
 metric.apiSurfaceFormPublicMembers=231
 metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
@@ -140,21 +171,21 @@ metric.frameworkApiAudit=0
 metric.apiSurfaceSecretsClasses=2
 metric.apiSurfaceSecretsPublicMembers=0
 metric.frameworkApiSecrets=0
-metric.apiSurfaceWebClasses=3
+metric.apiSurfaceWebClasses=4
 metric.apiSurfaceWebPublicMembers=8
 metric.frameworkApiWeb=9
 metric.apiSurfaceSecurityClasses=6
 metric.apiSurfaceSecurityPublicMembers=24
 metric.frameworkApiSecurity=4
-metric.apiSurfaceIdentityClasses=5
+metric.apiSurfaceIdentityClasses=6
 metric.apiSurfaceIdentityPublicMembers=0
 metric.frameworkApiIdentity=1
-metric.apiSurfaceOrgClasses=3
+metric.apiSurfaceOrgClasses=4
 metric.apiSurfaceOrgPublicMembers=28
 metric.frameworkApiOrg=2
-metric.apiSurfaceDesignClasses=9
+metric.apiSurfaceDesignClasses=12
 metric.apiSurfaceDesignPublicMembers=28
-metric.frameworkApiDesign=5
+metric.frameworkApiDesign=6
 metric.apiSurfaceUsermodelClasses=0
 metric.apiSurfaceUsermodelPublicMembers=0
 metric.frameworkApiUsermodel=0
@@ -176,9 +207,9 @@ metric.frameworkApiDecisionservice=2
 metric.apiSurfaceSearchClasses=3
 metric.apiSurfaceSearchPublicMembers=0
 metric.frameworkApiSearch=0
-metric.apiSurfaceNotificationClasses=10
-metric.apiSurfaceNotificationPublicMembers=73
-metric.frameworkApiNotification=3
+metric.apiSurfaceNotificationClasses=7
+metric.apiSurfaceNotificationPublicMembers=24
+metric.frameworkApiNotification=2
 metric.apiSurfaceEventregistryClasses=5
 metric.apiSurfaceEventregistryPublicMembers=1
 metric.frameworkApiEventregistry=3
@@ -206,25 +237,19 @@ metric.frameworkApiCmmn=1
 metric.apiSurfaceDmnClasses=4
 metric.apiSurfaceDmnPublicMembers=0
 metric.frameworkApiDmn=1
-metric.apiSurfaceEnginesharedClasses=40
-metric.apiSurfaceEnginesharedPublicMembers=295
+metric.apiSurfaceEnginesharedClasses=42
+metric.apiSurfaceEnginesharedPublicMembers=342
 metric.frameworkApiEngineshared=26
-pair.assignment<->form
-pair.assignment<->notification
-pair.form<->identity
-pair.identity<->notification
-pair.identity<->org
 edge.action->cmmn=2
 edge.action->engineshared=2
-edge.action->form=3
+edge.action->form=2
+edge.action->web=1
 edge.assignment->audit=2
-edge.assignment->engineshared=2
-edge.assignment->form=1
+edge.assignment->engineshared=3
 edge.assignment->identity=2
-edge.assignment->notification=1
 edge.assignment->org=2
-edge.audit->engineshared=1
-edge.audit->notification=2
+edge.assignment->web=1
+edge.audit->engineshared=3
 edge.bpmn->dmn=1
 edge.bpmn->engineshared=98
 edge.businessapimodel->action=1
@@ -243,21 +268,22 @@ edge.content->engineshared=3
 edge.content->identity=1
 edge.content->web=1
 edge.dashboard->engineshared=2
-edge.dashboard->form=4
+edge.dashboard->form=2
 edge.dashboard->page=4
 edge.dashboard->security=1
+edge.dashboard->web=2
 edge.datadictionary->security=1
 edge.dataobject->audit=3
 edge.dataobject->datadictionary=1
 edge.dataobject->security=1
 edge.dataobject->serviceregistry=3
 edge.decisionservice->dmn=3
-edge.decisionservice->engineshared=9
-edge.decisionservice->form=2
+edge.decisionservice->engineshared=12
+edge.decisionservice->form=1
 edge.decisionservice->history=4
-edge.decisionservice->notification=3
 edge.decisionservice->page=1
 edge.decisionservice->security=1
+edge.decisionservice->web=1
 edge.design->action=3
 edge.design->assignment=2
 edge.design->audit=4
@@ -271,7 +297,7 @@ edge.design->decisionservice=3
 edge.design->dmn=5
 edge.design->engineshared=43
 edge.design->eventregistry=2
-edge.design->form=6
+edge.design->form=5
 edge.design->history=2
 edge.design->identity=1
 edge.design->masterdata=3
@@ -281,6 +307,7 @@ edge.design->query=2
 edge.design->security=6
 edge.design->serviceregistry=3
 edge.design->sla=2
+edge.design->web=2
 edge.dmn->engineshared=37
 edge.eventregistry->audit=3
 edge.eventregistry->cmmn=1
@@ -297,65 +324,66 @@ edge.form->masterdata=3
 edge.form->org=1
 edge.form->security=2
 edge.form->serviceregistry=2
-edge.form->web=1
+edge.form->web=8
 edge.governance->audit=4
 edge.governance->design=7
 edge.governance->engineshared=5
 edge.history->audit=3
 edge.history->content=2
 edge.history->engineshared=2
-edge.history->form=2
+edge.history->form=1
 edge.history->identity=1
 edge.history->security=2
+edge.history->web=1
 edge.hub->audit=20
 edge.hub->content=5
 edge.hub->dataobject=1
 edge.hub->eventregistry=1
-edge.hub->form=14
+edge.hub->form=1
 edge.hub->history=4
 edge.hub->identity=2
 edge.hub->search=1
 edge.hub->security=2
 edge.hub->sla=1
+edge.hub->web=13
 edge.identity->audit=8
-edge.identity->form=1
-edge.identity->notification=1
-edge.identity->org=8
+edge.identity->org=9
 edge.identity->secrets=7
-edge.identity->web=7
+edge.identity->web=8
 edge.inspect->audit=5
 edge.inspect->bpmn=1
 edge.inspect->cmmn=2
 edge.inspect->design=1
 edge.inspect->engineshared=4
-edge.inspect->form=3
 edge.inspect->testmodel=1
+edge.inspect->web=3
 edge.masterdata->security=1
 edge.notification->assignment=1
 edge.notification->content=2
-edge.notification->engineshared=5
-edge.notification->form=1
-edge.notification->identity=1
+edge.notification->engineshared=9
+edge.notification->identity=2
 edge.notification->org=1
 edge.notification->secrets=1
 edge.notification->security=1
 edge.notification->web=1
-edge.org->identity=1
 edge.page->audit=2
 edge.page->engineshared=1
-edge.page->form=11
+edge.page->form=9
 edge.page->masterdata=3
 edge.page->query=2
 edge.page->sla=1
+edge.page->web=2
 edge.query->engineshared=2
-edge.query->form=2
+edge.query->form=1
 edge.query->search=2
+edge.query->web=1
 edge.search->assignment=1
 edge.search->content=1
 edge.search->engineshared=3
-edge.search->form=3
+edge.search->form=1
 edge.search->identity=1
 edge.search->security=4
+edge.search->web=2
 edge.security->assignment=3
 edge.security->engineshared=2
 edge.security->org=1
@@ -383,22 +411,23 @@ edge.work->bpmn=1
 edge.work->cmmn=1
 edge.work->content=4
 edge.work->engineshared=4
-edge.work->form=14
+edge.work->form=13
 edge.work->identity=4
 edge.work->page=1
 edge.work->search=2
 edge.work->security=5
 edge.work->sla=8
+edge.work->web=1
 edge.workspaceapp->design=6
 edge.workspaceapp->engineshared=2
 edge.workspaceapp->governance=1
 edge.workspaceapp->page=3
-internal.businessapimodel->design.application=3
+internal.businessapimodel->design.application=1
 internal.businessapimodel->design.infrastructure=2
-internal.testmodel->design.application=3
+internal.testmodel->design.application=1
 internal.testmodel->design.infrastructure=2
-internal.usermodel->design.application=2
+internal.usermodel->design.application=1
 internal.usermodel->design.infrastructure=2
-nonapi.businessapimodel->design=5
-nonapi.testmodel->design=5
-nonapi.usermodel->design=4
+nonapi.businessapimodel->design=3
+nonapi.testmodel->design=3
+nonapi.usermodel->design=3

@@ -1,4 +1,4 @@
-package com.example.spike.assignment.api;
+package com.example.spike.assignment.http;
 
 /** Assignment API paths (contract with the frontend pickers). */
 public final class ApiPaths {

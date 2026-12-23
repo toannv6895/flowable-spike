@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Dashboard component authoring (Design gate) + runtime catalog and
@@ -34,13 +34,13 @@ public class DashboardComponentController {
     private final DashboardComponentDefinitionService definitions;
     private final DashboardComponentDataService data;
     private final EngineAccess designAccess;
-    private final FormAccessService workAccess;
+    private final HeaderAccessService workAccess;
 
     public DashboardComponentController(
             DashboardComponentDefinitionService definitions,
             DashboardComponentDataService data,
             EngineAccess designAccess,
-            FormAccessService workAccess) {
+            HeaderAccessService workAccess) {
         this.definitions = definitions;
         this.data = data;
         this.designAccess = designAccess;
@@ -188,7 +188,7 @@ public class DashboardComponentController {
         return identity.effectiveTenant();
     }
 
-    private FormAccessService.Identity workIdentity(String user,
+    private HeaderAccessService.Identity workIdentity(String user,
                                                     String tenant,
                                                     String groups) {
         var identity = workAccess.identity(user, tenant, groups);

@@ -5,7 +5,7 @@ import java.util.Collection;
 import com.example.spike.hub.domain.HubConstants;
 import com.example.spike.hub.api.HubException;
 import org.springframework.stereotype.Component;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Hub gate. Permission model [docs: Flowable Hub access control]:
@@ -80,16 +80,16 @@ public class HubAccessControl {
     private static final String ACTION_READ = "read";
     private static final String WILDCARD = "*";
 
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
-    public HubAccessControl(FormAccessService accessControl) {
+    public HubAccessControl(HeaderAccessService accessControl) {
         this.accessControl = accessControl;
     }
 
     /** Operator or reader (Inspect and other flat surfaces keep
      * their pre-fine-grained gate; a single hub:* permission does
      * not widen them). */
-    public FormAccessService.Identity require(String user, String tenant,
+    public HeaderAccessService.Identity require(String user, String tenant,
                                               String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (!isOperator(identity) && !isReader(identity)) {
@@ -100,7 +100,7 @@ public class HubAccessControl {
 
     /** Any Hub access at all (overview counts): operator, reader,
      * or any fine-grained hub:* permission. */
-    public FormAccessService.Identity requireAnyHub(String user,
+    public HeaderAccessService.Identity requireAnyHub(String user,
                                                     String tenant,
                                                     String groups) {
         var identity = accessControl.identity(user, tenant, groups);
@@ -116,7 +116,7 @@ public class HubAccessControl {
     /** Read gate for one area: operator/reader, the exact read
      * permission, a wildcard covering it, or any action on the same
      * area/type (granting an action grants View [docs]). */
-    public FormAccessService.Identity require(String user, String tenant,
+    public HeaderAccessService.Identity require(String user, String tenant,
                                               String groups,
                                               String permission) {
         var identity = accessControl.identity(user, tenant, groups);
@@ -128,7 +128,7 @@ public class HubAccessControl {
 
     /** Write gate for one action: operator, or the exact/wildcard
      * fine-grained permission. The read-only role never writes. */
-    public FormAccessService.Identity requireWrite(String user,
+    public HeaderAccessService.Identity requireWrite(String user,
                                                    String tenant,
                                                    String groups,
                                                    String permission) {
@@ -141,7 +141,7 @@ public class HubAccessControl {
 
     /** Legacy flat write gate (operator only); prefer the
      * permission-scoped overload so custom roles can act. */
-    public FormAccessService.Identity requireWrite(String user,
+    public HeaderAccessService.Identity requireWrite(String user,
                                                    String tenant,
                                                    String groups) {
         var identity = accessControl.identity(user, tenant, groups);
@@ -171,13 +171,13 @@ public class HubAccessControl {
     }
 
     private static boolean isOperator(
-            FormAccessService.Identity identity) {
+            HeaderAccessService.Identity identity) {
         return identity.groups().stream()
                 .anyMatch(HubConstants.PERMISSIONS::contains);
     }
 
     private static boolean isReader(
-            FormAccessService.Identity identity) {
+            HeaderAccessService.Identity identity) {
         return identity.groups().contains(
                 HubConstants.PERMISSION_HUB_READONLY);
     }

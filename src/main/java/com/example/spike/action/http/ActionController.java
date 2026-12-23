@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Action model authoring (Design permission, document/template
@@ -39,13 +39,13 @@ public class ActionController {
     private final ActionDefinitionService definitions;
     private final ActionExecutionService execution;
     private final EngineAccess designAccess;
-    private final FormAccessService workAccess;
+    private final HeaderAccessService workAccess;
     private final ComponentPermissions componentPermissions;
 
     public ActionController(ActionDefinitionService definitions,
                             ActionExecutionService execution,
                             EngineAccess designAccess,
-                            FormAccessService workAccess,
+                            HeaderAccessService workAccess,
                             ComponentPermissions componentPermissions) {
         this.definitions = definitions;
         this.execution = execution;
@@ -197,7 +197,7 @@ public class ActionController {
         return identity.effectiveTenant();
     }
 
-    private FormAccessService.Identity workIdentity(String user,
+    private HeaderAccessService.Identity workIdentity(String user,
                                                     String tenant,
                                                     String groups) {
         var identity = workAccess.identity(user, tenant, groups);

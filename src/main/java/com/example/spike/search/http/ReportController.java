@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Reports library + execution over the search index. Reads need the
@@ -27,10 +27,10 @@ import com.example.spike.form.api.FormAccessService;
 public class ReportController {
 
     private final ReportService reports;
-    private final FormAccessService workAccess;
+    private final HeaderAccessService workAccess;
 
     public ReportController(ReportService reports,
-                            FormAccessService workAccess) {
+                            HeaderAccessService workAccess) {
         this.reports = reports;
         this.workAccess = workAccess;
     }
@@ -106,7 +106,7 @@ public class ReportController {
                                 SearchConstants.DEFAULT_PAGE_SIZE)));
     }
 
-    private FormAccessService.Identity workIdentity(String user,
+    private HeaderAccessService.Identity workIdentity(String user,
                                                     String tenant,
                                                     String groups) {
         var identity = workAccess.identity(user, tenant, groups);

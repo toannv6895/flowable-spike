@@ -3,7 +3,7 @@ package com.example.spike.usermodel.api;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.design.application.AuthoringSupport;
+import com.example.spike.design.api.AuthoringGate;
 import com.example.spike.usermodel.application.UserModelDefinitionService;
 import com.example.spike.usermodel.application.UserModelRuntimeService;
 import com.example.spike.kernel.http.ApiHeaders;
@@ -31,10 +31,10 @@ public class UserModelController {
             "initialValues", "restAccessibleVariables");
 
     private final UserModelDefinitionService definitions;
-    private final AuthoringSupport support;
+    private final AuthoringGate support;
     private final UserModelRuntimeService runtime;
 
-    public UserModelController(UserModelDefinitionService definitions, AuthoringSupport support,
+    public UserModelController(UserModelDefinitionService definitions, AuthoringGate support,
             UserModelRuntimeService runtime) {
         this.definitions = definitions;
         this.support = support;

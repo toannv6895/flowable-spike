@@ -7,8 +7,9 @@ import java.util.List;
  * (step 6c, DL-6-9). The caller is responsible for gating
  * permission and tenant; the queue row and send outcome are the
  * same ones the notification API exposes. Consumer modules are
- * allowlisted in ArchitectureRatchetTest (comments, identity,
- * sla).
+ * allowlisted in ArchitectureRatchetTest (comments, sla;
+ * identity goes through its own DeprovisionNotificationPort
+ * since step 8a).
  */
 public interface NotificationDelivery {
 

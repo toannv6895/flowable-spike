@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.form.api.ComponentPermissions;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.ApiPaths;
 import com.example.spike.form.application.ComponentPermissionService;
 import com.example.spike.form.application.FormActionService;
@@ -38,11 +38,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class FormActionController {
 
     private final FormActionService actionService;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
     private final ComponentPermissionService componentPermissions;
 
     public FormActionController(FormActionService actionService,
-                                FormAccessService accessControl,
+                                HeaderAccessService accessControl,
                                 ComponentPermissionService componentPermissions) {
         this.actionService = actionService;
         this.accessControl = accessControl;
@@ -57,7 +57,7 @@ public class FormActionController {
      * component is 403, never a bypass.
      */
     private void requireComponentPermission(
-            FormAccessService.Identity identity, JsonNode body,
+            HeaderAccessService.Identity identity, JsonNode body,
             ComponentPermissions.ActionRequest request) {
         componentPermissions.requireAction(identity.effectiveTenant(),
                 identity.groups(), identity.isSystem(),

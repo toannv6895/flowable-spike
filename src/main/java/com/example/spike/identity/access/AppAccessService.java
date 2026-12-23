@@ -17,7 +17,7 @@ import com.example.spike.identity.sync.CanonicalGroup;
 import com.example.spike.identity.sync.CanonicalGroupRepository;
 import com.example.spike.identity.sync.GroupMember;
 import com.example.spike.identity.sync.GroupMemberRepository;
-import com.example.spike.notification.api.NotificationDelivery;
+import com.example.spike.identity.api.DeprovisionNotificationPort;
 import com.example.spike.org.api.OrgProfileSync;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -79,7 +79,7 @@ public class AppAccessService {
     private final SyncScheduleRepository schedules;
     private final UserAvailabilityRepository availability;
     private final OrgProfileSync profiles;
-    private final NotificationDelivery notifications;
+    private final DeprovisionNotificationPort notifications;
 
     public AppAccessService(CanonicalGroupRepository groups,
             GroupMemberRepository members,
@@ -92,7 +92,7 @@ public class AppAccessService {
             SyncScheduleRepository schedules,
             UserAvailabilityRepository availability,
             OrgProfileSync profiles,
-            ObjectProvider<NotificationDelivery> notifications) {
+            ObjectProvider<DeprovisionNotificationPort> notifications) {
         this.groups = groups; this.members = members;
         this.rolePermissions = rolePermissions;
         this.deptMappings = deptMappings; this.policies = policies;
@@ -464,10 +464,9 @@ public class AppAccessService {
         }
         if (emails.isEmpty()) return 0;
         try {
-            notifications.enqueueRendered(tenant(tenant), emails, List.of(),
+            notifications.enqueue(tenant(tenant), emails,
                     "Deprovision: " + userId,
-                    "User " + userId + " deprovisioned. " + detail,
-                    null, "identity-deprovision", null, null);
+                    "User " + userId + " deprovisioned. " + detail);
             return emails.size();
         } catch (RuntimeException e) {
             return 0;

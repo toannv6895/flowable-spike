@@ -6,7 +6,7 @@ import java.util.Map;
 import com.example.spike.hub.domain.HubConstants;
 import com.example.spike.search.api.SearchIndexAdmin;
 import org.springframework.stereotype.Service;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Hub indexes: status/counts and rebuild over the existing search
@@ -29,7 +29,7 @@ public class HubIndexService {
         this.content = content;
     }
 
-    public Map<String, Object> status(FormAccessService.Identity identity) {
+    public Map<String, Object> status(HeaderAccessService.Identity identity) {
         String tenant = support.tenant(identity);
         Map<String, Object> body = new LinkedHashMap<>(indexing.status(tenant));
         body.put("contentItems", content.count(tenant));
@@ -37,7 +37,7 @@ public class HubIndexService {
         return body;
     }
 
-    public Map<String, Object> rebuild(FormAccessService.Identity identity) {
+    public Map<String, Object> rebuild(HeaderAccessService.Identity identity) {
         String tenant = support.tenant(identity);
         return support.audited(identity, "index.rebuild",
                 HubConstants.RES_INDEX, tenant, null, () -> {

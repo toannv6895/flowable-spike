@@ -3,8 +3,8 @@ package com.example.spike.audit.application;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.notification.api.SrReference;
-import com.example.spike.notification.api.SrReferenceKeys;
+import com.example.spike.engineshared.api.SrReference;
+import com.example.spike.engineshared.api.SrReferenceKeys;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.cmmn.api.delegate.DelegatePlanItemInstance;
 import org.flowable.cmmn.api.delegate.PlanItemJavaDelegate;

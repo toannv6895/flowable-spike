@@ -17,7 +17,7 @@ import com.example.spike.audit.api.AuditTrailReader;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.security.api.AbacAccess;
 import com.example.spike.security.api.SecurityPolicies;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Permission resolution for the scoped audit-trail, derived from the
@@ -94,7 +94,7 @@ public class ScopedAuditAccess {
     }
 
     /** Throws 404/403 equivalents when the caller may not read. */
-    public void requireRead(FormAccessService.Identity identity,
+    public void requireRead(HeaderAccessService.Identity identity,
                             String scopeType, String scopeId) {
         String tenant = identity.effectiveTenant();
         String scope = scopeType.trim().toLowerCase();
@@ -118,7 +118,7 @@ public class ScopedAuditAccess {
      * checked here.
      */
     public void requireExistingEngineScope(
-            FormAccessService.Identity identity,
+            HeaderAccessService.Identity identity,
             String scopeType, String scopeId) {
         String scope = scopeType.trim().toLowerCase();
         switch (scope) {
@@ -133,7 +133,7 @@ public class ScopedAuditAccess {
     }
 
     /** Writing business audit via REST: tenant admin/hub or system. */
-    public void requireWrite(FormAccessService.Identity identity) {
+    public void requireWrite(HeaderAccessService.Identity identity) {
         if (isAdmin(identity)) {
             return;
         }
@@ -142,13 +142,13 @@ public class ScopedAuditAccess {
                         + " required to write scoped audit");
     }
 
-    public boolean isAdmin(FormAccessService.Identity identity) {
+    public boolean isAdmin(HeaderAccessService.Identity identity) {
         // No empty-identity system bypass on audit reads/writes.
         return identity.groups().stream()
                 .anyMatch(ADMIN_PERMISSIONS::contains);
     }
 
-    private void requireCase(FormAccessService.Identity identity,
+    private void requireCase(HeaderAccessService.Identity identity,
                              String tenant, String scopeId) {
         CaseInstance instance = cmmnRuntimeService
                 .createCaseInstanceQuery().caseInstanceId(scopeId)
@@ -184,7 +184,7 @@ public class ScopedAuditAccess {
         requireOrphanScope(tenant, AuditDefaults.SCOPE_CMMN, scopeId);
     }
 
-    private void requireProcess(FormAccessService.Identity identity,
+    private void requireProcess(HeaderAccessService.Identity identity,
                                 String tenant, String scopeId) {
         ProcessInstance instance = runtimeService
                 .createProcessInstanceQuery()
@@ -219,7 +219,7 @@ public class ScopedAuditAccess {
         requireOrphanScope(tenant, AuditDefaults.SCOPE_BPMN, scopeId);
     }
 
-    private void requireTask(FormAccessService.Identity identity,
+    private void requireTask(HeaderAccessService.Identity identity,
                              String tenant, String scopeId) {
         var task = taskService.createTaskQuery().taskId(scopeId)
                 .singleResult();
@@ -253,7 +253,7 @@ public class ScopedAuditAccess {
         requireOrphanScope(tenant, AuditDefaults.SCOPE_TASK, scopeId);
     }
 
-    private void requireAdminScope(FormAccessService.Identity identity,
+    private void requireAdminScope(HeaderAccessService.Identity identity,
                                    String tenant, String scope,
                                    String scopeId) {
         // A scope that only exists in another tenant is 404, never a
@@ -281,7 +281,7 @@ public class ScopedAuditAccess {
     }
 
     private Set<String> effectiveGroups(
-            FormAccessService.Identity identity) {
+            HeaderAccessService.Identity identity) {
         Set<String> effective = new LinkedHashSet<>(identity.groups());
         effective.addAll(membership.authoritiesForUser(
                 identity.effectiveTenant(), identity.userId()));

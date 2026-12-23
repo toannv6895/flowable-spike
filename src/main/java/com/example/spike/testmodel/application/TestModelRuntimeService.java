@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import com.example.spike.design.application.InstanceAccess;
+import com.example.spike.design.api.InstanceAccess;
 import com.example.spike.design.api.VersionedModelJson;
 import com.example.spike.form.api.FormDefinitions;
 import com.example.spike.bpmn.api.BpmnExecution;

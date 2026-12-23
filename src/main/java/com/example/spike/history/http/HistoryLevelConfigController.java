@@ -1,4 +1,4 @@
-package com.example.spike.history.api;
+package com.example.spike.history.http;
 
 import java.util.Map;
 

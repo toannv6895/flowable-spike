@@ -3,7 +3,7 @@ package com.example.spike.testmodel.api;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.design.application.AuthoringSupport;
+import com.example.spike.design.api.AuthoringGate;
 import com.example.spike.testmodel.application.TestModelDefinitionService;
 import com.example.spike.testmodel.application.TestModelRuntimeService;
 import com.example.spike.kernel.http.ApiHeaders;
@@ -28,10 +28,10 @@ public class TestModelController {
     private static final List<String> FIELDS = List.of("description", "targetType", "targetKey", "tests");
 
     private final TestModelDefinitionService definitions;
-    private final AuthoringSupport support;
+    private final AuthoringGate support;
     private final TestModelRuntimeService runtime;
 
-    public TestModelController(TestModelDefinitionService definitions, AuthoringSupport support,
+    public TestModelController(TestModelDefinitionService definitions, AuthoringGate support,
             TestModelRuntimeService runtime) {
         this.definitions = definitions;
         this.support = support;

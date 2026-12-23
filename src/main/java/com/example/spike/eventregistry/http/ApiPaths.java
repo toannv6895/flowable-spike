@@ -1,4 +1,4 @@
-package com.example.spike.eventregistry.api;
+package com.example.spike.eventregistry.http;
 
 /** Channel/Event REST paths. */
 public final class ApiPaths {

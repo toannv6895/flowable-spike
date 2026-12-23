@@ -19,7 +19,7 @@ import org.flowable.engine.RuntimeService;
 import org.flowable.engine.repository.Deployment;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.springframework.stereotype.Service;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Hub deployments/definitions: tenant-scoped deployment list with the
@@ -51,7 +51,7 @@ public class HubDeploymentService {
         this.cmmnRuntimeService = cmmnRuntimeService;
     }
 
-    public Map<String, Object> list(FormAccessService.Identity identity,
+    public Map<String, Object> list(HeaderAccessService.Identity identity,
                                     String engine, String query,
                                     int page, int perPage) {
         String tenant = support.tenant(identity);
@@ -75,7 +75,7 @@ public class HubDeploymentService {
         return support.page(rows, page, perPage);
     }
 
-    public Map<String, Object> detail(FormAccessService.Identity identity,
+    public Map<String, Object> detail(HeaderAccessService.Identity identity,
                                       String engine, String id) {
         String tenant = support.tenant(identity);
         String kind = requireEngine(engine);
@@ -91,7 +91,7 @@ public class HubDeploymentService {
     }
 
     /** Model resource text (XML) of one deployment resource. */
-    public Map<String, Object> resource(FormAccessService.Identity identity,
+    public Map<String, Object> resource(HeaderAccessService.Identity identity,
                                         String engine, String id,
                                         String name) {
         String tenant = support.tenant(identity);
@@ -126,7 +126,7 @@ public class HubDeploymentService {
         }
     }
 
-    public Map<String, Object> delete(FormAccessService.Identity identity,
+    public Map<String, Object> delete(HeaderAccessService.Identity identity,
                                       String engine, String id,
                                       boolean cascade, String reason) {
         String tenant = support.tenant(identity);
@@ -160,7 +160,7 @@ public class HubDeploymentService {
 
     /** Suspend/activate one process definition version. */
     public Map<String, Object> definitionAction(
-            FormAccessService.Identity identity, String definitionId,
+            HeaderAccessService.Identity identity, String definitionId,
             String action) {
         String tenant = support.tenant(identity);
         String verb = blank(action);

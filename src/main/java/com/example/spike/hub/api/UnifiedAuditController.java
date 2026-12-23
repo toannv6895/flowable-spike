@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.audit.api.AuditTrailReader;
 import com.example.spike.audit.api.AuditDefaults;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Unified audit query/export for Hub/Identity panels.
@@ -42,11 +42,11 @@ public class UnifiedAuditController {
 
     private final AuditTrail audit;
     private final AuditTrailReader auditReader;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
     public UnifiedAuditController(AuditTrail audit,
                                    AuditTrailReader auditReader,
-                                  FormAccessService accessControl) {
+                                  HeaderAccessService accessControl) {
         this.audit = audit;
         this.auditReader = auditReader;
         this.accessControl = accessControl;
@@ -182,7 +182,7 @@ public class UnifiedAuditController {
         }
     }
 
-    private FormAccessService.Identity require(String user, String tenant,
+    private HeaderAccessService.Identity require(String user, String tenant,
                                                String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         // Fine-grained hub:permission:audit:read [docs] reads and

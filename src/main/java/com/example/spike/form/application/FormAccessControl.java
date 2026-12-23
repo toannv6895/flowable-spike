@@ -3,7 +3,7 @@ package com.example.spike.form.application;
 import java.util.Set;
 
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.api.FormException;
 import org.springframework.stereotype.Component;
@@ -19,10 +19,10 @@ import com.example.spike.web.api.HeaderIdentity;
  * through these headers.
  */
 @Component
-public class FormAccessControl implements FormAccessService {
+public class FormAccessControl implements HeaderAccessService {
 
     public record Identity(String userId, String tenantId, Set<String> groups)
-            implements FormAccessService.Identity {
+            implements HeaderAccessService.Identity {
         /**
          * Header-derived identities are never system: absent headers mean
          * unauthenticated, not privileged. Kept so callers that pass a
@@ -60,7 +60,7 @@ public class FormAccessControl implements FormAccessService {
      * (dmn-qa-adversarial-3).
      */
     @Override
-    public boolean hasAccessForms(FormAccessService.Identity identity) {
+    public boolean hasAccessForms(HeaderAccessService.Identity identity) {
         return identity.groups() != null
                 && (identity.groups().contains(
                         FormDefaults.PERMISSION_ACCESS_FORMS)
@@ -69,7 +69,7 @@ public class FormAccessControl implements FormAccessService {
     }
 
     @Override
-    public void requireAccessForms(FormAccessService.Identity identity) {
+    public void requireAccessForms(HeaderAccessService.Identity identity) {
         if (hasAccessForms(identity)) {
             return;
         }

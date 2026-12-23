@@ -17,7 +17,7 @@ import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.audit.api.AuditTrailReader;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.hub.application.ScopedAuditAccess;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Scoped business audit-trail (Enterprise audit-instance semantics,
@@ -62,12 +62,12 @@ public class ScopedAuditTrailController {
     private final AuditTrail audit;
     private final AuditTrailReader auditReader;
     private final ScopedAuditAccess access;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
     public ScopedAuditTrailController(AuditTrail audit,
                                    AuditTrailReader auditReader,
                                       ScopedAuditAccess access,
-                                      FormAccessService accessControl) {
+                                      HeaderAccessService accessControl) {
         this.audit = audit;
         this.auditReader = auditReader;
         this.access = access;
@@ -213,7 +213,7 @@ public class ScopedAuditTrailController {
         return out;
     }
 
-    private FormAccessService.Identity requireWorkAccess(String user,
+    private HeaderAccessService.Identity requireWorkAccess(String user,
                                                          String tenant,
                                                          String groups) {
         var identity = accessControl.identity(user, tenant, groups);

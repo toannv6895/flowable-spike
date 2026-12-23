@@ -15,7 +15,7 @@ import com.example.spike.decisionservice.infrastructure.persistence.DecisionServ
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.engineshared.api.ReferenceCatalogPort;
 import com.example.spike.notification.api.NotificationModelConstants;
-import com.example.spike.notification.api.SrReferenceKeys;
+import com.example.spike.engineshared.api.SrReferenceKeys;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionEntity;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
 import org.junit.jupiter.api.Test;

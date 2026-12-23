@@ -3,7 +3,7 @@ package com.example.spike.form.http;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.ApiPaths;
 import com.example.spike.form.application.FormDefinitionService;
 import com.example.spike.form.domain.ErrorCodes;
@@ -36,9 +36,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class FormController {
 
     private final FormDefinitionService definitionService;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
-    public FormController(FormDefinitionService definitionService, FormAccessService accessControl) {
+    public FormController(FormDefinitionService definitionService, HeaderAccessService accessControl) {
         this.definitionService = definitionService;
         this.accessControl = accessControl;
     }
@@ -150,7 +150,7 @@ public class FormController {
                 FormFields.VALIDATIONS, problems);
     }
 
-    private FormAccessService.Identity requireAccess(String user, String tenant, String groups) {
+    private HeaderAccessService.Identity requireAccess(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessForms(identity);
         return identity;

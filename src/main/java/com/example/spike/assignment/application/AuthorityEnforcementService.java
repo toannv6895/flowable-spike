@@ -8,7 +8,7 @@ import java.util.Map;
 import com.example.spike.assignment.domain.AssignmentDefaults;
 import com.example.spike.assignment.api.AssignmentException;
 import com.example.spike.assignment.api.ErrorCodes;
-import com.example.spike.notification.api.SrReference;
+import com.example.spike.engineshared.api.SrReference;
 import com.example.spike.org.api.OrgDirectory;
 import org.flowable.bpmn.model.FlowElement;
 import org.flowable.bpmn.model.UserTask;

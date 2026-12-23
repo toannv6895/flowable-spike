@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.ApiPaths;
 import com.example.spike.form.application.FormFileService;
 import com.example.spike.kernel.http.ApiHeaders;
@@ -68,9 +68,9 @@ import org.springframework.web.multipart.MultipartFile;
 public class FormFileController {
 
     private final FormFileService fileService;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
-    public FormFileController(FormFileService fileService, FormAccessService accessControl) {
+    public FormFileController(FormFileService fileService, HeaderAccessService accessControl) {
         this.fileService = fileService;
         this.accessControl = accessControl;
     }
@@ -190,7 +190,7 @@ public class FormFileController {
                 .body(new InputStreamResource(file.content()));
     }
 
-    private FormAccessService.Identity requireAccess(String user, String tenant, String groups) {
+    private HeaderAccessService.Identity requireAccess(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessForms(identity);
         return identity;

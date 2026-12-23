@@ -12,7 +12,7 @@ import com.example.spike.content.api.ContentQuery;
 import com.example.spike.hub.domain.HubConstants;
 import com.example.spike.hub.api.HubException;
 import org.springframework.stereotype.Service;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Hub content items (DOC-11): tenant-wide admin browsing that does
@@ -47,7 +47,7 @@ public class HubContentService {
                               String createdBy, int page, int perPage) {
     }
 
-    public Map<String, Object> list(FormAccessService.Identity identity,
+    public Map<String, Object> list(HeaderAccessService.Identity identity,
                                     ListRequest request) {
         if (request.scopeType() != null
                 && !request.scopeType().isBlank()
@@ -83,7 +83,7 @@ public class HubContentService {
         return support.page(rows, request.page(), request.perPage());
     }
 
-    public Map<String, Object> detail(FormAccessService.Identity identity,
+    public Map<String, Object> detail(HeaderAccessService.Identity identity,
                                       String id) {
         String tenant = support.tenant(identity);
         ContentQuery.Item item = require(tenant, id);
@@ -121,7 +121,7 @@ public class HubContentService {
     }
 
     public ContentDocuments.DownloadedFile download(
-            FormAccessService.Identity identity, String id) {
+            HeaderAccessService.Identity identity, String id) {
         String tenant = support.tenant(identity);
         ContentQuery.Item item = require(tenant, id);
         String[] scope = auditScope(item);
@@ -132,7 +132,7 @@ public class HubContentService {
     }
 
     public ContentDocuments.RenditionFile preview(
-            FormAccessService.Identity identity, String id, String kind) {
+            HeaderAccessService.Identity identity, String id, String kind) {
         String tenant = support.tenant(identity);
         require(tenant, id);
         boolean pdf = "pdf".equalsIgnoreCase(kind == null ? "" : kind);
@@ -141,7 +141,7 @@ public class HubContentService {
                 : documents.thumbnailForHub(tenant, id));
     }
 
-    public Map<String, Object> delete(FormAccessService.Identity identity,
+    public Map<String, Object> delete(HeaderAccessService.Identity identity,
                                       String id, String reason) {
         String tenant = support.tenant(identity);
         ContentQuery.Item item = require(tenant, id);

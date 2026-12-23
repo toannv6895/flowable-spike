@@ -1,4 +1,4 @@
-package com.example.spike.notification.api;
+package com.example.spike.notification.http;
 
 /** Notification REST paths. */
 public final class ApiPaths {

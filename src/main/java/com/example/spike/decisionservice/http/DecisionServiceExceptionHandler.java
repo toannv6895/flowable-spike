@@ -1,27 +1,30 @@
-package com.example.spike.notification.api;
+package com.example.spike.decisionservice.http;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.example.spike.decisionservice.api.DecisionServiceException;
+import com.example.spike.decisionservice.api.ModelReferencePort;
 import com.example.spike.form.api.FormException;
 import com.example.spike.engineshared.api.EngineException;
+import com.example.spike.page.api.PageException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Maps notification exceptions to stable error payloads. */
-@RestControllerAdvice(basePackages = "com.example.spike.notification")
-public class NotificationExceptionHandler {
+/** Maps decision service exceptions to stable error payloads. */
+@RestControllerAdvice(basePackages = "com.example.spike.decisionservice")
+public class DecisionServiceExceptionHandler {
 
-    @ExceptionHandler(NotificationException.class)
-    public ResponseEntity<Map<String, Object>> handle(NotificationException e) {
+    @ExceptionHandler(DecisionServiceException.class)
+    public ResponseEntity<Map<String, Object>> handle(
+            DecisionServiceException e) {
         return body(e.getErrorCode(), e.getMessage(), e.getStatus());
     }
 
-    /** Design/Work permission gates of the notification model API. */
     @ExceptionHandler({EngineException.class, ModelReferencePort.PortException.class,
-            FormException.class})
+            FormException.class, PageException.class})
     public ResponseEntity<Map<String, Object>> handleShared(
             RuntimeException e) {
         if (e instanceof EngineException modeling) {
@@ -31,6 +34,10 @@ public class NotificationExceptionHandler {
         if (e instanceof ModelReferencePort.PortException design) {
             return body(design.getErrorCode(), design.getMessage(),
                     design.getStatus());
+        }
+        if (e instanceof PageException page) {
+            return body(page.getErrorCode(), page.getMessage(),
+                    page.getStatus());
         }
         FormException form = (FormException) e;
         return body(form.getErrorCode(), form.getMessage(),

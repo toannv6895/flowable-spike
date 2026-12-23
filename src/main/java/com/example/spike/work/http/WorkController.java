@@ -5,7 +5,7 @@ import java.util.Map;
 import com.example.spike.work.api.ApiPaths;
 import com.example.spike.assignment.api.AssignmentTargets;
 import com.example.spike.identity.api.IdentityDefaults;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.FormDefaults;
 import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.work.application.SampleCaseService;
@@ -82,14 +82,14 @@ public class WorkController {
     private final SampleProcessService sampleProcessService;
     private final SampleCaseService sampleCaseService;
     private final WorkCreationService creationService;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
     private final AssignmentTargets assignmentTargets;
 
     public WorkController(WorkTaskService taskService, WorkInstanceService instanceService,
                           SampleProcessService sampleProcessService,
                           SampleCaseService sampleCaseService,
                           WorkCreationService creationService,
-                          FormAccessService accessControl,
+                          HeaderAccessService accessControl,
                           AssignmentTargets assignmentTargets) {
         this.taskService = taskService;
         this.instanceService = instanceService;
@@ -432,7 +432,7 @@ public class WorkController {
                 identity.userId());
     }
 
-    private FormAccessService.Identity requireAccess(String user, String tenant, String groups) {
+    private HeaderAccessService.Identity requireAccess(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (identity.userId() == null || identity.userId().isBlank()) {
             throw new WorkException(ErrorCodes.FORBIDDEN, 401,

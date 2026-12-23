@@ -1,8 +1,11 @@
-package com.example.spike.assignment.api;
+package com.example.spike.assignment.http;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
 
+import com.example.spike.assignment.api.AssignmentException;
+import com.example.spike.assignment.api.AssignmentModels;
+import com.example.spike.assignment.api.ErrorCodes;
 import com.example.spike.assignment.api.AssignmentModels.OptionsView;
 import com.example.spike.assignment.api.AssignmentModels.ResolveRequest;
 import com.example.spike.assignment.api.AssignmentModels.ResolveView;
@@ -19,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Assignment API (contract with the frontend):
@@ -43,11 +46,11 @@ import com.example.spike.form.api.FormAccessService;
 public class AssignmentController {
 
     private final AssignmentTargetService service;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
     private final CanonicalMembership membership;
 
     public AssignmentController(AssignmentTargetService service,
-                                FormAccessService accessControl,
+                                HeaderAccessService accessControl,
                                 CanonicalMembership membership) {
         this.service = service;
         this.accessControl = accessControl;
@@ -113,7 +116,7 @@ public class AssignmentController {
         return new OptionsView(service.options(identity.effectiveTenant(), type, q));
     }
 
-    private FormAccessService.Identity requireAccess(String user, String tenant,
+    private HeaderAccessService.Identity requireAccess(String user, String tenant,
                                                      String tenantId, String groups) {
         String effectiveTenant = tenantId != null && !tenantId.isBlank()
                 ? tenantId : tenant;

@@ -1,8 +1,9 @@
-package com.example.spike.eventregistry.api;
+package com.example.spike.eventregistry.http;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.example.spike.eventregistry.api.EventRegistryException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;

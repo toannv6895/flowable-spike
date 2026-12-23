@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.design.application.AuthoringSupport;
+import com.example.spike.design.api.AuthoringGate;
 import com.example.spike.businessapimodel.application.BusinessApiDefinitionService;
 import com.example.spike.businessapimodel.application.BusinessApiRuntimeService;
 import com.example.spike.kernel.http.ApiHeaders;
@@ -40,13 +40,13 @@ public class BusinessApiController {
 
     private final BusinessApiDefinitionService definitions;
     private final BusinessApiRuntimeService runtime;
-    private final AuthoringSupport support;
+    private final AuthoringGate support;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public BusinessApiController(
             BusinessApiDefinitionService definitions,
             BusinessApiRuntimeService runtime,
-            AuthoringSupport support) {
+            AuthoringGate support) {
         this.definitions = definitions;
         this.runtime = runtime;
         this.support = support;

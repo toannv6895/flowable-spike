@@ -30,8 +30,8 @@ import com.example.spike.cmmn.api.CmmnValidation;
 import com.example.spike.dmn.api.DmnValidation;
 import com.example.spike.engineshared.api.EngineDefinitionReader;
 import com.example.spike.engineshared.api.EngineDefinitionWriter;
-import com.example.spike.notification.api.SrReferenceKeyResolver;
-import com.example.spike.notification.application.SrReferenceResolverPortAdapter;
+import com.example.spike.engineshared.application.EngineSrReferenceKeyResolver;
+import org.flowable.engine.impl.cfg.ProcessEngineConfigurationImpl;
 import com.example.spike.security.abac.AbacPortAdapter;
 import com.example.spike.security.api.AbacAccess;
 import com.example.spike.security.api.AbacModels;
@@ -250,20 +250,19 @@ class Step7cClusterCPortTest {
     }
 
     @Test
-    void srResolverAndServiceReferenceDelegateVerbatim() {
-        SrReferenceKeyResolver resolver =
-                mock(SrReferenceKeyResolver.class);
-        var srAdapter = new SrReferenceResolverPortAdapter(resolver);
+    void srResolverPlainKeyAndServiceReferenceDelegateVerbatim() {
+        // Step 8a: the delegating notification adapter is gone;
+        // EngineSrReferenceKeyResolver implements the port
+        // directly. Plain/null keys pass through verbatim here;
+        // expression evaluation + clear-failure messages are
+        // pinned in SrReferenceExpressionElementGateTest.
+        var srResolver = new EngineSrReferenceKeyResolver(
+                mock(ProcessEngineConfigurationImpl.class));
         VariableContainer scope = mock(VariableContainer.class);
-        when(resolver.resolve("${svc}", scope, "decision service"))
-                .thenReturn("svc-a");
-        assertThat(srAdapter.resolve("${svc}", scope,
+        assertThat(srResolver.resolve("svc-a", scope,
                 "decision service")).isEqualTo("svc-a");
-        var failure = new IllegalStateException("not resolvable");
-        when(resolver.resolve(anyString(), any(), anyString()))
-                .thenThrow(failure);
-        assertThatThrownBy(() -> srAdapter.resolve("${x}", scope,
-                "decision service")).isSameAs(failure);
+        assertThat(srResolver.resolve(null, scope,
+                "decision service")).isNull();
 
         ServiceDefinitionService definitions =
                 mock(ServiceDefinitionService.class);

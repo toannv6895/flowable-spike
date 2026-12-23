@@ -33,7 +33,7 @@ import com.example.spike.engineshared.api.EngineDefinition;
 import com.example.spike.engineshared.api.EngineException;
 import com.example.spike.engineshared.api.ProblemIds;
 import com.example.spike.engineshared.api.ValidationProblem;
-import com.example.spike.notification.api.SrReference;
+import com.example.spike.engineshared.api.SrReference;
 import org.flowable.dmn.api.DmnDecision;
 import org.flowable.dmn.api.DmnDecisionQuery;
 import org.flowable.dmn.api.DmnDecisionService;

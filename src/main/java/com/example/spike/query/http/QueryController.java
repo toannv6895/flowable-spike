@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Query model authoring (Design permission) plus the search execute
@@ -35,12 +35,12 @@ public class QueryController {
     private final QueryDefinitionService definitions;
     private final QueryExecutionService execution;
     private final EngineAccess designAccess;
-    private final FormAccessService workAccess;
+    private final HeaderAccessService workAccess;
 
     public QueryController(QueryDefinitionService definitions,
                            QueryExecutionService execution,
                            EngineAccess designAccess,
-                           FormAccessService workAccess) {
+                           HeaderAccessService workAccess) {
         this.definitions = definitions;
         this.execution = execution;
         this.designAccess = designAccess;
@@ -160,7 +160,7 @@ public class QueryController {
         return identity.effectiveTenant();
     }
 
-    private FormAccessService.Identity workIdentity(String user,
+    private HeaderAccessService.Identity workIdentity(String user,
                                                     String tenant,
                                                     String groups) {
         var identity = workAccess.identity(user, tenant, groups);

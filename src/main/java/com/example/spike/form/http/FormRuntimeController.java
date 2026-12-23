@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.form.api.ComponentPermissions;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.ApiPaths;
 import com.example.spike.form.application.ComponentPermissionService;
 import com.example.spike.form.application.FormDatasourceService;
@@ -64,13 +64,13 @@ public class FormRuntimeController {
     private final FormTaskService taskService;
     private final FormScopeService scopeService;
     private final FormDatasourceService datasourceService;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
     private final ComponentPermissionService componentPermissions;
     private final FormDefinitionService definitionService;
 
     public FormRuntimeController(FormSubmissionService submissionService, FormTaskService taskService,
                                  FormScopeService scopeService,
-                                 FormDatasourceService datasourceService, FormAccessService accessControl,
+                                 FormDatasourceService datasourceService, HeaderAccessService accessControl,
                                  ComponentPermissionService componentPermissions,
                                  FormDefinitionService definitionService) {
         this.submissionService = submissionService;
@@ -300,7 +300,7 @@ public class FormRuntimeController {
         return value != null && value.isString() ? value.asString() : null;
     }
 
-    private FormAccessService.Identity requireAccess(String user, String tenant, String groups) {
+    private HeaderAccessService.Identity requireAccess(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessForms(identity);
         return identity;

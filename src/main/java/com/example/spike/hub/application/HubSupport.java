@@ -16,7 +16,7 @@ import com.example.spike.hub.api.HubException;
 import com.example.spike.audit.api.AuditDefaults;
 import org.springframework.stereotype.Component;
 import com.example.spike.audit.api.AuditTrail;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Shared Hub plumbing: tenant mapping, paging, date bounds, variable
@@ -49,7 +49,7 @@ public class HubSupport {
         this.audit = audit;
     }
 
-    public String tenant(FormAccessService.Identity identity) {
+    public String tenant(HeaderAccessService.Identity identity) {
         return identity.effectiveTenant();
     }
 
@@ -81,7 +81,7 @@ public class HubSupport {
      * deployment delete blocked by running instances) still leaves a
      * trace; the audit service itself never breaks the action.
      */
-    public <T> T audited(FormAccessService.Identity identity, String action,
+    public <T> T audited(HeaderAccessService.Identity identity, String action,
                          String resourceType, String resourceId,
                          String detail, Supplier<T> work) {
         try {
@@ -101,7 +101,7 @@ public class HubSupport {
     }
 
     /** Audited write also placed on the instance scoped trail. */
-    public <T> T auditedScoped(FormAccessService.Identity identity,
+    public <T> T auditedScoped(HeaderAccessService.Identity identity,
                                String action, String resourceType,
                                String resourceId, String detail,
                                String scopeType, String scopeId,
@@ -117,7 +117,7 @@ public class HubSupport {
      * its parent case/process) so the event is also retrievable via
      * {@code scopeType=task} (wave1b adversarial-1).
      */
-    public <T> T auditedScoped(FormAccessService.Identity identity,
+    public <T> T auditedScoped(HeaderAccessService.Identity identity,
                                String action, String resourceType,
                                String resourceId, String detail,
                                String scopeType, String scopeId,
@@ -148,7 +148,7 @@ public class HubSupport {
     /** Rejected caller-invented action: unified audit only, under a
      * normalised action name, never on the scoped trail. The
      * attempted token is sanitised + truncated in the detail. */
-    public void auditInvalidAction(FormAccessService.Identity identity,
+    public void auditInvalidAction(HeaderAccessService.Identity identity,
                                    String kind, String verb) {
         String attempted = verb == null ? ""
                 : verb.replaceAll("[^a-z0-9-]", "-");
@@ -162,7 +162,7 @@ public class HubSupport {
                 "type=" + kind + " attempted=" + attempted);
     }
 
-    public void auditView(FormAccessService.Identity identity, String action,
+    public void auditView(HeaderAccessService.Identity identity, String action,
                           String resourceType, String resourceId) {
         audit.record(tenant(identity), AuditDefaults.HUB, action,
                 identity.userId(), resourceType, resourceId,
@@ -172,7 +172,7 @@ public class HubSupport {
     /** View audit placed on the owning scope trail with a human
      * detail (document name), so the audit detail can name the
      * object instead of showing blank resource/scope (adv-5). */
-    public void auditViewScoped(FormAccessService.Identity identity,
+    public void auditViewScoped(HeaderAccessService.Identity identity,
                                 String action, String resourceType,
                                 String resourceId, String detail,
                                 String scopeType, String scopeId) {

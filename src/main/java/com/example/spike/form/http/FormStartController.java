@@ -3,7 +3,7 @@ package com.example.spike.form.http;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.ApiPaths;
 import com.example.spike.form.application.FormStartService;
 import com.example.spike.form.api.FormFields;
@@ -34,9 +34,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class FormStartController {
 
     private final FormStartService startService;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
-    public FormStartController(FormStartService startService, FormAccessService accessControl) {
+    public FormStartController(FormStartService startService, HeaderAccessService accessControl) {
         this.startService = startService;
         this.accessControl = accessControl;
     }
@@ -75,7 +75,7 @@ public class FormStartController {
         return value != null && value.isString() ? value.asString() : null;
     }
 
-    private FormAccessService.Identity requireAccess(String user, String tenant, String groups) {
+    private HeaderAccessService.Identity requireAccess(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessForms(identity);
         return identity;

@@ -1,4 +1,4 @@
-package com.example.spike.notification.api;
+package com.example.spike.engineshared.api;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +20,12 @@ import java.util.Map;
  * clearly instead of picking a winner — the validators/compiler
  * block it at deploy, this is the runtime backstop. The deploy-side
  * mirror is {@code ModelTypeTaskCompiler.srReference}.
+ *
+ * <p>Step 8a (cluster A): moved verbatim from
+ * {@code notification.api} to {@code engineshared.api} — the
+ * sr:reference vocabulary is engine-shared, and the move cuts
+ * assignment/audit/decisionservice -&gt; notification. Attribute
+ * names, merge and conflict semantics are unchanged.
  */
 public record SrReference(Map<String, String> attributes) {
 

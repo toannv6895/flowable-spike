@@ -1,9 +1,12 @@
-package com.example.spike.eventregistry.api;
+package com.example.spike.eventregistry.http;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.eventregistry.api.EventRegistryException;
+import com.example.spike.eventregistry.api.PublishRequest;
+import com.example.spike.eventregistry.api.ValidationProblem;
 import com.example.spike.eventregistry.application.ChannelDefinitionService;
 import com.example.spike.eventregistry.application.EventAccessControl;
 import com.example.spike.eventregistry.application.EventDefinitionService;

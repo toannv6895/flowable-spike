@@ -1,10 +1,11 @@
-package com.example.spike.notification.api;
+package com.example.spike.notification.http;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.spike.notification.api.NotificationRuntime;
 import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.notification.application.NotificationDefinitionService;
 import com.example.spike.notification.application.NotificationDefinitionService.NotificationModel;

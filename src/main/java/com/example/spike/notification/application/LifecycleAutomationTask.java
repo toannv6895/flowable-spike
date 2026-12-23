@@ -9,7 +9,7 @@ import java.util.function.Function;
 
 import com.example.spike.notification.domain.AutomationKinds;
 import com.example.spike.notification.domain.NotificationDefaults;
-import com.example.spike.notification.api.SrReferenceKeys;
+import com.example.spike.engineshared.api.SrReferenceKeys;
 import com.example.spike.notification.infrastructure.persistence.EmailQueueEntity;
 import org.flowable.cmmn.api.delegate.DelegatePlanItemInstance;
 import org.flowable.cmmn.api.delegate.PlanItemJavaDelegate;
@@ -18,7 +18,7 @@ import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.engine.delegate.JavaDelegate;
 import org.springframework.stereotype.Component;
 import com.example.spike.content.api.ContentTemplates;
-import com.example.spike.notification.api.SrReference;
+import com.example.spike.engineshared.api.SrReference;
 
 /**
  * Lifecycle automation presets, modelled as a service task with

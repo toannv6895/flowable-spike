@@ -1,4 +1,4 @@
-package com.example.spike.history.api;
+package com.example.spike.history.http;
 
 /**
  * History/housekeeping REST paths (batch D). Work history tab +

@@ -1,5 +1,6 @@
-package com.example.spike.notification.api;
+package com.example.spike.engineshared.application;
 
+import com.example.spike.engineshared.api.SrReferenceResolverPort;
 import org.flowable.common.engine.api.variable.VariableContainer;
 import org.flowable.engine.impl.cfg.ProcessEngineConfigurationImpl;
 import org.springframework.stereotype.Component;
@@ -19,17 +20,26 @@ import org.springframework.stereotype.Component;
  * expression, never a generic engine failure
  * (W2-BPMN-REV-IDREF18); the start services surface that
  * message instead of their generic fallback.
+ *
+ * <p>Step 8a (cluster A): the former notification
+ * SrReferenceKeyResolver moved here
+ * as the direct implementation of {@link SrReferenceResolverPort}
+ * (same signature and messages); the notification adapter
+ * that only delegated to it is deleted, and
+ * decisionservice/notification inject the port.
  */
 @Component
-public class SrReferenceKeyResolver {
+public class EngineSrReferenceKeyResolver
+        implements SrReferenceResolverPort {
 
     private final ProcessEngineConfigurationImpl engineConfiguration;
 
-    public SrReferenceKeyResolver(
+    public EngineSrReferenceKeyResolver(
             ProcessEngineConfigurationImpl engineConfiguration) {
         this.engineConfiguration = engineConfiguration;
     }
 
+    @Override
     public String resolve(String key, VariableContainer scope,
                           String referenceName) {
         if (key == null || (!key.contains("${")

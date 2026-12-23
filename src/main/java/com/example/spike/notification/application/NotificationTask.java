@@ -6,14 +6,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.notification.api.SrReferenceKeys;
+import com.example.spike.engineshared.api.SrReferenceKeys;
 import org.flowable.cmmn.api.delegate.DelegatePlanItemInstance;
 import org.flowable.cmmn.api.delegate.PlanItemJavaDelegate;
 import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.engine.delegate.JavaDelegate;
 import org.springframework.stereotype.Component;
-import com.example.spike.notification.api.SrReference;
-import com.example.spike.notification.api.SrReferenceKeyResolver;
+import com.example.spike.engineshared.api.SrReference;
+import com.example.spike.engineshared.api.SrReferenceResolverPort;
 
 /**
  * Notification task delegate ({@code ${notificationTask}}): a BPMN
@@ -29,10 +29,10 @@ import com.example.spike.notification.api.SrReferenceKeyResolver;
 public class NotificationTask implements JavaDelegate, PlanItemJavaDelegate {
 
     private final NotificationRuntimeService runtime;
-    private final SrReferenceKeyResolver keyResolver;
+    private final SrReferenceResolverPort keyResolver;
 
     public NotificationTask(NotificationRuntimeService runtime,
-                            SrReferenceKeyResolver keyResolver) {
+                            SrReferenceResolverPort keyResolver) {
         this.runtime = runtime;
         this.keyResolver = keyResolver;
     }

@@ -8,7 +8,7 @@ import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.engineshared.api.AssignmentValidationPort;
 import com.example.spike.engineshared.api.AuditPort;
 import com.example.spike.engineshared.api.ProblemIds;
-import com.example.spike.notification.api.SrReferenceKeys;
+import com.example.spike.engineshared.api.SrReferenceKeys;
 import org.junit.jupiter.api.Test;
 
 /**

@@ -7,7 +7,7 @@ import com.example.spike.identity.api.IdentityDirectory;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.audit.api.AuditTrailReader;
 import org.springframework.stereotype.Service;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Hub identity + audit read views. Identity is read-only here: users
@@ -31,7 +31,7 @@ public class HubIdentityService {
         this.audit = audit;
     }
 
-    public Map<String, Object> identity(FormAccessService.Identity identity) {
+    public Map<String, Object> identity(HeaderAccessService.Identity identity) {
         String tenant = support.tenant(identity);
         return support.map(
                 "tenantId", tenant,
@@ -40,7 +40,7 @@ public class HubIdentityService {
                 "groups", identityService.groups(tenant).get("items"));
     }
 
-    public Map<String, Object> audit(FormAccessService.Identity identity,
+    public Map<String, Object> audit(HeaderAccessService.Identity identity,
                                      String category, String action,
                                      String from, String to,
                                      int limit, int offset) {

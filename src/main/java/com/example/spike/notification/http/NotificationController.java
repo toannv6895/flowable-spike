@@ -1,7 +1,10 @@
-package com.example.spike.notification.api;
+package com.example.spike.notification.http;
 
 import java.util.List;
 
+import com.example.spike.notification.api.ApprovalActionRequest;
+import com.example.spike.notification.api.CreateApprovalLinkRequest;
+import com.example.spike.notification.api.TestEmailRequest;
 import com.example.spike.notification.application.ApprovalLinkService;
 import com.example.spike.notification.application.NotificationAccessControl;
 import com.example.spike.notification.application.NotificationService;

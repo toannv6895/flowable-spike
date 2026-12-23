@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.example.spike.audit.api.AuditTrail;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Identity API: directory picker (users/groups, tenant-scoped) plus
@@ -54,7 +54,7 @@ public class IdentityController {
             LoggerFactory.getLogger(IdentityController.class);
 
     private final IdentityService identityService;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
     private final IdentityProperties properties;
     private final BffSessionService sessions;
     private final OidcClientService oidcClient;
@@ -68,7 +68,7 @@ public class IdentityController {
             com.example.spike.identity.saml.SamlProperties> samlProperties;
 
     public IdentityController(IdentityService identityService,
-                              FormAccessService accessControl,
+                              HeaderAccessService accessControl,
                               IdentityProperties properties,
                               BffSessionService sessions,
                               OidcClientService oidcClient,
@@ -505,7 +505,7 @@ public class IdentityController {
         return sessions.find(sessionId).orElse(null);
     }
 
-    private FormAccessService.Identity requireAccess(String user,
+    private HeaderAccessService.Identity requireAccess(String user,
                                                      String tenant,
                                                      String groups) {
         var identity = accessControl.identity(user, tenant, groups);

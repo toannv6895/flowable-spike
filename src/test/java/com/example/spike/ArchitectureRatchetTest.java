@@ -246,16 +246,43 @@ class ArchitectureRatchetTest {
                     // Step 6c DL-6-9: bulk closure, inbound non-api
                     // zero and api-clean (controllers in http).
                     "action", "query", "search", "comments",
-                    "dashboard", "sla");
-    // Step 6c inbound closure, core exception removed at the
-    // step 7c checkpoint: the core -> platform tier remainder is
-    // zero (cap 22 -> 0), so a non-api reference into these
-    // modules from any other module is a hard violation with no
-    // baseline allowance. They are not API_ONLY yet: their
-    // controllers still sit in <module>.api.
-    private static final Set<String> INBOUND_CLOSED_MODULES =
-            Set.of("decisionservice", "notification",
+                    "dashboard", "sla",
+                    // Step 8a-5 (F3): the last five inbound-closed
+                    // modules close too — controller/handler/
+                    // ApiPaths moved api -> http, api clean.
+                    // INBOUND_CLOSED_MODULES is gone: API_ONLY
+                    // inbound rule subsumes it.
+                    "decisionservice", "notification",
                     "eventregistry", "assignment", "history");
+    // Step 8a-4 (DL8-4): SHARED_AUTHORING_KIT — the only legal
+    // non-api cross-module references left. The three versioned
+    // model types inherit the shared authoring kit in design
+    // (abstract definition service + mapped-superclass entity +
+    // repository); inheritance cannot be port-ified and the kit
+    // must not move to design.api (JPA/Spring Data leak). Exactly
+    // these 9 (consumer module -> class) pairs: a tenth pair, or
+    // any other module touching the kit, is a hard violation.
+    // Trigger to revisit composition: a fourth model type, or a
+    // kit change for a feature (step8-design section 2.3).
+    private static final Set<String> SHARED_AUTHORING_KIT = Set.of(
+            "usermodel->com.example.spike.design.application"
+                    + ".VersionedModelDefinitionService",
+            "usermodel->com.example.spike.design.infrastructure"
+                    + ".persistence.VersionedModelEntity",
+            "usermodel->com.example.spike.design.infrastructure"
+                    + ".persistence.VersionedModelRepository",
+            "businessapimodel->com.example.spike.design.application"
+                    + ".VersionedModelDefinitionService",
+            "businessapimodel->com.example.spike.design.infrastructure"
+                    + ".persistence.VersionedModelEntity",
+            "businessapimodel->com.example.spike.design.infrastructure"
+                    + ".persistence.VersionedModelRepository",
+            "testmodel->com.example.spike.design.application"
+                    + ".VersionedModelDefinitionService",
+            "testmodel->com.example.spike.design.infrastructure"
+                    + ".persistence.VersionedModelEntity",
+            "testmodel->com.example.spike.design.infrastructure"
+                    + ".persistence.VersionedModelRepository");
     // Step 4 tier map (folder-structure discussion): kernel < core <
     // platform < surface. Every module on disk must appear exactly
     // once; scan() fails hard on a missing or stale entry.
@@ -363,7 +390,7 @@ class ArchitectureRatchetTest {
                     Set.of("form", "design")),
             Map.entry("com.example.spike.form.api.SecurityPolicyPort",
                     Set.of("form", "design")),
-            Map.entry("com.example.spike.form.api.FormAccessService",
+            Map.entry("com.example.spike.web.api.HeaderAccessService",
                     Set.of("form", "page", "work", "action", "assignment",
                             "dashboard", "decisionservice", "design",
                             "history", "hub", "identity", "inspect",
@@ -467,7 +494,8 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.engineshared.api.AuditPort",
                     Set.of("engineshared", "audit", "cmmn")),
             Map.entry("com.example.spike.engineshared.api.SrReferenceResolverPort",
-                    Set.of("engineshared", "dmn", "notification")),
+                    Set.of("engineshared", "dmn", "decisionservice",
+                            "notification")),
             Map.entry("com.example.spike.engineshared.api.ServiceReferencePort",
                     Set.of("engineshared", "bpmn", "serviceregistry")),
             Map.entry("com.example.spike.engineshared.api.EngineDefinitionLocks",
@@ -564,15 +592,16 @@ class ArchitectureRatchetTest {
                             "notification", "identity")),
             Map.entry("com.example.spike.form.api.SeedDefinitionSync",
                     Set.of("form", "page")),
-            // DL7-11: core imports none of the three SrReference
-            // classes after 7c; lists are the measured consumers.
-            Map.entry("com.example.spike.notification.api.SrReference",
-                    Set.of("notification", "assignment", "decisionservice",
-                            "audit")),
-            Map.entry("com.example.spike.notification.api.SrReferenceKeys",
-                    Set.of("notification", "decisionservice", "audit")),
-            Map.entry("com.example.spike.notification.api.SrReferenceKeyResolver",
-                    Set.of("notification", "decisionservice")),
+            // Step 8a cluster A: sr:reference vocabulary moved
+            // notification.api -> engineshared.api (design s2.1
+            // #2+3 exact consumer sets); the resolver class is
+            // gone, its port entry above carries the consumers.
+            Map.entry("com.example.spike.engineshared.api.SrReference",
+                    Set.of("engineshared", "assignment", "audit",
+                            "decisionservice", "notification")),
+            Map.entry("com.example.spike.engineshared.api.SrReferenceKeys",
+                    Set.of("engineshared", "audit", "decisionservice",
+                            "notification")),
             Map.entry("com.example.spike.identity.api.CanonicalMembership",
                     Set.of("identity", "assignment", "content", "history",
                             "hub", "search", "work")),
@@ -582,8 +611,20 @@ class ArchitectureRatchetTest {
                     Set.of("identity", "design")),
             Map.entry("com.example.spike.identity.api.GroupMembers",
                     Set.of("identity", "notification")),
+            // Step 8a-3 #8: org routing reaches availability only
+            // through its own driven port; the identity query is
+            // identity-internal now, adapter in identity.
             Map.entry("com.example.spike.identity.api.UserAvailabilityQuery",
-                    Set.of("identity", "org")),
+                    Set.of("identity")),
+            Map.entry("com.example.spike.org.api.UserAvailabilityPort",
+                    Set.of("org", "identity")),
+            // Step 8a-4: authoring gate for the three model types;
+            // instance access for businessApi + test runtimes.
+            Map.entry("com.example.spike.design.api.AuthoringGate",
+                    Set.of("design", "usermodel", "businessapimodel",
+                            "testmodel")),
+            Map.entry("com.example.spike.design.api.InstanceAccess",
+                    Set.of("design", "businessapimodel", "testmodel")),
             Map.entry("com.example.spike.assignment.api.AssignmentTargets",
                     Set.of("assignment", "security", "design", "content",
                             "form", "search", "sla", "work")),
@@ -658,8 +699,11 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.assignment.api.AuthorityEnforcement",
                     Set.of("assignment", "form", "notification")),
             Map.entry("com.example.spike.notification.api.NotificationDelivery",
-                    Set.of("notification", "comments", "identity",
-                            "sla")),
+                    Set.of("notification", "comments", "sla")),
+            // Step 8a cluster A: synchronous deprovision port,
+            // owner identity + adapter notification only.
+            Map.entry("com.example.spike.identity.api.DeprovisionNotificationPort",
+                    Set.of("identity", "notification")),
             Map.entry("com.example.spike.notification.api.NotificationRuntime",
                     Set.of("notification", "sla", "design")),
             Map.entry("com.example.spike.search.api.SearchIndexing",
@@ -1040,6 +1084,15 @@ class ArchitectureRatchetTest {
                         }
                         if (!isFlatApiClass(reference)) {
                             nonApi.merge(module + "->" + other, 1, Integer::sum);
+                            if (!SHARED_AUTHORING_KIT.contains(
+                                    module + "->" + reference)) {
+                                boundaryViolations.add(rel
+                                        + ": non-api cross-module reference "
+                                        + reference + " is outside the "
+                                        + "SHARED_AUTHORING_KIT allowlist "
+                                        + "(step 8a-4, DL8-4: exactly the 9 "
+                                        + "model-type -> design kit pairs)");
+                            }
                         }
                         if (isTierViolation(module, other)) {
                             tier.merge(module + "->" + other, 1, Integer::sum);
@@ -1152,13 +1205,6 @@ class ArchitectureRatchetTest {
             if (CLUSTER_API_EDGES.contains(edge) && !isFlatApiClass(reference)) {
                 violations.add("cluster edge " + edge
                         + " must be a flat api class, not " + reference);
-            }
-            // Step 6c/7c: inbound-closed, no modeling exception.
-            if (INBOUND_CLOSED_MODULES.contains(target)
-                    && !isFlatApiClass(reference)) {
-                violations.add("inbound to '" + target
-                        + "' must be a flat api class, not "
-                        + reference);
             }
             String className = segments[segments.length - 1];
             if (className.endsWith("Controller")
@@ -1669,7 +1715,7 @@ class ArchitectureRatchetTest {
                 "com.example.spike.masterdata.api.MasterDataCollection").isEmpty(),
                 "api-clean own flat api");
         assertTrue(apiOnlyViolations("masterdata", "api",
-                "com.example.spike.form.api.FormAccessService").isEmpty(),
+                "com.example.spike.web.api.HeaderAccessService").isEmpty(),
                 "api-clean other module api");
         // Step 6b: cluster controllers live in <module>.http, an
         // internal layer, so another module's api file may not
@@ -1722,18 +1768,17 @@ class ArchitectureRatchetTest {
         assertFalse(apiOnlyViolations("sla", "api",
                 "com.example.spike.sla.domain.SlaDefinition").isEmpty(),
                 "api-clean sla own domain");
-        assertFalse(step4ReferenceViolations("design", "application",
-                "X.java",
+        // Step 8a-5 (F3): the five former inbound-closed modules
+        // are API_ONLY now; the inbound rule is apiOnlyViolations.
+        assertFalse(apiOnlyViolations("design", "application",
                 "com.example.spike.decisionservice.application.DecisionServiceDefinitionService")
-                .isEmpty(), "inbound-closed decisionservice from design");
-        assertFalse(step4ReferenceViolations("hub", "application",
-                "X.java",
+                .isEmpty(), "api-only inbound decisionservice from design");
+        assertFalse(apiOnlyViolations("hub", "application",
                 "com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository")
-                .isEmpty(), "inbound-closed eventregistry from hub");
-        assertFalse(step4ReferenceViolations("bpmn", "application",
-                "X.java",
+                .isEmpty(), "api-only inbound eventregistry from hub");
+        assertFalse(apiOnlyViolations("bpmn", "application",
                 "com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository")
-                .isEmpty(), "core remainder closed at 7c (cap 22 -> 0)");
+                .isEmpty(), "api-only inbound decisionservice from core");
         assertFalse(apiOnlyViolations("design", "application",
                 "com.example.spike.bpmn.application.BpmnRuntimeService")
                 .isEmpty(), "api-only inbound bpmn application");
@@ -1753,10 +1798,9 @@ class ArchitectureRatchetTest {
         assertTrue(step4ReferenceViolations("bpmn", "application",
                 "X.java", "com.example.spike.dmn.api.DecisionEnsurer")
                 .isEmpty(), "bpmn may reference DecisionEnsurer");
-        assertTrue(step4ReferenceViolations("design", "application",
-                "X.java",
+        assertTrue(apiOnlyViolations("design", "application",
                 "com.example.spike.decisionservice.api.DecisionDefinitions")
-                .isEmpty(), "inbound-closed flat api legal");
+                .isEmpty(), "api-only inbound flat api legal");
         assertTrue(step4ReferenceViolations("hub", "application",
                 "X.java",
                 "com.example.spike.search.api.SearchIndexAdmin")

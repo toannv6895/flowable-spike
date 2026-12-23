@@ -24,7 +24,7 @@ import tools.jackson.databind.JsonNode;
 import com.example.spike.design.api.VersionedModelException;
 import org.springframework.stereotype.Service;
 import com.example.spike.audit.api.AuditTrail;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Inspect test runs [docs]: ad-hoc run of a Design model (starts a
@@ -63,7 +63,7 @@ public class InspectTestService {
 
     /** Latest Design models (bpmn/cmmn) runnable in test mode. */
     public Map<String, Object> definitions(
-            FormAccessService.Identity identity) {
+            HeaderAccessService.Identity identity) {
         String tenant = identity.effectiveTenant();
         List<Map<String, Object>> items = new ArrayList<>();
         modelingDefinitions.list(tenant, "bpmn").forEach(definition ->
@@ -180,7 +180,7 @@ public class InspectTestService {
 
     /** Start a real instance in test mode and return its detail. */
     public Map<String, Object> startTestRun(
-            FormAccessService.Identity identity, String type,
+            HeaderAccessService.Identity identity, String type,
             String definitionKey, Map<String, Object> variables) {
         String tenant = identity.effectiveTenant();
         InspectInstanceService.requireType(type);
@@ -240,7 +240,7 @@ public class InspectTestService {
         return instances.detail(identity, type, instanceId);
     }
 
-    private String startInstance(FormAccessService.Identity identity,
+    private String startInstance(HeaderAccessService.Identity identity,
                                  String tenant, String type,
                                  String definitionKey,
                                  Map<String, Object> vars) {
@@ -321,7 +321,7 @@ public class InspectTestService {
 
     /** Test sets (existing test model type) available to run. */
     public Map<String, Object> testModels(
-            FormAccessService.Identity identity) {
+            HeaderAccessService.Identity identity) {
         String tenant = identity.effectiveTenant();
         List<Map<String, Object>> items = new ArrayList<>();
         testModels.list(tenant).forEach(model -> items.add(
@@ -338,7 +338,7 @@ public class InspectTestService {
 
     /** Run one test set: expected vs actual per assertion. */
     public Map<String, Object> runTestModel(
-            FormAccessService.Identity identity, String key) {
+            HeaderAccessService.Identity identity, String key) {
         String tenant = identity.effectiveTenant();
         Map<String, Object> result;
         try {

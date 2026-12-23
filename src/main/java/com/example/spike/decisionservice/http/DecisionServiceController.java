@@ -1,4 +1,4 @@
-package com.example.spike.decisionservice.api;
+package com.example.spike.decisionservice.http;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Decision service authoring (Design gate) + evaluate (Work gate).
@@ -43,7 +43,7 @@ public class DecisionServiceController {
     private final DecisionServiceExecutionService execution;
     private final DecisionAuditScopeVerifier scopeVerifier;
     private final EngineAccess designAccess;
-    private final FormAccessService workAccess;
+    private final HeaderAccessService workAccess;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DecisionServiceController(
@@ -51,7 +51,7 @@ public class DecisionServiceController {
             DecisionServiceExecutionService execution,
             DecisionAuditScopeVerifier scopeVerifier,
             EngineAccess designAccess,
-            FormAccessService workAccess) {
+            HeaderAccessService workAccess) {
         this.definitions = definitions;
         this.execution = execution;
         this.scopeVerifier = scopeVerifier;

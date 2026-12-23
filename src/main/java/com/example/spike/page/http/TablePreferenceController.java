@@ -1,6 +1,6 @@
 package com.example.spike.page.http;
 
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.page.application.TablePreferenceService;
 import com.example.spike.page.domain.ErrorCodes;
 import com.example.spike.page.api.PageException;
@@ -28,10 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class TablePreferenceController {
 
     private final TablePreferenceService service;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
     public TablePreferenceController(TablePreferenceService service,
-                                     FormAccessService accessControl) {
+                                     HeaderAccessService accessControl) {
         this.service = service;
         this.accessControl = accessControl;
     }
@@ -72,7 +72,7 @@ public class TablePreferenceController {
         return ResponseEntity.noContent().build();
     }
 
-    private FormAccessService.Identity requireUser(String user, String tenant,
+    private HeaderAccessService.Identity requireUser(String user, String tenant,
                                                    String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (identity.userId() == null || identity.userId().isBlank()) {

@@ -5,30 +5,36 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.engineshared.api.EngineAccess;
-import com.example.spike.design.application.VersionedModelDefinitionService.Model;
+import com.example.spike.design.api.AuthoringGate;
+import com.example.spike.design.api.VersionedModelView;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
-/** Shared Design/Work gate + view shaping for đợt-3 controllers. */
+/**
+ * {@link AuthoringGate} impl (step 8a-4): shared Design/Work gate +
+ * view shaping for đợt-3 controllers, semantics unchanged.
+ */
 @Component
-public class AuthoringSupport {
+public class AuthoringSupport implements AuthoringGate {
 
     private final EngineAccess designAccess;
-    private final FormAccessService workAccess;
+    private final HeaderAccessService workAccess;
 
     public AuthoringSupport(EngineAccess designAccess,
-                            FormAccessService workAccess) {
+                            HeaderAccessService workAccess) {
         this.designAccess = designAccess;
         this.workAccess = workAccess;
     }
 
+    @Override
     public String designRead(String user, String tenant, String groups) {
         var identity = designAccess.identity(user, tenant, groups);
         designAccess.requireRead(identity);
         return identity.effectiveTenant();
     }
 
+    @Override
     public String designWrite(String user, String tenant,
                               String groups) {
         var identity = designAccess.identity(user, tenant, groups);
@@ -36,14 +42,16 @@ public class AuthoringSupport {
         return identity.effectiveTenant();
     }
 
-    public FormAccessService.Identity work(String user, String tenant,
+    @Override
+    public HeaderAccessService.Identity work(String user, String tenant,
                                            String groups) {
         var identity = workAccess.identity(user, tenant, groups);
         workAccess.requireAccessForms(identity);
         return identity;
     }
 
-    public Map<String, Object> view(Model model,
+    @Override
+    public Map<String, Object> view(VersionedModelView model,
                                     List<String> flattenedFields) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("id", model.id());

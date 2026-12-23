@@ -28,7 +28,7 @@ import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.stereotype.Service;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Hub instances: unified case/process/task list, detail (variables,
@@ -74,7 +74,7 @@ public class HubInstanceService {
                               int page, int perPage) {
     }
 
-    public Map<String, Object> list(FormAccessService.Identity identity,
+    public Map<String, Object> list(HeaderAccessService.Identity identity,
                                     ListRequest request) {
         String tenant = support.tenant(identity);
         String type = blank(request.type());
@@ -124,7 +124,7 @@ public class HubInstanceService {
         return support.page(rows, request.page(), request.perPage());
     }
 
-    public Map<String, Object> detail(FormAccessService.Identity identity,
+    public Map<String, Object> detail(HeaderAccessService.Identity identity,
                                       String type, String id) {
         String tenant = support.tenant(identity);
         return switch (requireType(type)) {
@@ -134,7 +134,7 @@ public class HubInstanceService {
         };
     }
 
-    public Map<String, Object> action(FormAccessService.Identity identity,
+    public Map<String, Object> action(HeaderAccessService.Identity identity,
                                       String type, String id, String action,
                                       String reason) {
         String tenant = support.tenant(identity);
@@ -197,7 +197,7 @@ public class HubInstanceService {
      * sends the token from the detail it rendered.
      */
     public Map<String, Object> variable(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String action, String name, Object value,
             String expectedVersion) {
         String tenant = support.tenant(identity);
@@ -397,7 +397,7 @@ public class HubInstanceService {
      * single-instance audited action; one failure does not stop the
      * rest and is reported per item.
      */
-    public Map<String, Object> bulk(FormAccessService.Identity identity,
+    public Map<String, Object> bulk(HeaderAccessService.Identity identity,
                                     String action, String reason,
                                     List<BulkItem> items) {
         String verb = blank(action);
@@ -445,7 +445,7 @@ public class HubInstanceService {
      * masked; a missing variable/instance is 404.
      */
     public Map<String, Object> fullVariable(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String name) {
         String tenant = support.tenant(identity);
         String kind = requireType(type);

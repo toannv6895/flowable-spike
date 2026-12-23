@@ -10,16 +10,16 @@ import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 @RestController
 @RequestMapping("/api/dashboards")
 public class DashboardController {
     private final DashboardService service;
-    private final FormAccessService access;
+    private final HeaderAccessService access;
     private final PageData pageData;
 
-    public DashboardController(DashboardService service, FormAccessService access,
+    public DashboardController(DashboardService service, HeaderAccessService access,
                                PageData pageData) {
         this.service = service; this.access = access;
         this.pageData = pageData;
@@ -94,7 +94,7 @@ public class DashboardController {
                 id.groups(), key, widgetId, body);
     }
 
-    private String user(FormAccessService.Identity id) {
+    private String user(HeaderAccessService.Identity id) {
         return id.userId() == null ? "anonymous" : id.userId();
     }
 
@@ -104,7 +104,7 @@ public class DashboardController {
      * every verb, like search/reports. Any real group may use its own
      * dashboards; ownership/share rules stay in DashboardService.
      */
-    private FormAccessService.Identity requireCaller(String user,
+    private HeaderAccessService.Identity requireCaller(String user,
             String tenant, String groups) {
         var id = access.identity(user, tenant, groups);
         boolean noGroups = id.groups().size() == 1

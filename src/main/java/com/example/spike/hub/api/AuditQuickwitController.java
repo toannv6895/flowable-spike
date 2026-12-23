@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.audit.api.AuditSearch;
 import com.example.spike.audit.api.AuditIndexAdmin;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Quickwit-backed audit reads + Hub index operations.
@@ -56,13 +56,13 @@ public class AuditQuickwitController {
     private final AuditSearch searchService;
     private final AuditIndexAdmin indexAdmin;
     private final AuditTrail audit;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
     private final HubAccessControl hubAccessControl;
 
     public AuditQuickwitController(AuditSearch searchService,
                                    AuditIndexAdmin indexAdmin,
                                    AuditTrail audit,
-                                   FormAccessService accessControl,
+                                   HeaderAccessService accessControl,
                                    HubAccessControl hubAccessControl) {
         this.searchService = searchService;
         this.indexAdmin = indexAdmin;
@@ -259,7 +259,7 @@ public class AuditQuickwitController {
         return body;
     }
 
-    private FormAccessService.Identity requireAuditReader(String user,
+    private HeaderAccessService.Identity requireAuditReader(String user,
                                                           String tenant,
                                                           String groups) {
         var identity = accessControl.identity(user, tenant, groups);
@@ -274,7 +274,7 @@ public class AuditQuickwitController {
                         + " required");
     }
 
-    private FormAccessService.Identity requireHubWrite(String user,
+    private HeaderAccessService.Identity requireHubWrite(String user,
                                                        String tenant,
                                                        String groups) {
         try {
@@ -285,7 +285,7 @@ public class AuditQuickwitController {
         }
     }
 
-    private FormAccessService.Identity requireHub(String user, String tenant,
+    private HeaderAccessService.Identity requireHub(String user, String tenant,
                                                   String groups,
                                                   String permission) {
         try {

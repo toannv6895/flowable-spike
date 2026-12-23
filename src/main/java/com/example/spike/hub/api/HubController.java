@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Hub operator API. Every endpoint is gated by a fine-grained
@@ -577,8 +577,8 @@ public class HubController {
     }
 
     @SuppressWarnings("unused")
-    private FormAccessService.Identity unused(
-            FormAccessService.Identity identity) {
+    private HeaderAccessService.Identity unused(
+            HeaderAccessService.Identity identity) {
         return identity;
     }
 }

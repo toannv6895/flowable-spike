@@ -1,10 +1,13 @@
-package com.example.spike.notification.api;
+package com.example.spike.engineshared.api;
 
 /**
  * sr:reference attribute names shared with the editor (Lifecycle P2/P3
  * props). The extension element lives in namespace
  * {@code http://orchestrate.example/sr} with prefix {@code sr}; the delegate
  * accepts either the prefix or a namespace ending in {@code /sr}.
+ * Step 8a (cluster A): moved verbatim from {@code notification.api}
+ * to {@code engineshared.api}; every constant value is unchanged
+ * (pin test on {@code DECISION_SERVICE_KEY} keeps its value).
  */
 public final class SrReferenceKeys {
     public static final String NAMESPACE = "http://orchestrate.example/sr";

@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 import com.example.spike.security.api.ModelContentGuard;
 import com.example.spike.design.api.ModelReferences;
 import com.example.spike.design.api.VersionedModelJson;
+import com.example.spike.design.api.VersionedModelView;
 import com.example.spike.design.api.VersionedModelConstants;
 import com.example.spike.design.api.VersionedModelException;
 import com.example.spike.design.infrastructure.persistence.VersionedModelEntity;
@@ -48,12 +49,6 @@ public abstract class VersionedModelDefinitionService<
         this.factory = factory;
     }
 
-    /** One authored model (latest version of a key). */
-    public record Model(String id, String key, String name, int version,
-                        JsonNode content, long usageCount,
-                        Instant updatedAt) {
-    }
-
     protected abstract String modelType();
 
     protected abstract String label();
@@ -70,7 +65,7 @@ public abstract class VersionedModelDefinitionService<
     }
 
     @Transactional
-    public List<Model> listModels(String tenant) {
+    public List<VersionedModelView> listModels(String tenant) {
         ensureSeed(tenant);
         Map<String, T> latest = new LinkedHashMap<>();
         for (T definition : repository.findByTenantIdOrderByNameAsc(
@@ -78,7 +73,7 @@ public abstract class VersionedModelDefinitionService<
             latest.merge(definition.getModelKey(), definition,
                     (a, b) -> a.getVersion() >= b.getVersion() ? a : b);
         }
-        List<Model> models = new ArrayList<>();
+        List<VersionedModelView> models = new ArrayList<>();
         for (T definition : latest.values()) {
             if (!definition.isDeleted()) {
                 models.add(toModel(tenant, definition));
@@ -88,7 +83,7 @@ public abstract class VersionedModelDefinitionService<
     }
 
     @Transactional
-    public Model getModel(String tenant, String key) {
+    public VersionedModelView getModel(String tenant, String key) {
         ensureSeed(tenant);
         return toModel(tenant, latestRequired(tenant, key));
     }
@@ -103,7 +98,7 @@ public abstract class VersionedModelDefinitionService<
     }
 
     @Transactional
-    public Model deployModel(String tenant, String key, JsonNode body) {
+    public VersionedModelView deployModel(String tenant, String key, JsonNode body) {
         if (key == null || !KEY_PATTERN.matcher(key).matches()) {
             throw VersionedModelException.invalid(label() + " key must match "
                     + VersionedModelConstants.MODEL_KEY_PATTERN);
@@ -165,14 +160,14 @@ public abstract class VersionedModelDefinitionService<
         return versions.get(0);
     }
 
-    protected Model toModel(String tenant, T definition) {
+    protected VersionedModelView toModel(String tenant, T definition) {
         JsonNode content;
         try {
             content = objectMapper.readTree(definition.getContentJson());
         } catch (Exception e) {
             content = objectMapper.createObjectNode();
         }
-        return new Model(definition.getId(), definition.getModelKey(),
+        return new VersionedModelView(definition.getId(), definition.getModelKey(),
                 definition.getName(), definition.getVersion(), content,
                 references.usageCount(tenant, modelType(),
                         definition.getModelKey()),

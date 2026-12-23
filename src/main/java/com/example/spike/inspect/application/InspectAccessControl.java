@@ -3,7 +3,7 @@ package com.example.spike.inspect.application;
 import com.example.spike.inspect.domain.InspectConstants;
 import com.example.spike.inspect.domain.InspectException;
 import org.springframework.stereotype.Component;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Inspect gate [own-decision]: access-inspect, access-design or
@@ -14,13 +14,13 @@ import com.example.spike.form.api.FormAccessService;
 @Component
 public class InspectAccessControl {
 
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
-    public InspectAccessControl(FormAccessService accessControl) {
+    public InspectAccessControl(HeaderAccessService accessControl) {
         this.accessControl = accessControl;
     }
 
-    public FormAccessService.Identity require(String user, String tenant,
+    public HeaderAccessService.Identity require(String user, String tenant,
                                               String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         boolean allowed = identity.groups().stream()

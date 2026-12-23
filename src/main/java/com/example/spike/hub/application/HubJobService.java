@@ -15,7 +15,7 @@ import org.flowable.engine.ManagementService;
 import org.flowable.job.api.HistoryJob;
 import org.flowable.job.api.Job;
 import org.springframework.stereotype.Service;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Hub jobs/incidents: executable, timer, suspended, dead-letter and
@@ -59,7 +59,7 @@ public class HubJobService {
                             HistoryJob historyJob) {
     }
 
-    public Map<String, Object> list(FormAccessService.Identity identity,
+    public Map<String, Object> list(HeaderAccessService.Identity identity,
                                     ListRequest request) {
         String tenant = support.tenant(identity);
         String kind = requireKind(request.kind());
@@ -98,7 +98,7 @@ public class HubJobService {
         return body;
     }
 
-    public Map<String, Object> detail(FormAccessService.Identity identity,
+    public Map<String, Object> detail(HeaderAccessService.Identity identity,
                                       String engine, String kind, String id) {
         String tenant = support.tenant(identity);
         FoundJob found = requireJob(tenant, requireKind(kind), id);
@@ -110,7 +110,7 @@ public class HubJobService {
         return body;
     }
 
-    public Map<String, Object> action(FormAccessService.Identity identity,
+    public Map<String, Object> action(HeaderAccessService.Identity identity,
                                       String engine, String kind, String id,
                                       ActionRequest request) {
         String tenant = support.tenant(identity);
@@ -145,7 +145,7 @@ public class HubJobService {
      * pattern]. Each job runs through the single-job audited action;
      * one failure does not stop the rest and is reported per item.
      */
-    public Map<String, Object> bulk(FormAccessService.Identity identity,
+    public Map<String, Object> bulk(HeaderAccessService.Identity identity,
                                     String action, String reason,
                                     List<BulkItem> items) {
         String verb = blank(action);

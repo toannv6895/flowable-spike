@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Global Work search + index administration. Search reads need the
@@ -36,13 +36,13 @@ public class SearchController {
     private final WorkSearchService search;
     private final SearchIndexingService indexing;
     private final VariableExtractorService extractors;
-    private final FormAccessService workAccess;
+    private final HeaderAccessService workAccess;
     private final EngineAccess designAccess;
 
     public SearchController(WorkSearchService search,
                             SearchIndexingService indexing,
                             VariableExtractorService extractors,
-                            FormAccessService workAccess,
+                            HeaderAccessService workAccess,
                             EngineAccess designAccess) {
         this.search = search;
         this.indexing = indexing;
@@ -198,7 +198,7 @@ public class SearchController {
         return ResponseEntity.noContent().build();
     }
 
-    private FormAccessService.Identity workIdentity(String user,
+    private HeaderAccessService.Identity workIdentity(String user,
                                                     String tenant,
                                                     String groups) {
         var identity = workAccess.identity(user, tenant, groups);

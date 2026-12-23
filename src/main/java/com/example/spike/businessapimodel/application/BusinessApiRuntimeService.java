@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.design.application.InstanceAccess;
+import com.example.spike.design.api.InstanceAccess;
 import com.example.spike.design.api.VersionedModelJson;
 import com.example.spike.action.api.ActionExecution;
 import com.example.spike.bpmn.api.BpmnExecution;

@@ -25,7 +25,7 @@ import com.example.spike.decisionservice.infrastructure.persistence.DecisionServ
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.engineshared.api.ProblemIds;
 import com.example.spike.engineshared.api.ValidationProblem;
-import com.example.spike.notification.api.SrReferenceKeyResolver;
+import com.example.spike.engineshared.application.EngineSrReferenceKeyResolver;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
 import org.flowable.common.engine.api.variable.VariableContainer;
 import org.flowable.common.engine.impl.el.ExpressionManager;
@@ -489,7 +489,7 @@ class SrReferenceExpressionElementGateTest {
         when(configuration.getExpressionManager())
                 .thenReturn(expressions);
         VariableContainer scope = mock(VariableContainer.class);
-        var resolver = new SrReferenceKeyResolver(configuration);
+        var resolver = new EngineSrReferenceKeyResolver(configuration);
         assertThat(resolver.resolve("plainKey", scope,
                 "Notification key")).isEqualTo("plainKey");
 

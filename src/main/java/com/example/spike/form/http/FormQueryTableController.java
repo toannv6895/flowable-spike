@@ -2,7 +2,7 @@ package com.example.spike.form.http;
 
 import java.util.Map;
 
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.ApiPaths;
 import com.example.spike.form.application.FormQueryTableService;
 import com.example.spike.kernel.http.ApiHeaders;
@@ -27,10 +27,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class FormQueryTableController {
 
     private final FormQueryTableService queryTableService;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
     public FormQueryTableController(FormQueryTableService queryTableService,
-                                    FormAccessService accessControl) {
+                                    HeaderAccessService accessControl) {
         this.queryTableService = queryTableService;
         this.accessControl = accessControl;
     }

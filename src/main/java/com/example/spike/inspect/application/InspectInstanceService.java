@@ -53,7 +53,7 @@ import org.flowable.job.api.Job;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.example.spike.audit.api.AuditTrailReader;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Inspect instance debugging [docs concepts; demo Inspect 403, so
@@ -121,13 +121,13 @@ public class InspectInstanceService {
 
     // --- list ------------------------------------------------------
 
-    public Map<String, Object> list(FormAccessService.Identity identity,
+    public Map<String, Object> list(HeaderAccessService.Identity identity,
                                     String type, String query) {
         return list(identity, type, query, 0,
                 InspectConstants.MAX_ROWS);
     }
 
-    public Map<String, Object> list(FormAccessService.Identity identity,
+    public Map<String, Object> list(HeaderAccessService.Identity identity,
                                     String type, String query,
                                     int page, int size) {
         String tenant = identity.effectiveTenant();
@@ -344,7 +344,7 @@ public class InspectInstanceService {
 
     // --- detail ----------------------------------------------------
 
-    public Map<String, Object> detail(FormAccessService.Identity identity,
+    public Map<String, Object> detail(HeaderAccessService.Identity identity,
                                       String type, String id) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -866,7 +866,7 @@ public class InspectInstanceService {
 
     /** Failure audit for write actions (wave1b adversarial-8). */
     private void auditFailure(String tenant, String action,
-            FormAccessService.Identity identity, String type,
+            HeaderAccessService.Identity identity, String type,
             String id, RuntimeException failure) {
         try {
             audit.record(tenant, AuditDefaults.INSPECT, action,
@@ -889,7 +889,7 @@ public class InspectInstanceService {
     }
 
     public Map<String, Object> setVariable(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String name, Object value) {
         try {
             return setVariableInternal(identity, type, id, name, value);
@@ -901,7 +901,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> setVariableInternal(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String name, Object value) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -937,7 +937,7 @@ public class InspectInstanceService {
     }
 
     public Map<String, Object> trigger(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String kind, String name, String executionId,
             Map<String, Object> variables) {
         return trigger(identity, type, id, kind, name, executionId,
@@ -945,7 +945,7 @@ public class InspectInstanceService {
     }
 
     public Map<String, Object> trigger(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String kind, String name, String executionId, String jobId,
             Map<String, Object> variables) {
         try {
@@ -959,7 +959,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> triggerInternal(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String kind, String name, String executionId, String jobId,
             Map<String, Object> variables) {
         String tenant = identity.effectiveTenant();
@@ -1314,12 +1314,12 @@ public class InspectInstanceService {
         return children.get(0).getId();
     }
 
-    public Map<String, Object> step(FormAccessService.Identity identity,
+    public Map<String, Object> step(HeaderAccessService.Identity identity,
             String type, String id, String action) {
         return step(identity, type, id, action, null);
     }
 
-    public Map<String, Object> step(FormAccessService.Identity identity,
+    public Map<String, Object> step(HeaderAccessService.Identity identity,
             String type, String id, String action, String jobId) {
         try {
             return stepInternal(identity, type, id, action, jobId);
@@ -1331,7 +1331,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> stepInternal(
-            FormAccessService.Identity identity,
+            HeaderAccessService.Identity identity,
             String type, String id, String action, String jobId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -1499,7 +1499,7 @@ public class InspectInstanceService {
      * wait-state/async arrivals reached via trigger/step/timer.
      */
     private void enforceBreakpoints(
-            FormAccessService.Identity identity, String tenant,
+            HeaderAccessService.Identity identity, String tenant,
             String type, String id) {
         if (!InspectConstants.TYPE_PROCESS.equals(type)) {
             return;
@@ -1540,7 +1540,7 @@ public class InspectInstanceService {
 
     @Transactional
     public Map<String, Object> addBreakpoint(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String activityId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -1607,7 +1607,7 @@ public class InspectInstanceService {
 
     @Transactional
     public Map<String, Object> removeBreakpoint(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String activityId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -1648,7 +1648,7 @@ public class InspectInstanceService {
      * Non-test instances are never deleted here.
      */
     public Map<String, Object> deleteTestInstance(
-            FormAccessService.Identity identity, String type, String id) {
+            HeaderAccessService.Identity identity, String type, String id) {
         try {
             return deleteTestInstanceInternal(identity, type, id);
         } catch (InspectException e) {
@@ -1659,7 +1659,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> deleteTestInstanceInternal(
-            FormAccessService.Identity identity, String type, String id) {
+            HeaderAccessService.Identity identity, String type, String id) {
         String tenant = identity.effectiveTenant();
         requireType(type);
         boolean isCase = InspectConstants.TYPE_CASE.equals(type);
@@ -1898,7 +1898,7 @@ public class InspectInstanceService {
     // --- delete variable / evaluate expression ---------------------
 
     public Map<String, Object> deleteVariable(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String name) {
         try {
             return deleteVariableInternal(identity, type, id, name);
@@ -1910,7 +1910,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> deleteVariableInternal(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String name) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -1959,7 +1959,7 @@ public class InspectInstanceService {
      * clean 400; every evaluation is audited.
      */
     public Map<String, Object> evaluateExpression(
-            FormAccessService.Identity identity, String type, String id,
+            HeaderAccessService.Identity identity, String type, String id,
             String expression) {
         String tenant = identity.effectiveTenant();
         requireType(type);

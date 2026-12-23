@@ -1,7 +1,8 @@
-package com.example.spike.history.api;
+package com.example.spike.history.http;
 
 import java.util.Map;
 
+import com.example.spike.history.api.HistoryException;
 import com.example.spike.form.api.FormDefaults;
 import com.example.spike.history.application.WorkHistoryService;
 import com.example.spike.kernel.http.ApiHeaders;
@@ -10,7 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.example.spike.form.api.FormAccessService;
+import com.example.spike.web.api.HeaderAccessService;
 
 /**
  * Work history tab + decisions tab (batch D), same Work gate as
@@ -38,10 +39,10 @@ import com.example.spike.form.api.FormAccessService;
 public class WorkHistoryController {
 
     private final WorkHistoryService history;
-    private final FormAccessService accessControl;
+    private final HeaderAccessService accessControl;
 
     public WorkHistoryController(WorkHistoryService history,
-                                 FormAccessService accessControl) {
+                                 HeaderAccessService accessControl) {
         this.history = history;
         this.accessControl = accessControl;
     }
@@ -142,7 +143,7 @@ public class WorkHistoryController {
         return history.decision(identity.effectiveTenant(), id);
     }
 
-    private FormAccessService.Identity requireAccess(String user,
+    private HeaderAccessService.Identity requireAccess(String user,
                                                      String tenant,
                                                      String groups) {
         var identity = accessControl.identity(user, tenant, groups);
