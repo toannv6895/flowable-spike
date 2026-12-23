@@ -8,15 +8,6 @@ import java.util.Set;
 import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.kernel.access.ManagementAccessControl;
-import com.example.spike.serviceregistry.application.OpenApiImporter;
-import com.example.spike.serviceregistry.application.ServiceDefinitionService;
-import com.example.spike.serviceregistry.application.ServiceExecutionService;
-import com.example.spike.serviceregistry.domain.ErrorCodes;
-import com.example.spike.serviceregistry.domain.ExecutionStatuses;
-import com.example.spike.serviceregistry.domain.RegistryDefaults;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
-import com.example.spike.serviceregistry.infrastructure.persistence.ExecutionLogEntity;
-import com.example.spike.serviceregistry.infrastructure.persistence.ExecutionLogRepository;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -40,19 +31,19 @@ public class ServiceRegistryController {
 
     private final ServiceDefinitionService definitionService;
     private final ServiceExecutionService executionService;
-    private final ExecutionLogRepository logRepository;
+    private final ServiceExecutionLog executionLog;
     private final CurrentUserContext userContext;
     private final OpenApiImporter openApiImporter;
     private final ManagementAccessControl accessControl;
 
     public ServiceRegistryController(ServiceDefinitionService definitionService,
                                      ServiceExecutionService executionService,
-                                     ExecutionLogRepository logRepository, CurrentUserContext userContext,
+                                     ServiceExecutionLog executionLog, CurrentUserContext userContext,
                                        OpenApiImporter openApiImporter,
                                        ManagementAccessControl accessControl) {
         this.definitionService = definitionService;
         this.executionService = executionService;
-        this.logRepository = logRepository;
+        this.executionLog = executionLog;
         this.userContext = userContext;
         this.openApiImporter = openApiImporter;
         this.accessControl = accessControl;
@@ -60,7 +51,7 @@ public class ServiceRegistryController {
 
     private ManagementAccessControl.Identity requireDesign(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
-        accessControl.requireDesign(identity, () -> new com.example.spike.serviceregistry.domain.ServiceRegistryException(
+        accessControl.requireDesign(identity, () -> new ServiceRegistryException(
                 ErrorCodes.SERVICE_FORBIDDEN, 403, "Permission access-design is required"));
         return identity;
     }
@@ -147,11 +138,11 @@ public class ServiceRegistryController {
     }
 
     @GetMapping(ApiPaths.LOGS)
-    public List<ExecutionLogEntity> logs(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
+    public List<ServiceExecutionLog.Entry> logs(@RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                          @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                          @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireDesign(user, tenant, groups);
-        return logRepository.findTop100ByTenantIdOrderByCreatedAtDesc(
+        return executionLog.recent(
                 accessControl.tenantForRead(identity, tenant, RegistryDefaults.DEFAULT_TENANT));
     }
 
@@ -160,10 +151,8 @@ public class ServiceRegistryController {
                                      @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
                                      @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireDesign(user, tenant, groups);
-        String t = accessControl.tenantForRead(identity, tenant, RegistryDefaults.DEFAULT_TENANT);
-        return Map.of(
-                "success", logRepository.countByTenantIdAndStatus(t, ExecutionStatuses.SUCCESS),
-                "error", logRepository.countByTenantIdAndStatus(t, ExecutionStatuses.ERROR));
+        return executionLog.metrics(
+                accessControl.tenantForRead(identity, tenant, RegistryDefaults.DEFAULT_TENANT));
     }
 
     @PostMapping(ApiPaths.IMPORT_OPENAPI)

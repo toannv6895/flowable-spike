@@ -30,7 +30,8 @@ import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.IdentityException;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -405,7 +406,7 @@ class OidcBffTest {
                 "http://localhost:5173/");
         OidcClientService client = new OidcClientService(props,
                 new IdentityClaimMapper(props),
-                new SecretResolver(new MockEnvironment()));
+                new SecretResolverImpl(new MockEnvironment()));
         // No end_session_endpoint in Cognito discovery: /logout is
         // derived from the hosted UI domain, with client_id +
         // logout_uri instead of id_token_hint.
@@ -447,7 +448,7 @@ class OidcBffTest {
         props.getOidc().setClientSecretRef("plain-secret-value");
         OidcClientService client = new OidcClientService(props,
                 new IdentityClaimMapper(props),
-                new SecretResolver(new MockEnvironment()));
+                new SecretResolverImpl(new MockEnvironment()));
         assertThatThrownBy(() -> client.startLogin("/"))
                 .isInstanceOf(IdentityException.class)
                 .hasMessageContaining("secret://");

@@ -2,7 +2,6 @@ package com.example.spike.serviceregistry.api;
 
 import java.util.Map;
 
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;

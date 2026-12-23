@@ -30,8 +30,9 @@ import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
 import com.example.spike.identity.directory.Wso2ScimDirectoryProvider;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
-import com.example.spike.serviceregistry.infrastructure.HttpTransport;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.HttpTransport;
+import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.env.Environment;
 
@@ -41,7 +42,7 @@ class IdentityDirectoryTest {
     private DirectoryHttp http(HttpTransport transport) {
         Environment env = mock(Environment.class);
         when(env.getProperty(anyString())).thenReturn("test-secret");
-        return new DirectoryHttp(transport, new SecretResolver(env));
+        return new DirectoryHttp(transport, new SecretResolverImpl(env));
     }
 
     private HttpTransport fakeTransport(Map<String, String> routes) {

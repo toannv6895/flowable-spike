@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-import com.example.spike.serviceregistry.domain.ParameterMapping;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ParameterMapping;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
 import org.springframework.stereotype.Component;
 
 /** Collects operation inputs from input mappings and validates them. */

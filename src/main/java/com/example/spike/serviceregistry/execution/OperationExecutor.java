@@ -3,8 +3,8 @@ package com.example.spike.serviceregistry.execution;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.serviceregistry.domain.ErrorMapping;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ErrorMapping;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
 import tools.jackson.databind.JsonNode;
 
 /**

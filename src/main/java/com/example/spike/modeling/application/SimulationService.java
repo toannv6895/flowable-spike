@@ -16,7 +16,7 @@ import com.example.spike.modeling.domain.ModelingDefinition;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.kernel.context.CurrentUserContext;
-import com.example.spike.serviceregistry.application.ServiceExecutionService;
+import com.example.spike.serviceregistry.api.ServiceExecutionService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.cmmn.api.CmmnHistoryService;

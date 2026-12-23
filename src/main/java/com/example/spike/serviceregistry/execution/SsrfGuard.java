@@ -3,9 +3,9 @@ package com.example.spike.serviceregistry.execution;
 import java.net.URI;
 import java.util.List;
 
-import com.example.spike.serviceregistry.domain.ErrorCodes;
+import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.domain.PropertyKeys;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 

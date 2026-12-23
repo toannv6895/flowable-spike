@@ -4,11 +4,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
 
-import com.example.spike.serviceregistry.domain.AuthTypes;
-import com.example.spike.serviceregistry.domain.ErrorCodes;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.AuthTypes;
+import com.example.spike.serviceregistry.api.ErrorCodes;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.SecretResolver;
 import org.springframework.stereotype.Component;
 
 /** Applies a definition's auth profile to outgoing request headers. */

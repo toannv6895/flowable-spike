@@ -27,7 +27,8 @@ import com.example.spike.identity.directory.scim.ScimGroupRepository;
 import com.example.spike.identity.directory.scim.ScimService;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.env.Environment;
@@ -57,7 +58,7 @@ class ScimProvisioningTest {
         when(env.getProperty(anyString())).thenReturn(TOKEN);
         DirectoryHttp http = new DirectoryHttp(
                 (m, u, h, b) -> { throw new UnsupportedOperationException(); },
-                new SecretResolver(env));
+                new SecretResolverImpl(env));
         var profileRepo = IdentityDirectoryTest.inMemoryProfiles(userStore);
         var groupRepo = inMemoryGroups(groupStore);
         service = new ScimService(props, http, profileRepo, groupRepo,

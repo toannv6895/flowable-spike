@@ -7,12 +7,12 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.kernel.context.CurrentUserContext;
-import com.example.spike.serviceregistry.domain.AuthTypes;
-import com.example.spike.serviceregistry.domain.ErrorCodes;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
-import com.example.spike.serviceregistry.infrastructure.HttpTransport;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.AuthTypes;
+import com.example.spike.serviceregistry.api.ErrorCodes;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.HttpTransport;
+import com.example.spike.serviceregistry.api.SecretResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.ObjectProvider;

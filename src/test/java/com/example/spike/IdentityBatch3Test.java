@@ -43,8 +43,9 @@ import com.example.spike.identity.mapping.GroupMappingRepository;
 import com.example.spike.identity.mapping.GroupMappingService;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
-import com.example.spike.serviceregistry.infrastructure.HttpTransport;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.HttpTransport;
+import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.env.Environment;
@@ -62,7 +63,7 @@ class IdentityBatch3Test {
     private DirectoryHttp http(HttpTransport transport) {
         Environment env = mock(Environment.class);
         when(env.getProperty(anyString())).thenReturn("test-secret");
-        return new DirectoryHttp(transport, new SecretResolver(env));
+        return new DirectoryHttp(transport, new SecretResolverImpl(env));
     }
 
     private <T> ObjectProvider<T> providerOf(T value) {
@@ -431,7 +432,7 @@ class IdentityBatch3Test {
         Environment env = mock(Environment.class);
         when(env.getProperty(anyString())).thenReturn("ssws-token");
         var provider = new OktaDirectoryProvider(props, transport,
-                new SecretResolver(env));
+                new SecretResolverImpl(env));
         var snapshot = provider.snapshot("acme", "2026-12-17T00:00:00Z", false);
         assertFalse(snapshot.complete());
         assertEquals(List.of("u9"), snapshot.deletedUserExternalIds());
@@ -450,7 +451,7 @@ class IdentityBatch3Test {
         when(env.getProperty("sr.secrets.scim-acme")).thenReturn("token-acme");
         DirectoryHttp http = new DirectoryHttp(
                 (m, u, h, b) -> { throw new UnsupportedOperationException(); },
-                new SecretResolver(env));
+                new SecretResolverImpl(env));
         var profileRepo = IdentityDirectoryTest.inMemoryProfiles(userStore);
         ScimGroupRepository groupRepo = mock(ScimGroupRepository.class);
         AtomicLong ids = new AtomicLong(200);

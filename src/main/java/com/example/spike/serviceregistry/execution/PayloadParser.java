@@ -5,8 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.serviceregistry.domain.ErrorCodes;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.ErrorCodes;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;

@@ -8,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
 
+import com.example.spike.serviceregistry.api.HttpTransport;
 import com.example.spike.serviceregistry.execution.HttpHeaders;
 import org.springframework.stereotype.Component;
 

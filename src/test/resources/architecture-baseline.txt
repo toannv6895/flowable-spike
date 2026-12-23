@@ -1,4 +1,19 @@
-# Architecture ratchet baseline (step 2, 2026-12-22: dataobject/
+# Architecture ratchet baseline (step 3, 2026-12-23: serviceregistry
+# closed behind a flat api contract, API_ONLY_MODULES hard rule both
+# directions, no allowance; scope is src/main/java, test white-box
+# coupling is tracked separately).
+# Step 3 decreases only: internalLayerImports 468->451 (all 17 internal
+# references into serviceregistry reach zero; the 9 internal.* lines
+# into it are deleted), apiOwnInfrastructureImports 5->3 (execution
+# log endpoint returns the api ServiceExecutionLog.Entry record, not
+# the entity/repository). crossModuleImports stays 611: this step
+# closes the boundary shape, it does not reduce coupling volume -
+# 6 of the 17 pairs are package relabels and the transitional
+# identity->serviceregistry=8 edge (HttpTransport/SecretResolver,
+# decision DL-3-1) remains until the step 6 platform split, which
+# will need an explained rebaseline. "execution" joined
+# INTERNAL_LAYERS with measured delta 0. Modules/edges/pairs/kernel
+# unchanged; every other metric decreases or is unchanged.
 # datadictionary/masterdata closed behind flat api contracts,
 # API_ONLY_MODULES hard rule both directions, no allowance).
 # Step 2 decreases only: crossModuleImports 613->611 (hub's three
@@ -36,8 +51,8 @@ metric.modules=33
 metric.crossModuleImports=611
 metric.moduleEdges=178
 metric.bidirectionalPairs=31
-metric.internalLayerImports=468
-metric.apiOwnInfrastructureImports=5
+metric.internalLayerImports=451
+metric.apiOwnInfrastructureImports=3
 metric.kernelImports=73
 metric.kernelClasses=5
 metric.kernelPublicMembers=38
@@ -283,8 +298,6 @@ internal.dashboardcomponent->modeling.application=1
 internal.dashboardcomponent->modeling.domain=1
 internal.dashboardcomponent->page.application=1
 internal.dashboardcomponent->page.domain=2
-internal.dataobject->serviceregistry.application=2
-internal.dataobject->serviceregistry.domain=1
 internal.decisionservice->design.application=2
 internal.decisionservice->design.domain=2
 internal.decisionservice->form.application=1
@@ -317,8 +330,6 @@ internal.design->notification.application=1
 internal.design->page.application=1
 internal.design->page.infrastructure=2
 internal.design->query.application=1
-internal.design->serviceregistry.application=1
-internal.design->serviceregistry.domain=1
 internal.design->sla.application=1
 internal.design->sla.domain=1
 internal.design->sla.infrastructure=2
@@ -334,8 +345,6 @@ internal.form->modeling.domain=1
 internal.form->org.infrastructure=1
 internal.form->page.application=1
 internal.form->page.infrastructure=1
-internal.form->serviceregistry.application=1
-internal.form->serviceregistry.domain=1
 internal.form->work.infrastructure=2
 internal.governance->design.application=2
 internal.governance->design.domain=4
@@ -362,7 +371,6 @@ internal.hub->sla.infrastructure=2
 internal.identity->form.application=1
 internal.identity->notification.application=1
 internal.identity->org.infrastructure=23
-internal.identity->serviceregistry.infrastructure=8
 internal.inspect->form.application=3
 internal.inspect->modeling.application=3
 internal.inspect->modeling.domain=3
@@ -386,8 +394,6 @@ internal.modeling->notification.application=2
 internal.modeling->notification.domain=2
 internal.modeling->notification.infrastructure=4
 internal.modeling->page.infrastructure=1
-internal.modeling->serviceregistry.application=1
-internal.modeling->serviceregistry.infrastructure=1
 internal.modeling->sla.application=1
 internal.modeling->sla.domain=2
 internal.modeling->sla.engine=1

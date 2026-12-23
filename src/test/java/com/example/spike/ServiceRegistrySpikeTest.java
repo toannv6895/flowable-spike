@@ -22,7 +22,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
-import com.example.spike.serviceregistry.infrastructure.HttpTransport;
+import com.example.spike.serviceregistry.api.HttpTransport;
 
 @SpringBootTest(properties = "spike.customer-service.base-url=http://stub.local")
 class ServiceRegistrySpikeTest {

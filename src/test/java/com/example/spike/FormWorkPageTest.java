@@ -15,8 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.serviceregistry.application.ServiceDefinitionService;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceDefinitionService;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.engine.RepositoryService;

@@ -11,7 +11,7 @@ import java.util.function.Supplier;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
 import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.SecretResolver;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;

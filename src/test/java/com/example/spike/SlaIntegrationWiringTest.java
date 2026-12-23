@@ -7,10 +7,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.serviceregistry.application.ServiceDefinitionService;
-import com.example.spike.serviceregistry.application.ServiceExecutionService;
-import com.example.spike.serviceregistry.domain.ParameterMapping;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceDefinitionService;
+import com.example.spike.serviceregistry.api.ServiceExecutionService;
+import com.example.spike.serviceregistry.api.ParameterMapping;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.sla.application.SlaDefinitionService;
 import com.example.spike.sla.application.SlaRuntimeService;
 import com.example.spike.sla.domain.ScopeTypes;

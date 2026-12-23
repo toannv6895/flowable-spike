@@ -17,7 +17,7 @@ import com.example.spike.form.infrastructure.persistence.FormDefinitionRepositor
 import com.example.spike.decisionservice.domain.DecisionServiceConstants;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
-import com.example.spike.serviceregistry.infrastructure.persistence.ServiceDefinitionRepository;
+import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.sla.domain.SlaDefaults;
 import com.example.spike.sla.engine.SlaReference;
 import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
@@ -69,7 +69,7 @@ public class BpmnValidator {
     private final XmlInspector xmlInspector;
     private final SlaDefinitionRepository slaRepository;
     private final FormDefinitionRepository formRepository;
-    private final ServiceDefinitionRepository serviceRepository;
+    private final ServiceDefinitionService serviceRepository;
     private final ModelingDefinitionRepository definitionRepository;
     private final DecisionServiceDefinitionRepository decisionServiceRepository;
     private final NotificationDefinitionRepository notificationRepository;
@@ -82,7 +82,7 @@ public class BpmnValidator {
     public BpmnValidator(XmlInspector xmlInspector,
             SlaDefinitionRepository slaRepository,
             FormDefinitionRepository formRepository,
-            ServiceDefinitionRepository serviceRepository,
+            ServiceDefinitionService serviceRepository,
             ModelingDefinitionRepository definitionRepository) {
         this(xmlInspector, slaRepository, formRepository,
                 serviceRepository, definitionRepository, null, null);
@@ -91,7 +91,7 @@ public class BpmnValidator {
     public BpmnValidator(XmlInspector xmlInspector,
             SlaDefinitionRepository slaRepository,
             FormDefinitionRepository formRepository,
-            ServiceDefinitionRepository serviceRepository,
+            ServiceDefinitionService serviceRepository,
             ModelingDefinitionRepository definitionRepository,
             DecisionServiceDefinitionRepository decisionServiceRepository) {
         this(xmlInspector, slaRepository, formRepository,
@@ -103,7 +103,7 @@ public class BpmnValidator {
     public BpmnValidator(XmlInspector xmlInspector,
             SlaDefinitionRepository slaRepository,
             FormDefinitionRepository formRepository,
-            ServiceDefinitionRepository serviceRepository,
+            ServiceDefinitionService serviceRepository,
             ModelingDefinitionRepository definitionRepository,
             DecisionServiceDefinitionRepository decisionServiceRepository,
             NotificationDefinitionRepository notificationRepository) {
@@ -1302,9 +1302,7 @@ public class BpmnValidator {
             String serviceKey = propsText(node, "serviceKey");
             if (serviceKey != null && !serviceKey.contains("${")
                     && tenantId != null && serviceRepository != null
-                    && serviceRepository
-                            .findFirstByTenantIdAndServiceKeyOrderByVersionDesc(
-                                    tenantId, serviceKey).isEmpty()) {
+                    && !serviceRepository.exists(tenantId, serviceKey)) {
                 problems.add(ValidationProblem.warning(
                         ProblemIds.BPMN_SERVICE_REFERENCE_NOT_FOUND,
                         "Node '" + id + "' service reference '" + serviceKey

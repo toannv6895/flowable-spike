@@ -1,9 +1,9 @@
 package com.example.spike.serviceregistry.application;
 
-import com.example.spike.serviceregistry.domain.ErrorCodes;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
-import com.example.spike.serviceregistry.domain.ServiceTypes;
+import com.example.spike.serviceregistry.api.ErrorCodes;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.ServiceTypes;
 import org.springframework.stereotype.Component;
 
 /** Validates a service definition before it is deployed. */

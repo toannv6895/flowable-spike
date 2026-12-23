@@ -1,9 +1,9 @@
 package com.example.spike.serviceregistry.application;
 
-import com.example.spike.serviceregistry.domain.ErrorCodes;
+import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.domain.ParameterTypes;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import com.example.spike.serviceregistry.execution.JsonPathResolver;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;

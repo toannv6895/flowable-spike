@@ -84,7 +84,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * {@code api} package may reference neither its own module's internals
  * outside that flat {@code api} nor any other module's internal layer
  * ({@code application}/{@code domain}/{@code engine}/
- * {@code infrastructure}), so an interface cannot leak an internal
+ * {@code execution}/{@code infrastructure}), so an interface cannot leak an internal
  * type in its signature; and the {@code api} package itself must stay
  * flat on disk. References to another module's {@code api} and to the
  * kernel from an {@code api} file stay legal, as does same-module
@@ -93,6 +93,14 @@ import static org.junit.jupiter.api.Assertions.fail;
  * import, nested, static, line-broken, inline FQCN, wildcard — evades
  * them. Widening {@code API_ONLY_MODULES} is how later steps close
  * each module's contract.
+ *
+ * <p>Step 3: {@code serviceregistry} joined the API-only modules under
+ * the same hard rule with no allowance, and {@code execution} joined
+ * the internal layers (measured delta 0 at the time). Its
+ * {@code HttpTransport}/{@code SecretResolver} contracts are transitional
+ * shared infrastructure published through the api until the platform
+ * split (decision DL-3-1), so the {@code identity->serviceregistry}
+ * edge remains by design for now.
  *
  * <p>Scope and known limits: only {@code src/main/java} is scanned (test
  * code is white-box and its coupling is handled separately). Comments and
@@ -130,15 +138,18 @@ class ArchitectureRatchetTest {
     private static final Pattern KERNEL_PUBLIC_MEMBER = Pattern.compile(
             "^[ \\t]+public[ \\t]", Pattern.MULTILINE);
     private static final String SPIKE_PREFIX = "com.example.spike.";
+    // "execution" added in step 3 (measured delta 0: no cross-module
+    // reference to any *.execution.* existed) so internal-layer counting
+    // stays correct if another module grows an execution package.
     private static final Set<String> INTERNAL_LAYERS =
-            Set.of("infrastructure", "domain", "engine", "application");
+            Set.of("infrastructure", "domain", "engine", "application", "execution");
     // kernel: no api door — the whole kernel is the public contract and the
     // fan-out-0 hard rule below guards it instead (step 1 design).
     private static final Set<String> MODULES_WITHOUT_API =
             Set.of("auditmirror", "security", "kernel");
-    // Step 2: modules whose api contract is closed (see class javadoc).
+    // Steps 2-3: modules whose api contract is closed (see class javadoc).
     private static final Set<String> API_ONLY_MODULES =
-            Set.of("dataobject", "datadictionary", "masterdata");
+            Set.of("dataobject", "datadictionary", "masterdata", "serviceregistry");
     private static final Set<String> KERNEL_ALLOWED_PREFIXES =
             Set.of("java.util.", "java.time.", "java.math.", "java.lang.");
     private static final Set<String> KERNEL_FORBIDDEN_PREFIXES =
@@ -358,7 +369,7 @@ class ArchitectureRatchetTest {
     }
 
     /**
-     * Step 2 hard contract for API-only modules, on one normalized
+     * Steps 2-3 hard contract for API-only modules, on one normalized
      * outermost-class reference (see class javadoc). A flat api class is
      * exactly {@code com.example.spike.<module>.api.<Class>}: nested
      * types behind it were already cut by normalization, while an
@@ -855,6 +866,24 @@ class ArchitectureRatchetTest {
                 "masterdata", "api").violations().isEmpty(), "api wildcard own api subpackage");
         assertTrue(references("import com.example.spike.masterdata.api.*;\nclass X {}",
                 "masterdata", "api").violations().isEmpty(), "api wildcard own flat api");
+        // Step 3: serviceregistry is API-only, including its execution
+        // layer; a nested type behind a flat api class stays legal.
+        assertFalse(apiOnlyViolations("identity", "directory",
+                "com.example.spike.serviceregistry.execution.SsrfGuard").isEmpty(),
+                "api-only inbound serviceregistry execution");
+        assertFalse(apiOnlyViolations("serviceregistry", "api",
+                "com.example.spike.serviceregistry.execution.SsrfGuard").isEmpty(),
+                "api-clean own execution");
+        assertFalse(apiOnlyViolations("serviceregistry", "api",
+                "com.example.spike.form.execution.Foo").isEmpty(),
+                "api-clean other module execution layer");
+        assertTrue(apiOnlyViolations("identity", "directory",
+                "com.example.spike.serviceregistry.api.HttpTransport").isEmpty(),
+                "api-only inbound serviceregistry flat api");
+        assertEquals(Set.of("com.example.spike.serviceregistry.api.HttpTransport"),
+                references("import com.example.spike.serviceregistry.api.HttpTransport.Response;\n"
+                        + "class X {}", "identity", "directory").spikeReferences(),
+                "nested api type cuts to outermost api class");
         // A missing baseline metric fails closed instead of silently
         // disabling its tripwire.
         assertEquals(7, new Baseline(Map.of("x", 7), Set.of(), Map.of(), Map.of())

@@ -21,7 +21,7 @@ import com.example.spike.dataobject.infrastructure.persistence.DataObjectInstanc
 import com.example.spike.dataobject.infrastructure.persistence.ReferenceLinkEntity;
 import com.example.spike.dataobject.infrastructure.persistence.ReferenceLinkRepository;
 import com.example.spike.kernel.context.CurrentUserContext;
-import com.example.spike.serviceregistry.application.ServiceExecutionService;
+import com.example.spike.serviceregistry.api.ServiceExecutionService;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;

@@ -3,10 +3,10 @@ package com.example.spike.serviceregistry.application;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.serviceregistry.domain.ErrorCodes;
+import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.domain.ParameterTypes;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import org.springframework.stereotype.Component;
 
 /** Validates collected inputs against the operation's input parameter schema. */

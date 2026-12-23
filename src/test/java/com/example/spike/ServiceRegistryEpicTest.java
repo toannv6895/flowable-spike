@@ -10,16 +10,16 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.example.spike.kernel.context.CurrentUserContext;
-import com.example.spike.serviceregistry.infrastructure.HttpTransport;
-import com.example.spike.serviceregistry.domain.ParameterMapping;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
-import com.example.spike.serviceregistry.application.ServiceExecutionService;
-import com.example.spike.serviceregistry.domain.ErrorMapping;
-import com.example.spike.serviceregistry.domain.ServiceFunction;
-import com.example.spike.serviceregistry.application.ServiceDefinitionService;
+import com.example.spike.serviceregistry.api.HttpTransport;
+import com.example.spike.serviceregistry.api.ParameterMapping;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceExecutionService;
+import com.example.spike.serviceregistry.api.ErrorMapping;
+import com.example.spike.serviceregistry.api.ServiceFunction;
+import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceRegistryController;
 import com.example.spike.serviceregistry.api.TestOperationRequest;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -247,11 +247,11 @@ class ServiceRegistryEpicTest {
         assertThat(controller.metrics(null, null, null).get("error"))
                 .isEqualTo(errorBefore + 1);
         assertThat(controller.logs(null, null, null))
-                .anyMatch(row -> "w3ExploreLogService".equals(row.getServiceKey())
-                        && "SUCCESS".equals(row.getStatus())
-                        && "default".equals(row.getTenantId()))
-                .anyMatch(row -> "w3ExploreLogService".equals(row.getServiceKey())
-                        && "ERROR".equals(row.getStatus()));
+                .anyMatch(row -> "w3ExploreLogService".equals(row.serviceKey())
+                        && "SUCCESS".equals(row.status())
+                        && "default".equals(row.tenantId()))
+                .anyMatch(row -> "w3ExploreLogService".equals(row.serviceKey())
+                        && "ERROR".equals(row.status()));
     }
 
     @Test

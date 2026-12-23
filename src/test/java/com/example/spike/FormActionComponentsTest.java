@@ -11,8 +11,8 @@ import java.util.Set;
 
 import com.example.spike.dataobject.api.DataObjectInstanceService;
 import com.example.spike.kernel.context.CurrentUserContext;
-import com.example.spike.serviceregistry.application.ServiceDefinitionService;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceDefinitionService;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
 
 import com.example.spike.form.domain.ComponentTypes;
 import tools.jackson.databind.JsonNode;

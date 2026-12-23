@@ -4,12 +4,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.serviceregistry.domain.ErrorCodes;
-import com.example.spike.serviceregistry.domain.ErrorMapping;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
-import com.example.spike.serviceregistry.domain.ServiceTypes;
-import com.example.spike.serviceregistry.infrastructure.HttpTransport;
+import com.example.spike.serviceregistry.api.ErrorCodes;
+import com.example.spike.serviceregistry.api.ErrorMapping;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.ServiceTypes;
+import com.example.spike.serviceregistry.api.HttpTransport;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 

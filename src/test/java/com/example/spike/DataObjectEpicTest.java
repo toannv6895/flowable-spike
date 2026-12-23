@@ -18,7 +18,7 @@ import com.example.spike.dataobject.api.DataObjectInstance;
 import com.example.spike.masterdata.api.MasterDataService;
 import com.example.spike.masterdata.api.MasterDataCollection;
 import com.example.spike.kernel.context.CurrentUserContext;
-import com.example.spike.serviceregistry.infrastructure.HttpTransport;
+import com.example.spike.serviceregistry.api.HttpTransport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.engine.RepositoryService;

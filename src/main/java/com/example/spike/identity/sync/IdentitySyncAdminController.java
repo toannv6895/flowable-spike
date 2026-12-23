@@ -11,7 +11,7 @@ import com.example.spike.identity.directory.DirectoryProperties;
 import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
 import com.example.spike.kernel.http.ApiHeaders;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.SecretResolver;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;

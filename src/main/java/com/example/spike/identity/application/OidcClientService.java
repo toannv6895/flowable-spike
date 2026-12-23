@@ -18,7 +18,7 @@ import java.util.Map;
 import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.session.ClusterSessionStore;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.SecretResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;

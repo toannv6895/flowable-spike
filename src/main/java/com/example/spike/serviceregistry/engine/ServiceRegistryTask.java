@@ -3,11 +3,11 @@ package com.example.spike.serviceregistry.engine;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.serviceregistry.application.ServiceExecutionService;
-import com.example.spike.serviceregistry.domain.ErrorCodes;
-import com.example.spike.serviceregistry.domain.ErrorMapping;
-import com.example.spike.serviceregistry.domain.ParameterMapping;
-import com.example.spike.serviceregistry.domain.ServiceRegistryException;
+import com.example.spike.serviceregistry.api.ServiceExecutionService;
+import com.example.spike.serviceregistry.api.ErrorCodes;
+import com.example.spike.serviceregistry.api.ErrorMapping;
+import com.example.spike.serviceregistry.api.ParameterMapping;
+import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.bpmn.model.ExtensionAttribute;

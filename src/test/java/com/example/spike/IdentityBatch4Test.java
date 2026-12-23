@@ -37,11 +37,12 @@ import com.example.spike.identity.saml.SamlCredentialLoader;
 import com.example.spike.identity.saml.SamlProperties;
 import com.example.spike.identity.saml.SamlXml;
 import com.example.spike.kernel.context.CurrentUserContext;
-import com.example.spike.serviceregistry.domain.ServiceDefinition;
+import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.execution.OAuth2TokenProvider;
 import com.example.spike.serviceregistry.execution.UrlCodec;
-import com.example.spike.serviceregistry.infrastructure.HttpTransport;
-import com.example.spike.serviceregistry.infrastructure.SecretResolver;
+import com.example.spike.serviceregistry.api.HttpTransport;
+import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -358,7 +359,7 @@ class IdentityBatch4Test {
             public CurrentUserContext getIfAvailable() { return ctx; }
             public CurrentUserContext getIfUnique() { return ctx; }
         };
-        SecretResolver secrets = new SecretResolver(
+        SecretResolver secrets = new SecretResolverImpl(
                 new org.springframework.mock.env.MockEnvironment());
         var tokens = new OAuth2TokenProvider(transport, secrets,
                 new UrlCodec(), provider);
