@@ -1,12 +1,12 @@
 package com.example.spike.comments.application;
 
-import java.util.LinkedHashSet;
 import java.util.Set;
 
-import com.example.spike.comments.domain.CommentConstants;
-import com.example.spike.comments.domain.CommentException;
-import com.example.spike.comments.domain.ErrorCodes;
+import com.example.spike.comments.api.CommentConstants;
+import com.example.spike.comments.api.CommentException;
+import com.example.spike.comments.api.ErrorCodes;
 import org.springframework.stereotype.Component;
+import com.example.spike.web.api.HeaderIdentity;
 
 /**
  * Identity resolution for the Comments API from the same
@@ -38,16 +38,9 @@ public class CommentAccessControl {
             throw new CommentException(ErrorCodes.UNAUTHENTICATED, 401,
                     "A user identity is required");
         }
-        Set<String> groups = new LinkedHashSet<>();
-        if (groupsHeader != null && !groupsHeader.isBlank()) {
-            for (String group : groupsHeader.split("\\s*,\\s*")) {
-                if (!group.isBlank()) {
-                    groups.add(group.trim());
-                }
-            }
-        }
-        return new Identity(user.trim(),
-                tenant == null || tenant.isBlank() ? null : tenant.trim(),
-                Set.copyOf(groups));
+        HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
+                groupsHeader, HeaderIdentity.Policy.COMMENT);
+        return new Identity(parsed.userId(), parsed.tenantId(),
+                parsed.groups());
     }
 }

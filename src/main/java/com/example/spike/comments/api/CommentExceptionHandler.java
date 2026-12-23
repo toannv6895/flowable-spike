@@ -3,8 +3,8 @@ package com.example.spike.comments.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.comments.domain.CommentException;
-import com.example.spike.comments.domain.ErrorCodes;
+import com.example.spike.comments.api.CommentException;
+import com.example.spike.comments.api.ErrorCodes;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;

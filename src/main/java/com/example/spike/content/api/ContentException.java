@@ -1,16 +1,14 @@
 package com.example.spike.content.api;
 
-/** Content module exception carrying a stable error code and HTTP status. */
-public class ContentException extends RuntimeException {
+import com.example.spike.kernel.error.ApiException;
 
-    private final String errorCode;
-    private final int status;
+/** Content module exception carrying a stable error code and HTTP status. */
+public class ContentException extends ApiException {
+
     private final String problemId;
 
     public ContentException(String errorCode, int status, String problemId, String message) {
-        super(message);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message);
         this.problemId = problemId;
     }
 
@@ -31,14 +29,6 @@ public class ContentException extends RuntimeException {
 
     public static ContentException invalid(String problemId, String message) {
         return new ContentException(ContentConstants.ERR_INVALID, 400, problemId, message);
-    }
-
-    public String getErrorCode() {
-        return errorCode;
-    }
-
-    public int getStatus() {
-        return status;
     }
 
     public String getProblemId() {

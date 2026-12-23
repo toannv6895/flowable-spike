@@ -3,7 +3,7 @@ package com.example.spike.datadictionary.api;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.kernel.access.ManagementAccessControl;
+import com.example.spike.security.api.ManagementAccessControl;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;

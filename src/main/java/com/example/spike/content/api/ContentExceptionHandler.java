@@ -5,7 +5,7 @@ import java.util.Map;
 
 import com.example.spike.content.api.ContentConstants;
 import com.example.spike.content.api.ContentException;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;

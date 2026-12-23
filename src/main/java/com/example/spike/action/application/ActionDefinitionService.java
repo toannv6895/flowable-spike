@@ -11,12 +11,11 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
-import com.example.spike.action.domain.ActionConstants;
-import com.example.spike.action.domain.ActionException;
+import com.example.spike.action.api.ActionConstants;
+import com.example.spike.action.api.ActionException;
 import com.example.spike.action.infrastructure.persistence.ActionDefinitionEntity;
 import com.example.spike.action.infrastructure.persistence.ActionDefinitionRepository;
-import com.example.spike.design.application.ModelReferenceScanner;
-import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.action.api.ModelReferencePort;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -48,7 +47,7 @@ public class ActionDefinitionService {
             "permissionUserIdentityLinkTypes");
 
     private final ActionDefinitionRepository repository;
-    private final ModelReferenceScanner references;
+    private final ModelReferencePort references;
     private final ObjectMapper objectMapper = new ObjectMapper();
     /** Per-tenant seed locks, held until the seeding transaction
      *  completes: concurrent first loads (Work menu + quick-menu)
@@ -60,7 +59,7 @@ public class ActionDefinitionService {
             new ConcurrentHashMap<>();
 
     public ActionDefinitionService(ActionDefinitionRepository repository,
-                                   ModelReferenceScanner references) {
+                                   ModelReferencePort references) {
         this.repository = repository;
         this.references = references;
     }
@@ -184,8 +183,7 @@ public class ActionDefinitionService {
         if (versions.isEmpty() || versions.get(0).isDeleted()) {
             throw ActionException.notFound(key);
         }
-        List<String> refs = references.references(tenant,
-                ModelTypes.ACTION, key);
+        List<String> refs = references.references(tenant, key);
         if (!refs.isEmpty()) {
             throw ActionException.conflict("Action " + key
                     + " is referenced by " + refs);
@@ -318,8 +316,7 @@ public class ActionDefinitionService {
         return new ActionModel(definition.getId(),
                 definition.getActionKey(), definition.getName(),
                 definition.getVersion(), content,
-                references.usageCount(tenant, ModelTypes.ACTION,
-                        definition.getActionKey()),
+                references.usageCount(tenant, definition.getActionKey()),
                 definition.getUpdatedAt());
     }
 

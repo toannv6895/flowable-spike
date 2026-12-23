@@ -3,7 +3,7 @@ package com.example.spike.action.application;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.action.domain.ActionConstants;
+import com.example.spike.action.api.ActionConstants;
 import com.example.spike.modeling.application.CmmnRuntimeService;
 import org.springframework.stereotype.Component;
 

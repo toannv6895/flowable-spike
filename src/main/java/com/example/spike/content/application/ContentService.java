@@ -29,12 +29,12 @@ import com.example.spike.content.infrastructure.persistence.ContentItemRepositor
 import com.example.spike.content.infrastructure.storage.ContentFileStorage;
 import com.example.spike.content.api.ContentFileService;
 import com.example.spike.content.api.LegacyFormFilePort;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import org.flowable.engine.TaskService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Content store core: folder tree (Top > Personal/Work > scope folders),
@@ -71,7 +71,7 @@ public class ContentService {
     private final FileTypeDetector fileTypeDetector;
     private final ContentFileStorage storage;
     private final ScopeResolver scopeResolver;
-    private final UnifiedAuditService auditService;
+    private final AuditTrail auditService;
     private final LegacyFormFilePort legacyFormFiles;
     private final TaskService taskService;
     private final DocumentScopePolicy documentScopePolicy;
@@ -86,7 +86,7 @@ public class ContentService {
                           FileTypeDetector fileTypeDetector,
                           ContentFileStorage storage,
                           ScopeResolver scopeResolver,
-                          UnifiedAuditService auditService,
+                          AuditTrail auditService,
                           LegacyFormFilePort legacyFormFiles,
                           TaskService taskService,
                           DocumentScopePolicy documentScopePolicy,
@@ -642,7 +642,7 @@ public class ContentService {
                 // Legacy row delete by PK via the driven port, in the
                 // same position as before (renditions, legacy row,
                 // engine attachment, rows, bytes).
-                legacyFormFiles.deleteById(row.getLegacyId());
+                legacyFormFiles.deleteById(row.getTenantId(), row.getLegacyId());
                 if (ContentConstants.ORIGIN_LEGACY.equals(row.getOrigin())) {
                     try {
                         taskService.deleteAttachment(row.getLegacyId());
@@ -1420,7 +1420,7 @@ public class ContentService {
 
     private void audit(ContentCaller caller, String action,
                        ContentItemEntity item) {
-        var event = UnifiedAuditService.AuditEvent.user(
+        var event = AuditTrail.AuditEvent.user(
                 caller.effectiveTenant(), AuditDefaults.CONTENT, action,
                 caller.system() ? null : caller.effectiveUser(),
                 "contentItem", item.getId(), AuditDefaults.SUCCESS,

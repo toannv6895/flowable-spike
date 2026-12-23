@@ -10,10 +10,10 @@ import java.util.Optional;
  * form. Only the owning module (content) and the adapter module (form)
  * may reference this port; ArchitectureRatchetTest enforces the
  * allowlist. Lookups are exact-tenant and list order is createdAt desc,
- * fileId desc, as the queries they replace. {@code deleteById} deletes
- * by primary key without a tenant predicate, exactly as before: the row
- * is already tenant-scoped through the content item being deleted
- * (carry-over, step4-adversarial-review m6).
+ * fileId desc, as the queries they replace. Step 6a:
+ * {@code deleteById} takes the tenant explicitly and deletes only a
+ * row of that tenant (closing the step-4 carry-over where a legacy
+ * row of another tenant could be deleted by primary key).
  */
 public interface LegacyFormFilePort {
 
@@ -26,5 +26,5 @@ public interface LegacyFormFilePort {
 
     List<LegacyFile> listByTenant(String tenantId);
 
-    void deleteById(String legacyId);
+    void deleteById(String tenantId, String legacyId);
 }

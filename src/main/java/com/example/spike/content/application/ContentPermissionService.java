@@ -7,11 +7,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.assignment.application.AssignmentTargetService;
+import com.example.spike.assignment.api.AssignmentTargets;
 import com.example.spike.content.api.ContentCaller;
 import com.example.spike.content.api.ContentConstants;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
-import com.example.spike.identity.sync.CanonicalMembershipService;
+import com.example.spike.identity.api.CanonicalMembership;
 import org.springframework.stereotype.Component;
 
 /**
@@ -56,12 +56,12 @@ public class ContentPermissionService {
     }
 
     private final ScopeResolver scopeResolver;
-    private final CanonicalMembershipService membership;
-    private final AssignmentTargetService assignmentTargets;
+    private final CanonicalMembership membership;
+    private final AssignmentTargets assignmentTargets;
 
     public ContentPermissionService(ScopeResolver scopeResolver,
-                                    CanonicalMembershipService membership,
-                                    AssignmentTargetService assignmentTargets) {
+                                    CanonicalMembership membership,
+                                    AssignmentTargets assignmentTargets) {
         this.scopeResolver = scopeResolver;
         this.membership = membership;
         this.assignmentTargets = assignmentTargets;

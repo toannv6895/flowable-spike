@@ -1,15 +1,11 @@
 package com.example.spike.datadictionary.api;
 
-public class DataDictionaryException extends RuntimeException {
-    private final String errorCode;
-    private final int status;
+import com.example.spike.kernel.error.ApiException;
+
+public class DataDictionaryException extends ApiException {
 
     public DataDictionaryException(String errorCode, int status, String message) {
-        super(message);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message);
     }
 
-    public String getErrorCode() { return errorCode; }
-    public int getStatus() { return status; }
 }

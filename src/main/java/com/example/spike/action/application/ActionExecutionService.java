@@ -5,11 +5,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.example.spike.action.api.ActionExecution;
 import com.example.spike.action.application.ActionAvailabilityService.Query;
 import com.example.spike.action.application.ActionDefinitionService.ActionModel;
 import com.example.spike.action.application.ActionScopeResolver.ScopeInfo;
-import com.example.spike.action.domain.ActionConstants;
-import com.example.spike.action.domain.ActionException;
+import com.example.spike.action.api.ActionConstants;
+import com.example.spike.action.api.ActionException;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +22,7 @@ import org.springframework.stereotype.Service;
  * bots — fails 422 {@code ACTION_BOT_UNSUPPORTED}, never faked.
  */
 @Service
-public class ActionExecutionService {
+public class ActionExecutionService implements ActionExecution {
 
     private final ActionDefinitionService definitions;
     private final ActionAvailabilityService availability;
@@ -70,6 +71,7 @@ public class ActionExecutionService {
      * formValues?}}; formValues (the action form submission) win over
      * variables on key conflicts.
      */
+    @Override
     public Map<String, Object> execute(String tenant, String userId,
                                        Set<String> groups, String key,
                                        JsonNode body) {

@@ -6,11 +6,11 @@ import java.util.List;
 import com.example.spike.assignment.domain.AssignmentDefaults;
 import com.example.spike.assignment.infrastructure.persistence.AssignmentAuditEntity;
 import com.example.spike.assignment.infrastructure.persistence.AssignmentAuditRepository;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Writes assignment/authority audit rows in their own transaction, so a
@@ -21,10 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class AssignmentAuditService {
 
     private final AssignmentAuditRepository repository;
-    private final UnifiedAuditService unifiedAudit;
+    private final AuditTrail unifiedAudit;
 
     public AssignmentAuditService(AssignmentAuditRepository repository,
-                                  UnifiedAuditService unifiedAudit) {
+                                  AuditTrail unifiedAudit) {
         this.repository = repository;
         this.unifiedAudit = unifiedAudit;
     }

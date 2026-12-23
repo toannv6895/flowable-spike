@@ -4,8 +4,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.example.spike.action.domain.ActionConstants;
-import com.example.spike.action.domain.ActionException;
+import com.example.spike.action.api.ActionConstants;
+import com.example.spike.action.api.ActionException;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.cmmn.api.runtime.CaseInstance;

@@ -14,9 +14,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.example.spike.comments.application.CommentAccessControl.Identity;
-import com.example.spike.comments.domain.CommentConstants;
-import com.example.spike.comments.domain.CommentException;
-import com.example.spike.comments.domain.ErrorCodes;
+import com.example.spike.comments.api.CommentConstants;
+import com.example.spike.comments.api.CommentException;
+import com.example.spike.comments.api.ErrorCodes;
 import com.example.spike.comments.infrastructure.persistence.CommentAttachmentEntity;
 import com.example.spike.comments.infrastructure.persistence.CommentAttachmentRepository;
 import com.example.spike.comments.infrastructure.persistence.CommentEntity;
@@ -27,13 +27,13 @@ import com.example.spike.comments.infrastructure.persistence.CommentMentionRepos
 import com.example.spike.comments.infrastructure.persistence.CommentReactionEntity;
 import com.example.spike.comments.infrastructure.persistence.CommentReactionRepository;
 import com.example.spike.comments.infrastructure.persistence.CommentRepository;
-import com.example.spike.identity.application.IdentityService;
-import com.example.spike.notification.application.NotificationService;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.identity.api.IdentityDirectory;
+import com.example.spike.notification.api.NotificationDelivery;
+import com.example.spike.audit.api.AuditDefaults;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Collaborative comments on TASK / CASE / PROCESS scopes.
@@ -45,11 +45,11 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code admin}-group moderator soft-deletes; edits carry
  * expectedVersion and keep the replaced body in history; mentions
  * must resolve to users of the same tenant directory and notify
- * through the shared NotificationService email queue.
+ * through the shared notification delivery email queue.
  *
  * <p>Every successful effect (create/edit/delete/reaction/
  * attachment add+delete) writes exactly one scoped business audit
- * row through {@link UnifiedAuditService} — the same trail work/
+ * row through {@link AuditTrail} — the same trail work/
  * content comment events land on (TASK→task, CASE→cmmn,
  * PROCESS→bpmn) — after the mutation, so rejected, stale,
  * idempotent-repeat and cross-tenant calls write none. The detail
@@ -115,9 +115,9 @@ public class CommentService {
     private final CommentMentionRepository mentions;
     private final CommentScopeValidator scopeValidator;
     private final CommentEventHub eventHub;
-    private final IdentityService identityService;
-    private final NotificationService notificationService;
-    private final UnifiedAuditService auditService;
+    private final IdentityDirectory identityService;
+    private final NotificationDelivery notificationService;
+    private final AuditTrail auditService;
 
     public CommentService(CommentRepository comments,
                           CommentHistoryRepository history,
@@ -126,9 +126,9 @@ public class CommentService {
                           CommentMentionRepository mentions,
                           CommentScopeValidator scopeValidator,
                           CommentEventHub eventHub,
-                          IdentityService identityService,
-                          NotificationService notificationService,
-                          UnifiedAuditService auditService) {
+                          IdentityDirectory identityService,
+                          NotificationDelivery notificationService,
+                          AuditTrail auditService) {
         this.comments = comments;
         this.history = history;
         this.attachments = attachments;
@@ -456,7 +456,7 @@ public class CommentService {
      * stale-version and cross-tenant rejections — which throw
      * before any mutation — never write a row. Detail is ids and
      * counts only; the body stays in the comment/history tables.
-     * Audit write failures are logged inside UnifiedAuditService
+     * Audit write failures are logged inside AuditTrail
      * and never break the comment action (platform convention).
      */
     private void audit(Identity identity, CommentEntity comment,
@@ -470,7 +470,7 @@ public class CommentService {
         };
         String subScopeId = CommentConstants.SCOPE_TASK.equals(
                 comment.getScopeType()) ? comment.getScopeId() : null;
-        auditService.record(UnifiedAuditService.AuditEvent.user(
+        auditService.record(AuditTrail.AuditEvent.user(
                 identity.effectiveTenant(), AuditDefaults.BUSINESS,
                 CommentConstants.AUDIT_TYPE + "." + verb,
                 identity.userId(), CommentConstants.AUDIT_RESOURCE,
@@ -556,7 +556,7 @@ public class CommentService {
 
     /**
      * Records the mention and enqueues the notification email through
-     * the shared NotificationService. A user without an email still
+     * the shared notification delivery. A user without an email still
      * gets a mention row (NO_EMAIL) — the durable intent an in-app
      * inbox can surface once real auth lands.
      */
@@ -586,8 +586,8 @@ public class CommentService {
                         CommentConstants.SCOPE_TASK.equals(
                                 comment.getScopeType())
                                 ? comment.getScopeId() : null);
-                emailQueueId = queued.entity().getId();
-                status = switch (queued.result().status()) {
+                emailQueueId = queued.queueId();
+                status = switch (queued.status()) {
                     case SENT -> CommentConstants.NOTIFY_SENT;
                     case QUEUED_NOT_CONFIGURED ->
                             CommentConstants.NOTIFY_QUEUED;

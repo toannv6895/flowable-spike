@@ -10,11 +10,9 @@ import com.example.spike.assignment.api.AssignmentModels.ValidateRequest;
 import com.example.spike.assignment.api.AssignmentModels.ValidateView;
 import com.example.spike.assignment.application.AssignmentTargetService;
 import com.example.spike.assignment.domain.AssignmentDefaults;
-import com.example.spike.assignment.domain.AssignmentException;
-import com.example.spike.assignment.domain.ErrorCodes;
-import com.example.spike.form.application.FormAccessControl;
-import com.example.spike.identity.sync.CanonicalMembershipService;
-import com.example.spike.org.domain.OrgDefaults;
+import com.example.spike.assignment.api.AssignmentException;
+import com.example.spike.assignment.api.ErrorCodes;
+import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Assignment API (contract with the frontend):
@@ -46,12 +45,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AssignmentController {
 
     private final AssignmentTargetService service;
-    private final FormAccessControl accessControl;
-    private final CanonicalMembershipService membership;
+    private final FormAccessService accessControl;
+    private final CanonicalMembership membership;
 
     public AssignmentController(AssignmentTargetService service,
-                                FormAccessControl accessControl,
-                                CanonicalMembershipService membership) {
+                                FormAccessService accessControl,
+                                CanonicalMembership membership) {
         this.service = service;
         this.accessControl = accessControl;
         this.membership = membership;
@@ -61,7 +60,7 @@ public class AssignmentController {
     public ResolveView resolve(
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS,
+            @RequestHeader(value = ApiHeaders.TENANT_ALIAS,
                     required = false) String tenantId,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) ResolveRequest request) {
@@ -78,7 +77,7 @@ public class AssignmentController {
     public ResolveView preview(
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS,
+            @RequestHeader(value = ApiHeaders.TENANT_ALIAS,
                     required = false) String tenantId,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) ResolveRequest request) {
@@ -94,7 +93,7 @@ public class AssignmentController {
     public ValidateView validate(
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS,
+            @RequestHeader(value = ApiHeaders.TENANT_ALIAS,
                     required = false) String tenantId,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody(required = false) ValidateRequest request) {
@@ -109,14 +108,14 @@ public class AssignmentController {
             @RequestParam(required = false) String q,
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-            @RequestHeader(value = OrgDefaults.TENANT_HEADER_ALIAS,
+            @RequestHeader(value = ApiHeaders.TENANT_ALIAS,
                     required = false) String tenantId,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = requireAccess(user, tenant, tenantId, groups);
         return new OptionsView(service.options(identity.effectiveTenant(), type, q));
     }
 
-    private FormAccessControl.Identity requireAccess(String user, String tenant,
+    private FormAccessService.Identity requireAccess(String user, String tenant,
                                                      String tenantId, String groups) {
         String effectiveTenant = tenantId != null && !tenantId.isBlank()
                 ? tenantId : tenant;

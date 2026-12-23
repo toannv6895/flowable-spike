@@ -1,11 +1,9 @@
 package com.example.spike.content.api;
 
-import java.util.Arrays;
-import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
+import com.example.spike.web.api.HeaderIdentity;
 
 /**
  * Builds the content caller from the shared identity headers.
@@ -17,26 +15,21 @@ import org.springframework.stereotype.Component;
  * null, surrounding spaces survive), groups split on commas with each
  * entry trimmed, empties dropped and duplicates removed in first-seen
  * order, the effective tenant defaults to {@code default}, and a
- * header-derived caller is never system. The parsers reunite in the
- * shared web module at step 6.
+ * header-derived caller is never system. Step 6a: parsing delegates
+ * to {@code web.api.HeaderIdentity} policy DEDUPE_TRIM, pinned
+ * literal-identical.
  */
 @Component
 public class ContentCallerFactory {
 
     public ContentCaller caller(String user, String tenant, String groups) {
-        Set<String> parsedGroups = groups == null || groups.isBlank()
-                ? Set.of()
-                : Arrays.stream(groups.split(","))
-                        .map(String::trim).filter(g -> !g.isEmpty())
-                        .collect(Collectors.toCollection(LinkedHashSet::new));
-        String tenantId = blankToNull(tenant);
+        HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
+                groups, HeaderIdentity.Policy.DEDUPE_TRIM);
+        String tenantId = parsed.tenantId();
         String effectiveTenant = tenantId == null || tenantId.isBlank()
                 ? ContentConstants.DEFAULT_TENANT : tenantId;
-        return new ContentCaller(effectiveTenant, blankToNull(user),
-                parsedGroups, false);
+        return new ContentCaller(effectiveTenant, parsed.userId(),
+                parsed.groups(), false);
     }
 
-    private String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
-    }
 }

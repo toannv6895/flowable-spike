@@ -1,14 +1,15 @@
 package com.example.spike.assignment.application;
 
+import com.example.spike.assignment.api.AuthorityEnforcement;
+
 import java.math.BigDecimal;
 import java.util.Map;
 
 import com.example.spike.assignment.domain.AssignmentDefaults;
-import com.example.spike.assignment.domain.AssignmentException;
-import com.example.spike.assignment.domain.ErrorCodes;
-import com.example.spike.notification.application.SrReference;
-import com.example.spike.org.application.OrgRoutingService;
-import com.example.spike.org.domain.OrgDefaults;
+import com.example.spike.assignment.api.AssignmentException;
+import com.example.spike.assignment.api.ErrorCodes;
+import com.example.spike.notification.api.SrReference;
+import com.example.spike.org.api.OrgDirectory;
 import org.flowable.bpmn.model.FlowElement;
 import org.flowable.bpmn.model.UserTask;
 import org.flowable.cmmn.api.CmmnRepositoryService;
@@ -44,7 +45,8 @@ import org.springframework.stereotype.Service;
  * completer into the assignment audit; denial is a clear 403.</p>
  */
 @Service
-public class AuthorityEnforcementService {
+public class AuthorityEnforcementService
+        implements AuthorityEnforcement {
 
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
@@ -52,7 +54,7 @@ public class AuthorityEnforcementService {
     private final CmmnRepositoryService cmmnRepositoryService;
     private final RuntimeService runtimeService;
     private final CmmnRuntimeService cmmnRuntimeService;
-    private final OrgRoutingService orgRouting;
+    private final OrgDirectory orgRouting;
     private final AssignmentAuditService audit;
 
     public AuthorityEnforcementService(TaskService taskService,
@@ -61,7 +63,7 @@ public class AuthorityEnforcementService {
                                        CmmnRepositoryService cmmnRepositoryService,
                                        RuntimeService runtimeService,
                                        CmmnRuntimeService cmmnRuntimeService,
-                                       OrgRoutingService orgRouting,
+                                       OrgDirectory orgRouting,
                                        AssignmentAuditService audit) {
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
@@ -78,6 +80,7 @@ public class AuthorityEnforcementService {
      * does not opt in. {@code submittedVariables} only fill gaps (amount),
      * never override existing instance state.
      */
+    @Override
     public void enforceComplete(String tenantId, Task task, boolean cmmn,
                                 String completer, Map<String, Object> submittedVariables) {
         if (task == null) {
@@ -131,7 +134,7 @@ public class AuthorityEnforcementService {
             denial = "Segregation of duties: completer " + completer
                     + " is the initiator";
         } else if (segregation && completer.trim().equals(
-                orgRouting.delegatedUser(tenant, initiator, OrgDefaults.SCOPE_APPROVAL))) {
+                orgRouting.delegatedUser(tenant, initiator, OrgDirectory.SCOPE_APPROVAL))) {
             denialCode = ErrorCodes.AUTHORITY_SEGREGATION_OF_DUTIES;
             denial = "Segregation of duties: completer " + completer
                     + " is the approval delegate of initiator " + initiator;

@@ -1,6 +1,8 @@
 package com.example.spike.content.application;
 
 import com.example.spike.content.api.ContentDefinitions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.example.spike.content.infrastructure.persistence.ContentDefinitionEntity;
 import org.springframework.stereotype.Service;
 
@@ -25,6 +27,23 @@ public class ContentDefinitionsImpl implements ContentDefinitions {
     @Override
     public DefinitionRef requiredByKey(String tenant, String key) {
         return toRef(definitionService.requiredByKey(tenant, key));
+    }
+
+    @Override
+    public ObjectNode modelSnapshot(String tenant, String key) {
+        return definitionService.modelSnapshot(tenant, key);
+    }
+
+    @Override
+    public int modelVersion(String tenant, String key) {
+        return definitionService.modelVersion(tenant, key);
+    }
+
+    @Override
+    public int deployModel(String tenant, String key,
+                           JsonNode content) {
+        return definitionService.deployModel(tenant, key, content)
+                .version();
     }
 
     private DefinitionRef toRef(ContentDefinitionEntity definition) {

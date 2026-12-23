@@ -3,10 +3,9 @@ package com.example.spike.dashboard.application;
 import java.time.Instant;
 import java.util.*;
 import com.example.spike.dashboard.infrastructure.persistence.*;
-import com.example.spike.dashboardcomponent.application.DashboardComponentDataService;
-import com.example.spike.dashboardcomponent.application.DashboardComponentDefinitionService;
-import com.example.spike.page.application.PageDataService;
-import com.example.spike.page.domain.PageDataQuery;
+import com.example.spike.dashboard.component.application.DashboardComponentDataService;
+import com.example.spike.dashboard.component.application.DashboardComponentDefinitionService;
+import com.example.spike.page.api.PageData;
 import tools.jackson.databind.*;
 import tools.jackson.databind.node.*;
 import org.springframework.http.HttpStatus;
@@ -20,12 +19,12 @@ public class DashboardService {
     private static final Set<String> WIDGET_TYPES = Set.of("kpi", "chart", "datatable", "list", "component");
     private static final Set<String> SOURCES = Set.of("cases", "processes", "tasks", "slaDefinitions");
     private final DashboardRepository repository;
-    private final PageDataService pageData;
+    private final PageData pageData;
     private final DashboardComponentDefinitionService componentDefinitions;
     private final DashboardComponentDataService componentData;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public DashboardService(DashboardRepository repository, PageDataService pageData,
+    public DashboardService(DashboardRepository repository, PageData pageData,
                             DashboardComponentDefinitionService componentDefinitions,
                             DashboardComponentDataService componentData) {
         this.repository = repository; this.pageData = pageData;
@@ -86,7 +85,7 @@ public class DashboardService {
     }
 
     public Map<String, Object> widgetData(String tenant, String user, Set<String> groups,
-                                          String key, String widgetId, PageDataQuery query) {
+                                          String key, String widgetId, PageData.Query query) {
         var entity = requiredViewable(tenant, user, groups, key);
         JsonNode widget = widget(entity, widgetId);
         if ("component".equals(text(widget, "type"))) {
@@ -104,7 +103,7 @@ public class DashboardService {
         // Widget-level equality filter, e.g. filterField=status&filterValue=active
         String ff = text(widget, "filterField"), fv = text(widget, "filterValue");
         if (ff != null && fv != null && !fv.isBlank()) params.put("p_" + ff, fv);
-        var effective = new PageDataQuery(query.page(), query.perPage(), query.orderBy(),
+        var effective = new PageData.Query(query.page(), query.perPage(), query.orderBy(),
                 query.orderDir(), query.keyword(), params, query.sorts());
         return pageData.widgetData(user, tenant, groups, component, effective);
     }

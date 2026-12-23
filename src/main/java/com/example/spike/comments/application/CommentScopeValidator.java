@@ -1,7 +1,7 @@
 package com.example.spike.comments.application;
 
-import com.example.spike.comments.domain.CommentConstants;
-import com.example.spike.comments.domain.CommentException;
+import com.example.spike.comments.api.CommentConstants;
+import com.example.spike.comments.api.CommentException;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;

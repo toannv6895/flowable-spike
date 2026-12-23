@@ -17,18 +17,9 @@ import com.example.spike.assignment.api.AssignmentModels.Problem;
 import com.example.spike.assignment.api.AssignmentModels.ResolveView;
 import com.example.spike.assignment.api.AssignmentModels.ValidateView;
 import com.example.spike.assignment.domain.AssignmentDefaults;
-import com.example.spike.identity.sync.CanonicalGroup;
-import com.example.spike.identity.sync.CanonicalMembershipService;
-import com.example.spike.org.application.OrgRoutingService;
-import com.example.spike.org.domain.OrgDefaults;
-import com.example.spike.org.infrastructure.persistence.OrgUnit;
-import com.example.spike.org.infrastructure.persistence.OrgUnitRepository;
-import com.example.spike.org.infrastructure.persistence.Position;
-import com.example.spike.org.infrastructure.persistence.PositionRepository;
-import com.example.spike.org.infrastructure.persistence.UserPosition;
-import com.example.spike.org.infrastructure.persistence.UserPositionRepository;
-import com.example.spike.org.infrastructure.persistence.UserProfile;
-import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import com.example.spike.assignment.api.AssignmentTargets;
+import com.example.spike.identity.api.CanonicalMembership;
+import com.example.spike.org.api.OrgDirectory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -50,7 +41,7 @@ import org.springframework.stereotype.Service;
  * an audit row; preview/dry-run does not.</p>
  */
 @Service
-public class AssignmentTargetService {
+public class AssignmentTargetService implements AssignmentTargets {
 
     /** Safe expression subset: ${identifier} or a bare identifier. */
     private static final Pattern SAFE_EXPRESSION = Pattern.compile(
@@ -74,28 +65,16 @@ public class AssignmentTargetService {
         }
     }
 
-    private final CanonicalMembershipService membership;
-    private final OrgRoutingService orgRouting;
-    private final OrgUnitRepository units;
-    private final PositionRepository positions;
-    private final UserProfileRepository users;
-    private final UserPositionRepository userPositions;
+    private final CanonicalMembership membership;
+    private final OrgDirectory orgRouting;
     private final AssignmentAuditService audit;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public AssignmentTargetService(CanonicalMembershipService membership,
-                                   OrgRoutingService orgRouting,
-                                   OrgUnitRepository units,
-                                   PositionRepository positions,
-                                   UserProfileRepository users,
-                                   UserPositionRepository userPositions,
+    public AssignmentTargetService(CanonicalMembership membership,
+                                   OrgDirectory orgRouting,
                                    AssignmentAuditService audit) {
         this.membership = membership;
         this.orgRouting = orgRouting;
-        this.units = units;
-        this.positions = positions;
-        this.users = users;
-        this.userPositions = userPositions;
         this.audit = audit;
     }
 
@@ -105,6 +84,7 @@ public class AssignmentTargetService {
      * Resolves one target. {@code dryRun} (preview) writes no audit row and
      * returns a null auditId; a runtime resolve always audits, empty or not.
      */
+    @Override
     public ResolveView resolve(String tenantId, String actor, AssignmentTarget target,
                                AssignmentContext context, boolean dryRun) {
         String tenant = AssignmentDefaults.normalizeTenant(tenantId);
@@ -129,9 +109,9 @@ public class AssignmentTargetService {
         Outcome outcome = switch (type) {
             case AssignmentDefaults.TYPE_USER -> resolveUser(tenant, key);
             case AssignmentDefaults.TYPE_GROUP -> resolveGroup(tenant, key,
-                    CanonicalGroup.KIND_GROUP, key);
+                    CanonicalMembership.KIND_GROUP, key);
             case AssignmentDefaults.TYPE_ROLE -> resolveGroup(tenant, key,
-                    CanonicalGroup.KIND_ROLE,
+                    CanonicalMembership.KIND_ROLE,
                     key == null ? null : AssignmentDefaults.GROUP_PREFIX_ROLE + key);
             case AssignmentDefaults.TYPE_ORG_UNIT -> resolveOrgUnit(tenant, key);
             case AssignmentDefaults.TYPE_POSITION -> resolvePosition(tenant, key);
@@ -165,8 +145,8 @@ public class AssignmentTargetService {
         if (key == null) {
             return Outcome.empty(List.of("user target requires key (userId)"));
         }
-        UserProfile profile = users.findByTenantIdAndUserId(tenant, key).orElse(null);
-        if (profile != null && !profile.isActive()) {
+        var profile = orgRouting.profileByUserId(tenant, key);
+        if (profile != null && !profile.active()) {
             return Outcome.empty(List.of("User " + key + " is inactive"));
         }
         List<String> warnings = new ArrayList<>();
@@ -178,12 +158,12 @@ public class AssignmentTargetService {
 
     private Outcome resolveGroup(String tenant, String key, String kind,
                                  String candidateGroup) {
-        String label = CanonicalGroup.KIND_ROLE.equals(kind) ? "Role" : "Group";
+        String label = CanonicalMembership.KIND_ROLE.equals(kind) ? "Role" : "Group";
         if (key == null) {
             return Outcome.empty(List.of(label.toLowerCase(Locale.ROOT)
                     + " target requires key"));
         }
-        CanonicalGroup def = membership.findGroup(tenant, kind, key);
+        var def = membership.findGroup(tenant, kind, key);
         List<String> members = membership.membersOf(tenant, kind, key);
         List<String> warnings = new ArrayList<>();
         if (def == null) {
@@ -200,13 +180,13 @@ public class AssignmentTargetService {
         if (key == null) {
             return Outcome.empty(List.of("orgUnit target requires key (unit code)"));
         }
-        OrgUnit unit = units.findByTenantIdAndCode(tenant, key).orElse(null);
+        var unit = orgRouting.unitByCode(tenant, key);
         String candidateGroup = AssignmentDefaults.GROUP_PREFIX_ORG_UNIT + key;
-        if (unit == null || !unit.isActive()) {
+        if (unit == null || !unit.active()) {
             return Outcome.queue(candidateGroup, true,
                     List.of("Org unit " + key + " not found or inactive"));
         }
-        int members = unitMemberIds(tenant, unit).size();
+        int members = unitMemberIds(tenant, unit.id()).size();
         return Outcome.queue(candidateGroup, members == 0,
                 members == 0 ? List.of("Org unit " + key + " currently has no members")
                         : List.of());
@@ -216,9 +196,9 @@ public class AssignmentTargetService {
         if (key == null) {
             return Outcome.empty(List.of("position target requires key (position code)"));
         }
-        Position position = positions.findByTenantIdAndCode(tenant, key).orElse(null);
+        var position = orgRouting.positionByCode(tenant, key);
         String candidateGroup = AssignmentDefaults.GROUP_PREFIX_ORG_POSITION + key;
-        if (position == null || !position.isActive()) {
+        if (position == null || !position.active()) {
             return Outcome.queue(candidateGroup, true,
                     List.of("Position " + key + " not found or inactive"));
         }
@@ -234,20 +214,20 @@ public class AssignmentTargetService {
             return Outcome.empty(List.of(
                     "managerOf needs key (subject user) or context assignee/initiator"));
         }
-        OrgRoutingService.Resolution resolution = orgRouting.resolve(tenant,
-                OrgDefaults.RULE_ASSIGNEE_MANAGER, subject, null, null);
+        var resolution = orgRouting.resolve(tenant,
+                OrgDirectory.RULE_ASSIGNEE_MANAGER, subject, null, null);
         return Outcome.person(resolution.userId(), auditWarnings(resolution));
     }
 
     private Outcome resolveOrgUnitManager(String tenant, String key,
                                           AssignmentContext ctx) {
         if (key != null) {
-            OrgUnit unit = units.findByTenantIdAndCode(tenant, key).orElse(null);
+            var unit = orgRouting.unitByCode(tenant, key);
             if (unit == null) {
                 return Outcome.empty(List.of("Org unit " + key + " not found"));
             }
             List<String> warnings = new ArrayList<>();
-            String manager = unitManagerWalkingUp(tenant, unit, warnings);
+            String manager = unitManagerWalkingUp(tenant, key, warnings);
             if (manager == null) {
                 return Outcome.empty(warnings);
             }
@@ -258,8 +238,8 @@ public class AssignmentTargetService {
             return Outcome.empty(List.of(
                     "orgUnitManager needs key (unit code) or context assignee/initiator"));
         }
-        OrgRoutingService.Resolution resolution = orgRouting.resolve(tenant,
-                OrgDefaults.RULE_ORG_UNIT_MANAGER, subject, null, null);
+        var resolution = orgRouting.resolve(tenant,
+                OrgDirectory.RULE_ORG_UNIT_MANAGER, subject, null, null);
         return Outcome.person(resolution.userId(), auditWarnings(resolution));
     }
 
@@ -276,8 +256,8 @@ public class AssignmentTargetService {
         if (amount.signum() < 0) {
             return Outcome.empty(List.of("authority amount must not be negative"));
         }
-        OrgRoutingService.Resolution resolution = orgRouting.resolve(tenant,
-                OrgDefaults.RULE_AUTHORITY, trimToNull(ctx.initiator()), null, amount);
+        var resolution = orgRouting.resolve(tenant,
+                OrgDirectory.RULE_AUTHORITY, trimToNull(ctx.initiator()), null, amount);
         List<String> warnings = auditWarnings(resolution);
         if (resolution.userId() == null) {
             return Outcome.empty(warnings);
@@ -310,14 +290,14 @@ public class AssignmentTargetService {
         }
         if (value.startsWith("group:")) {
             String group = value.substring("group:".length()).trim();
-            return resolveGroup(tenant, group, CanonicalGroup.KIND_GROUP, group);
+            return resolveGroup(tenant, group, CanonicalMembership.KIND_GROUP, group);
         }
         // CMMN case roles normally bind to groups; a value naming an org
         // user is a person, anything else is treated as a candidate group.
-        if (users.findByTenantIdAndUserId(tenant, value).isPresent()) {
+        if (orgRouting.profileByUserId(tenant, value) != null) {
             return resolveUser(tenant, value);
         }
-        return resolveGroup(tenant, value, CanonicalGroup.KIND_GROUP, value);
+        return resolveGroup(tenant, value, CanonicalMembership.KIND_GROUP, value);
     }
 
     private Outcome resolveExpression(String tenant, AssignmentTarget target,
@@ -340,9 +320,9 @@ public class AssignmentTargetService {
             return Outcome.empty(List.of(
                     "Variable " + variable + " is not set in the context"));
         }
-        if (membership.findGroup(tenant, CanonicalGroup.KIND_GROUP, text) != null
-                && users.findByTenantIdAndUserId(tenant, text).isEmpty()) {
-            return resolveGroup(tenant, text, CanonicalGroup.KIND_GROUP, text);
+        if (membership.findGroup(tenant, CanonicalMembership.KIND_GROUP, text) != null
+                && orgRouting.profileByUserId(tenant, text) == null) {
+            return resolveGroup(tenant, text, CanonicalMembership.KIND_GROUP, text);
         }
         return resolveUser(tenant, text);
     }
@@ -354,6 +334,7 @@ public class AssignmentTargetService {
      * keys and malformed targets are errors, known-but-currently-empty
      * queues are warnings (members may arrive before runtime).
      */
+    @Override
     public ValidateView validate(String tenantId, List<AssignmentTarget> targets) {
         String tenant = AssignmentDefaults.normalizeTenant(tenantId);
         List<Problem> problems = new ArrayList<>();
@@ -382,29 +363,28 @@ public class AssignmentTargetService {
                 if (key == null) {
                     problems.add(error(node, "user target requires key (userId)"));
                 } else {
-                    UserProfile profile =
-                            users.findByTenantIdAndUserId(tenant, key).orElse(null);
-                    if (profile != null && !profile.isActive()) {
+                    var profile = orgRouting.profileByUserId(tenant, key);
+                    if (profile != null && !profile.active()) {
                         problems.add(error(node, "User " + key + " is inactive"));
                     }
                     // No org profile is fine: IdP-only users can be assigned.
                 }
             }
             case AssignmentDefaults.TYPE_GROUP ->
-                    validateGroup(tenant, node, key, CanonicalGroup.KIND_GROUP, "Group",
+                    validateGroup(tenant, node, key, CanonicalMembership.KIND_GROUP, "Group",
                             problems);
             case AssignmentDefaults.TYPE_ROLE ->
-                    validateGroup(tenant, node, key, CanonicalGroup.KIND_ROLE, "Role",
+                    validateGroup(tenant, node, key, CanonicalMembership.KIND_ROLE, "Role",
                             problems);
             case AssignmentDefaults.TYPE_ORG_UNIT -> {
                 if (key == null) {
                     problems.add(error(node, "orgUnit target requires key (unit code)"));
                 } else {
-                    OrgUnit unit = units.findByTenantIdAndCode(tenant, key).orElse(null);
-                    if (unit == null || !unit.isActive()) {
+                    var unit = orgRouting.unitByCode(tenant, key);
+                    if (unit == null || !unit.active()) {
                         problems.add(error(node,
                                 "Org unit " + key + " not found or inactive"));
-                    } else if (unitMemberIds(tenant, unit).isEmpty()) {
+                    } else if (unitMemberIds(tenant, unit.id()).isEmpty()) {
                         problems.add(warning(node,
                                 "Org unit " + key + " currently has no members"));
                     }
@@ -415,9 +395,8 @@ public class AssignmentTargetService {
                     problems.add(error(node,
                             "position target requires key (position code)"));
                 } else {
-                    Position position =
-                            positions.findByTenantIdAndCode(tenant, key).orElse(null);
-                    if (position == null || !position.isActive()) {
+                    var position = orgRouting.positionByCode(tenant, key);
+                    if (position == null || !position.active()) {
                         problems.add(error(node,
                                 "Position " + key + " not found or inactive"));
                     } else if (orgRouting.positionHolders(tenant, key).isEmpty()) {
@@ -427,7 +406,7 @@ public class AssignmentTargetService {
                 }
             }
             case AssignmentDefaults.TYPE_ORG_UNIT_MANAGER -> {
-                if (key != null && units.findByTenantIdAndCode(tenant, key).isEmpty()) {
+                if (key != null && orgRouting.unitByCode(tenant, key) == null) {
                     problems.add(error(node, "Org unit " + key + " not found"));
                 }
             }
@@ -494,50 +473,51 @@ public class AssignmentTargetService {
      * orgUnitManager, authority, caseRole, expression) returns one
      * synthetic entry describing it. {@code q} filters key/label.
      */
+    @Override
     public List<OptionView> options(String tenantId, String type, String query) {
         String tenant = AssignmentDefaults.normalizeTenant(tenantId);
         String wanted = trimToNull(type);
         List<OptionView> items = new ArrayList<>();
         if (wanted == null || AssignmentDefaults.TYPE_USER.equals(wanted)) {
-            for (UserProfile user : users.findByTenantIdOrderByUserIdAsc(tenant)) {
-                if (user.isActive()) {
-                    items.add(new OptionView(AssignmentDefaults.TYPE_USER, user.getUserId(),
-                            user.getDisplayName(), "org", 1, false));
+            for (var user : orgRouting.profilesOrdered(tenant)) {
+                if (user.active()) {
+                    items.add(new OptionView(AssignmentDefaults.TYPE_USER, user.userId(),
+                            user.displayName(), "org", 1, false));
                 }
             }
         }
         if (wanted == null || AssignmentDefaults.TYPE_GROUP.equals(wanted)
                 || AssignmentDefaults.TYPE_ROLE.equals(wanted)) {
-            for (CanonicalGroup group : membership.listGroups(tenant)) {
-                String groupType = CanonicalGroup.KIND_ROLE.equals(group.getKind())
+            for (var group : membership.listGroups(tenant)) {
+                String groupType = CanonicalMembership.KIND_ROLE.equals(group.kind())
                         ? AssignmentDefaults.TYPE_ROLE : AssignmentDefaults.TYPE_GROUP;
                 if (wanted != null && !wanted.equals(groupType)) {
                     continue;
                 }
-                int members = membership.membersOf(tenant, group.getKind(),
-                        group.getGroupKey()).size();
-                items.add(new OptionView(groupType, group.getGroupKey(),
-                        group.getDisplayName(),
-                        group.getSource() == null ? "canonical" : group.getSource(),
+                int members = membership.membersOf(tenant, group.kind(),
+                        group.groupKey()).size();
+                items.add(new OptionView(groupType, group.groupKey(),
+                        group.displayName(),
+                        group.source() == null ? "canonical" : group.source(),
                         members, members == 0));
             }
         }
         if (wanted == null || AssignmentDefaults.TYPE_ORG_UNIT.equals(wanted)) {
-            for (OrgUnit unit : units.findByTenantIdOrderBySortOrderAscNameAsc(tenant)) {
-                if (unit.isActive()) {
-                    int members = unitMemberIds(tenant, unit).size();
+            for (var unit : orgRouting.unitsOrdered(tenant)) {
+                if (unit.active()) {
+                    int members = unitMemberIds(tenant, unit.id()).size();
                     items.add(new OptionView(AssignmentDefaults.TYPE_ORG_UNIT,
-                            unit.getCode(), unit.getName(), "org", members, members == 0));
+                            unit.code(), unit.name(), "org", members, members == 0));
                 }
             }
         }
         if (wanted == null || AssignmentDefaults.TYPE_POSITION.equals(wanted)) {
-            for (Position position : positions.findByTenantIdOrderByLevelAscCodeAsc(tenant)) {
-                if (position.isActive()) {
-                    int holders = orgRouting.positionHolders(tenant, position.getCode())
+            for (var position : orgRouting.positionsOrdered(tenant)) {
+                if (position.active()) {
+                    int holders = orgRouting.positionHolders(tenant, position.code())
                             .size();
                     items.add(new OptionView(AssignmentDefaults.TYPE_POSITION,
-                            position.getCode(), position.getName(), "org", holders,
+                            position.code(), position.name(), "org", holders,
                             holders == 0));
                 }
             }
@@ -576,6 +556,7 @@ public class AssignmentTargetService {
      * positions, and canonical roles under the {@code role:} prefix.
      * Canonical groups themselves are added by the membership service.
      */
+    @Override
     public Set<String> virtualGroupsForUser(String tenantId, String userId) {
         String tenant = AssignmentDefaults.normalizeTenant(tenantId);
         Set<String> groups = new LinkedHashSet<>();
@@ -585,26 +566,26 @@ public class AssignmentTargetService {
         for (String role : membership.rolesForUser(tenant, userId)) {
             groups.add(AssignmentDefaults.GROUP_PREFIX_ROLE + role);
         }
-        UserProfile profile = users.findByTenantIdAndUserId(tenant, userId).orElse(null);
-        if (profile == null || !profile.isActive()) {
+        var profile = orgRouting.profileByUserId(tenant, userId);
+        if (profile == null || !profile.active()) {
             return groups;
         }
         Set<Long> seen = new LinkedHashSet<>();
-        Long unitId = profile.getOrgUnitId();
+        Long unitId = profile.orgUnitId();
         while (unitId != null && seen.add(unitId)) {
-            OrgUnit unit = units.findByTenantIdAndId(tenant, unitId).orElse(null);
+            var unit = orgRouting.unitById(tenant, unitId);
             if (unit == null) {
                 break;
             }
-            if (unit.isActive()) {
-                groups.add(AssignmentDefaults.GROUP_PREFIX_ORG_UNIT + unit.getCode());
+            if (unit.active()) {
+                groups.add(AssignmentDefaults.GROUP_PREFIX_ORG_UNIT + unit.code());
             }
-            unitId = unit.getParentId();
+            unitId = unit.parentId();
         }
-        for (UserPosition assignment : userPositions.findByTenantIdAndUserId(tenant, userId)) {
-            if (assignment.isActive()) {
+        for (var assignment : orgRouting.userPositionsByUser(tenant, userId)) {
+            if (assignment.active()) {
                 groups.add(AssignmentDefaults.GROUP_PREFIX_ORG_POSITION
-                        + assignment.getPositionCode());
+                        + assignment.positionCode());
             }
         }
         return groups;
@@ -617,6 +598,7 @@ public class AssignmentTargetService {
      * covering the context amount (any limit when no amount is known).
      * Declared caller groups also count for group/role targets.
      */
+    @Override
     public boolean subjectMatches(String tenantId, String userId, Set<String> callerGroups,
                                   AssignmentTarget target, AssignmentContext context) {
         String tenant = AssignmentDefaults.normalizeTenant(tenantId);
@@ -630,7 +612,7 @@ public class AssignmentTargetService {
         boolean matches = switch (type) {
             case AssignmentDefaults.TYPE_USER -> key != null && (key.equals(userId)
                     || userId.equals(orgRouting.delegatedUser(tenant, key,
-                            OrgDefaults.SCOPE_ASSIGNMENT)));
+                            OrgDirectory.SCOPE_ASSIGNMENT)));
             case AssignmentDefaults.TYPE_GROUP -> key != null && (declared.contains(key)
                     || membership.groupsForUser(tenant, userId).contains(key));
             case AssignmentDefaults.TYPE_ROLE -> key != null && (declared.contains(key)
@@ -670,6 +652,7 @@ public class AssignmentTargetService {
     // -------------------------------------------------------------- helpers
 
     /** Parses a target from JSON (model content, SLA config, policy). */
+    @Override
     public AssignmentTarget parseTarget(JsonNode node) {
         if (node == null || !node.isObject()) {
             return null;
@@ -681,6 +664,7 @@ public class AssignmentTargetService {
         }
     }
 
+    @Override
     public String targetJson(AssignmentTarget target) {
         try {
             return target == null ? null : objectMapper.writeValueAsString(target);
@@ -699,14 +683,14 @@ public class AssignmentTargetService {
     }
 
     /** Active users of a unit including sub-units. */
-    private Set<String> unitMemberIds(String tenant, OrgUnit unit) {
+    private Set<String> unitMemberIds(String tenant, Long rootUnitId) {
         Set<Long> unitIds = new LinkedHashSet<>();
-        collectUnitIds(tenant, unit.getId(), unitIds);
+        collectUnitIds(tenant, rootUnitId, unitIds);
         Set<String> members = new LinkedHashSet<>();
         for (Long unitId : unitIds) {
-            for (UserProfile user : users.findByTenantIdAndOrgUnitId(tenant, unitId)) {
-                if (user.isActive()) {
-                    members.add(user.getUserId());
+            for (var user : orgRouting.profilesByUnit(tenant, unitId)) {
+                if (user.active()) {
+                    members.add(user.userId());
                 }
             }
         }
@@ -717,40 +701,40 @@ public class AssignmentTargetService {
         if (unitId == null || !into.add(unitId)) {
             return;
         }
-        for (OrgUnit child : units.findByTenantIdAndParentId(tenant, unitId)) {
-            if (child.isActive()) {
-                collectUnitIds(tenant, child.getId(), into);
+        for (var child : orgRouting.unitsByParent(tenant, unitId)) {
+            if (child.active()) {
+                collectUnitIds(tenant, child.id(), into);
             }
         }
     }
 
-    private String unitManagerWalkingUp(String tenant, OrgUnit unit,
+    private String unitManagerWalkingUp(String tenant, String unitCode,
                                         List<String> warnings) {
         Set<Long> seen = new LinkedHashSet<>();
-        OrgUnit cursor = unit;
-        while (cursor != null && seen.add(cursor.getId())) {
-            String manager = cursor.getManagerUserId();
+        var cursor = orgRouting.unitByCode(tenant, unitCode);
+        while (cursor != null && seen.add(cursor.id())) {
+            String manager = cursor.managerUserId();
             if (manager != null && orgRouting.isActiveUser(tenant, manager)) {
                 return manager;
             }
-            warnings.add("Org unit " + cursor.getCode()
+            warnings.add("Org unit " + cursor.code()
                     + " has no active manager");
-            cursor = cursor.getParentId() == null ? null
-                    : units.findByTenantIdAndId(tenant, cursor.getParentId()).orElse(null);
+            cursor = cursor.parentId() == null ? null
+                    : orgRouting.unitById(tenant, cursor.parentId());
         }
         return null;
     }
 
     private String delegated(String tenant, String userId, List<String> warnings) {
         String resolved = orgRouting.delegatedUser(tenant, userId,
-                OrgDefaults.SCOPE_ASSIGNMENT);
+                OrgDirectory.SCOPE_ASSIGNMENT);
         if (resolved != null && !resolved.equals(userId)) {
             warnings.add(userId + " delegates to " + resolved);
         }
         return resolved;
     }
 
-    private List<String> auditWarnings(OrgRoutingService.Resolution resolution) {
+    private List<String> auditWarnings(OrgDirectory.Resolution resolution) {
         List<String> warnings = new ArrayList<>();
         if (resolution.audit() != null && !resolution.audit().isBlank()
                 && (resolution.fallback() || resolution.delegateApplied()

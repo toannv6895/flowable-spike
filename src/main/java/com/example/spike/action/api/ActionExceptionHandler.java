@@ -3,10 +3,9 @@ package com.example.spike.action.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.action.domain.ActionException;
-import com.example.spike.design.domain.DesignException;
+import com.example.spike.action.api.ActionException;
 import com.example.spike.form.api.FormException;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -23,7 +22,7 @@ public class ActionExceptionHandler {
     }
 
     /** Design permission gate + security/sequence runtime errors. */
-    @ExceptionHandler({ModelingException.class, DesignException.class,
+    @ExceptionHandler({ModelingException.class, ModelReferencePort.PortException.class,
             FormException.class})
     public ResponseEntity<Map<String, Object>> handleShared(
             RuntimeException e) {
@@ -31,7 +30,7 @@ public class ActionExceptionHandler {
             return body(modeling.getErrorCode(), modeling.getMessage(),
                     modeling.getStatus());
         }
-        if (e instanceof DesignException design) {
+        if (e instanceof ModelReferencePort.PortException design) {
             return body(design.getErrorCode(), design.getMessage(),
                     design.getStatus());
         }
