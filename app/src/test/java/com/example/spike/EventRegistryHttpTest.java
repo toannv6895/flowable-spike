@@ -33,6 +33,11 @@ import org.springframework.web.context.WebApplicationContext;
 // be blocked even when allowlisted, so stubs use 127.0.0.1/localhost.
 @SpringBootTest(properties = {
 "spike.egress.user-defined.allowed-hosts=127.0.0.1,localhost",
+        // P0 secret scope: tenant channel secret resolves only via
+        // operator binding for exact tenant/purpose/destination.
+        "spike.secrets.bindings.default.channel-outbound.[test-hmac-secret].ref=secret://test-hmac-secret",
+        "spike.secrets.bindings.default.channel-outbound.[test-hmac-secret].destinations=http://127.0.0.1:18099",
+        "spike.secrets.values.test-hmac-secret=test-hmac-value",
         "spike.eventregistry.secrets.test-hmac-secret=test-hmac-value",
         "spike.eventregistry.secrets.test-api-secret=test-api-value"
 })

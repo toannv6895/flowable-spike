@@ -161,6 +161,8 @@ class Step7FreezeInventoryTest {
                 rows.add(line);
             }
         }
+        // 146 at the suite-fix merge checkpoint: 145 at 8c + 1
+        // PinnedHttpSender (P0 residual DNS pinning, main). 
         // 145 at the 8c checkpoint (integrator): 138 at 7f, +3 at
         // 8a (engineshared SrReference/SrReferenceKeys moved from
         // notification.api + EngineSrReferenceKeyResolver impl) =
@@ -186,7 +188,7 @@ class Step7FreezeInventoryTest {
         // contract, deploy-validation support, DecisionEnsurer,
         // 3 guards). bpmn 17 + cmmn 19 + dmn 12 + engineshared 58 at 7d,
         // engineshared 66 at 7e.
-        assertEquals(145, rows.size(), "file-destination rows");
+        assertEquals(146, rows.size(), "file-destination rows");
         java.util.Set<String> files = new java.util.TreeSet<>();
         for (String module : List.of("bpmn", "cmmn", "dmn",
                 "engineshared")) {
@@ -197,7 +199,7 @@ class Step7FreezeInventoryTest {
                                 + moduleRoot.relativize(p)));
             }
         }
-        assertEquals(145, files.size(),
+        assertEquals(146, files.size(),
                 "core main files; update the freeze table only at a "
                         + "slice checkpoint");
         assertTrue(moduleRootOrNull("modeling") == null,

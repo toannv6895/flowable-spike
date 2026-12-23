@@ -165,6 +165,7 @@ engineshared/application/ModelingHttpTransport.java	engineshared.application	Mod
 engineshared/application/ModelingJsonCodec.java	engineshared.application	ModelingJsonCodec	-	3
 engineshared/application/ModelingLockService.java	engineshared.application	ModelingLockService	-	2
 engineshared/application/ModelingSeedService.java	engineshared.application	ModelingSeedService	-	0
+engineshared/application/PinnedHttpSender.java	engineshared.application	PinnedHttpSender	-	1
 engineshared/application/PlainAttributeNormalization.java	engineshared.application	PlainAttributeNormalization(7e)	-	3
 engineshared/application/SafeExpressionEvaluator.java	engineshared.application	SafeExpressionEvaluator	-	1
 engineshared/application/SrReferenceCompiler.java	engineshared.application	SrReferenceCompiler(7e)	-	4
