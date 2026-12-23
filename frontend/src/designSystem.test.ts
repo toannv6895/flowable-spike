@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  DS_ANTD_THEME, DS_CONTROL_HEIGHT, DS_CONTROL_HEIGHT_SM, DS_DANGER,
-  DS_PRIMARY, DS_RADIUS,
+  applyDesignTokens, DS_ANTD_THEME, DS_CONTROL_HEIGHT,
+  DS_CONTROL_HEIGHT_SM, DS_DANGER, DS_LEGACY_ALIASES, DS_PRIMARY,
+  DS_RADIUS, DS_TOKENS, dsCssVars,
 } from './designSystem';
 import { friendlyErrorText } from './components/errorText';
 
@@ -36,10 +37,12 @@ describe('§13 ds-1 một hệ button/token chung', () => {
       .toBe(DS_CONTROL_HEIGHT_SM);
     expect(DS_ANTD_THEME.token.borderRadius).toBe(DS_RADIUS);
     expect(DS_ANTD_THEME.token.colorError).toBe(DS_DANGER);
-    expect(layer).toContain('--ds-primary:#0e7490');
-    expect(layer).toContain('--ds-control-h:32px');
-    expect(layer).toContain('--ds-control-h-sm:28px');
-    expect(layer).toContain('--ds-radius:6px');
+    // F1: token CSS sinh từ DS_TOKENS, không còn chép trong CSS.
+    const vars = dsCssVars();
+    expect(vars['--ds-primary']).toBe('#0e7490');
+    expect(vars['--ds-control-h']).toBe('32px');
+    expect(vars['--ds-control-h-sm']).toBe('28px');
+    expect(vars['--ds-radius']).toBe('6px');
   });
 
   it('.btn và .ui-btn cùng variant primary/secondary/ghost/danger/link', () => {
@@ -118,25 +121,27 @@ describe('§13 ds-3..ds-7 token phụ', () => {
 
 describe('§13 ds-4/ds-8 button thô + mã lỗi Org', () => {
   it('App/IdentityBar/AccessPanel vào hệ btn chung', () => {
-    // Round4: nút đăng nhập lại App vào antd Button primary chung,
+    // F4C: nút đăng nhập lại App qua primitive src/ui Btn primary,
     // không còn button thô class btn + style inline cỡ chữ lẻ.
-    expect(read('./App.tsx')).toContain(
-      '<Button type="primary" block size="large"');
+    expect(read('./App.tsx')).toContain('<Btn variant="primary" size="lg"');
     expect(read('./App.tsx')).not.toContain('className="btn"');
     const identity = read('./components/IdentityBar.tsx');
     // Trigger avatar là nút icon 36x36 riêng, không phải btn chữ;
     // các nút hành động trong popover mới vào hệ btn chung.
     expect(identity).toContain('className="identity-avatar"');
     expect(identity).toContain('style={{ width: 36, height: 36, flexShrink: 0 }}');
-    expect(identity).toContain('className="btn"\n            aria-label=');
-    expect(identity).toContain('className="btn secondary"');
+    // F4D: nút hành động qua primitive src/ui Btn (variant thay class btn).
+    expect(identity).toContain('<Btn variant="primary" type="button"\n            aria-label=');
+    expect(identity).toContain('<Btn variant="secondary" type="button"');
     // Việc tiếp theo: primary gọn nhãn ngắn + mũi tên, không rocket.
     // Refresh icon-only + tooltip/aria-label, không chữ (Olivia 20:53).
     const work = read('./components/WorkPanel.tsx');
-    expect(work).toContain('className="btn work-get-next"');
+    expect(work).toContain(
+      '<Btn variant="primary" className="work-get-next"');
     expect(work).toContain("tr('work.getNextShort')");
-    expect(work).toContain('<RefreshBtn className="work-refresh"');
-    expect(work).not.toContain("tr('common.refresh')}");
+    // F4C: refresh qua IconBtn src/ui (label = aria-label/tooltip,
+    // không chữ hiển thị), dataIcon canonical cho linter.
+    expect(work).toContain('dataIcon="refresh" className="work-refresh"');
     expect(read('./components/ui.tsx')).toContain('export function RefreshBtn');
     expect(styles).toContain('.refresh-btn{width:36px;height:36px;flex:0 0 36px}');
     for (const hub of ['AdminPanels', 'AppLogsPanel', 'ContentPanel',
@@ -146,7 +151,7 @@ describe('§13 ds-4/ds-8 button thô + mã lỗi Org', () => {
       expect(src).not.toContain('hub-refresh');
     }
     const access = read('./components/AccessPanel.tsx');
-    expect(access.match(/className="btn secondary"/g)).toHaveLength(7);
+    expect(access.match(/<Btn variant="secondary"/g)).toHaveLength(7);
     expect(access).not.toContain('<button type="button" onClick=');
   });
 
@@ -183,7 +188,7 @@ describe('DC design-critic 2026-12-22 (DC-1/2/4/5/6/7/8/12)', () => {
 
   it('DC-2/DC-5 vùng chạm >=24, thang control 28/32/36', () => {
     expect(DS_ANTD_THEME.token.controlHeightLG).toBe(36);
-    expect(layer).toContain('--ds-control-h-lg:36px');
+    expect(dsCssVars()['--ds-control-h-lg']).toBe('36px');
     expect(dc).toContain('.org-tree-toggle{width:var(--ds-control-h-sm)');
     expect(dc).toContain('body .ant-tabs-tab{min-height:var(--ds-control-h)');
     expect(dc).toContain('body .ant-checkbox-wrapper{min-width:var(--ds-control-h-sm)');
@@ -210,7 +215,7 @@ describe('DC design-critic 2026-12-22 (DC-1/2/4/5/6/7/8/12)', () => {
     expect(styles).not.toMatch(/font-weight:\s*(500|650|800)\b/);
     expect(DS_ANTD_THEME.token.fontSize).toBe(13);
     expect(DS_ANTD_THEME.token.fontSizeSM).toBe(12);
-    expect(layer).toContain('--ds-font-sm:12px');
+    expect(dsCssVars()['--ds-font-sm']).toBe('12px');
   });
 
   it('DC-7/DC-8 lưới Org + hàng lọc Hub refresh icon-only', () => {
@@ -237,8 +242,8 @@ describe('DC-2/DC-5 loop2 design-critic 2026-12-22 (reopen vòng 1)', () => {
     const identity = read('./components/IdentityAdminPanel.tsx');
     // 3 secondary (Kiểm tra/Xem thử/Đồng bộ) + 1 primary (Kích hoạt),
     // không còn button thô/class .primary cũ cao 25px.
-    expect(identity.match(/className="btn secondary"/g)).toHaveLength(3);
-    expect(identity).toContain('className="btn" disabled={busy}');
+    expect(identity.match(/<Btn variant="secondary"/g)).toHaveLength(3);
+    expect(identity).toContain('<Btn variant="primary" type="button" disabled={busy}');
     expect(identity).not.toContain('className="primary"');
     expect(identity).not.toMatch(/<button type="button" disabled=/);
     // Lưới an toàn CSS cho button thô còn sót trong .identity-admin.
@@ -436,8 +441,10 @@ describe('UI-army round4 phần C: FP-03/CMMN DOM/sidebar cue/tint gov', () => {
     expect(form).not.toContain('useState(true);\n  const [leftCollapsed');
     expect(form).toContain('showGrid={showGrid || dragPayload !== null');
     expect(form).toContain('|| dropTarget !== null || gridHighlight !== null}');
-    // Nút bật tay vẫn còn, aria-pressed theo trạng thái tay.
-    expect(form).toContain('aria-pressed={showGrid}');
+    // Nút bật tay vẫn còn: F4A di trú sang DsIconBtn src/ui,
+    // active={showGrid} là nguồn aria-pressed (ui.test.tsx khóa render).
+    expect(form).toContain('active={showGrid}');
+    expect(form).toContain('dataIcon="domain:grid"');
     expect(round4).toContain('.builder-grid-label{font-size:11px}');
   });
 
@@ -489,5 +496,151 @@ describe('UI-army round4 phần C: FP-03/CMMN DOM/sidebar cue/tint gov', () => {
       '.work-case-summary-item strong{font-size:14px');
     expect(styles).toContain(
       '.toolbar-overflow-menu button .anticon{flex:0 0 auto;font-size:16px}');
+  });
+});
+
+describe('F1 token một nguồn: alias giữ nguyên giá trị hiệu lực', () => {
+  const vars = dsCssVars();
+  // Giải alias var(--x) một/chuỗi bước về giá trị cuối, như computed
+  // style trên <html> sau applyDesignTokens().
+  const resolve = (name: string): string => {
+    let value = vars[name];
+    for (let i = 0; i < 5; i += 1) {
+      const m = /^var\((--[a-z0-9-]+)\)$/.exec(value ?? '');
+      if (!m) return value;
+      value = vars[m[1]];
+    }
+    return value;
+  };
+
+  it('legacy alias trỏ token mới, giá trị cuối bằng giá trị thắng cascade cũ', () => {
+    // Oracle: khối sáng dòng 621-632 cũ (thắng khối tối) + --danger
+    // lặp lại ở lớp §13 cùng #c62f3b.
+    const legacy: Record<string, string> = {
+      '--bg': '#f2f4f5', '--surface': '#ffffff',
+      '--surface-2': '#f7f9fa', '--border': '#8496a1',
+      '--text': '#24313a', '--muted': '#52616c',
+      '--accent': '#0e7490', '--accent-2': '#0e7490',
+      '--success': '#1a9e54', '--danger': '#c62f3b',
+      '--warning': '#d9930d', '--radius': '6px',
+    };
+    expect(Object.keys(DS_LEGACY_ALIASES).sort())
+      .toEqual(Object.keys(legacy).sort());
+    for (const [name, value] of Object.entries(legacy)) {
+      expect(DS_LEGACY_ALIASES[name]).toMatch(/^var\(--ds-[a-z0-9-]+\)$/);
+      expect(resolve(name)).toBe(value);
+    }
+  });
+
+  it('khung #8496a1 tách khỏi viền nhạt #dde3e6, fill tách khỏi text', () => {
+    expect(vars['--ds-frame']).toBe('#8496a1');
+    expect(vars['--ds-border-subtle']).toBe('#dde3e6');
+    // --ds-border cũ mang màu khung và có lượt dùng thật: alias giữ
+    // nguyên, không lặng lẽ nhạt đi về border-subtle.
+    expect(resolve('--ds-border')).toBe('#8496a1');
+    expect(DS_ANTD_THEME.token.colorBorder).toBe('#dde3e6');
+    expect(vars['--ds-success-fill']).toBe('#1a9e54');
+    expect(vars['--ds-success']).toBe('#157347');
+    expect(vars['--ds-danger-fill']).toBe('#c62f3b');
+    expect(vars['--ds-danger']).toBe('#b42318');
+    expect(vars['--ds-warning-fill']).toBe('#d9930d');
+    expect(vars['--ds-warning']).toBe('#92400e');
+  });
+
+  it('mọi biến --ds-* cũ giữ nguyên giá trị hiệu lực', () => {
+    // Oracle: ba khối :root --ds-* cũ (dòng 3622/4173/4344).
+    // Ngoại lệ duy nhất có chủ đích: --ds-frame cũ là shorthand
+    // `1px solid var(--ds-border)` với 0 lượt dùng lúc F1 (grep toàn
+    // src), nay là màu khung; nơi dùng mới viết
+    // `1px solid var(--ds-frame)`.
+    const before: Record<string, string> = {
+      '--ds-primary': '#0e7490', '--ds-primary-hover': '#155e75',
+      '--ds-primary-active': '#164e63',
+      '--ds-primary-tint': 'color-mix(in srgb,var(--ds-primary) 8%,#fff)',
+      '--ds-primary-tint-solid': '#e6f2f5',
+      '--ds-danger': '#b42318', '--ds-danger-hover': '#912018',
+      '--ds-danger-bg': '#fff5f5', '--ds-danger-border': '#f0b4b4',
+      '--ds-success': '#157347', '--ds-success-strong': '#157347',
+      '--ds-success-bg': '#eef7f1', '--ds-success-border': '#a3cbb2',
+      '--ds-warning': '#92400e', '--ds-warning-strong': '#92400e',
+      '--ds-warning-bg': '#fffbeb', '--ds-warning-border': '#f0d48a',
+      '--ds-control-h': '32px', '--ds-control-h-sm': '28px',
+      '--ds-control-h-lg': '36px', '--ds-radius': '6px',
+      '--ds-radius-sm': '4px', '--ds-radius-lg': '8px',
+      '--ds-font': '13px', '--ds-font-sm': '12px',
+      '--ds-font-xs': '11px', '--ds-font-md': '14px',
+      '--ds-font-lg': '16px', '--ds-placeholder': '#52616c',
+      '--ds-text-muted': '#52616c',
+      '--ds-scroll-thumb': 'rgba(82,97,108,.55)',
+      '--ds-scroll-thumb-hover': 'rgba(82,97,108,.8)',
+      '--ds-space-1': '4px', '--ds-space-2': '8px',
+      '--ds-space-3': '12px', '--ds-space-4': '16px',
+      '--ds-space-6': '24px', '--ds-border': '#8496a1',
+      '--ds-border-strong': '#64748b',
+    };
+    for (const [name, value] of Object.entries(before)) {
+      expect(resolve(name), name).toBe(value);
+    }
+  });
+
+  it('chart palette khai báo đủ 8 màu hiện tại, tím/hồng là debt F5', () => {
+    expect([...DS_TOKENS.chart]).toEqual([
+      '#0e7490', '#d97706', '#65a30d', '#7c3aed',
+      '#dc2626', '#0891b2', '#db2777', '#52616c',
+    ]);
+    DS_TOKENS.chart.forEach((color, i) => {
+      expect(vars[`--ds-chart-${i + 1}`]).toBe(color);
+    });
+  });
+
+  it('styles.css không còn định nghĩa biến ngoài --wa-* runtime', () => {
+    const defs = [...styles.matchAll(/(--[a-z0-9-]+)\s*:/g)]
+      .map((m) => m[1]);
+    expect(defs.length).toBeGreaterThan(0);
+    expect(defs.every((name) => name.startsWith('--wa-'))).toBe(true);
+    // font-family chỉ có ở khối :root đầu tiên cũ: không được mất.
+    expect(styles).toContain(
+      "font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;");
+    // Không fallback hex trong token sinh ra (cấm chép token lần hai).
+    for (const value of Object.values(vars)) {
+      expect(value).not.toMatch(/var\(--[a-z0-9-]+,/);
+    }
+  });
+
+  it('applyDesignTokens bơm đủ biến; main.tsx gọi trước render', () => {
+    const set = new Map<string, string>();
+    const el = {
+      style: {
+        setProperty: (name: string, value: string) => set.set(name, value),
+      },
+    } as unknown as HTMLElement;
+    applyDesignTokens(el);
+    expect(Object.fromEntries(set)).toEqual(vars);
+    const main = read('./main.tsx');
+    expect(main.indexOf('applyDesignTokens()')).toBeGreaterThanOrEqual(0);
+    expect(main.indexOf('applyDesignTokens()'))
+      .toBeLessThan(main.indexOf('createRoot('));
+  });
+
+  it('theme antd suy từ DS_TOKENS, không đổi khóa/giá trị cũ', () => {
+    expect(DS_ANTD_THEME.token).toEqual({
+      colorPrimary: DS_TOKENS.color.primary,
+      colorPrimaryHover: DS_TOKENS.color.primaryHover,
+      colorPrimaryActive: DS_TOKENS.color.primaryActive,
+      colorLink: DS_TOKENS.color.primary,
+      colorLinkHover: DS_TOKENS.color.primaryHover,
+      colorError: DS_TOKENS.color.danger,
+      colorText: DS_TOKENS.color.text,
+      colorTextSecondary: DS_TOKENS.color.textMuted,
+      colorTextPlaceholder: DS_TOKENS.color.placeholder,
+      colorBorder: DS_TOKENS.color.borderSubtle,
+      borderRadius: DS_TOKENS.radius.md,
+      controlHeight: DS_TOKENS.control.md,
+      controlHeightSM: DS_TOKENS.control.sm,
+      controlHeightLG: DS_TOKENS.control.lg,
+      fontSize: DS_TOKENS.font.base,
+      fontSizeSM: DS_TOKENS.font.sm,
+      fontSizeLG: DS_TOKENS.font.md,
+    });
   });
 });

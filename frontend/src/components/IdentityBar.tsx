@@ -12,7 +12,7 @@ import {
   startSamlLogin,
 } from '../api/identitySession';
 import { assignmentApi } from './assignment/api';
-
+import { Btn, TextField } from '../ui';
 interface Props {
   identity: Identity;
   onChange: (identity: Identity) => void;
@@ -74,7 +74,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div className="field" style={{ marginBottom: 0 }}>
             <label htmlFor="login-hint">{tr('identity.emailOrganization')}</label>
-            <input id="login-hint" aria-label={tr('identity.emailOrOrganization')}
+            <TextField id="login-hint" aria-label={tr('identity.emailOrOrganization')}
               placeholder={tr('identity.nameCompanyCom')}
               autoComplete="email" autoFocus
               style={{ height: 40, marginTop: 4 }}
@@ -85,7 +85,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
                 }
               }} />
           </div>
-          <button type="button" className="btn"
+          <Btn variant="primary" type="button"
             aria-label={tr('identity.continueWithEmail')}
             disabled={!session.bffLogin}
             style={{
@@ -95,7 +95,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
             }}
             onClick={() => startLogin(window.location.pathname, hint)}>
             <MailOutlined aria-hidden /> {tr('identity.continueWithEmail')}
-          </button>
+          </Btn>
           <span className="muted" style={{ fontSize: 12, lineHeight: 1.4 }}>
             {session.bffLogin
               ? tr('identity.emailSignInHint')
@@ -118,7 +118,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
               }} />
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <button type="button" className="btn secondary"
+              <Btn variant="secondary" type="button"
                 aria-label={tr('identity.organizationSignIn')}
                 style={{
                   minHeight: 40, width: '100%',
@@ -128,7 +128,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
                 onClick={() => startSamlLogin(window.location.pathname)}>
                 <ApartmentOutlined aria-hidden />
                 {tr('identity.organizationSignIn')}
-              </button>
+              </Btn>
               <span className="muted" style={{ fontSize: 12, lineHeight: 1.4 }}>
                 {tr('identity.organizationSignInHint')}
               </span>
@@ -141,7 +141,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
       <div className="identity">
         <Popover content={loginForm} trigger="click" placement="bottomRight"
           open={open} onOpenChange={setOpen}>
-          <button
+          <Btn variant="ghost"
             type="button"
             className="identity-avatar"
             aria-label={tr('identity.signIn')}
@@ -155,7 +155,7 @@ export function IdentityBar({ identity, onChange, session }: Props) {
           >
             <LoginOutlined aria-hidden />
             <span>{tr('identity.signIn')}</span>
-          </button>
+          </Btn>
         </Popover>
       </div>
     );
@@ -236,9 +236,9 @@ export function IdentityBar({ identity, onChange, session }: Props) {
         </div>
       )}
       <div style={{ borderTop: '1px solid var(--border)' }} />
-      <button
+      <Btn variant="secondary"
         type="button"
-        className="btn secondary"
+       
         aria-label={tr('identity.signOut')}
         title={tr('identity.signOut')}
         style={{
@@ -249,24 +249,24 @@ export function IdentityBar({ identity, onChange, session }: Props) {
         onClick={() => void logout()}
       >
         <LogoutOutlined aria-hidden /> {tr('identity.signOut')}
-      </button>
+      </Btn>
     </div>
   ) : (
     <div className="identity-popover" aria-label={tr('identity.aPICallerIdentity')}
       style={{ width: 280, maxWidth: 'calc(100vw - 32px)' }}>
       <div className="field" style={{ marginBottom: 12 }}>
         <label htmlFor="tenant">{tr('common.tenant')}</label>
-        <input id="tenant" aria-label={tr('common.tenant')} placeholder={tr('common.tenant')}
+        <TextField id="tenant" aria-label={tr('common.tenant')} placeholder={tr('common.tenant')}
           value={identity.tenant} onChange={(e) => set({ tenant: e.target.value })} />
       </div>
       <div className="field" style={{ marginBottom: 12 }}>
         <label htmlFor="user">{tr('common.user')}</label>
-        <input id="user" aria-label={tr('common.user')} placeholder={tr('common.user')}
+        <TextField id="user" aria-label={tr('common.user')} placeholder={tr('common.user')}
           value={identity.user} onChange={(e) => set({ user: e.target.value })} />
       </div>
       <div className="field" style={{ marginBottom: 0 }}>
         <label htmlFor="groups">{tr('common.groups')}</label>
-        <input id="groups" aria-label={tr('common.groups')} placeholder={tr('identity.groupAGroupB')}
+        <TextField id="groups" aria-label={tr('common.groups')} placeholder={tr('identity.groupAGroupB')}
           value={identity.groups} onChange={(e) => set({ groups: e.target.value })} />
       </div>
     </div>
@@ -276,14 +276,14 @@ export function IdentityBar({ identity, onChange, session }: Props) {
     <div className="identity">
       <Popover content={form} trigger="click" placement="bottomRight"
         open={open} onOpenChange={setOpen}>
-        <button type="button" className="identity-avatar"
+        <Btn variant="ghost" type="button" className="identity-avatar"
           aria-label={tr('identity.identity', [label])} aria-haspopup="dialog"
           aria-expanded={open} title={label}
           style={{ width: 36, height: 36, flexShrink: 0 }}>
           <span aria-hidden>{initial}</span>
           <span aria-hidden
             className={`status-dot ${ready ? 'clean' : 'new'} identity-dot`} />
-        </button>
+        </Btn>
       </Popover>
     </div>
   );

@@ -37,7 +37,7 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
         setRebuilding(true);
         try {
           const job = await hubApi.indexRebuild(identity);
-          toastSuccess(`${tr('hub.rebuild')} ✓ ${job.indexed?.total ?? 0}`);
+          toastSuccess(`${tr('hub.rebuild')} ${job.indexed?.total ?? 0}`);
           setNonce((n) => n + 1);
         } catch (actionError) {
           toastError(describeError(actionError));

@@ -9,13 +9,14 @@ import { Select, Tag } from 'antd';
 import type { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { EditorLoading, InlineError, Pager, ScrollCue } from '../ui';
+import { CanonicalIcon } from '../../icons';
 import { auditTrailApi, isForbidden, type AuditTypeInfo } from './api';
 import {
   auditFailed, auditIconKind, auditTarget, auditTypeLabel,
   payloadEntries,
   type AuditEntry, type AuditTarget,
 } from './logic';
-
+import { Btn } from '../../ui';
 // Tab Audit trail (batch E): filter type/subType từ type-info, payload
 // key:value gọn, creator System/user, Pager, click entry có đích local
 // (task/document/conversation) thì điều hướng. 403 → báo parent ẩn tab.
@@ -88,7 +89,7 @@ export function AuditTrailPanel({ identity, scopeType, scopeId,
   };
 
   return (
-    <div className="audit-trail">
+    <div data-region="audit-trail.panel" className="audit-trail">
       <div className="audit-trail-filters">
         <Select allowClear size="small" value={type}
           placeholder={tr('auditTrail.allTypes')}
@@ -159,16 +160,18 @@ export function AuditTrailPanel({ identity, scopeType, scopeId,
                   )}
                 </span>
                 {target && (
-                  <span className="audit-trail-open">{tr('auditTrail.open')} ›</span>
+                  <span className="audit-trail-open">{tr('auditTrail.open')}{' '}
+                    <CanonicalIcon action="chevronRight"
+                      context="navigation" /></span>
                 )}
               </>
             );
             return target && onOpenTarget ? (
-              <button key={entry.id} type="button"
+              <Btn variant="ghost" key={entry.id} type="button"
                 className="audit-trail-row clickable"
                 onClick={() => onOpenTarget(target)}>
                 {body}
-              </button>
+              </Btn>
             ) : (
               <div key={entry.id} className="audit-trail-row">{body}</div>
             );

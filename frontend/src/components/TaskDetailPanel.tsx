@@ -6,8 +6,7 @@ import {
 import dayjs from 'dayjs';
 import {
   CalendarOutlined, CheckOutlined, CloseOutlined, DeleteOutlined,
-  DownOutlined, DownloadOutlined, FlagOutlined, MoreOutlined,
-  PlusOutlined, SaveOutlined, UploadOutlined, UserOutlined,
+  DownOutlined, FlagOutlined, MoreOutlined, UserOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
 import { describeError, documentsApi, workApi } from '../formspike/api';
@@ -22,7 +21,9 @@ import {
   personLabel, priorityLabel,
   taskBadge, taskBadgeLabel, taskHistoryDetail, taskHistoryLabel,
 } from './taskLogic';
-import { EditorLoading, IconBtn, tabsMoreProps, toastApiError, toastError, toastSuccess } from './ui';
+import { EditorLoading, tabsMoreProps, toastApiError, toastError, toastSuccess } from './ui';
+import { Btn, IconBtn as DsIconBtn } from '../ui';
+import { CanonicalIcon } from '../icons';
 import { CommentsPanel } from './comments/CommentsPanel';
 
 type Row = Record<string, unknown>;
@@ -78,6 +79,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
     { value: string; label: string }[]>([]);
   const [docSort, setDocSort] = useState<'name' | 'date'>('date');
   const [busy, setBusy] = useState(false);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
   // Synchronous guard: state updates are async, so a double-click
   // on Complete/Claim would otherwise fire two requests and show
   // a success toast plus a conflict toast (wave1 ui-1).
@@ -433,13 +435,13 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                 placeholder={tr('work.select')} aria-label={tr('work.addPerson')}
                 options={userOptions} style={{ minWidth: 220 }}
                 onChange={(value) => setPerson(value)} />
-              <Button icon={<PlusOutlined />} disabled={!person}
+              <Btn variant="secondary" disabled={!person}
                 onClick={() => void guard(async () => {
                   applyDetail(await workApi.taskWatcher(
                     identity, task.taskId,
                     { userId: person, type: 'candidate' }));
                   setPerson(undefined);
-                })}>{tr('common.add9b1c')}</Button>
+                })}>{tr('common.add9b1c')}</Btn>
             </div>
           )}
         </div>
@@ -458,13 +460,13 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                   ? tr('common.completed') : tr('common.open')}</span>
               </span>
               {s.state !== 'completed' && !completed && (
-                <Button size="small" icon={<CheckOutlined />}
+                <Btn variant="secondary" size="sm"
                   onClick={() => void guard(async () => {
                     await workApi.taskAction(
                       identity, text(s.taskId), { action: 'complete' });
                     await load();
                     onChanged();
-                  })}>{tr('common.complete')}</Button>
+                  })}>{tr('common.complete')}</Btn>
               )}
             </div>
           ))}
@@ -487,7 +489,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
               <Input.TextArea value={subDescription}
                 placeholder={tr('common.description')} aria-label={tr('work.subtaskDescription')}
                 onChange={(e) => setSubDescription(e.target.value)} />
-              <Button icon={<PlusOutlined />} disabled={!subName.trim()}
+              <Btn variant="secondary" disabled={!subName.trim()}
                 onClick={() => void guard(async () => {
                   await workApi.createSubtask(identity, task.taskId, {
                     name: subName.trim(),
@@ -502,7 +504,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                   setSubDescription('');
                   await load();
                   onChanged();
-                })}>{tr('work.createSubtask')}</Button>
+                })}>{tr('work.createSubtask')}</Btn>
             </div>
           )}
         </div>
@@ -514,22 +516,30 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
         <div>
           <div className="row" style={{ marginBottom: 8 }}>
             {can('task.document.create') && (
-              <label className="btn">
-                <UploadOutlined /> {tr('work.uploadFile')}
-                <input type="file" hidden aria-label={tr('work.uploadDocument')}
+              <>
+                <Btn variant="secondary"
+                  icon={<CanonicalIcon action="upload" />}
+                  dataIcon="upload"
+                  aria-label={tr('work.uploadDocument')}
+                  onClick={() => uploadInputRef.current?.click()}>
+                  {tr('work.uploadFile')}
+                </Btn>
+                <input ref={uploadInputRef} type="file" hidden
+                  aria-label={tr('work.uploadDocument')} tabIndex={-1}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
+                    e.target.value = '';
                     if (f) void upload(f);
                   }} />
-              </label>
+              </>
             )}
             {folderId && documents.length > 0 && (
-              <Button icon={<DownloadOutlined />}
+              <Btn variant="secondary"
                 onClick={() => void guard(async () => {
                   saveBlob(
                     await documentsApi.downloadFolderZip(identity, folderId),
                     `${name}.zip`);
-                })}>{tr('work.downloadAll')}</Button>
+                })}>{tr('work.downloadAll')}</Btn>
             )}
           </div>
           {documents.length === 0 && !loading
@@ -541,19 +551,19 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
                 <thead>
                   <tr>
                     <th>
-                      <button type="button"
-                        onClick={() => setDocSort('name')}>{tr('common.name60f6')}</button>
+                      <Btn variant="ghost" size="sm" className="work-doc-sort"
+                        onClick={() => setDocSort('name')}>{tr('common.name60f6')}</Btn>
                     </th>
                     <th>{tr('work.by')}</th><th>{tr('common.type')}</th>
                     <th>
-                      <button type="button"
-                        onClick={() => setDocSort('date')}>{tr('work.date')}</button>
+                      <Btn variant="ghost" size="sm" className="work-doc-sort"
+                        onClick={() => setDocSort('date')}>{tr('work.date')}</Btn>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {sortedDocuments.map((d) => (
-                    <tr key={text(d.id)}>
+                    <tr key={text(d.id)} data-row="work.document">
                       <td>
                         <a href={taskDocumentContentUrl(task.taskId, text(d.id))}
                           target="_blank" rel="noreferrer">{text(d.name)}</a>
@@ -613,7 +623,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
   // form thì vùng tab + hộp tóm tắt giãn theo card, không để nửa
   // dưới cột là nền xám trống không khung.
   return (
-    <section className="card work-detail-card"
+    <section className="card work-detail-card" data-region="work.taskDetail"
       aria-label={tr('work.taskDetail')}>
       {(rootName !== '—' || parentName !== '—') && (
         <div className="task-breadcrumb" title={name}>
@@ -626,24 +636,26 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
         <h2 className="work-detail-title" title={name}>{name}</h2>
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {!completed && unassigned && (
-            <Button type="primary" loading={busy} onClick={claim}>
+            <Btn variant="primary" loading={busy} onClick={claim}>
               {tr('work.claim')}
-            </Button>
+            </Btn>
           )}
           {!completed && !unassigned && can('task.complete') && (
             <>
               {hasForm && (
-              <Button icon={<SaveOutlined />} loading={busy}
+              <Btn variant="secondary" loading={busy}
                 onClick={saveDraft}>
                 {tr('common.save')}
-              </Button>
+              </Btn>
               )}
-              <Button type="primary" icon={<CheckOutlined />} loading={busy}
+              <Btn variant="primary" loading={busy}
+                icon={<CanonicalIcon action="check" context="primary" />}
+                dataIcon="check"
                 onClick={complete}>
                 {(detailTask.delegationState === 'PENDING'
                   || task.delegationState === 'PENDING')
                   ? tr('work.resolveTask') : tr('common.complete')}
-              </Button>
+              </Btn>
             </>
           )}
           {!completed && (can('task.name.edit')
@@ -689,7 +701,9 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
             </Dropdown>
           )}
           {headerActions}
-          <IconBtn label={tr('common.close')} onClick={onClose}><CloseOutlined /></IconBtn>
+          <DsIconBtn label={tr('common.close')}
+            icon={<CloseOutlined aria-hidden />} dataIcon="close"
+            onClick={onClose} />
         </div>
       </div>
       <div className="work-detail-meta">

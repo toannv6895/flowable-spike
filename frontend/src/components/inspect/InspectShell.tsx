@@ -25,7 +25,8 @@ import {
 } from './logic';
 import { friendlyError } from '../errorText';
 import { TabScrollCue } from '../ui';
-
+import { CanonicalIcon } from '../../icons';
+import { Btn, IconBtn as DsIconBtn, TextField } from '../../ui';
 // Inspect: list + chạy thử/bộ kiểm thử bên trái; chi tiết phiên là
 // lưới diagram (căn giữa, fit-to-view, zoom/pan/fullscreen/minimap)
 // + panel ngữ cảnh phải dùng hết không gian (tab Biến / Cây thực
@@ -712,18 +713,16 @@ export function InspectShell({ identity }: { identity: Identity }) {
   };
 
   return (
-    <div className="inspect-shell" style={{ alignItems: 'start' }}>
+    <div data-region="inspect.shell" className="inspect-shell" style={{ alignItems: 'start' }}>
       <aside className="inspect-side">
         <div className="inspect-side-head">
           <strong>{tr('inspect.instances')}</strong>
-          <button type="button" className="icon-btn" title={tr('common.retry')}
-            aria-label={tr('common.retry')}
-            onClick={() => void reload()}>
-            <ReloadOutlined aria-hidden />
-          </button>
+          <DsIconBtn label={tr('common.retry')} dataIcon="refresh"
+            icon={<ReloadOutlined aria-hidden />}
+            onClick={() => void reload()} />
         </div>
         {(total > 8 || query) && (
-        <input className="inspect-search" value={query}
+        <TextField controlClassName="inspect-search" value={query}
           placeholder={tr('inspect.searchScope')}
           aria-label={tr('inspect.searchScope')}
           onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
@@ -740,7 +739,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
             </div>
           )}
           {instances.map((instance) => (
-            <button key={`${instance.type}-${instance.id}`} type="button"
+            <Btn variant="ghost" key={`${instance.type}-${instance.id}`} type="button"
               className={`inspect-row${detail?.id === instance.id ? ' active' : ''}`}
               onClick={() => void openDetail(
                 { type: instance.type, id: instance.id }, 'push')}>
@@ -756,26 +755,25 @@ export function InspectShell({ identity }: { identity: Identity }) {
                   ? ` · ${formatLocalTimeWithSeconds(instance.startTime)}` : ''}
                 {instance.businessKey ? ` · ${instance.businessKey}` : ''}
               </span>
-            </button>
+            </Btn>
           ))}
         </div>
 
         {total > PAGE_SIZE && (
           <div className="inspect-pager">
-            <button type="button" className="ui-btn" disabled={page === 0}
-              aria-label={tr('inspect.prevPage')}
-              title={tr('inspect.prevPage')}
-              onClick={() => setPage(page - 1)}>‹</button>
+            <DsIconBtn label={tr('inspect.prevPage')} dataIcon="chevronLeft"
+              icon={<CanonicalIcon action="chevronLeft" context="navigation" />}
+              disabled={page === 0}
+              onClick={() => setPage(page - 1)} />
             <span className="muted">
               {tr('inspect.rangeOf', [
                 page * PAGE_SIZE + 1,
                 Math.min(total, (page + 1) * PAGE_SIZE), total])}
             </span>
-            <button type="button" className="ui-btn"
+            <DsIconBtn label={tr('inspect.nextPage')} dataIcon="chevronRight"
+              icon={<CanonicalIcon action="chevronRight" context="navigation" />}
               disabled={(page + 1) * PAGE_SIZE >= total}
-              aria-label={tr('inspect.nextPage')}
-              title={tr('inspect.nextPage')}
-              onClick={() => setPage(page + 1)}>›</button>
+              onClick={() => setPage(page + 1)} />
           </div>
         )}
         {listTruncated && (
@@ -792,12 +790,10 @@ export function InspectShell({ identity }: { identity: Identity }) {
             <div key={`${definition.type}-${definition.key}`}
               className="inspect-row static">
               <span className="inspect-row-name">{definition.name}</span>
-              <button type="button" className="icon-btn"
-                title={`${tr('inspect.run')}: ${definition.name}`}
-                aria-label={`${tr('inspect.run')}: ${definition.name}`}
-                onClick={() => startDefinition(definition)}>
-                <PlayCircleOutlined aria-hidden />
-              </button>
+              <DsIconBtn dataIcon="play"
+                label={`${tr('inspect.run')}: ${definition.name}`}
+                icon={<PlayCircleOutlined aria-hidden />}
+                onClick={() => startDefinition(definition)} />
               <span className="muted inspect-row-sub">
                 {typeLabel(definition.type)} · v{definition.version}
                 {(definition.requiredVariables?.length ?? 0) > 0
@@ -806,7 +802,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
               </span>
               {runPrompt?.key === definition.key
                 && (definition.requiredVariables ?? []).map((name) => (
-                  <input key={name} className="inspect-search"
+                  <TextField key={name} controlClassName="inspect-search"
                     value={runPrompt.values[name] ?? ''}
                     placeholder={name} aria-label={name}
                     onChange={(e) => setRunPrompt({
@@ -835,9 +831,9 @@ export function InspectShell({ identity }: { identity: Identity }) {
           {testModels.map((model) => (
             <div key={model.key} className="inspect-row static">
               <span className="inspect-row-name">{model.name}</span>
-              <button type="button" className="icon-btn"
-                title={`${tr('inspect.runTest')}: ${model.name}`}
-                aria-label={`${tr('inspect.runTest')}: ${model.name}`}
+              <DsIconBtn dataIcon="play"
+                label={`${tr('inspect.runTest')}: ${model.name}`}
+                icon={<PlayCircleOutlined aria-hidden />}
                 onClick={async () => {
                   try {
                     setResult(await inspectApi.runTestModel(
@@ -847,9 +843,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                   } catch (e) {
                     setError(inspectError(e));
                   }
-                }}>
-                <PlayCircleOutlined aria-hidden />
-              </button>
+                }} />
               <span className="muted inspect-row-sub">
                 {tr('inspect.testsCount', [model.tests])}
               </span>
@@ -864,11 +858,9 @@ export function InspectShell({ identity }: { identity: Identity }) {
         {error && (
           <div className="inspect-error inspect-toast" role="alert">
             <span>{error}</span>
-            <button type="button" className="icon-btn"
-              title={tr('common.close')} aria-label={tr('common.close')}
-              onClick={() => setError(null)}>
-              <CloseOutlined aria-hidden />
-            </button>
+            <DsIconBtn label={tr('common.close')} dataIcon="close"
+              icon={<CloseOutlined aria-hidden />}
+              onClick={() => setError(null)} />
           </div>
         )}
 
@@ -887,20 +879,20 @@ export function InspectShell({ identity }: { identity: Identity }) {
               <span className="muted">{tr('inspect.emptyHint')}</span>
             )}
             {query ? (
-              <button type="button" className="ui-btn"
+              <Btn variant="secondary" type="button"
                 onClick={() => { setQuery(''); setPage(0); }}>
                 {tr('inspect.clearSearch')}
-              </button>
+              </Btn>
             ) : !linkError && definitions[0] && (() => {
               const first = definitions.find(
                 (d) => (d.requiredVariables?.length ?? 0) === 0)
                 ?? definitions[0];
               return (
-                <button type="button" className="ui-btn primary"
+                <Btn variant="primary" type="button"
                   onClick={() => startDefinition(first)}>
                   <PlayCircleOutlined aria-hidden />{' '}
                   {tr('inspect.testRun')}: {first.name}
-                </button>
+                </Btn>
               );
             })()}
           </section>
@@ -910,19 +902,19 @@ export function InspectShell({ identity }: { identity: Identity }) {
           <TabScrollCue className="inspect-view-tabs" role="tablist"
             label={tr('inspect.detailTab')}>
             {detail && (
-            <button type="button" role="tab"
+            <Btn variant="ghost" type="button" role="tab"
               aria-selected={view === 'detail'}
               className={view === 'detail' ? 'active' : ''}
               onClick={() => setView('detail')}>
               {tr('inspect.detailTab')}
-            </button>
+            </Btn>
             )}
-            <button type="button" role="tab"
+            <Btn variant="ghost" type="button" role="tab"
               aria-selected={view === 'result'}
               className={view === 'result' ? 'active' : ''}
               onClick={() => setView('result')}>
               {tr('inspect.resultTab')}
-            </button>
+            </Btn>
           </TabScrollCue>
         )}
 
@@ -931,15 +923,16 @@ export function InspectShell({ identity }: { identity: Identity }) {
             <h3>
               <BugOutlined aria-hidden /> {result.name}
               <span className={`inspect-chip ${result.status}`}>
-                {statusLabel(result.status)} · {result.passed}✓ {result.failed}✗
+                {statusLabel(result.status)} · {result.passed}
+                <CanonicalIcon action="check" context="inline" />
+                {' '}{result.failed}
+                <CanonicalIcon action="x" context="inline" />
                 {result.skipped ? ` ${result.skipped}–` : ''}
               </span>
-              <button type="button" className="icon-btn inspect-close"
-                title={tr('inspect.closeResult')}
-                aria-label={tr('inspect.closeResult')}
-                onClick={() => { setResult(null); setView('detail'); }}>
-                <CloseOutlined aria-hidden />
-              </button>
+              <DsIconBtn className="inspect-close" dataIcon="close"
+                label={tr('inspect.closeResult')}
+                icon={<CloseOutlined aria-hidden />}
+                onClick={() => { setResult(null); setView('detail'); }} />
             </h3>
             {result.tests.map((test) => (
               <div key={test.key} className="inspect-test">
@@ -962,7 +955,16 @@ export function InspectShell({ identity }: { identity: Identity }) {
                         <td>{assertion.name}</td>
                         <td>{formatValue(assertion.expected)}</td>
                         <td>{formatValue(assertion.actual)}</td>
-                        <td>{assertion.passed ? '✓' : '✗'}</td>
+                        <td title={assertion.passed
+                          ? tr('inspect.statusPassed')
+                          : tr('inspect.statusFailed')}>
+                          <CanonicalIcon
+                            action={assertion.passed ? 'check' : 'x'}
+                            context="status" />
+                          <span className="sr-only">{assertion.passed
+                            ? tr('inspect.statusPassed')
+                            : tr('inspect.statusFailed')}</span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1006,44 +1008,44 @@ export function InspectShell({ identity }: { identity: Identity }) {
                   </span>
                 )}
                 {detail.canPause && (
-                  <button type="button" className="ui-btn"
+                  <Btn variant="secondary" type="button"
                     onClick={() => void act(() => inspectApi.step(
                       identity, detail.type, detail.id, 'pause'))}>
                     <PauseCircleOutlined aria-hidden />{' '}
                     {tr('inspect.pause')}
-                  </button>
+                  </Btn>
                 )}
                 {detail.canResume && (
-                  <button type="button" className="ui-btn"
+                  <Btn variant="secondary" type="button"
                     onClick={() => void act(() => inspectApi.step(
                       identity, detail.type, detail.id, 'resume'))}>
                     <PlayCircleOutlined aria-hidden />{' '}
                     {tr('inspect.resume')}
-                  </button>
+                  </Btn>
                 )}
                 {!finished && (detail.jobs ?? []).some(
                   (job) => job.kind === 'executable') && (
-                  <button type="button" className="ui-btn"
+                  <Btn variant="secondary" type="button"
                     onClick={() => void act(() => inspectApi.step(
                       identity, detail.type, detail.id, 'step-job'))}>
                     <StepForwardOutlined aria-hidden />{' '}
                     {tr('inspect.stepJob')}
-                  </button>
+                  </Btn>
                 )}
                 {!finished && waiting.some(
                   (event) => event.kind === 'timer') && (() => {
                   const timer = waiting.find(
                     (event) => event.kind === 'timer')!;
                   return (
-                    <button type="button" className="ui-btn"
+                    <Btn variant="secondary" type="button"
                       onClick={() => triggerWaiting(timer)}>
                       <StepForwardOutlined aria-hidden />{' '}
                       {tr('inspect.triggerTimer')}
-                    </button>
+                    </Btn>
                   );
                 })()}
                 {detail.isTestRun && (
-                  <button type="button" className="ui-btn danger inspect-danger-btn"
+                  <Btn variant="danger" type="button" className="inspect-danger-btn"
                     title={tr('inspect.deleteTest')}
                     onClick={() => setConfirmAction({
                       danger: true,
@@ -1065,7 +1067,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     })}>
                     <DeleteOutlined aria-hidden />{' '}
                     {tr('inspect.deleteTest')}
-                  </button>
+                  </Btn>
                 )}
               </div>
             </section>
@@ -1108,39 +1110,32 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     )}
                   </span>
                   <span className="inspect-diagram-tools">
-                    <button type="button" className="icon-btn"
-                      title={tr('inspect.zoomOut')}
-                      aria-label={tr('inspect.zoomOut')}
-                      onClick={() => zoomBy(1 / 1.3)}>
-                      <ZoomOutOutlined aria-hidden />
-                    </button>
+                    <DsIconBtn label={tr('inspect.zoomOut')}
+                      dataIcon="domain:zoom-out"
+                      icon={<ZoomOutOutlined aria-hidden />}
+                      onClick={() => zoomBy(1 / 1.3)} />
                     <span className="muted inspect-zoom-level">
                       {Math.round(diagramView.scale * 100)}%
                     </span>
-                    <button type="button" className="icon-btn"
-                      title={tr('inspect.zoomIn')}
-                      aria-label={tr('inspect.zoomIn')}
-                      onClick={() => zoomBy(1.3)}>
-                      <ZoomInOutlined aria-hidden />
-                    </button>
-                    <button type="button" className="ui-btn"
+                    <DsIconBtn label={tr('inspect.zoomIn')}
+                      dataIcon="domain:zoom-in"
+                      icon={<ZoomInOutlined aria-hidden />}
+                      onClick={() => zoomBy(1.3)} />
+                    <Btn variant="secondary" type="button"
                       title={tr('inspect.zoomFit')}
                       aria-label={tr('inspect.zoomFit')}
                       onClick={() => setDiagramView(FIT_VIEW)}>
                       {tr('inspect.zoomFit')}
-                    </button>
-                    <button type="button" className="icon-btn"
-                      title={fullscreen
+                    </Btn>
+                    <DsIconBtn
+                      label={fullscreen
                         ? tr('inspect.exitFullscreen')
                         : tr('inspect.fullscreen')}
-                      aria-label={fullscreen
-                        ? tr('inspect.exitFullscreen')
-                        : tr('inspect.fullscreen')}
-                      onClick={() => void toggleFullscreen()}>
-                      {fullscreen
+                      dataIcon={fullscreen ? 'compress' : 'expand'}
+                      icon={fullscreen
                         ? <CompressOutlined aria-hidden />
                         : <ExpandOutlined aria-hidden />}
-                    </button>
+                      onClick={() => void toggleFullscreen()} />
                   </span>
                 </h3>
                 <div className="inspect-diagram-viewport">
@@ -1237,8 +1232,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       {!finished
                         && (breakpointIds.has(nodeMenu.element.id)
                           || nodeMenu.element.state !== 'completed') && (
-                      <button type="button" role="menuitem"
-                        className="ui-btn"
+                      <Btn variant="secondary" type="button" role="menuitem"
+                       
                         onClick={() => void act(() => (
                           breakpointIds.has(nodeMenu.element.id)
                             ? inspectApi.removeBreakpoint(identity,
@@ -1250,7 +1245,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                         {breakpointIds.has(nodeMenu.element.id)
                           ? tr('inspect.removeBreakpoint')
                           : tr('inspect.addBreakpoint')}
-                      </button>
+                      </Btn>
                       )}
                       {!finished
                         && nodeMenu.element.state === 'current' && (() => {
@@ -1270,8 +1265,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
                             return null;
                           }
                           return (
-                            <button type="button" role="menuitem"
-                              className="ui-btn primary"
+                            <Btn variant="primary" type="button" role="menuitem"
+                             
                               onClick={() => setConfirmAction({
                                 text: tr('inspect.confirmTrigger', [
                                   nodeMenu.element.name]),
@@ -1282,15 +1277,13 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               })}>
                               <PlayCircleOutlined aria-hidden />{' '}
                               {tr('inspect.trigger')}
-                            </button>
+                            </Btn>
                           );
                         })()}
-                      <button type="button" className="icon-btn"
-                        title={tr('inspect.closeResult')}
-                        aria-label={tr('inspect.closeResult')}
-                        onClick={() => setNodeMenu(null)}>
-                        <CloseOutlined aria-hidden />
-                      </button>
+                      <DsIconBtn label={tr('inspect.closeResult')}
+                        dataIcon="close"
+                        icon={<CloseOutlined aria-hidden />}
+                        onClick={() => setNodeMenu(null)} />
                     </div>
                   )}
                   {diagramView.scale !== 1 && (
@@ -1332,7 +1325,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     ['timeline', tr('inspect.timeline')],
                     ['details', tr('inspect.details')],
                   ] as [ContextTab, string][]).map(([key, label]) => (
-                    <button key={key} type="button" role="tab"
+                    <Btn variant="ghost" key={key} type="button" role="tab"
                       aria-selected={contextTab === key}
                       className={contextTab === key ? 'active' : ''}
                       style={narrow ? {
@@ -1345,7 +1338,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       {label}
                       {key === 'waiting' && waiting.length > 0
                         ? ` (${waiting.length})` : ''}
-                    </button>
+                    </Btn>
                   ))}
                 </TabScrollCue>
 
@@ -1362,7 +1355,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       </p>
                     )}
                     {allVariables.length > 5 && (
-                      <input className="inspect-search" value={varFilter}
+                      <TextField controlClassName="inspect-search" value={varFilter}
                         placeholder={tr('inspect.varFilter')}
                         aria-label={tr('inspect.varFilter')}
                         onChange={(e) => setVarFilter(e.target.value)} />
@@ -1394,7 +1387,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                 </td>
                                 <td className="inspect-var-value">
                                   {editing === variable.name ? (
-                                    <input autoFocus value={editText}
+                                    <TextField autoFocus value={editText}
                                       aria-label={variable.name}
                                       onChange={(e) => setEditText(e.target.value)}
                                       onKeyDown={(e) => {
@@ -1427,8 +1420,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                       )}
                                       {variablePreview(variable.value)
                                         .isLong && (
-                                        <button type="button"
-                                          className="ui-btn link inspect-link-btn"
+                                        <Btn variant="ghost" type="button"
+                                          className="inspect-link-btn"
                                           onClick={() => setExpandedVars(
                                             (prev) => {
                                               const next = new Set(prev);
@@ -1442,7 +1435,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                           {expandedVars.has(variable.name)
                                             ? tr('inspect.showLess')
                                             : tr('inspect.showMore')}
-                                        </button>
+                                        </Btn>
                                       )}
                                     </>
                                   )}
@@ -1453,29 +1446,21 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                 }}>
                                   {!finished && !suspended
                                     && !variable.truncated && (
-                                  <button type="button" className="icon-btn"
-                                    style={narrow ? {
-                                      width: 36, height: 36, padding: 0,
-                                    } : undefined}
-                                    title={tr('inspect.editVariable')}
-                                    aria-label={tr('inspect.editVariable')}
+                                  <DsIconBtn dataIcon="edit"
+                                    label={tr('inspect.editVariable')}
+                                    icon={<EditOutlined aria-hidden />}
                                     onClick={() => {
                                       setEditing(variable.name);
                                       setEditText(
                                         typeof variable.value === 'string'
                                           ? variable.value
                                           : JSON.stringify(variable.value));
-                                    }}>
-                                    <EditOutlined aria-hidden />
-                                  </button>
+                                    }} />
                                   )}
                                   {!finished && !suspended && (
-                                  <button type="button" className="icon-btn"
-                                    style={narrow ? {
-                                      width: 36, height: 36, padding: 0,
-                                    } : undefined}
-                                    title={tr('inspect.deleteVariable')}
-                                    aria-label={`${tr('inspect.deleteVariable')}: ${variable.name}`}
+                                  <DsIconBtn dataIcon="trash"
+                                    label={`${tr('inspect.deleteVariable')}: ${variable.name}`}
+                                    icon={<DeleteOutlined aria-hidden />}
                                     onClick={() => setConfirmAction({
                                       danger: true,
                                       text: tr(
@@ -1485,9 +1470,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                         .deleteVariable(identity,
                                           detail.type, detail.id,
                                           variable.name)),
-                                    })}>
-                                    <DeleteOutlined aria-hidden />
-                                  </button>
+                                    })} />
                                   )}
                                 </td>
                               </tr>
@@ -1497,15 +1480,15 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       )}
                     {!finished && !suspended && (
                     <div className="inspect-evaluate">
-                      <input value={newVarName}
+                      <TextField value={newVarName}
                         placeholder={tr('inspect.variableName')}
                         aria-label={tr('inspect.variableName')}
                         onChange={(e) => setNewVarName(e.target.value)} />
-                      <input value={newVarValue}
+                      <TextField value={newVarValue}
                         placeholder={tr('inspect.variableValue')}
                         aria-label={tr('inspect.variableValue')}
                         onChange={(e) => setNewVarValue(e.target.value)} />
-                      <button type="button" className="ui-btn primary"
+                      <Btn variant="primary" type="button"
                         disabled={!/^[\p{L}][\p{L}\p{N}_$]{0,99}$/u
                           .test(newVarName.trim())}
                         onClick={() => {
@@ -1517,12 +1500,12 @@ export function InspectShell({ identity }: { identity: Identity }) {
                           setNewVarValue('');
                         }}>
                         {tr('inspect.addVariable')}
-                      </button>
+                      </Btn>
                     </div>
                     )}
                     {!finished && (
                     <div className="inspect-evaluate">
-                      <input value={expression}
+                      <TextField value={expression}
                         placeholder={tr('inspect.expression')}
                         aria-label={tr('inspect.evaluate')}
                         onChange={(e) => setExpression(e.target.value)}
@@ -1532,7 +1515,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               HTMLButtonElement | null)?.click();
                           }
                         }} />
-                      <button type="button" className="ui-btn primary"
+                      <Btn variant="primary" type="button"
                         disabled={!expression.trim()}
                         onClick={async () => {
                           try {
@@ -1547,7 +1530,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                         }}>
                         <FunctionOutlined aria-hidden />{' '}
                         {tr('inspect.evaluate')}
-                      </button>
+                      </Btn>
                     </div>
                     )}
                     {evalResult && (
@@ -1627,7 +1610,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                           <li key={index}
                             style={{ paddingLeft: depth * 18 }}>
                             {depth > 0 && (
-                              <span className="muted" aria-hidden>↳</span>
+                              <CanonicalIcon action="chevronRight" context="navigation" />
                             )}
                             <strong>{name}</strong>
                             <span className="muted">
@@ -1657,13 +1640,13 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               : event.kind}
                           </span>
                           {event.name ? (
-                            <button type="button"
-                              className="ui-btn link inspect-link-btn"
+                            <Btn variant="ghost" type="button"
+                              className="inspect-link-btn"
                               title={tr('inspect.triggerName')}
                               onClick={() => setTriggerName(
                                 event.name ?? '')}>
                               <strong>{event.name}</strong>
-                            </button>
+                            </Btn>
                           ) : (
                             <strong>
                               {event.elementId
@@ -1686,12 +1669,12 @@ export function InspectShell({ identity }: { identity: Identity }) {
                             </span>
                           )}
                           {!finished && (
-                          <button type="button" className="ui-btn primary"
+                          <Btn variant="primary" type="button"
                             aria-label={`${tr('inspect.trigger')} ${event.name ?? ''}`}
                             onClick={() => triggerWaiting(event)}>
                             <PlayCircleOutlined aria-hidden />{' '}
                             {tr('inspect.trigger')}
-                          </button>
+                          </Btn>
                           )}
                         </li>
                       ))}
@@ -1744,8 +1727,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               </details>
                             )}
                             {!finished && (
-                              <button type="button"
-                                className="ui-btn primary"
+                              <Btn variant="primary" type="button"
+                               
                                 onClick={() => setConfirmAction({
                                   text: tr('inspect.confirmRetryJob', [
                                     row.elementName
@@ -1760,7 +1743,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                 })}>
                                 <ReloadOutlined aria-hidden />{' '}
                                 {tr('inspect.retryJob')}
-                              </button>
+                              </Btn>
                             )}
                           </div>
                         ))}
@@ -1768,11 +1751,11 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     )}
                     {!finished && (
                     <div className="inspect-evaluate">
-                      <input value={triggerName}
+                      <TextField value={triggerName}
                         placeholder={tr('inspect.triggerName')}
                         aria-label={tr('inspect.triggerName')}
                         onChange={(e) => setTriggerName(e.target.value)} />
-                      <button type="button" className="ui-btn primary"
+                      <Btn variant="primary" type="button"
                         disabled={!triggerName.trim()}
                         onClick={() => setConfirmAction({
                           text: tr('inspect.confirmTrigger',
@@ -1782,9 +1765,9 @@ export function InspectShell({ identity }: { identity: Identity }) {
                             triggerName.trim())),
                         })}>
                         {tr('inspect.signal')}
-                      </button>
+                      </Btn>
                       {detail.type === 'process' && (
-                      <button type="button" className="ui-btn primary"
+                      <Btn variant="primary" type="button"
                         disabled={!triggerName.trim()}
                         onClick={() => setConfirmAction({
                           text: tr('inspect.confirmTrigger',
@@ -1794,7 +1777,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                             triggerName.trim())),
                         })}>
                         {tr('inspect.message')}
-                      </button>
+                      </Btn>
                       )}
                     </div>
                     )}
@@ -1926,11 +1909,11 @@ export function InspectShell({ identity }: { identity: Identity }) {
             aria-modal="true" aria-label={confirmAction.text}>
             <p>{confirmAction.text}</p>
             <div className="inspect-confirm-actions">
-              <button type="button" autoFocus className="ui-btn"
+              <Btn variant="secondary" type="button" autoFocus
                 onClick={() => setConfirmAction(null)}>
                 {tr('common.cancel')}
-              </button>
-              <button type="button"
+              </Btn>
+              <Btn variant="ghost" type="button"
                 className={confirmAction.danger
                   ? 'ui-btn danger inspect-confirm-danger'
                   : 'ui-btn primary inspect-confirm-primary'}
@@ -1940,7 +1923,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                   run();
                 }}>
                 {tr('common.confirm')}
-              </button>
+              </Btn>
             </div>
           </div>
         </div>

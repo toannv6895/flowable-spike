@@ -1,16 +1,8 @@
+/* F1 token một nguồn: biến --ds-* và alias legacy (--bg/--border/
+   --accent/...) do applyDesignTokens() bơm từ DS_TOKENS trong
+   src/designSystem.ts trước render; CSS không định nghĩa biến
+   :root nữa. font-family giữ ở đây (chỉ có ở khối này). */
 :root {
-  --bg: #0f1420;
-  --surface: #171e2e;
-  --surface-2: #1e2740;
-  --border: #2a3552;
-  --text: #e8ecf6;
-  --muted: #52616c;
-  --accent: #4f8cff;
-  --accent-2: #7c5cff;
-  --success: #2fbf71;
-  --danger: #ff5c6c;
-  --warning: #ffb84f;
-  --radius: 12px;
   font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -604,8 +596,6 @@ button.bpmn-palette-title {
 .bpmn-properties-title { display:flex; justify-content:space-between; gap:8px; font-weight:700; margin-bottom:10px; }
 .bpmn-properties-title code { color:var(--muted); font-weight:400; font-size:12px; word-break:break-all; }
 .djs-context-pad .entry.bpmn-pad { width:26px; height:26px; border-radius:6px; background:#fff; border:1px solid #b9c4d8; color:#333; font-size:14px; line-height:24px; text-align:center; cursor:pointer; }
-.djs-context-pad .entry.bpmn-pad-connect::before { content:'→'; }
-.djs-context-pad .entry.bpmn-pad-delete::before { content:'✕'; color:#c0392b; }
 .bpmn-canvas .djs-element.sim-active .djs-visual > * { stroke:var(--accent) !important; stroke-width:3.5px !important; }
 .bpmn-canvas .djs-element.sim-visited .djs-visual > * { stroke:#52c41a !important; }
 .bpmn-sim-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -617,20 +607,6 @@ button.bpmn-palette-title {
    Overview/Models/Editing dạng text, tab model phẳng, toolbar icon nổi,
    palette trái danh sách trắng, canvas nền xám nhạt + giấy trắng viền
    nhấn, panel phải phẳng label/value. Không copy asset/CSS/text gốc. */
-:root {
-  --bg: #f2f4f5;
-  --surface: #ffffff;
-  --surface-2: #f7f9fa;
-  --border: #8496a1;
-  --text: #24313a;
-  --muted: #52616c;
-  --accent: #0e7490;
-  --accent-2: #0e7490;
-  --success: #1a9e54;
-  --danger: #c62f3b;
-  --warning: #d9930d;
-  --radius: 6px;
-}
 body { background: var(--bg); font-size: 14px; }
 .app { max-width: none; padding: 0 0 32px; }
 input, select, textarea { background: #fff; border-radius: 4px; padding: 6px 9px; }
@@ -910,10 +886,6 @@ details.card { border-radius: 0; border-left: none; border-right: none; }
 .bpmn-diff-item.add { color: #237804; } .bpmn-diff-item.remove { color: #a8071a; } .bpmn-diff-item.change { color: #ad6800; }
 .bpmn-where-used { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
 .bpmn-where-used button { border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px; padding: 2px 7px; cursor: pointer; font: inherit; font-size: 12px; }
-.djs-context-pad .entry.bpmn-pad-append-task::before { content: '▭'; }
-.djs-context-pad .entry.bpmn-pad-append-gateway::before { content: '◇'; }
-.djs-context-pad .entry.bpmn-pad-append-end::before { content: '◉'; }
-.djs-context-pad .entry.bpmn-pad-duplicate::before { content: '⧉'; }
 .bpmn-minimap { cursor: grab; touch-action: none; }
 .bpmn-minimap:active { cursor: grabbing; }
 .bpmn-diff-panel { display: grid; gap: 6px; margin-bottom: 10px; }
@@ -3617,23 +3589,9 @@ button.entry.bpmn-pad:focus-visible{outline:2px solid var(--accent);outline-offs
    .ui-btn là cùng một hệ variant (primary teal duy nhất/secondary/
    ghost/icon/danger/link + size default/small), antd nhận cùng token
    qua DS_ANTD_THEME (src/designSystem.ts). Lớp này đặt cuối file để
-   thắng các override theo màn hình phía trên; sửa token ở đây, không
-   vá từng màn. Mobile touch target lớn hơn giữ ở media query cuối. */
-:root{
-  --ds-primary:#0e7490; --ds-primary-hover:#155e75; --ds-primary-active:#164e63;
-  --ds-primary-tint:color-mix(in srgb,var(--ds-primary) 8%,#fff);
-  --ds-danger:#b42318; --ds-danger-hover:#912018;
-  --ds-danger-bg:#fff5f5; --ds-danger-border:#f0b4b4;
-  --ds-success:#157347;
-  /* Badge warning AA: #92400e trên #fffbeb = 6.84:1 (cũ #ffb84f trên
-     surface-2 chỉ 1.63:1). Token chung cho mọi .badge.warning. */
-  --ds-warning:#92400e; --ds-warning-bg:#fffbeb; --ds-warning-border:#f0d48a;
-  --ds-control-h:32px; --ds-control-h-sm:28px; --ds-control-h-lg:36px; --ds-radius:6px;
-  --ds-font:13px; --ds-font-sm:12px; --ds-font-xs:11px; --ds-font-md:14px; --ds-font-lg:16px;
-  --ds-placeholder:#52616c; --ds-primary-tint-solid:#e6f2f5;
-  --ds-scroll-thumb:rgba(82,97,108,.55); --ds-scroll-thumb-hover:rgba(82,97,108,.8);
-  --danger:#c62f3b;
-}
+   thắng các override theo màn hình phía trên; sửa token ở
+   DS_TOKENS (designSystem.ts), không vá từng màn. Mobile touch
+   target lớn hơn giữ ở media query cuối. */
 /* ds-2: một focus ring chung 2px teal mọi phần tử tương tác. */
 :focus-visible{outline:2px solid var(--ds-primary);outline-offset:1px}
 input:focus-visible,select:focus-visible,textarea:focus-visible{
@@ -4170,9 +4128,6 @@ body .ant-tag .anticon svg{display:block}
    Lớp chung: badge success AA, disclosure >=24, bảng/alert dùng
    chung, chip SLA một hệ token, badge dài xuống dòng mobile,
    tab editor có cue cuộn ngang. */
-:root{
-  --ds-success-bg:#eef7f1; --ds-success-border:#a3cbb2;
-}
 .badge.success{color:var(--ds-success);background:var(--ds-success-bg);
   border-color:var(--ds-success-border)}
 details.ds-disclosure>summary{display:flex;align-items:center;gap:8px;
@@ -4341,15 +4296,6 @@ button.bpmn-palette-title{min-height:28px;height:28px;font-size:11px;
    sticky, Work chip/tab, Hub/Inspect, Tong quan, SLA bang/cue/mau
    khan (chi CSS chung, khong dung file component SLA), comments,
    governance select tran. Khong sua taste/disputed cho Olivia. */
-:root{
-  --ds-space-1:4px; --ds-space-2:8px; --ds-space-3:12px;
-  --ds-space-4:16px; --ds-space-6:24px;
-  --ds-radius-sm:4px; --ds-radius-lg:8px;
-  --ds-border:#8496a1; --ds-border-strong:#64748b;
-  --ds-frame:1px solid var(--ds-border);
-  --ds-text-muted:#52616c;
-  --ds-warning-strong:#92400e; --ds-success-strong:#157347;
-}
 .row{gap:var(--ds-space-2)}
 .card{padding:var(--ds-space-4)}
 /* Mot he pill 20px + baseline quang hoc cho moi badge/tag/chip trang thai. */
@@ -4474,7 +4420,7 @@ body .ant-input-number-handler-wrap{width:24px}
   /* Form/Page mobile: palette khong chan canvas (thu gon chieu cao,
      cuon trong co cue), canvas len truoc panel thuoc tinh. */
   .builder-palette{max-height:40dvh;overflow-y:auto;scrollbar-width:thin}
-  .builder-layout>.builder-canvas-wrap{order:-1}
+  .builder-layout>.builder-center{order:-1}
   .lifecycle-add-stage{height:40px;min-height:40px}
   .lifecycle-chevron{height:40px;min-height:40px}
 }
@@ -4938,3 +4884,177 @@ button.work-case-summary-item:hover{border-color:var(--accent,#0e7490)}
   .identity-admin-head{gap:6px;margin-bottom:8px}
   .identity-admin-fields{gap:8px 12px}
 }
+
+/* ===== F4C shell/work/design/dashboard (2026-12-23) =====
+   Chỉ rule thuộc cụm F4C: trung hoà layout ds-btn cho nút dạng
+   card/nav/row (Btn ghost giữ class layout cũ), chip lọc Work,
+   select sắp xếp, mobile Work/Design, explorer cue. Màu/kích thước
+   control vẫn từ token --ds-* trong src/ui/ui.css. */
+.ds-btn.work-nav,.ds-btn.work-report-card,.ds-btn.quick-search-item,
+.ds-btn.model-hierarchy-item,.ds-btn.explorer-open,
+.design-menu .ds-btn,.design-recent-models .ds-btn{
+  justify-content:flex-start;text-align:left;white-space:normal;
+  font-weight:inherit}
+.ds-btn.work-listcard{align-items:stretch;justify-content:flex-start;
+  text-align:left;white-space:normal;font-weight:inherit}
+.ds-btn.design-home-tile,.ds-btn.create-type-tile,
+.design-quick-create .ds-btn{white-space:normal}
+.ds-btn.tab{white-space:nowrap}
+.work-list-search>.ds-field{flex:1 1 auto;min-width:0}
+.work-app-search>.ds-field{min-width:0}
+.work-list-filters{padding:2px;scroll-padding-inline:8px}
+.work-list-filters .ds-chip{flex:0 0 auto}
+.work-list-sortrow{flex-wrap:wrap}
+.work-sort-field{flex:1.6 1 150px;min-width:150px}
+.work-sla-field{flex:1.4 1 140px;min-width:140px}
+.work-sort-field .work-list-sort,.work-sla-field .work-list-sort{
+  width:100%;min-width:0}
+.work-doc-sort{padding:2px 4px;min-height:28px}
+.dashboard-add-widget{border-style:dashed}
+.design-models>.ds-field{margin-bottom:9px}
+.quick-search>.ds-field{width:100%}
+.explorer-toolbar>.tab-scroll-cue{flex:1 1 260px;min-width:0}
+.explorer-segmented-scroll .ant-segmented{width:max-content;
+  max-width:none}
+.explorer-sort-field{flex:0 1 150px;min-width:130px}
+.explorer-table{max-width:100%}
+.design-home-head,.design-scope-head{flex-wrap:wrap;gap:8px}
+.design-home-head h2,.design-scope-head h2{min-width:0}
+@media (max-width:640px){
+  .work-sidebar .work-create{position:sticky;left:0;z-index:2;
+    flex:0 0 auto}
+  .work-detail-card .work-detail-head{flex-wrap:wrap}
+  .work-detail-card .work-detail-title{flex:1 1 100%;
+    white-space:normal;overflow-wrap:anywhere}
+  .design-home,.design-scope{max-width:100%;box-sizing:border-box}
+  .design-home-steps li{flex-wrap:wrap}
+  .design-home-steps .ds-btn{margin-left:auto}
+  .explorer-sort-field{flex:1 1 140px}
+  .topbar-nav{max-width:100%;overflow-x:auto;scrollbar-width:thin}
+  .topbar-nav .ds-btn.tab{flex:0 0 auto;min-height:40px}
+}
+
+/* ===== F4A FormBuilder: primitive src/ui + khung nghỉ + mobile =====
+   Chỉ rule builder. Primitive giữ DOM native; block này chỉ chỉnh
+   layout builder quanh primitive (không đổi màu/variant ruột ds-*),
+   khung nghỉ palette/canvas, scroll cue và thứ tự mobile. */
+.builder-layout>.scroll-cue-wrap{position:sticky;top:12px;min-width:0}
+.builder-palette,.builder-properties{scrollbar-width:thin}
+.builder-canvas{scrollbar-width:thin;
+  scrollbar-color:var(--ds-scroll-thumb) transparent}
+.builder-canvas::-webkit-scrollbar{width:10px;height:10px}
+.builder-canvas::-webkit-scrollbar-thumb{background:var(--ds-scroll-thumb);
+  border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+.builder-properties .ds-field,.builder-palette .ds-field{
+  flex:1 1 auto;min-width:0;width:100%}
+.builder-option>.ds-field,.builder-outcome>.ds-field{flex:1 1 110px;width:auto}
+.builder-search-row>.ds-field{flex:1 1 auto;min-width:0;width:auto}
+.builder-properties .ds-text-field[type="color"]{
+  width:52px;min-width:52px;padding:2px;cursor:pointer}
+.builder-check-row{display:inline-flex;align-items:center;gap:4px}
+.builder-outcome .builder-check,.builder-option .builder-check{flex:0 0 auto}
+.ds-btn.builder-mini{min-height:var(--ds-control-h-sm);padding:3px 10px;
+  font-size:var(--ds-font-sm)}
+.builder-topbar .ds-btn.builder-deploy{min-height:var(--ds-control-h)}
+.ds-btn.builder-palette-tile{flex-direction:column;justify-content:center;
+  gap:5px;min-height:64px;padding:8px 6px;white-space:normal;font-weight:400;
+  background:var(--ds-surface);border:1px solid var(--ds-frame);
+  border-radius:var(--ds-radius);cursor:grab}
+.ds-btn.builder-palette-tile:hover{background:var(--ds-surface-2);
+  border-color:var(--ds-primary);color:var(--ds-text)}
+.builder-item{border:1px solid var(--ds-frame);background:var(--ds-surface)}
+.builder-item.selected{border-color:var(--ds-primary)}
+.ds-btn.builder-tree-label{justify-content:flex-start;text-align:left;
+  min-height:var(--ds-control-h);padding:4px 6px;font-weight:400;
+  white-space:normal}
+.ds-btn.builder-tree-root{font-weight:700;width:100%}
+.ds-btn.builder-palette-group-title{width:100%;justify-content:flex-start;
+  min-height:var(--ds-control-h);padding:4px 2px}
+.ds-btn.builder-left-tab,.ds-btn.builder-prop-tab{
+  min-height:36px;padding:6px 10px}
+.builder-breadcrumb .ds-btn{min-height:28px;padding:2px 6px;font-weight:400}
+.builder-breadcrumb .ds-btn.active{color:var(--ds-primary);font-weight:700}
+.layout-presets .ds-chip{justify-content:center;min-height:30px;
+  border-radius:var(--ds-radius)}
+.layout-stepper .ds-icon-btn{width:28px;height:24px;min-height:24px;
+  background:var(--ds-surface-2);border-radius:var(--ds-radius-sm)}
+.builder-floating-toolbar .ds-icon-btn{width:28px;height:28px;min-height:28px}
+@media (max-width:760px){
+  /* Canvas trước palette + thuộc tính; một cột thật ở mobile
+     (rule 1100px phía trên từng thắng rule 760px cũ). */
+  .builder-layout,.builder-layout.left-collapsed,
+  .builder-layout.right-collapsed,
+  .builder-layout.left-collapsed.right-collapsed{
+    grid-template-columns:minmax(0,1fr)}
+  .builder-layout>.builder-center{order:-1}
+  .builder-layout>.scroll-cue-wrap{position:static}
+  .builder-palette{max-height:40dvh}
+  .builder-properties{max-height:70dvh}
+  .builder-topbar-tools{flex-wrap:wrap}
+  /* Vùng chạm chính >=40 (primitive ds-* đã >=40 ở <=640 trong
+     ui.css; block này phủ 641-760 và control builder riêng). */
+  .ds-btn.builder-mini,.ds-btn.builder-deploy,.ds-btn.builder-tree-label,
+  .ds-btn.builder-palette-group-title,.ds-btn.builder-left-tab,
+  .ds-btn.builder-prop-tab,.builder-breadcrumb .ds-btn,
+  .layout-presets .ds-chip{min-height:40px}
+  .builder-properties .ds-checkbox,.builder-palette .ds-checkbox{
+    min-height:40px}
+  .layout-stepper{grid-template-columns:1fr 40px 44px 40px;
+    height:auto;min-height:48px}
+  .layout-stepper .ds-icon-btn,.builder-floating-toolbar .ds-icon-btn{
+    width:40px;height:40px;min-height:40px}
+}
+
+/* F4B editors (BPMN/CMMN/DMN): context pad svg + primitive src/ui +
+   mobile khôi phục search/minimap/tiêu đề palette/panel cấu hình.
+   Chỉ rule editor/context-pad; glyph ::before đã xoá, icon là svg
+   inline trong html entry (canvasIcons.contextPadIconSvg). */
+.djs-context-pad .entry.bpmn-pad .bpmn-pad-icon{flex:0 0 auto;pointer-events:none}
+.djs-context-pad .entry.bpmn-pad-delete{color:var(--ds-danger)}
+.modeling-editor .field .ds-field,.modeling-editor .bpmn-properties .ds-field{width:100%;min-width:0}
+.modeling-editor .ds-checkbox__label:empty{display:none}
+.modeling-editor .bpmn-search .ds-field,.modeling-editor .case-roles-row .ds-field,
+.modeling-editor .bpmn-diff-controls .ds-field{flex:1 1 auto;min-width:0}
+.modeling-editor .bpmn-search .ds-text-field{width:150px}
+.modeling-editor .ds-btn.bpmn-problem-link,.modeling-editor .ds-btn.lifecycle-chip,
+.modeling-editor .ds-btn.lifecycle-add,.modeling-editor .ds-btn.lifecycle-group-label,
+.modeling-editor .ds-btn.lifecycle-chevron,.modeling-editor .ds-btn.lifecycle-add-stage,
+.modeling-editor .ds-btn.lifecycle-alt-title,.modeling-editor .ds-btn.lifecycle-link,
+.modeling-editor .ds-btn.assignment-clear,.modeling-editor .bpmn-search-results .ds-btn,
+.modeling-editor .bpmn-where-used .ds-btn,.modeling-editor .builder-mode-toggle .ds-btn{
+  white-space:normal;font-weight:inherit;justify-content:flex-start}
+.modeling-editor .bpmn-search-results .ds-btn{width:100%;border-radius:0}
+.modeling-editor .builder-mode-toggle .ds-btn{justify-content:center}
+.dmn-editor .dmn-drd-panel{width:230px}
+@media (max-width:640px){
+  .modeling-editor .modeling-toolbar{flex-wrap:wrap;overflow-x:visible}
+  .modeling-editor .modeling-toolbar .bpmn-search{display:inline-flex;flex:1 1 160px}
+  .modeling-editor .bpmn-search .ds-text-field{width:100%;min-width:0}
+  .modeling-editor .bpmn-palette-title{display:flex}
+  .modeling-editor .bpmn-palette-group-name{display:inline}
+  .modeling-editor .bpmn-minimap{display:block;width:96px;height:64px}
+  .modeling-editor .bpmn-properties{grid-column:1/-1;height:auto;max-height:none;overflow:visible}
+  .modeling-editor .editor-save-btn{flex:none}
+  .djs-context-pad .entry.bpmn-pad{min-height:36px;padding:0 8px}
+  .dmn-editor .dmn-table-wrap{overflow-x:auto}
+  .dmn-editor .dmn-drd-layout{flex-direction:column}
+  .dmn-editor .dmn-drd-panel{width:100%}
+}
+
+/* ===== F4D panels còn lại (2026-12-23) =====
+   Chỉ rule thuộc cụm F4D: Btn ghost mang class cấu trúc hàng/tab/nav
+   giữ font/align của hàng (primitive cấp vùng chạm mobile + focus),
+   wrapper ds-field trong hàng mapping Identity, avatar/toggle không
+   bị padding ds-btn bóp. Màu/kích thước control từ token --ds-*. */
+.ds-btn.def-item,.ds-btn.inspect-row,.ds-btn.hub-row-main,
+.ds-btn.reports-item,.ds-btn.audit-trail-row,.ds-btn.org-tree-label,
+.ds-btn.workspace-app-item,.ds-btn.hub-nav,.ds-btn.comments-attachment,
+.ds-btn.doc-crumb,.ds-btn.assignment-add-fallback{
+  white-space:normal;font-weight:inherit;justify-content:flex-start}
+.ds-btn.identity-avatar{padding:0}
+.ds-btn.org-tree-toggle{padding:0}
+.ds-btn.comments-edited{padding:0}
+.identity-mapping-row .ds-field{flex:1 1 auto;min-width:0}
+.org-search .ds-field{flex:1 1 auto;min-width:0}
+.builder-check-mb8{margin-bottom:8px}
+.builder-check-mb12{margin-bottom:12px}

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { DS_TOKENS } from '../designSystem';
 
 // Regression wave1 vòng 2 (work-tasks-regression-qa-ui-1/2,
 // work-tasks-regression-qa-adversarial-1): khóa contract ở mức source,
@@ -178,7 +179,8 @@ describe('wave1b dev round1 vote UI', () => {
 
   it('ui-3: chip Work có count như Tasks', () => {
     expect(panel).toContain('instanceFilterCounts[value]');
-    expect(panel).toContain('aria-pressed={workFilter === value}');
+    // F4C: Chip src/ui nhận active và tự render aria-pressed.
+    expect(panel).toContain('active={workFilter === value}');
     expect(api).toContain('body.filterCounts');
   });
 
@@ -262,8 +264,9 @@ describe('wave1b vote fix (work-tasks)', () => {
   });
 
   it('ui-4: --muted đạt WCAG AA trên nền trắng', () => {
-    const hex = [...styles.matchAll(/--muted:\s*(#[0-9a-f]{6})/gi)]
-      .at(-1)?.[1];
+    // F1: --muted là alias của --ds-text-muted, giá trị ở DS_TOKENS
+    // (styles.css không còn định nghĩa biến để grep).
+    const hex = DS_TOKENS.color.textMuted;
     expect(hex).toBeTruthy();
     const lum = (value: string) => {
       const channels = [1, 3, 5].map(

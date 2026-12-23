@@ -65,7 +65,7 @@ export function AppLogsPanel({ identity }: { identity: Identity }) {
   useEffect(() => { void load(); }, [load]);
 
   return (
-    <div className="hub-panel">
+    <div data-region="hub.app-logs" className="hub-panel">
       <div className="hub-filters hub-logs-toolbar">
         <strong className="hub-logs-title">{tr('appLogs.title')}</strong>
         <span className={`status-dot${captureActive ? ' ok' : ''}`}

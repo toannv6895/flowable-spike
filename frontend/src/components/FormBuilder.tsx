@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { Identity } from '../api/types';
 import {
-  CheckCircleOutlined, CloseOutlined, DeleteOutlined, DesktopOutlined,
+  CloseOutlined, DeleteOutlined, DesktopOutlined, MinusOutlined,
   ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined as DeleteIcon,
   DownOutlined, MobileOutlined, RedoOutlined, RightOutlined,
   RocketOutlined, TabletOutlined, UndoOutlined,
@@ -21,8 +21,12 @@ import {
 import { Drawer } from 'antd';
 import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
-  Hint, IconBtn, InlineError, StatusDot, useToastNotice,
+  Hint, InlineError, ScrollCue, useToastNotice,
 } from './ui';
+import {
+  Btn, CheckboxField, Chip, IconBtn as DsIconBtn, SelectField,
+  TextAreaField, TextField,
+} from '../ui';
 import { normalizeDatasource, parseFormDefinition } from '../formspike/antdAdapter';
 import { modelTypesApi } from './modeltypes/api';
 import type { ActionContent } from './modeltypes/logic';
@@ -104,6 +108,7 @@ import { AntdFormView } from './AntdFormView';
 import { GridOverlay, GridHighlight } from './GridOverlay';
 import { FormProblems } from './FormProblems';
 import { PaletteTypeIcon } from './PaletteIcons';
+import { CanonicalIcon } from '../icons';
 import { AssignmentTargetPicker } from './assignment/AssignmentTargetPicker';
 import {
   AssignmentTargetType, parseAssignmentTarget,
@@ -157,7 +162,7 @@ export interface FormBuilderProps {
   onSchemaChange: (schema: FormSchema, options?: { dirty?: boolean }) => void;
   handlers?: FormHandlers;
   onDeployed?: (schema: FormSchema, version: unknown) => void;
-  /** Đóng editor (top bar ✕): panel cha chuyển về tab Chạy form. */
+  /** Đóng editor (nút đóng top bar): panel cha chuyển về tab Chạy form. */
   onClose?: () => void;
   /** Hợp nhất Page/Form: 'page' dùng palette page, ẩn outcomes,
    *  validate/deploy qua /api/pages. */
@@ -648,7 +653,7 @@ export function FormBuilder({
     return (
       <div key={component.id} className="builder-tree-node"
         style={{ marginLeft: depth * 14 }}>
-        <div
+        <div data-row
           className={`builder-tree-row${selectedId === component.id ? ' selected' : ''}`
             + `${treeDropId === component.id ? ' drop' : ''}`}
           draggable
@@ -666,19 +671,15 @@ export function FormBuilder({
           }}
         >
           {hasChildren ? (
-            <button type="button" className="builder-tree-toggle"
-              aria-label={isCollapsed ? tr('formBuilder.expand') : tr('formBuilder.collapse')}
-              onClick={() => toggleCollapsed(component.id)}>
-              {isCollapsed ? '▸' : '▾'}
-            </button>
+            <DsIconBtn label={isCollapsed ? tr('formBuilder.expand') : tr('formBuilder.collapse')} icon={<CanonicalIcon
+                action={isCollapsed ? 'expand' : 'compress'}
+                context="navigation" />} dataIcon={isCollapsed ? 'expand' : 'compress'} size="sm" onClick={() => toggleCollapsed(component.id)} />
           ) : <span className="builder-tree-toggle" aria-hidden>·</span>}
-          <button type="button" className="builder-tree-label"
-            title={`${component.type}${component.variable ? ` · ${component.variable}` : ''}`}
-            onClick={() => setSelectedId(component.id)}>
-            <span aria-hidden>{paletteIcon(component.type)}</span>
+          <Btn variant="ghost" className="builder-tree-label" title={`${component.type}${component.variable ? ` · ${component.variable}` : ''}`} onClick={() => setSelectedId(component.id)}>
+            <PaletteTypeIcon type={component.type} />
             <span>{resolveLabel(component.label, locale) || component.type}</span>
             {component.variable && <code className="muted">{component.variable}</code>}
-          </button>
+          </Btn>
         </div>
         {!isCollapsed && sections.map((section, sectionIndex) => (
           <div key={sectionIndex} style={{ marginLeft: 14 }}>
@@ -710,49 +711,51 @@ export function FormBuilder({
       {/* Top bar editor: trạng thái, undo/redo, thiết bị/locale,
           Validate, Deploy nổi bật, đóng editor. Tên/key/version ở
           shell header, không lặp ở đây. */}
-      <div className="builder-topbar">
-        <div className="builder-topbar-title">
-          <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
+      <div className="builder-topbar" data-region="builder.topbar" data-row>
+        <div className="builder-topbar-title" data-row>
+          <span className={`status-dot ${dirty ? 'dirty' : 'clean'}`} role="img"
+            aria-label={dirty ? tr('formBuilder.unsaved') : tr('formBuilder.saved')}
+            title={dirty
+              ? tr('common.unsavedChanges', [deployedVersion != null
+                ? tr('common.deployedV', [deployedVersion])
+                : tr('common.notDeployed')])
+              : deployedVersion != null
+                ? tr('common.savedDeployedV', [deployedVersion])
+                : tr('common.neverDeployed')} />
           <span className="muted" style={{ fontSize: 12 }}>
             {dirty ? tr('formBuilder.unsaved') : tr('formBuilder.saved')}
           </span>
         </div>
-        <div className="builder-topbar-tools">
+        <div className="builder-topbar-tools" data-row>
           <BuilderModeToggle mode={mode} onMode={switchMode} />
           <span className="builder-topbar-sep" aria-hidden />
-          <IconBtn label={tr('formBuilder.undoCtrlZ')} disabled={historyCounts.undo === 0} onClick={undo}>
-            <UndoOutlined /></IconBtn>
-          <IconBtn label={tr('formBuilder.redoCtrlY')} disabled={historyCounts.redo === 0} onClick={redo}>
-            <RedoOutlined /></IconBtn>
+          <DsIconBtn label={tr('formBuilder.undoCtrlZ')} disabled={historyCounts.undo === 0} onClick={undo} icon={<UndoOutlined />} dataIcon="undo" />
+          <DsIconBtn label={tr('formBuilder.redoCtrlY')} disabled={historyCounts.redo === 0} onClick={redo} icon={<RedoOutlined />} dataIcon="redo" />
           <span className="builder-topbar-sep" aria-hidden />
           {([['desktop', 'Desktop', <DesktopOutlined key="d" />],
              ['tablet', 'Tablet', <TabletOutlined key="t" />],
              ['mobile', 'Mobile', <MobileOutlined key="m" />]] as const)
             .map(([id, label, icon]) => (
-              <IconBtn key={id} label={label} active={previewDevice === id}
-                onClick={() => setPreviewDevice(id)}>{icon}</IconBtn>
+              <DsIconBtn key={id} label={label} active={previewDevice === id}
+                onClick={() => setPreviewDevice(id)} icon={icon} dataIcon={`domain:device-${id}`} />
             ))}
           <span className="builder-topbar-sep" aria-hidden />
-          <IconBtn label={previewMode ? tr('formBuilder.backToEditing') : tr('common.preview')}
-            active={previewMode} onClick={() => setPreviewMode((v) => !v)}>
-            {previewMode ? <EyeInvisibleOutlined /> : <EyeOutlined />}</IconBtn>
-          <IconBtn label={tr('formBuilder.formSettings')} active={settingsOpen}
-            onClick={() => setSettingsOpen(true)}><SettingOutlined /></IconBtn>
+          <DsIconBtn label={previewMode ? tr('formBuilder.backToEditing') : tr('common.preview')}
+            active={previewMode} onClick={() => setPreviewMode((v) => !v)} icon={previewMode ? <EyeInvisibleOutlined /> : <EyeOutlined />} dataIcon={previewMode ? 'eyeOff' : 'eye'} />
+          <DsIconBtn label={tr('formBuilder.formSettings')} active={settingsOpen}
+            onClick={() => setSettingsOpen(true)} icon={<SettingOutlined />} dataIcon="gear" />
           <span className="builder-topbar-sep" aria-hidden />
-          <button type="button" className="btn secondary builder-mini"
-            disabled={busy} aria-label={tr('common.validate')}
-            onClick={() => void validate()}>
-            <CheckCircleOutlined aria-hidden /> {tr('common.validate')}</button>
-          <button type="button" className="btn builder-deploy" disabled={busy}
-            onClick={() => void deploy()}><RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
+          <Btn variant="secondary" size="sm" className="builder-mini" disabled={busy} aria-label={tr('common.validate')} onClick={() => void validate()}>
+            {tr('common.validate')}</Btn>
+          <Btn variant="primary" className="builder-deploy" disabled={busy} onClick={() => void deploy()}><RocketOutlined aria-hidden /> {tr('common.deploy')}</Btn>
           {onClose && (
-            <IconBtn label={tr('formBuilder.closeEditor')} onClick={onClose}><CloseOutlined /></IconBtn>
+            <DsIconBtn label={tr('formBuilder.closeEditor')} onClick={onClose} icon={<CloseOutlined />} dataIcon="close" />
           )}
         </div>
       </div>
       {previewMode ? null : mode === 'json' ? (
         <div>
-          <textarea value={editorText} spellCheck={false} rows={24}
+          <TextAreaField mono aria-label="JSON" value={editorText} rows={24}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
             onChange={(event) => {
               setEditorText(event.target.value);
@@ -761,7 +764,7 @@ export function FormBuilder({
               if (parsed.schema) {
                 applySchema(parsed.schema);
               }
-            }} />
+            }}  />
           {jsonError && (
             <InlineError
               error={tr('formBuilder.previewKeepsTheLatestValidVersion', [jsonError])} />
@@ -774,29 +777,24 @@ export function FormBuilder({
             <BuilderPanelRail label={tr('formBuilder.openPaletteTree')}
               onExpand={() => setLeftCollapsed(false)} />
           ) : (
-          <div className="builder-palette">
+          <ScrollCue className="builder-palette" label={tr('formBuilder.palette')}>
             <div className="builder-left-tabs" role="tablist" aria-label={tr('formBuilder.paletteOrStructureTree')}>
-              <button type="button" role="tab" aria-selected={leftTab === 'palette'}
-                className={`builder-left-tab${leftTab === 'palette' ? ' active' : ''}`}
-                onClick={() => setLeftTab('palette')}>{tr('formBuilder.palette')}</button>
-              <button type="button" role="tab" aria-selected={leftTab === 'tree'}
-                className={`builder-left-tab${leftTab === 'tree' ? ' active' : ''}`}
-                onClick={() => setLeftTab('tree')}>{tr('formBuilder.tree')}</button>
+              <Btn variant="ghost" role="tab" aria-selected={leftTab === 'palette'} className={`builder-left-tab${leftTab === 'palette' ? ' active' : ''}`} onClick={() => setLeftTab('palette')}>{tr('formBuilder.palette')}</Btn>
+              <Btn variant="ghost" role="tab" aria-selected={leftTab === 'tree'} className={`builder-left-tab${leftTab === 'tree' ? ' active' : ''}`} onClick={() => setLeftTab('tree')}>{tr('formBuilder.tree')}</Btn>
             </div>
             {leftTab === 'tree' ? (
               <div className="builder-tree">
                 <div className="builder-search-row">
-                  <input aria-label={tr('formBuilder.searchInTree')} className="builder-palette-search"
+                  <TextField aria-label={tr('formBuilder.searchInTree')} className="builder-palette-search"
                     placeholder={tr('formBuilder.searchTreePlaceholder')}
                     value={treeQuery}
-                    onChange={(event) => setTreeQuery(event.target.value)} />
+                    onChange={(event) => setTreeQuery(event.target.value)}  />
                   <Hint text={tr('formBuilder.dragANodeOntoAnotherNodeTo')} />
                 </div>
-                <button type="button"
-                  className={`builder-tree-label builder-tree-root${selectedId === null ? ' selected' : ''}`}
-                  onClick={() => { setSelectedId(null); setSettingsOpen(true); }}>
-                  ▦ {resolveLabel(schema.name, locale) || schema.key}
-                </button>
+                <Btn variant="ghost" className={`builder-tree-label builder-tree-root${selectedId === null ? ' selected' : ''}`} onClick={() => { setSelectedId(null); setSettingsOpen(true); }}>
+                  <CanonicalIcon action="grid" />{' '}
+                  {resolveLabel(schema.name, locale) || schema.key}
+                </Btn>
                 {renderTreeList(schema.components, null, undefined, undefined, 0)}
                 {schema.components.filter(treeMatches).length === 0 && (
                   <p className="muted" style={{ fontSize: 12 }}>
@@ -806,10 +804,10 @@ export function FormBuilder({
               </div>
             ) : (<>
             <div className="builder-search-row">
-              <input aria-label={tr('formBuilder.searchComponents')} className="builder-palette-search"
+              <TextField aria-label={tr('formBuilder.searchComponents')} className="builder-palette-search"
                 placeholder={tr('formBuilder.searchPalettePlaceholder')}
                 value={paletteQuery}
-                onChange={(event) => setPaletteQuery(event.target.value)} />
+                onChange={(event) => setPaletteQuery(event.target.value)}  />
               <Hint text={tr('formBuilder.dragOrClickToAddCtrlZ')} />
             </div>
             {PALETTE_GROUPS.map((group) => {
@@ -821,9 +819,7 @@ export function FormBuilder({
                 && collapsedPaletteGroups.has(group.id);
               return (
                 <div key={group.id} className="builder-palette-group">
-                  <button type="button" className="builder-palette-group-title"
-                    aria-expanded={!collapsed}
-                    onClick={() => setCollapsedPaletteGroups((prev) => {
+                  <Btn variant="ghost" className="builder-palette-group-title" aria-expanded={!collapsed} onClick={() => setCollapsedPaletteGroups((prev) => {
                       const next = new Set(prev);
                       if (next.has(group.id)) next.delete(group.id);
                       else next.add(group.id);
@@ -832,17 +828,11 @@ export function FormBuilder({
                     <span>{resolveLabel(group.label, locale)}</span>
                     <span className="muted">({items.length})</span>
                     {collapsed ? <RightOutlined /> : <DownOutlined />}
-                  </button>
+                  </Btn>
                   {!collapsed && (
                     <div className="builder-palette-grid">
                       {items.map((item) => (
-                        <button key={item.type} type="button" className="builder-palette-tile"
-                          draggable
-                          aria-label={resolveLabel(item.label, locale)}
-                          title={resolveLabel(item.label, locale)}
-                          onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })}
-                          onDragEnd={endDrag}
-                          onClick={() => addFromPalette(item.type)}>
+                        <Btn variant="ghost" key={item.type} className="builder-palette-tile" data-align-item draggable aria-label={resolveLabel(item.label, locale)} title={resolveLabel(item.label, locale)} onDragStart={(event) => startDrag(event, { kind: 'palette', type: item.type })} onDragEnd={endDrag} onClick={() => addFromPalette(item.type)}>
                           <span className="builder-palette-tile-icon" aria-hidden>
                             <PaletteTypeIcon type={item.type} />
                           </span>
@@ -850,7 +840,7 @@ export function FormBuilder({
                             title={resolveLabel(item.label, locale)}>
                             {resolveLabel(item.label, locale)}
                           </span>
-                        </button>
+                        </Btn>
                       ))}
                     </div>
                   )}
@@ -863,20 +853,14 @@ export function FormBuilder({
               </p>
             )}
             </>)}
-          </div>
+          </ScrollCue>
           )}
 
-          <div className="builder-center">
-            <div className="builder-canvas-head">
+          <div className="builder-center" data-region="builder.canvas">
+            <div className="builder-canvas-head" data-row>
               <h3 style={{ margin: 0 }}>{tr('formBuilder.canvas')} <span className="badge">{schema.components.length}</span></h3>
               <span className="builder-history">
-                <button type="button"
-                  className={`btn secondary builder-mini${showGrid ? ' builder-tool-active' : ''}`}
-                  aria-pressed={showGrid}
-                  aria-label={tr('formBuilder.grid')} title={tr('formBuilder.toggleTheDashed12ColumnGridFor')}
-                  onClick={() => setShowGrid((value) => !value)}>
-                  ▦
-                </button>
+                <DsIconBtn label={tr('formBuilder.grid')} icon={<CanonicalIcon action="grid" />} dataIcon="domain:grid" active={showGrid} onClick={() => setShowGrid((value) => !value)} />
                 <BuilderCanvasControls
                   leftCollapsed={leftCollapsed}
                   rightCollapsed={rightCollapsed}
@@ -886,16 +870,16 @@ export function FormBuilder({
               </span>
             </div>
             {selected && (
-              <nav className="builder-breadcrumb" aria-label={tr('formBuilder.componentPath')}>
-                <button type="button" onClick={() => setSelectedId(null)}>{tr('common.form')}</button>
+              <nav data-row className="builder-breadcrumb" aria-label={tr('formBuilder.componentPath')}>
+                <Btn variant="ghost" onClick={() => setSelectedId(null)}>{tr('common.form')}</Btn>
                 {componentBreadcrumb(schema.components, selected.id).map((crumb) => (
                   <span key={crumb.id}>
-                    <span aria-hidden> › </span>
-                    <button type="button"
-                      className={crumb.id === selected.id ? 'active' : ''}
-                      onClick={() => setSelectedId(crumb.id)}>
-                      {paletteIcon(crumb.type)} {resolveLabel(crumb.label, locale) || crumb.type}
-                    </button>
+                    {' '}<CanonicalIcon action="chevronRight"
+                      context="navigation" />{' '}
+                    <Btn variant="ghost" className={crumb.id === selected.id ? 'active' : ''} onClick={() => setSelectedId(crumb.id)}>
+                      <PaletteTypeIcon type={crumb.type} />{' '}
+                      {resolveLabel(crumb.label, locale) || crumb.type}
+                    </Btn>
                   </span>
                 ))}
               </nav>
@@ -960,13 +944,13 @@ export function FormBuilder({
             <BuilderPanelRail label={tr('formBuilder.openProperties')}
               onExpand={() => setRightCollapsed(false)} />
           ) : (
-          <div className="builder-properties">
+          <ScrollCue className="builder-properties" label={tr('formBuilder.properties')}>
             <h3 style={{ marginTop: 0 }}>{tr('formBuilder.properties')}</h3>
             {selected ? (<>
-              <input aria-label={tr('formBuilder.searchProperties')} className="builder-palette-search"
+              <TextField aria-label={tr('formBuilder.searchProperties')} className="builder-palette-search"
                 placeholder={tr('formBuilder.searchProperties1f1e')}
                 value={propQuery}
-                onChange={(event) => setPropQuery(event.target.value)} />
+                onChange={(event) => setPropQuery(event.target.value)}  />
               <PropertyPanel
                 identity={identity}
                 locale={locale}
@@ -980,14 +964,13 @@ export function FormBuilder({
                 <SettingOutlined aria-hidden className="editor-empty-icon" />
                 <p className="muted">{tr('formBuilder.selectAComponent')}</p>
                 {schema.components.length > 0 && (
-                  <button type="button" className="btn secondary builder-mini"
-                    onClick={() => setSelectedId(schema.components[0].id)}>
+                  <Btn variant="secondary" size="sm" className="builder-mini" onClick={() => setSelectedId(schema.components[0].id)}>
                     {tr('formBuilder.selectFirstComponent')}
-                  </button>
+                  </Btn>
                 )}
               </div>
             )}
-          </div>
+          </ScrollCue>
           )}
         </div>
       )}
@@ -999,17 +982,17 @@ export function FormBuilder({
                   <label htmlFor="builder-key">{tr('common.key')}
                     <Hint text={tr('formBuilder.formIdentifierUsedWhenAttachingToA')} />
                   </label>
-                  <input id="builder-key" value={schema.key}
-                    onChange={(event) => applySchema({ ...schema, key: event.target.value })} />
+                  <TextField id="builder-key" value={schema.key}
+                    onChange={(event) => applySchema({ ...schema, key: event.target.value })}  />
                 </div>
                 <div className="field">
                   <label htmlFor="builder-name">{tr('formBuilder.formName')}
                     <Hint text={tr('formBuilder.displayNameInDesignWorkMultilingualVia')} />
                   </label>
-                  <input id="builder-name" value={singleTextValue(schema.name)}
+                  <TextField id="builder-name" value={singleTextValue(schema.name)}
                     onChange={(event) => applySchema({
                       ...schema, name: withSingleText(event.target.value),
-                    })} />
+                    })}  />
                 </div>
                 {!isPage && (<>
                 <h3>{tr('formBuilder.outcomes')}
@@ -1017,46 +1000,37 @@ export function FormBuilder({
                 </h3>
             {schema.outcomes.map((outcome, index) => (
               <div key={index} className="builder-outcome">
-                <input aria-label={tr('formBuilder.outcomeValue')} value={outcome.value}
+                <TextField aria-label={tr('formBuilder.outcomeValue')} value={outcome.value}
                   onChange={(event) => applySchema({
                     ...schema,
                     outcomes: updateOutcome(schema.outcomes, index,
                       { value: event.target.value }),
-                  })} />
-                <input aria-label={tr('formBuilder.outcomeLabel')}
+                  })}  />
+                <TextField aria-label={tr('formBuilder.outcomeLabel')}
                   value={singleTextValue(outcome.label)} placeholder={tr('common.label')}
                   onChange={(event) => applySchema({
                     ...schema,
                     outcomes: updateOutcome(schema.outcomes, index,
                       { label: withSingleText(event.target.value) }),
-                  })} />
-                <label className="builder-check">
-                  <input type="checkbox" checked={Boolean(outcome.primary)}
-                    onChange={(event) => applySchema({
+                  })}  />
+                <CheckboxField className="builder-check" label={tr('formBuilder.primary')} checked={Boolean(outcome.primary)} onChange={(event) => applySchema({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { primary: event.target.checked || undefined }),
-                    })} /> {tr('formBuilder.primary')}
-                </label>
-                <label className="builder-check">
-                  <input type="checkbox" checked={Boolean(outcome.ignoreValidation)}
-                    onChange={(event) => applySchema({
+                    })} />
+                <CheckboxField className="builder-check" label={tr('formBuilder.skipValidation')} checked={Boolean(outcome.ignoreValidation)} onChange={(event) => applySchema({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { ignoreValidation: event.target.checked || undefined }),
-                    })} /> {tr('formBuilder.skipValidation')}
-                </label>
-                <label className="builder-check">
-                  <input type="checkbox" checked={Boolean(outcome.ignorePayload)}
-                    onChange={(event) => applySchema({
+                    })} />
+                <CheckboxField className="builder-check" label={tr('formBuilder.dropPayload')} checked={Boolean(outcome.ignorePayload)} onChange={(event) => applySchema({
                       ...schema,
                       outcomes: updateOutcome(schema.outcomes, index,
                         { ignorePayload: event.target.checked || undefined }),
-                    })} /> {tr('formBuilder.dropPayload')}
-                </label>
-                <IconBtn label={tr('formBuilder.deleteOutcome')} danger onClick={() => applySchema({
+                    })} />
+                <DsIconBtn label={tr('formBuilder.deleteOutcome')} danger onClick={() => applySchema({
                     ...schema, outcomes: removeOutcome(schema.outcomes, index),
-                  })}><DeleteOutlined /></IconBtn>
+                  })} icon={<DeleteOutlined />} dataIcon="trash" />
                 <details className="builder-outcome-more">
                   <summary>{tr('common.advanced')}</summary>
                   <ConditionEditor title={tr('formBuilder.showWhen')} hint="visibleWhen"
@@ -1076,30 +1050,30 @@ export function FormBuilder({
                   <div className="field">
                     <label>{tr('formBuilder.subform')}
                       <Hint text={tr('formBuilder.formDefinitionKeyOpenedWithThisOutcome')} /></label>
-                    <input aria-label={tr('formBuilder.optionalOutcomeForm')}
+                    <TextField aria-label={tr('formBuilder.optionalOutcomeForm')}
                       value={outcome.optionalOutcomeFormKey ?? ''}
                       placeholder="formKey"
                       onChange={(event) => applySchema({
                         ...schema,
                         outcomes: updateOutcome(schema.outcomes, index,
                           { optionalOutcomeFormKey: event.target.value || undefined }),
-                      })} />
+                      })}  />
                   </div>
                   <div className="field">
                     <label>{tr('formBuilder.navigation')}
                       <Hint text={tr('formBuilder.navigationAfterSuccessfulSubmitRelativeOrHttp')} /></label>
-                    <input aria-label={tr('formBuilder.navigationURL')}
+                    <TextField aria-label={tr('formBuilder.navigationURL')}
                       value={outcome.navigationUrl ?? ''} placeholder="/work"
                       onChange={(event) => applySchema({
                         ...schema,
                         outcomes: updateOutcome(schema.outcomes, index,
                           { navigationUrl: event.target.value || undefined }),
-                      })} />
+                      })}  />
                   </div>
                   <div className="field">
                     <label>{tr('formBuilder.style')}
                       <Hint text={tr('formBuilder.extraCSSClassOnTheOutcomeButton')} /></label>
-                    <select aria-label={tr('formBuilder.styleClass')}
+                    <SelectField aria-label={tr('formBuilder.styleClass')}
                       value={outcome.styleClass ?? ''}
                       onChange={(event) => applySchema({
                         ...schema,
@@ -1111,19 +1085,19 @@ export function FormBuilder({
                       {STYLE_CLASSES.map((name) => (
                         <option key={name} value={name}>{name}</option>
                       ))}
-                    </select>
+                    </SelectField>
                   </div>
                 </details>
               </div>
             ))}
-            <IconBtn label={tr('formBuilder.addOutcome')} onClick={() => applySchema({
+            <DsIconBtn label={tr('formBuilder.addOutcome')} onClick={() => applySchema({
                 ...schema, outcomes: [...schema.outcomes, createOutcome(schema.outcomes)],
-              })}><PlusOutlined /></IconBtn>
+              })} icon={<PlusOutlined />} dataIcon="plus" />
                 </>)}
                 <h3>{tr('common.definition')}</h3>
                 <div className="field">
                   <label htmlFor="builder-open">{tr('common.definition')}</label>
-                  <select id="builder-open" value={openKey}
+                  <SelectField id="builder-open" value={openKey}
                     onChange={(event) => setOpenKey(event.target.value)}>
                     <option value="">{tr('formBuilder.select')}</option>
                     {definitions.map((definition) => (
@@ -1133,28 +1107,27 @@ export function FormBuilder({
                         {` · ${resolveLabel(definition.name, locale)}`}
                       </option>
                     ))}
-                  </select>
+                  </SelectField>
                 </div>
                 <div className="row" style={{ marginBottom: 12 }}>
-                  <IconBtn label={tr('formBuilder.openDefinition')} disabled={busy || !openKey}
-                    onClick={() => void openDefinition()}><FolderOpenOutlined /></IconBtn>
-                  <IconBtn label={tr('formBuilder.refreshList')} disabled={busy}
-                    onClick={() => void refreshDefinitions()}><ReloadOutlined /></IconBtn>
+                  <DsIconBtn label={tr('formBuilder.openDefinition')} disabled={busy || !openKey}
+                    onClick={() => void openDefinition()} icon={<FolderOpenOutlined />} dataIcon="domain:open" />
+                  <DsIconBtn label={tr('formBuilder.refreshList')} disabled={busy}
+                    onClick={() => void refreshDefinitions()} icon={<ReloadOutlined />} dataIcon="refresh" />
                 </div>
                 <div className="field">
                   <label htmlFor="builder-new-key">{tr('formBuilder.newKey')}</label>
-                  <input id="builder-new-key" placeholder={tr('formBuilder.vdLeaveRequest')}
+                  <TextField id="builder-new-key" placeholder={tr('formBuilder.vdLeaveRequest')}
                     value={newKey}
-                    onChange={(event) => setNewKey(event.target.value)} />
+                    onChange={(event) => setNewKey(event.target.value)}  />
                 </div>
                 <div className="field">
                   <label htmlFor="builder-new-name">{tr('formBuilder.newName')}</label>
-                  <input id="builder-new-name" placeholder={tr('common.name60f6')}
+                  <TextField id="builder-new-name"
                     value={newName}
-                    onChange={(event) => setNewName(event.target.value)} />
+                    onChange={(event) => setNewName(event.target.value)}  />
                 </div>
-                <IconBtn label={tr('formBuilder.createNewForm')} onClick={createNew}>
-                  <FileAddOutlined /></IconBtn>
+                <DsIconBtn label={tr('formBuilder.createNewForm')} onClick={createNew} icon={<FileAddOutlined />} dataIcon="domain:new-file" />
               </div>
       </Drawer>
 
@@ -1171,10 +1144,9 @@ export function FormBuilder({
         <span className="muted" style={{ fontSize: 12 }}>
           {tr('common.preview')}
         </span>
-        <button type="button" className="btn secondary builder-mini"
-          onClick={resetPreviewData}>
-          <DeleteOutlined aria-hidden /> {tr('formBuilder.clearTestInput')}
-        </button>
+        <Btn variant="secondary" size="sm" className="builder-mini" onClick={resetPreviewData}>
+          {tr('formBuilder.clearTestInput')}
+        </Btn>
       </div>
       <div className={`builder-preview-frame device-${previewDevice}`}>
       <AntdFormView
@@ -1215,13 +1187,13 @@ function WorkActionProps({ identity, component, onPatch }: {
   return (
     <div className="field">
       <label htmlFor="prop-action-key">{tr('common.action')}</label>
-      <input id="prop-action-key" list="work-action-options"
+      <TextField id="prop-action-key" list="work-action-options"
         value={value} placeholder="actionKey"
         onChange={(event) => onPatch({
           actionKey: event.target.value,
           actiondefinitionkey: event.target.value
             ? { key: event.target.value } : undefined,
-        })} />
+        })}  />
       <datalist id="work-action-options">
         {options.map((option) => (
           <option key={option.key} value={option.key}>
@@ -1251,80 +1223,80 @@ function PageDatasourceEditor({ component, onPatch }: {
     <div>
       <div className="field">
         <label>{tr('formBuilder.datasource')}</label>
-        <select aria-label={tr('formBuilder.pageDatasourceType')} value={ds.type}
+        <SelectField aria-label={tr('formBuilder.pageDatasourceType')} value={ds.type}
           onChange={(event) => patchDs({ type: event.target.value })}>
           {['tasks', 'cases', 'processes', 'slaDefinitions', 'masterData',
             'dataObject', 'serviceRegistry', 'query', 'static', 'queryModel'].map((type) => (
             <option key={type} value={type}>{type}</option>
           ))}
-        </select>
+        </SelectField>
       </div>
       {ds.type === 'masterData' && (
         <div className="field"><label>{tr('common.collection')}</label>
-          <input value={'collectionKey' in ds ? ds.collectionKey : ''}
-            onChange={(e) => patchDs({ collectionKey: e.target.value })} /></div>
+          <TextField value={'collectionKey' in ds ? ds.collectionKey : ''}
+            onChange={(e) => patchDs({ collectionKey: e.target.value })}  /></div>
       )}
       {ds.type === 'dataObject' && (
         <div className="field"><label>{tr('common.definition')}</label>
-          <input value={'definitionKey' in ds ? ds.definitionKey : ''}
-            onChange={(e) => patchDs({ definitionKey: e.target.value })} /></div>
+          <TextField value={'definitionKey' in ds ? ds.definitionKey : ''}
+            onChange={(e) => patchDs({ definitionKey: e.target.value })}  /></div>
       )}
       {ds.type === 'queryModel' && (
         <div className="grid-2">
           <div className="field"><label>{tr('formBuilder.queryKey')}</label>
-            <input aria-label={tr('formBuilder.queryModelKey')}
+            <TextField aria-label={tr('formBuilder.queryModelKey')}
               value={'queryKey' in ds ? ds.queryKey : ''}
               placeholder="loanCaseQuery"
-              onChange={(e) => patchDs({ queryKey: e.target.value })} /></div>
+              onChange={(e) => patchDs({ queryKey: e.target.value })}  /></div>
           <div className="field"><label>{tr('common.source')}</label>
-            <select aria-label={tr('formBuilder.querySourceIndex')}
+            <SelectField aria-label={tr('formBuilder.querySourceIndex')}
               value={'sourceIndex' in ds ? ds.sourceIndex ?? 'case-instances' : 'case-instances'}
               onChange={(e) => patchDs({ sourceIndex: e.target.value })}>
               <option value="case-instances">{tr('formBuilder.caseInstances')}</option>
               <option value="work-instances">{tr('formBuilder.workInstances')}</option>
-            </select></div>
+            </SelectField></div>
         </div>
       )}
       {ds.type === 'serviceRegistry' && (
         <div className="grid-2">
           <div className="field"><label>{tr('common.service')}</label>
-            <input value={'serviceKey' in ds ? ds.serviceKey : ''}
-              onChange={(e) => patchDs({ serviceKey: e.target.value })} /></div>
+            <TextField value={'serviceKey' in ds ? ds.serviceKey : ''}
+              onChange={(e) => patchDs({ serviceKey: e.target.value })}  /></div>
           <div className="field"><label>{tr('common.operation')}</label>
-            <input value={'operationKey' in ds ? ds.operationKey : ''}
-              onChange={(e) => patchDs({ operationKey: e.target.value })} /></div>
+            <TextField value={'operationKey' in ds ? ds.operationKey : ''}
+              onChange={(e) => patchDs({ operationKey: e.target.value })}  /></div>
         </div>
       )}
       <div className="field">
         <label>{tr('common.parameters')} <Hint text={tr('formBuilder.jSONFieldValueOrExpressionEG')} /></label>
-        <textarea aria-label={tr('formBuilder.pageParameters')} rows={3} value={paramsText}
+        <TextAreaField aria-label={tr('formBuilder.pageParameters')} rows={3} value={paramsText}
           onChange={(event) => {
             setParamsText(event.target.value);
             try {
               onPatch({ parameters: JSON.parse(event.target.value) });
             } catch { /* JSON chưa hợp lệ: giữ text, chưa patch */ }
-          }} />
+          }}  />
       </div>
       {component.type === 'kpi' && (
         <div className="grid-2">
           <div className="field"><label>{tr('common.aggregate')}</label>
-            <select value={component.aggregate ?? 'count'}
+            <SelectField value={component.aggregate ?? 'count'}
               onChange={(e) => onPatch({
                 aggregate: e.target.value as FormComponent['aggregate'],
               })}>
               <option value="count">count</option>
               <option value="sum">sum</option>
               <option value="avg">avg</option>
-            </select></div>
+            </SelectField></div>
           <div className="field"><label>{tr('formBuilder.valueField')}</label>
-            <input value={component.valueField ?? ''}
-              onChange={(e) => onPatch({ valueField: e.target.value || undefined })} /></div>
+            <TextField value={component.valueField ?? ''}
+              onChange={(e) => onPatch({ valueField: e.target.value || undefined })}  /></div>
         </div>
       )}
       {component.type === 'chart' && (
         <div className="grid-2">
           <div className="field"><label>{tr('common.groupBy')}</label>
-            <select aria-label={tr('formBuilder.chartDimension')}
+            <SelectField aria-label={tr('formBuilder.chartDimension')}
               value={['status', 'definitionKey', 'assignee', 'startedBy',
                 'startDay', 'startMonth', 'createDay', 'createMonth',
                 'dueDay', 'name'].includes(component.labelField ?? '')
@@ -1344,14 +1316,14 @@ function PageDatasourceEditor({ component, onPatch }: {
               <option value="createMonth">{tr('formBuilder.createdMonth')}</option>
               <option value="dueDay">{tr('common.dueDate')}</option>
               <option value="name">{tr('common.name60f6')}</option>
-            </select></div>
+            </SelectField></div>
           <div className="field"><label>{tr('formBuilder.labelField')}</label>
-            <input aria-label={tr('formBuilder.chartLabelField')} value={component.labelField ?? ''}
-              onChange={(e) => onPatch({ labelField: e.target.value || undefined })} /></div>
+            <TextField aria-label={tr('formBuilder.chartLabelField')} value={component.labelField ?? ''}
+              onChange={(e) => onPatch({ labelField: e.target.value || undefined })}  /></div>
           <div className="field"><label>{tr('formBuilder.valueField')}</label>
-            <input value={component.valueField ?? ''}
+            <TextField value={component.valueField ?? ''}
               placeholder={tr('formBuilder.blankCount')}
-              onChange={(e) => onPatch({ valueField: e.target.value || undefined })} /></div>
+              onChange={(e) => onPatch({ valueField: e.target.value || undefined })}  /></div>
         </div>
       )}
       {component.type === 'datatable' && (
@@ -1361,16 +1333,12 @@ function PageDatasourceEditor({ component, onPatch }: {
         <ColumnsEditor component={component} onPatch={onPatch} />
       )}
       <div className="grid-2">
-        <label className="builder-check">
-          <input type="checkbox" checked={Boolean(component.exportCsv)}
-            onChange={(e) => onPatch({ exportCsv: e.target.checked || undefined })} />
-          {tr('common.exportCSV')}
-        </label>
+        <CheckboxField className="builder-check" label={tr('common.exportCSV')} checked={Boolean(component.exportCsv)} onChange={(e) => onPatch({ exportCsv: e.target.checked || undefined })} />
         <div className="field"><label>{tr('formBuilder.pollingS')}</label>
-          <input type="number" min={0} value={component.pollingSeconds ?? ''}
+          <TextField type="number" min={0} value={component.pollingSeconds ?? ''}
             onChange={(e) => onPatch({
               pollingSeconds: e.target.value ? Number(e.target.value) : undefined,
-            })} /></div>
+            })}  /></div>
       </div>
     </div>
   );
@@ -1397,14 +1365,12 @@ function StyleEditor({ component, onPatch }: {
     <div className="field">
       <label>{label}</label>
       <span className="row">
-        <input type="color" aria-label={label}
+        <TextField type="color" aria-label={label}
           value={style[field] ?? fallback}
-          onChange={(event) => patchStyle({ [field]: event.target.value })} />
+          onChange={(event) => patchStyle({ [field]: event.target.value })}  />
         {style[field] && (
-          <IconBtn label={tr('common.delete0514', [label.toLowerCase()])}
-            onClick={() => patchStyle({ [field]: undefined })}>
-            <DeleteOutlined />
-          </IconBtn>
+          <DsIconBtn label={tr('common.delete0514', [label.toLowerCase()])}
+            onClick={() => patchStyle({ [field]: undefined })} icon={<DeleteOutlined />} dataIcon="trash" />
         )}
       </span>
     </div>
@@ -1418,7 +1384,7 @@ function StyleEditor({ component, onPatch }: {
         <div className="grid-2">
           <div className="field">
             <label htmlFor="prop-variant">{tr('formBuilder.variant')}</label>
-            <select id="prop-variant" value={component.variant ?? 'default'}
+            <SelectField id="prop-variant" value={component.variant ?? 'default'}
               onChange={(event) => onPatch({
                 variant: event.target.value === 'default'
                   ? undefined : event.target.value as ButtonVariant,
@@ -1426,11 +1392,11 @@ function StyleEditor({ component, onPatch }: {
               {BUTTON_VARIANTS.map((variant) => (
                 <option key={variant} value={variant}>{variant}</option>
               ))}
-            </select>
+            </SelectField>
           </div>
           <div className="field">
             <label htmlFor="prop-size">{tr('formBuilder.size')}</label>
-            <select id="prop-size" value={component.size ?? 'middle'}
+            <SelectField id="prop-size" value={component.size ?? 'middle'}
               onChange={(event) => onPatch({
                 size: event.target.value === 'middle'
                   ? undefined : event.target.value as ButtonSize,
@@ -1438,7 +1404,7 @@ function StyleEditor({ component, onPatch }: {
               {BUTTON_SIZES.map((size) => (
                 <option key={size} value={size}>{size}</option>
               ))}
-            </select>
+            </SelectField>
           </div>
         </div>
       )}
@@ -1450,7 +1416,7 @@ function StyleEditor({ component, onPatch }: {
       <div className="grid-3">
         <div className="field">
           <label htmlFor="prop-align">{tr('formBuilder.align')}</label>
-          <select id="prop-align" value={style.align ?? ''}
+          <SelectField id="prop-align" value={style.align ?? ''}
             onChange={(event) => patchStyle({
               align: (event.target.value || undefined) as ComponentStyle['align'],
             })}>
@@ -1458,30 +1424,30 @@ function StyleEditor({ component, onPatch }: {
             <option value="left">{tr('formBuilder.left')}</option>
             <option value="center">{tr('formBuilder.middle')}</option>
             <option value="right">{tr('formBuilder.right')}</option>
-          </select>
+          </SelectField>
         </div>
         <div className="field">
           <label htmlFor="prop-border-width">{tr('formBuilder.borderPx')}</label>
-          <input id="prop-border-width" type="number" min={0} max={8}
+          <TextField id="prop-border-width" type="number" min={0} max={8}
             value={style.borderWidth ?? ''}
             onChange={(event) => patchStyle({
               borderWidth: event.target.value
                 ? Number(event.target.value) : undefined,
-            })} />
+            })}  />
         </div>
         <div className="field">
           <label htmlFor="prop-border-radius">{tr('formBuilder.cornerRadius')}</label>
-          <input id="prop-border-radius" type="number" min={0} max={32}
+          <TextField id="prop-border-radius" type="number" min={0} max={32}
             value={style.borderRadius ?? ''}
             onChange={(event) => patchStyle({
               borderRadius: event.target.value
                 ? Number(event.target.value) : undefined,
-            })} />
+            })}  />
         </div>
       </div>
       <div className="field">
         <label htmlFor="prop-style-class">{tr('formBuilder.styleClass')}</label>
-        <select id="prop-style-class" value={style.styleClass ?? ''}
+        <SelectField id="prop-style-class" value={style.styleClass ?? ''}
           onChange={(event) => patchStyle({
             styleClass: (event.target.value || undefined) as
               StyleClass | undefined,
@@ -1490,13 +1456,12 @@ function StyleEditor({ component, onPatch }: {
           {STYLE_CLASSES.map((name) => (
             <option key={name} value={name}>{name}</option>
           ))}
-        </select>
+        </SelectField>
       </div>
       {component.style && (
-        <button type="button" className="btn secondary builder-mini"
-          onClick={() => onPatch({ style: undefined })}>
+        <Btn variant="secondary" size="sm" className="builder-mini" onClick={() => onPatch({ style: undefined })}>
           {tr('formBuilder.clearStyle')}
-        </button>
+        </Btn>
       )}
     </div>
   );
@@ -1537,10 +1502,7 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
           ['condition', tr('common.condition')], ['validation', tr('formBuilder.validationTab')],
           ['event', tr('formBuilder.event')], ['style', tr('formBuilder.display')],
           ['advanced', tr('common.advanced')]] as const).map(([id, label]) => (
-          <button key={id} type="button" role="tab"
-            aria-selected={propTab === id}
-            className={`builder-prop-tab${propTab === id ? ' active' : ''}`}
-            onClick={() => setPropTab(id)}>{label}</button>
+          <Btn variant="ghost" key={id} role="tab" aria-selected={propTab === id} className={`builder-prop-tab${propTab === id ? ' active' : ''}`} onClick={() => setPropTab(id)}>{label}</Btn>
         ))}
       </div>
       {propTab === 'basic' && (<>
@@ -1559,10 +1521,10 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
                 ? <Hint text={tr('formBuilder.readsTheDisplayValueNotIntoThe')} />
                 : null}
           </label>
-          <input id="prop-variable" value={component.variable ?? ''}
+          <TextField id="prop-variable" value={component.variable ?? ''}
             onChange={(event) => onPatch({
               variable: event.target.value || undefined,
-            })} />
+            })}  />
         </div>
       )}
       {(component.type === 'image' || component.type === 'iframe'
@@ -1575,9 +1537,9 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
                 ? 'http/https, sandbox allow-scripts.'
                 : tr('formBuilder.uRLBlankIfUsingFileVariable')} />
           </label>
-          <input id="prop-src" value={component.src ?? ''}
+          <TextField id="prop-src" value={component.src ?? ''}
             placeholder={tr('formBuilder.httpsOrDataImage')}
-            onChange={(event) => onPatch({ src: event.target.value })} />
+            onChange={(event) => onPatch({ src: event.target.value })}  />
         </div>
       )}
       {(component.type === 'badge' || component.type === 'alert'
@@ -1586,29 +1548,29 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
           <div className="grid-2">
             <div className="field">
               <label htmlFor="prop-badge-vi">{tr('formBuilder.textVI')}</label>
-              <input id="prop-badge-vi" value={localizedValue(component.text, 'vi')}
+              <TextField id="prop-badge-vi" value={localizedValue(component.text, 'vi')}
                 onChange={(event) => onPatch({
                   text: withLocalizedValue(component.text, 'vi', event.target.value),
-                })} />
+                })}  />
             </div>
             <div className="field">
               <label htmlFor="prop-badge-en">{tr('formBuilder.textEN')}</label>
-              <input id="prop-badge-en" value={localizedValue(component.text, 'en')}
+              <TextField id="prop-badge-en" value={localizedValue(component.text, 'en')}
                 onChange={(event) => onPatch({
                   text: withLocalizedValue(component.text, 'en', event.target.value),
-                })} />
+                })}  />
             </div>
           </div>
           {component.type !== 'textDisplay' && (
           <div className="field">
             <label htmlFor="prop-badge-level">{tr('common.level')}</label>
-            <select id="prop-badge-level" value={component.level ?? 'info'}
+            <SelectField id="prop-badge-level" value={component.level ?? 'info'}
               onChange={(event) => onPatch({ level: event.target.value as BadgeLevel })}>
               <option value="info">info</option>
               <option value="success">success</option>
               <option value="warning">warning</option>
               <option value="danger">danger</option>
-            </select>
+            </SelectField>
           </div>
           )}
         </>
@@ -1616,11 +1578,11 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
       {component.type === 'progress' && (
         <div className="field">
           <label htmlFor="prop-progress-value">{tr('common.value')} <Hint text={tr('formBuilder.static0100')} /></label>
-          <input id="prop-progress-value" type="number" min={0} max={100}
+          <TextField id="prop-progress-value" type="number" min={0} max={100}
             value={component.value ?? ''}
             onChange={(event) => onPatch({
               value: event.target.value ? Number(event.target.value) : undefined,
-            })} />
+            })}  />
         </div>
       )}
       {component.type === 'panel' && (
@@ -1634,21 +1596,21 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
         <div className="grid-2">
           <div className="field">
             <label htmlFor="prop-trigger-vi">{tr('formBuilder.openButtonVI')}</label>
-            <input id="prop-trigger-vi"
+            <TextField id="prop-trigger-vi"
               value={localizedValue(component.triggerLabel, 'vi')}
               onChange={(event) => onPatch({
                 triggerLabel: withLocalizedValue(
                   component.triggerLabel, 'vi', event.target.value),
-              })} />
+              })}  />
           </div>
           <div className="field">
             <label htmlFor="prop-trigger-en">{tr('formBuilder.openButtonEN')}</label>
-            <input id="prop-trigger-en"
+            <TextField id="prop-trigger-en"
               value={localizedValue(component.triggerLabel, 'en')}
               onChange={(event) => onPatch({
                 triggerLabel: withLocalizedValue(
                   component.triggerLabel, 'en', event.target.value),
-              })} />
+              })}  />
           </div>
         </div>
       )}
@@ -1657,12 +1619,12 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
           {(['min', 'max', 'step'] as const).map((field) => (
             <div key={field} className="field">
               <label htmlFor={`prop-slider-${field}`}>{field}</label>
-              <input id={`prop-slider-${field}`} type="number"
+              <TextField id={`prop-slider-${field}`} type="number"
                 value={component[field] ?? ''}
                 onChange={(event) => onPatch({
                   [field]: event.target.value
                     ? Number(event.target.value) : undefined,
-                })} />
+                })}  />
             </div>
           ))}
         </div>
@@ -1679,36 +1641,32 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
       )}
       <div className="field">
         <label htmlFor="prop-label">{tr('common.label')}<Hint text={tr('formBuilder.labelShownToUsersOneTextFor')} /></label>
-        <input id="prop-label" value={singleTextValue(component.label)}
+        <TextField id="prop-label" value={singleTextValue(component.label)}
           onChange={(event) => onPatch({
             label: withSingleText(event.target.value),
-          })} />
+          })}  />
       </div>
       {hasPlaceholder && (
         <div className="field">
           <label htmlFor="prop-placeholder">{tr('formBuilder.placeholder')}<Hint text={tr('formBuilder.hintTextWhenTheFieldIsEmpty')} /></label>
-          <input id="prop-placeholder" value={singleTextValue(component.placeholder)}
+          <TextField id="prop-placeholder" value={singleTextValue(component.placeholder)}
             onChange={(event) => onPatch({
               placeholder: withSingleText(event.target.value),
-            })} />
+            })}  />
         </div>
       )}
       {!display && component.type !== 'hidden' && (
-        <label className="builder-check" style={{ marginBottom: 12 }}>
-          <input type="checkbox" checked={Boolean(component.required)}
-            onChange={(event) => onPatch({ required: event.target.checked || undefined })} />
-          {tr('common.required')}
-        </label>
+        <CheckboxField className="builder-check builder-check-mb12" label={tr('common.required')} checked={Boolean(component.required)} onChange={(event) => onPatch({ required: event.target.checked || undefined })} />
       )}
       {component.type === 'userPicker' && (
         <div className="field">
           <label htmlFor="prop-picker">{tr('formBuilder.picker')}</label>
-          <select id="prop-picker" value={component.pickerKind ?? 'userGroup'}
+          <SelectField id="prop-picker" value={component.pickerKind ?? 'userGroup'}
             onChange={(event) => onPatch({ pickerKind: event.target.value as PickerKind })}>
             <option value="user">{tr('common.user')}</option>
             <option value="group">{tr('common.group')}</option>
             <option value="userGroup">{tr('formBuilder.userGroup')}</option>
-          </select>
+          </SelectField>
         </div>
       )}
       {['userPicker', 'person', 'groupOfPeople'].includes(component.type) && (
@@ -1751,11 +1709,7 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
       {propTab === 'basic' && (<>
       {component.type === 'subform' && (
         <div className="field">
-          <label className="builder-check" style={{ marginBottom: 8 }}>
-            <input type="checkbox" checked={Boolean(component.repeat)}
-              onChange={(event) => onPatch({ repeat: event.target.checked || undefined })} />
-            {tr('formBuilder.repeat')}
-          </label>
+          <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.repeat')} checked={Boolean(component.repeat)} onChange={(event) => onPatch({ repeat: event.target.checked || undefined })} />
           <Hint text={tr('formBuilder.childComponentsEditDirectlyOnTheCanvas')} />
         </div>
       )}
@@ -1773,42 +1727,31 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
           <div className="layout-presets" role="group" aria-label={tr('formBuilder.spanNhanh')}>
             {[{ label: '12', span: 12 }, { label: '1/2', span: 6 },
               { label: '1/3', span: 4 }, { label: '1/4', span: 3 }].map((quick) => (
-              <button key={quick.span} type="button"
-                className={layoutSpan(component) === quick.span ? 'active' : ''}
-                aria-pressed={layoutSpan(component) === quick.span}
-                onClick={() => onPatch({
+              <Chip active={layoutSpan(component) === quick.span} key={quick.span} onClick={() => onPatch({
                   span: quick.span >= 12 ? undefined : quick.span,
                 })}>
                 {quick.label}
-              </button>
+              </Chip>
             ))}
           </div>
           <div className="layout-steppers">
             <div className="layout-stepper">
               <span>{tr('formBuilder.span')}</span>
-              <button type="button" aria-label={tr('formBuilder.decreaseSpan')}
-                disabled={layoutSpan(component) <= 1}
-                onClick={() => onPatch({ span: layoutSpan(component) - 1 })}>−</button>
+              <DsIconBtn label={tr('formBuilder.decreaseSpan')} icon={<MinusOutlined />} dataIcon="domain:minus" size="sm" disabled={layoutSpan(component) <= 1} onClick={() => onPatch({ span: layoutSpan(component) - 1 })} />
               <strong>{layoutSpan(component)}/12</strong>
-              <button type="button" aria-label={tr('formBuilder.increaseSpan')}
-                disabled={layoutSpan(component) >= 12}
-                onClick={() => onPatch({
+              <DsIconBtn label={tr('formBuilder.increaseSpan')} icon={<PlusOutlined />} dataIcon="plus" size="sm" disabled={layoutSpan(component) >= 12} onClick={() => onPatch({
                   span: layoutSpan(component) + 1 >= 12
                     ? undefined : layoutSpan(component) + 1,
-                })}>+</button>
+                })} />
             </div>
             <div className="layout-stepper">
               <span>{tr('formBuilder.offset')}</span>
-              <button type="button" aria-label={tr('formBuilder.decreaseOffset')}
-                disabled={layoutOffset(component) <= 0}
-                onClick={() => onPatch({
+              <DsIconBtn label={tr('formBuilder.decreaseOffset')} icon={<MinusOutlined />} dataIcon="domain:minus" size="sm" disabled={layoutOffset(component) <= 0} onClick={() => onPatch({
                   offset: layoutOffset(component) - 1 === 0
                     ? undefined : layoutOffset(component) - 1,
-                })}>−</button>
+                })} />
               <strong>{layoutOffset(component)}</strong>
-              <button type="button" aria-label={tr('formBuilder.increaseOffset')}
-                disabled={layoutOffset(component) >= 11}
-                onClick={() => onPatch({ offset: layoutOffset(component) + 1 })}>+</button>
+              <DsIconBtn label={tr('formBuilder.increaseOffset')} icon={<PlusOutlined />} dataIcon="plus" size="sm" disabled={layoutOffset(component) >= 11} onClick={() => onPatch({ offset: layoutOffset(component) + 1 })} />
             </div>
           </div>
         </div>
@@ -1821,23 +1764,23 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
       <div className="grid-2">
         <div className="field">
           <label htmlFor="prop-tooltip">{tr('formBuilder.tooltip')}<Hint text={tr('formBuilder.showAIconNextToTheLabel')} /></label>
-          <input id="prop-tooltip" value={singleTextValue(component.tooltip)}
+          <TextField id="prop-tooltip" value={singleTextValue(component.tooltip)}
             onChange={(event) => onPatch({
               tooltip: event.target.value
                 ? withSingleText(event.target.value) : undefined,
-            })} />
+            })}  />
         </div>
         <div className="field">
           <label htmlFor="prop-desc">{tr('common.description')}<Hint text={tr('formBuilder.helperTextUnderTheFieldEG')} /></label>
-          <input id="prop-desc" value={singleTextValue(component.description)}
+          <TextField id="prop-desc" value={singleTextValue(component.description)}
             onChange={(event) => onPatch({
               description: event.target.value
                 ? withSingleText(event.target.value) : undefined,
-            })} />
+            })}  />
         </div>
         <div className="field">
           <label htmlFor="prop-label-pos">{tr('common.position893e')}</label>
-          <select id="prop-label-pos" value={component.labelPosition ?? ''}
+          <SelectField id="prop-label-pos" value={component.labelPosition ?? ''}
             onChange={(event) => onPatch({
               labelPosition: (event.target.value || undefined) as
                 FormComponent['labelPosition'],
@@ -1845,33 +1788,25 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
             <option value="">{tr('form.reset')}</option>
             <option value="top">{tr('formBuilder.top')}</option>
             <option value="left">{tr('formBuilder.left')}</option>
-          </select>
+          </SelectField>
         </div>
         <div className="field">
           <label htmlFor="prop-tabindex">tabIndex</label>
-          <input id="prop-tabindex" type="number" value={component.tabIndex ?? ''}
+          <TextField id="prop-tabindex" type="number" value={component.tabIndex ?? ''}
             onChange={(event) => onPatch({
               tabIndex: event.target.value
                 ? Number(event.target.value) : undefined,
-            })} />
+            })}  />
         </div>
       </div>
       <div className="row" style={{ marginBottom: 12 }}>
-        <label className="builder-check">
-          <input type="checkbox" checked={Boolean(component.disabled)}
-            onChange={(event) => onPatch({
+        <CheckboxField className="builder-check" label={tr('formBuilder.disabled')} checked={Boolean(component.disabled)} onChange={(event) => onPatch({
               disabled: event.target.checked || undefined,
             })} />
-          {tr('formBuilder.disabled')}
-        </label>
         {!display && (
-          <label className="builder-check">
-            <input type="checkbox" checked={Boolean(component.ignored)}
-              onChange={(event) => onPatch({
+          <span className="builder-check-row"><CheckboxField className="builder-check" label={tr('formBuilder.ignored')} checked={Boolean(component.ignored)} onChange={(event) => onPatch({
                 ignored: event.target.checked || undefined,
-              })} />
-            {tr('formBuilder.ignored')} <Hint text={tr('formBuilder.notIncludedInTheSubmitPayload')} />
-          </label>
+              })} /> <Hint text={tr('formBuilder.notIncludedInTheSubmitPayload')} /></span>
         )}
       </div>
       </>)}
@@ -1913,44 +1848,44 @@ function DatatableOptionsEditor({ component, onPatch }: {
     <div>
       <div className="grid-2">
         <div className="field"><label>{tr('common.groupBy')}</label>
-          <input aria-label={tr('common.groupBy')} value={component.groupBy ?? ''}
-            onChange={(e) => onPatch({ groupBy: e.target.value || undefined })} /></div>
+          <TextField aria-label={tr('common.groupBy')} value={component.groupBy ?? ''}
+            onChange={(e) => onPatch({ groupBy: e.target.value || undefined })}  /></div>
         <div className="field"><label>{tr('formBuilder.selectRow')}</label>
-          <select aria-label={tr('formBuilder.selectable')} value={component.selectable ?? 'none'}
+          <SelectField aria-label={tr('formBuilder.selectable')} value={component.selectable ?? 'none'}
             onChange={(e) => onPatch({
               selectable: e.target.value as FormComponent['selectable'],
             })}>
             <option value="none">none</option>
             <option value="single">single</option>
             <option value="multiple">multiple</option>
-          </select></div>
+          </SelectField></div>
         <div className="field"><label>{tr('formBuilder.selectionVariable')}</label>
-          <input aria-label={tr('formBuilder.selectionVariable')}
+          <TextField aria-label={tr('formBuilder.selectionVariable')}
             value={component.selectionVariable ?? ''}
             onChange={(e) => onPatch({
               selectionVariable: e.target.value || undefined,
-            })} /></div>
+            })}  /></div>
         <div className="field"><label>{tr('formBuilder.pageSize')}</label>
-          <input aria-label={tr('formBuilder.pageSize')} type="number" min={1} max={200}
+          <TextField aria-label={tr('formBuilder.pageSize')} type="number" min={1} max={200}
             value={component.pageSize ?? ''}
             onChange={(e) => onPatch({
               pageSize: e.target.value ? Number(e.target.value) : undefined,
-            })} /></div>
+            })}  /></div>
         <div className="field"><label>{tr('formBuilder.expandableFields')}</label>
-          <input aria-label={tr('formBuilder.expandableFields')} placeholder={tr('formBuilder.keyTimezone')}
+          <TextField aria-label={tr('formBuilder.expandableFields')} placeholder={tr('formBuilder.keyTimezone')}
             value={(component.expandableFields ?? []).join(',')}
             onChange={(e) => onPatch({
               expandableFields: e.target.value.split(',')
                 .map((f) => f.trim()).filter(Boolean),
-            })} /></div>
+            })}  /></div>
         <div className="field"><label>{tr('formBuilder.expandableWhen')}</label>
-          <input aria-label={tr('formBuilder.expandableWhen')} placeholder={tr('formBuilder.slaTypeCompletion')}
+          <TextField aria-label={tr('formBuilder.expandableWhen')} placeholder={tr('formBuilder.slaTypeCompletion')}
             value={component.expandableWhen ?? ''}
             onChange={(e) => onPatch({
               expandableWhen: e.target.value || undefined,
-            })} /></div>
+            })}  /></div>
         <div className="field"><label>{tr('formBuilder.clickRowToOpen')}</label>
-          <select aria-label={tr('formBuilder.rowClickScope')}
+          <SelectField aria-label={tr('formBuilder.rowClickScope')}
             value={component.rowClickScopeType ?? ''}
             onChange={(e) => onPatch({
               rowClickScopeType: (e.target.value || undefined) as
@@ -1960,79 +1895,65 @@ function DatatableOptionsEditor({ component, onPatch }: {
             <option value="case">{tr('common.case')}</option>
             <option value="process">{tr('common.process')}</option>
             <option value="task">{tr('common.task')}</option>
-          </select></div>
+          </SelectField></div>
         <div className="field"><label>{tr('formBuilder.iDField')}</label>
-          <input aria-label={tr('formBuilder.rowClickIdField')} placeholder="id"
+          <TextField aria-label={tr('formBuilder.rowClickIdField')} placeholder="id"
             value={component.rowClickIdField ?? ''}
             onChange={(e) => onPatch({
               rowClickIdField: e.target.value || undefined,
-            })} /></div>
+            })}  /></div>
         <div className="field"><label>{tr('common.noData')}</label>
-          <input aria-label={tr('formBuilder.noDataMessage')}
+          <TextField aria-label={tr('formBuilder.noDataMessage')}
             value={singleTextValue(component.noDataMessage)}
             onChange={(e) => onPatch({
               noDataMessage: e.target.value
                 ? withSingleText(e.target.value) : undefined,
-            })} /></div>
+            })}  /></div>
       </div>
       <div className="row" style={{ marginBottom: 12 }}>
-        <label className="builder-check">
-          <input type="checkbox" checked={Boolean(component.showTotal)}
-            onChange={(e) => onPatch({ showTotal: e.target.checked || undefined })} />
-          {tr('common.total')}
-        </label>
-        <label className="builder-check">
-          <input type="checkbox" checked={Boolean(component.infiniteScroll)}
-            onChange={(e) => onPatch({
+        <CheckboxField className="builder-check" label={tr('common.total')} checked={Boolean(component.showTotal)} onChange={(e) => onPatch({ showTotal: e.target.checked || undefined })} />
+        <CheckboxField className="builder-check" label={tr('formBuilder.infiniteScroll')} checked={Boolean(component.infiniteScroll)} onChange={(e) => onPatch({
               infiniteScroll: e.target.checked || undefined,
             })} />
-          {tr('formBuilder.infiniteScroll')}
-        </label>
-        <label className="builder-check">
-          <input type="checkbox" checked={component.showRefresh !== false}
-            onChange={(e) => onPatch({
+        <CheckboxField className="builder-check" label={tr('common.refresh')} checked={component.showRefresh !== false} onChange={(e) => onPatch({
               showRefresh: e.target.checked ? undefined : false,
             })} />
-          {tr('common.refresh')}
-        </label>
       </div>
       <div className="field">
         <label>{tr('formBuilder.conditionalFormatting')}</label>
         {rules.map((rule, index) => (
           <div key={index} className="builder-option" style={{ marginTop: 6 }}>
-            <input aria-label={tr('formBuilder.ruleField')} placeholder="field" value={rule.field}
+            <TextField aria-label={tr('formBuilder.ruleField')} placeholder="field" value={rule.field}
               onChange={(e) => setRules(rules.map((r, i) => i === index
-                ? { ...r, field: e.target.value } : r))} />
-            <select aria-label={tr('formBuilder.ruleOperator')} value={rule.operator}
+                ? { ...r, field: e.target.value } : r))}  />
+            <SelectField aria-label={tr('formBuilder.ruleOperator')} value={rule.operator}
               onChange={(e) => setRules(rules.map((r, i) => i === index
                 ? { ...r, operator: e.target.value as typeof rule.operator } : r))}>
               {['eq', 'neq', 'contains', 'gt', 'lt', 'empty', 'notEmpty']
                 .map((op) => <option key={op} value={op}>{op}</option>)}
-            </select>
-            <input aria-label={tr('formBuilder.ruleValue')} placeholder="value"
+            </SelectField>
+            <TextField aria-label={tr('formBuilder.ruleValue')} placeholder="value"
               value={rule.value ?? ''}
               onChange={(e) => setRules(rules.map((r, i) => i === index
-                ? { ...r, value: e.target.value || undefined } : r))} />
-            <input aria-label={tr('formBuilder.ruleColumn')} placeholder={tr('formBuilder.columnBlankRow')}
+                ? { ...r, value: e.target.value || undefined } : r))}  />
+            <TextField aria-label={tr('formBuilder.ruleColumn')} placeholder={tr('formBuilder.columnBlankRow')}
               value={rule.column ?? ''}
               onChange={(e) => setRules(rules.map((r, i) => i === index
-                ? { ...r, column: e.target.value || undefined } : r))} />
-            <input aria-label={tr('formBuilder.ruleBackground')} placeholder={tr('formBuilder.f6ffed')}
+                ? { ...r, column: e.target.value || undefined } : r))}  />
+            <TextField aria-label={tr('formBuilder.ruleBackground')} placeholder={tr('formBuilder.f6ffed')}
               value={rule.background ?? ''}
               onChange={(e) => setRules(rules.map((r, i) => i === index
-                ? { ...r, background: e.target.value || undefined } : r))} />
-            <input aria-label={tr('formBuilder.ruleColor')} placeholder="color"
+                ? { ...r, background: e.target.value || undefined } : r))}  />
+            <TextField aria-label={tr('formBuilder.ruleColor')} placeholder="color"
               value={rule.color ?? ''}
               onChange={(e) => setRules(rules.map((r, i) => i === index
-                ? { ...r, color: e.target.value || undefined } : r))} />
-            <IconBtn label={tr('formBuilder.deleteRule')} danger
-              onClick={() => setRules(rules.filter((_, i) => i !== index))}>
-              <DeleteOutlined /></IconBtn>
+                ? { ...r, color: e.target.value || undefined } : r))}  />
+            <DsIconBtn label={tr('formBuilder.deleteRule')} danger
+              onClick={() => setRules(rules.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
           </div>
         ))}
-        <IconBtn label={tr('common.addRule')} onClick={() => setRules([...rules,
-          { field: 'status', operator: 'eq', value: '', background: '#f6ffed' }])}>
-          <PlusOutlined /></IconBtn>
+        <DsIconBtn label={tr('common.addRule')} onClick={() => setRules([...rules,
+          { field: 'status', operator: 'eq', value: '', background: '#f6ffed' }])} icon={<PlusOutlined />} dataIcon="plus" />
       </div>
     </div>
   );
@@ -2050,21 +1971,21 @@ function ColumnsEditor({ component, onPatch }: {
       <label>{tr('form.columns')} <Hint text={tr('formBuilder.nameFieldInTheDataRow')} /></label>
       {columns.map((column, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}>
-          <input aria-label={tr('formBuilder.columnNameField')} placeholder="field"
+          <TextField aria-label={tr('formBuilder.columnNameField')} placeholder="field"
             value={column.name}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
-              ? { ...c, name: event.target.value } : c))} />
-          <input aria-label={tr('formBuilder.columnLabelVI')} placeholder={tr('common.labelVI')}
+              ? { ...c, name: event.target.value } : c))}  />
+          <TextField aria-label={tr('formBuilder.columnLabelVI')} placeholder={tr('common.labelVI')}
             value={localizedValue(column.label, 'vi')}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
               ? { ...c, label: withLocalizedValue(c.label, 'vi', event.target.value) }
-              : c))} />
-          <input aria-label={tr('formBuilder.columnLabelEN')} placeholder={tr('common.labelEN')}
+              : c))}  />
+          <TextField aria-label={tr('formBuilder.columnLabelEN')} placeholder={tr('common.labelEN')}
             value={localizedValue(column.label, 'en')}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
               ? { ...c, label: withLocalizedValue(c.label, 'en', event.target.value) }
-              : c))} />
-          <select aria-label={tr('formBuilder.columnCellType')} value={column.cellType ?? ''}
+              : c))}  />
+          <SelectField aria-label={tr('formBuilder.columnCellType')} value={column.cellType ?? ''}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
               ? {
                   ...c,
@@ -2081,23 +2002,23 @@ function ColumnsEditor({ component, onPatch }: {
             <option value="currency">currency</option>
             <option value="boolean">boolean</option>
             <option value="custom">custom</option>
-          </select>
+          </SelectField>
           {column.cellType === 'link' && (
-            <input aria-label={tr('formBuilder.columnLinkTemplate')} placeholder="/items/{id}"
+            <TextField aria-label={tr('formBuilder.columnLinkTemplate')} placeholder="/items/{id}"
               value={column.linkTemplate ?? ''}
               onChange={(event) => setColumns(columns.map((c, i) => i === index
                 ? { ...c, linkTemplate: event.target.value || undefined }
-                : c))} />
+                : c))}  />
           )}
           {column.cellType === 'custom' && (
-            <input aria-label={tr('formBuilder.columnTemplate')} placeholder={tr('formBuilder.itemKey')}
+            <TextField aria-label={tr('formBuilder.columnTemplate')} placeholder={tr('formBuilder.itemKey')}
               value={column.template ?? ''}
               onChange={(event) => setColumns(columns.map((c, i) => i === index
                 ? { ...c, template: event.target.value || undefined }
-                : c))} />
+                : c))}  />
           )}
           {(column.cellType === 'badge' || column.cellType === 'custom') && (
-            <input aria-label={tr('formBuilder.columnBadgeColor')} placeholder={tr('formBuilder.completionGreen')}
+            <TextField aria-label={tr('formBuilder.columnBadgeColor')} placeholder={tr('formBuilder.completionGreen')}
               value={Object.entries(column.badgeColors ?? {})
                 .map(([k, v]) => `${k}=${v}`).join(',')}
               onChange={(event) => setColumns(columns.map((c, i) => i === index
@@ -2105,56 +2026,43 @@ function ColumnsEditor({ component, onPatch }: {
                     event.target.value.split(',').map((pair) => pair.split('='))
                       .filter((pair) => pair.length === 2 && pair[0].trim())
                       .map(([k, v]) => [k.trim(), v.trim()])) }
-                : c))} />
+                : c))}  />
           )}
           {(column.cellType === 'localDate' || column.cellType === 'number'
             || column.cellType === 'currency') && (
-            <input aria-label={tr('formBuilder.columnFormat')} placeholder={tr('formBuilder.dDMMYYYYHHMm')}
+            <TextField aria-label={tr('formBuilder.columnFormat')} placeholder={tr('formBuilder.dDMMYYYYHHMm')}
               value={column.format ?? ''}
               onChange={(event) => setColumns(columns.map((c, i) => i === index
                 ? { ...c, format: event.target.value || undefined }
-                : c))} />
+                : c))}  />
           )}
-          <select aria-label={tr('formBuilder.columnAlignment')} value={column.align ?? ''}
+          <SelectField aria-label={tr('formBuilder.columnAlignment')} value={column.align ?? ''}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
               ? { ...c, align: (event.target.value || undefined) as typeof column.align }
               : c))}>
             <option value="">left</option>
             <option value="center">center</option>
             <option value="right">right</option>
-          </select>
-          <input aria-label={tr('formBuilder.columnWidth')} type="number" placeholder="width"
+          </SelectField>
+          <TextField aria-label={tr('formBuilder.columnWidth')} type="number" placeholder="width"
             value={column.width ?? ''}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
               ? { ...c, width: event.target.value ? Number(event.target.value) : undefined }
-              : c))} />
-          <label className="builder-check">
-            <input type="checkbox" checked={Boolean(column.hidden)}
-              onChange={(event) => setColumns(columns.map((c, i) => i === index
+              : c))}  />
+          <CheckboxField className="builder-check" label={tr('formBuilder.hide')} checked={Boolean(column.hidden)} onChange={(event) => setColumns(columns.map((c, i) => i === index
                 ? { ...c, hidden: event.target.checked || undefined } : c))} />
-            {tr('formBuilder.hide')}
-          </label>
-          <label className="builder-check">
-            <input type="checkbox" checked={Boolean(column.filterable)}
-              onChange={(event) => setColumns(columns.map((c, i) => i === index
+          <CheckboxField className="builder-check" label={tr('common.filter')} checked={Boolean(column.filterable)} onChange={(event) => setColumns(columns.map((c, i) => i === index
                 ? { ...c, filterable: event.target.checked || undefined } : c))} />
-            {tr('common.filter')}
-          </label>
-          <label className="builder-check">
-            <input type="checkbox" checked={Boolean(column.sortable)}
-              onChange={(event) => setColumns(columns.map((c, i) => i === index
+          <CheckboxField className="builder-check" label={tr('common.sort')} checked={Boolean(column.sortable)} onChange={(event) => setColumns(columns.map((c, i) => i === index
                 ? { ...c, sortable: event.target.checked || undefined } : c))} />
-            {tr('common.sort')}
-          </label>
-          <IconBtn label={tr('formBuilder.deleteColumn')} danger
-            onClick={() => setColumns(columns.filter((_, i) => i !== index))}>
-            <DeleteOutlined /></IconBtn>
+          <DsIconBtn label={tr('formBuilder.deleteColumn')} danger
+            onClick={() => setColumns(columns.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
         </div>
       ))}
-      <IconBtn label={tr('formBuilder.addColumn')} onClick={() => setColumns([...columns, {
+      <DsIconBtn label={tr('formBuilder.addColumn')} onClick={() => setColumns([...columns, {
           name: `column${columns.length + 1}`,
           label: { vi: 'Cột mới', en: 'New column' },
-        }])}><PlusOutlined /></IconBtn>
+        }])} icon={<PlusOutlined />} dataIcon="plus" />
     </div>
   );
 }
@@ -2193,14 +2101,9 @@ function DefinitionChecks({ definitions, selected, onChange, label }: {
       <label>{label}</label>
       <div className="builder-check-grid">
         {definitions.map((def) => (
-          <label key={def.key} className="builder-check">
-            <input type="checkbox" checked={selected.includes(def.key)}
-              aria-label={`${label}: ${def.name}`}
-              onChange={(event) => onChange(event.target.checked
+          <CheckboxField key={def.key} className="builder-check" label={def.name} checked={selected.includes(def.key)} aria-label={`${label}: ${def.name}`} onChange={(event) => onChange(event.target.checked
                 ? [...selected, def.key]
                 : selected.filter((key) => key !== def.key))} />
-            {def.name}
-          </label>
         ))}
       </div>
     </div>
@@ -2230,67 +2133,47 @@ function AttachmentPropertyEditor({ identity, component, onPatch }: {
   return (
     <div data-testid="attachment-props">
       <div className="builder-check-grid" style={{ marginBottom: 8 }}>
-        <label className="builder-check">
-          <input type="checkbox" checked={config.multiple}
-            aria-label={tr('formBuilder.multipleFiles')}
-            onChange={(event) => onPatch({
+        <CheckboxField className="builder-check" label={tr('formBuilder.multipleFiles')} checked={config.multiple} aria-label={tr('formBuilder.multipleFiles')} onChange={(event) => onPatch({
               multiple: event.target.checked || undefined,
               maxFiles: event.target.checked ? component.maxFiles : undefined,
               minFiles: event.target.checked ? component.minFiles
                 : (component.minFiles && component.minFiles > 1
                   ? 1 : component.minFiles),
             })} />
-          {tr('formBuilder.multipleFiles')}
-        </label>
-        <label className="builder-check">
-          <input type="checkbox" checked={config.autoupload}
-            aria-label={tr('formBuilder.uploadNow')}
-            onChange={(event) => onPatch({
+        <CheckboxField className="builder-check" label={tr('formBuilder.uploadNow')} checked={config.autoupload} aria-label={tr('formBuilder.uploadNow')} onChange={(event) => onPatch({
               autoupload: event.target.checked ? undefined : false,
             })} />
-          {tr('formBuilder.uploadNow')}
-        </label>
-        <label className="builder-check">
-          <input type="checkbox" checked={config.hasContentModel}
-            aria-label={tr('common.documentType')}
-            onChange={(event) => onPatch(event.target.checked
+        <CheckboxField className="builder-check" label={tr('common.documentType')} checked={config.hasContentModel} aria-label={tr('common.documentType')} onChange={(event) => onPatch(event.target.checked
               ? { hasContentModel: true }
               : {
                   hasContentModel: undefined,
                   requireContentModel: undefined,
                   allowedContentModels: undefined,
                 })} />
-          {tr('common.documentType')}
-        </label>
         {config.hasContentModel && (
-          <label className="builder-check">
-            <input type="checkbox" checked={config.requireContentModel}
-              aria-label={tr('formBuilder.requiredType')}
-              onChange={(event) => onPatch({
+          <CheckboxField className="builder-check" label={tr('formBuilder.requiredType')} checked={config.requireContentModel} aria-label={tr('formBuilder.requiredType')} onChange={(event) => onPatch({
                 requireContentModel: event.target.checked || undefined,
                 hasContentModel: true,
               })} />
-            {tr('formBuilder.requiredType')}
-          </label>
         )}
       </div>
       <div className="grid-2">
         <div className="field">
           <label htmlFor="prop-minfiles">{tr('formBuilder.min')}</label>
-          <input id="prop-minfiles" type="number" min={0} max={100}
+          <TextField id="prop-minfiles" type="number" min={0} max={100}
             value={component.minFiles ?? ''}
-            onChange={numberPatch('minFiles')} />
+            onChange={numberPatch('minFiles')}  />
         </div>
         <div className="field">
           <label htmlFor="prop-maxfiles">{tr('common.max')}</label>
-          <input id="prop-maxfiles" type="number" min={1} max={100}
+          <TextField id="prop-maxfiles" type="number" min={1} max={100}
             placeholder={config.multiple ? '∞' : '1'}
             value={component.maxFiles ?? ''}
-            onChange={numberPatch('maxFiles')} />
+            onChange={numberPatch('maxFiles')}  />
         </div>
         <div className="field">
           <label htmlFor="prop-extensions">{tr('formBuilder.fileExtension')}</label>
-          <input id="prop-extensions" value={extensionsText}
+          <TextField id="prop-extensions" value={extensionsText}
             placeholder={tr('formBuilder.pdfPng')}
             onChange={(event) => {
               setExtensionsText(event.target.value);
@@ -2301,40 +2184,40 @@ function AttachmentPropertyEditor({ identity, component, onPatch }: {
                   ? extensions.map((ext) => `.${ext}`).join(',')
                   : undefined,
               });
-            }} />
+            }}  />
         </div>
         <div className="field">
           <label htmlFor="prop-maxsize">{tr('formBuilder.maxMB')}</label>
-          <input id="prop-maxsize" type="number" min={0} step="0.5"
+          <TextField id="prop-maxsize" type="number" min={0} step="0.5"
             value={component.maxSize
               ? Math.round(component.maxSize / 100000) / 10 : ''}
             onChange={(event) => onPatch({
               maxSize: event.target.value
                 ? Math.round(Number(event.target.value) * 1_000_000)
                 : undefined,
-            })} />
+            })}  />
         </div>
         <div className="field">
           <label htmlFor="prop-preview">{tr('common.preview')}</label>
-          <select id="prop-preview" value={config.previewType}
+          <SelectField id="prop-preview" value={config.previewType}
             onChange={(event) => onPatch({
               previewType: event.target.value as AttachmentPreviewType,
             })}>
             {ATTACHMENT_PREVIEW_TYPES.map((type) => (
               <option key={type} value={type}>{type}</option>
             ))}
-          </select>
+          </SelectField>
         </div>
         <div className="field">
           <label htmlFor="prop-allowdelete">{tr('form.clear')}</label>
-          <select id="prop-allowdelete" value={config.allowDelete}
+          <SelectField id="prop-allowdelete" value={config.allowDelete}
             onChange={(event) => onPatch({
               allowDelete: event.target.value as AttachmentAllowDelete,
             })}>
             {ATTACHMENT_ALLOW_DELETE.map((policy) => (
               <option key={policy} value={policy}>{policy}</option>
             ))}
-          </select>
+          </SelectField>
         </div>
       </div>
       {config.hasContentModel && (
@@ -2372,7 +2255,7 @@ function GalleryPropertyEditor({ identity, component, onPatch }: {
       <div className="grid-2">
         <div className="field">
           <label htmlFor="prop-gallery-scope">{tr('common.scope')}</label>
-          <select id="prop-gallery-scope" value={query.scopeType ?? ''}
+          <SelectField id="prop-gallery-scope" value={query.scopeType ?? ''}
             onChange={(event) => patchQuery({
               scopeType: (event.target.value || undefined) as
                 GalleryScopeType | undefined,
@@ -2382,34 +2265,34 @@ function GalleryPropertyEditor({ identity, component, onPatch }: {
             <option value="cmmn">{tr('common.case')}</option>
             <option value="bpmn">{tr('common.process')}</option>
             <option value="user">{tr('common.user')}</option>
-          </select>
+          </SelectField>
         </div>
         <div className="field">
           <label htmlFor="prop-gallery-scopeid">{tr('formBuilder.scopeID')}</label>
-          <input id="prop-gallery-scopeid" value={query.scopeId ?? ''}
+          <TextField id="prop-gallery-scopeid" value={query.scopeId ?? ''}
             placeholder={tr('formBuilder.caseInstanceId')}
             onChange={(event) => patchQuery({
               scopeId: event.target.value || undefined,
-            })} />
+            })}  />
         </div>
         <div className="field">
           <label htmlFor="prop-gallery-name">{tr('formBuilder.nameContains')}</label>
-          <input id="prop-gallery-name" value={query.nameLike ?? ''}
+          <TextField id="prop-gallery-name" value={query.nameLike ?? ''}
             onChange={(event) => patchQuery({
               nameLike: event.target.value || undefined,
-            })} />
+            })}  />
         </div>
         <div className="field">
           <label htmlFor="prop-gallery-mime">MIME</label>
-          <input id="prop-gallery-mime" value={query.mimeType ?? ''}
+          <TextField id="prop-gallery-mime" value={query.mimeType ?? ''}
             placeholder={tr('formBuilder.applicationPdf')}
             onChange={(event) => patchQuery({
               mimeType: event.target.value || undefined,
-            })} />
+            })}  />
         </div>
         <div className="field">
           <label htmlFor="prop-gallery-preview">{tr('common.preview')}</label>
-          <select id="prop-gallery-preview"
+          <SelectField id="prop-gallery-preview"
             value={attachmentConfig(component).previewType}
             onChange={(event) => onPatch({
               previewType: event.target.value as AttachmentPreviewType,
@@ -2417,26 +2300,21 @@ function GalleryPropertyEditor({ identity, component, onPatch }: {
             {ATTACHMENT_PREVIEW_TYPES.map((type) => (
               <option key={type} value={type}>{type}</option>
             ))}
-          </select>
+          </SelectField>
         </div>
         <div className="field">
           <label htmlFor="prop-gallery-maxrows">{tr('formBuilder.maxRows')}</label>
-          <input id="prop-gallery-maxrows" type="number" min={1}
+          <TextField id="prop-gallery-maxrows" type="number" min={1}
             value={component.maxRows ?? ''}
             onChange={(event) => onPatch({
               maxRows: event.target.value
                 ? Number(event.target.value) : undefined,
-            })} />
+            })}  />
         </div>
       </div>
-      <label className="builder-check" style={{ marginBottom: 8 }}>
-        <input type="checkbox" checked={component.openDocument !== false}
-          aria-label={tr('formBuilder.openDocument')}
-          onChange={(event) => onPatch({
+      <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.openDocument')} checked={component.openDocument !== false} aria-label={tr('formBuilder.openDocument')} onChange={(event) => onPatch({
             openDocument: event.target.checked ? undefined : false,
           })} />
-        {tr('formBuilder.openDocument')}
-      </label>
       <DefinitionChecks
         label={tr('common.documentType')}
         definitions={definitions}
@@ -2473,13 +2351,9 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
   return (
     <div>
       {type === 'taskList' && (
-        <label className="builder-check" style={{ marginBottom: 12 }}>
-          <input type="checkbox" checked={Boolean(component.mineOnly)}
-            onChange={(event) => onPatch({
+        <span className="builder-check-row"><CheckboxField className="builder-check builder-check-mb12" label={tr('formBuilder.myTasks')} checked={Boolean(component.mineOnly)} onChange={(event) => onPatch({
               mineOnly: event.target.checked || undefined,
-            })} />
-          {tr('formBuilder.myTasks')} <Hint text={tr('formBuilder.hintMineOnly')} />
-        </label>
+            })} /> <Hint text={tr('formBuilder.hintMineOnly')} /></span>
       )}
       {isList && (
         <div className="field">
@@ -2487,18 +2361,18 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
             <Hint text={type === 'queryTable' || type === 'dataObjectTable'
               ? 'maxRows = perPage.' : 'maxRows.'} />
           </label>
-          <input id="prop-maxrows" type="number" min={1}
+          <TextField id="prop-maxrows" type="number" min={1}
             value={component.maxRows ?? ''}
             onChange={(event) => onPatch({
               maxRows: event.target.value
                 ? Number(event.target.value) : undefined,
-            })} />
+            })}  />
         </div>
       )}
       {type === 'queryTable' && (
         <div className="field">
           <label htmlFor="prop-query-source">{tr('common.source')} <Hint text="query.source" /></label>
-          <select id="prop-query-source" value={query.source}
+          <SelectField id="prop-query-source" value={query.source}
             onChange={(event) => onPatch({
               query: {
                 ...query,
@@ -2507,19 +2381,19 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
             })}>
             <option value="dataObject">{tr('common.dataObject')}</option>
             <option value="processVariables">{tr('common.variables')}</option>
-          </select>
+          </SelectField>
           <div className="field" style={{ marginTop: 8 }}>
             <label htmlFor="prop-query-key">{tr('common.definitionKey')}</label>
-            <input id="prop-query-key" value={query.definitionKey ?? ''}
+            <TextField id="prop-query-key" value={query.definitionKey ?? ''}
               placeholder="definitionKey"
               onChange={(event) => onPatch({
                 query: { ...query, definitionKey: event.target.value },
-              })} />
+              })}  />
           </div>
           <label>{tr('common.filter')} <Hint text="field / operator / value. POST /api/forms/query-table {source, definitionKey, filters, page, perPage}." /></label>
           {query.filters.map((filter, index) => (
             <div key={index} className="builder-option" style={{ marginTop: 6 }}>
-              <input aria-label={tr('formBuilder.filterField')} placeholder="field"
+              <TextField aria-label={tr('formBuilder.filterField')} placeholder="field"
                 value={filter.field}
                 onChange={(event) => onPatch({
                   query: {
@@ -2527,8 +2401,8 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
                     filters: query.filters.map((f, i) => i === index
                       ? { ...f, field: event.target.value } : f),
                   },
-                })} />
-              <input aria-label={tr('formBuilder.filterOperator')} placeholder="eq"
+                })}  />
+              <TextField aria-label={tr('formBuilder.filterOperator')} placeholder="eq"
                 value={filter.operator}
                 onChange={(event) => onPatch({
                   query: {
@@ -2536,8 +2410,8 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
                     filters: query.filters.map((f, i) => i === index
                       ? { ...f, operator: event.target.value } : f),
                   },
-                })} />
-              <input aria-label={tr('common.filterValue')} placeholder="value"
+                })}  />
+              <TextField aria-label={tr('common.filterValue')} placeholder="value"
                 value={String(filter.value ?? '')}
                 onChange={(event) => onPatch({
                   query: {
@@ -2546,22 +2420,22 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
                       ? { ...f, value: coerceFilterValue(event.target.value) }
                       : f),
                   },
-                })} />
-              <IconBtn label={tr('formBuilder.deleteFilter')} danger onClick={() => onPatch({
+                })}  />
+              <DsIconBtn label={tr('formBuilder.deleteFilter')} danger onClick={() => onPatch({
                   query: {
                     ...query,
                     filters: query.filters.filter((_, i) => i !== index),
                   },
-                })}><DeleteOutlined /></IconBtn>
+                })} icon={<DeleteOutlined />} dataIcon="trash" />
             </div>
           ))}
-          <IconBtn label={tr('formBuilder.addFilter')} onClick={() => onPatch({
+          <DsIconBtn label={tr('formBuilder.addFilter')} onClick={() => onPatch({
               query: {
                 ...query,
                 filters: [...query.filters,
                   { field: '', operator: 'eq', value: '' }],
               },
-            })}><PlusOutlined /></IconBtn>
+            })} icon={<PlusOutlined />} dataIcon="plus" />
         </div>
       )}
       {type === 'documentGallery' && (
@@ -2575,14 +2449,14 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
             <Hint text={type === 'pdfViewer'
               ? tr('formBuilder.takeTheFirstElement') : tr('formBuilder.oneIdPerLineItem')} />
           </label>
-          <textarea id="prop-fileids" rows={3}
+          <TextAreaField id="prop-fileids" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
             value={(component.fileIds ?? []).join('\n')}
             placeholder={'fileId1\nfileId2'}
             onChange={(event) => onPatch({
               fileIds: event.target.value
                 .split(/[\n,]/).map((id) => id.trim()).filter(Boolean),
-            })} />
+            })}  />
           <Hint text={tr('formBuilder.orLeaveBlankAndBindVariableFile')} />
         </div>
       )}
@@ -2593,12 +2467,12 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
             {type === 'documentGallery' || type === 'imageGallery'
               ? <Hint text={tr('formBuilder.thumbnailSize')} /> : null}
           </label>
-          <input id="prop-height" type="number" min={0}
+          <TextField id="prop-height" type="number" min={0}
             value={component.height ?? ''}
             onChange={(event) => onPatch({
               height: event.target.value
                 ? Number(event.target.value) : undefined,
-            })} />
+            })}  />
         </div>
       )}
       {(type === 'textList' || type === 'list') && (
@@ -2606,44 +2480,44 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
           <label>{tr('common.items')}</label>
           {(component.items ?? []).map((item, index) => (
             <div key={index} className="builder-option" style={{ marginTop: 6 }}>
-              <input aria-label={tr('formBuilder.vITextLine')} placeholder="VI"
+              <TextField aria-label={tr('formBuilder.vITextLine')} placeholder="VI"
                 value={localizedValue(item, 'vi')}
                 onChange={(event) => onPatch({
                   items: (component.items ?? []).map((it, i) => i === index
                     ? withLocalizedValue(it, 'vi', event.target.value) : it),
-                })} />
-              <input aria-label={tr('formBuilder.eNTextLine')} placeholder="EN"
+                })}  />
+              <TextField aria-label={tr('formBuilder.eNTextLine')} placeholder="EN"
                 value={localizedValue(item, 'en')}
                 onChange={(event) => onPatch({
                   items: (component.items ?? []).map((it, i) => i === index
                     ? withLocalizedValue(it, 'en', event.target.value) : it),
-                })} />
-              <IconBtn label={tr('form.removeRow98b8')} danger onClick={() => onPatch({
+                })}  />
+              <DsIconBtn label={tr('form.removeRow98b8')} danger onClick={() => onPatch({
                   items: (component.items ?? []).filter((_, i) => i !== index),
-                })}><DeleteOutlined /></IconBtn>
+                })} icon={<DeleteOutlined />} dataIcon="trash" />
             </div>
           ))}
-          <IconBtn label={tr('common.addRow')} onClick={() => onPatch({
+          <DsIconBtn label={tr('common.addRow')} onClick={() => onPatch({
               items: [...(component.items ?? []),
                 { vi: 'Dòng mới', en: 'New item' }],
-            })}><PlusOutlined /></IconBtn>
+            })} icon={<PlusOutlined />} dataIcon="plus" />
         </div>
       )}
       {type === 'link' && (
         <div className="field">
           <label htmlFor="prop-href">{tr('formBuilder.href')} <Hint text={tr('formBuilder.onlyHttpHttpsMailtoTelOrA')} /></label>
-          <input id="prop-href" value={component.href ?? ''}
+          <TextField id="prop-href" value={component.href ?? ''}
             placeholder={tr('formBuilder.httpsOrPathVariable')}
             onChange={(event) => onPatch({
               href: event.target.value || undefined,
-            })} />
+            })}  />
         </div>
       )}
       {type === 'createInstanceButton' && (
         <>
           <div className="field">
             <label htmlFor="prop-instance-kind">{tr('common.kind')} <Hint text="instanceKind" /></label>
-            <select id="prop-instance-kind"
+            <SelectField id="prop-instance-kind"
               value={component.instanceKind ?? 'process'}
               onChange={(event) => onPatch({
                 instanceKind: event.target.value as
@@ -2651,18 +2525,18 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
               })}>
               <option value="process">{tr('common.process')}</option>
               <option value="case">{tr('common.case')}</option>
-            </select>
+            </SelectField>
           </div>
           <div className="field">
             <label htmlFor="prop-definition-key">{tr('common.definitionKey')}
               <Hint text={tr('formBuilder.processCaseToCreatePOSTApiForms')} />
             </label>
-            <input id="prop-definition-key"
+            <TextField id="prop-definition-key"
               value={component.definitionKey ?? ''}
               placeholder="definitionKey"
               onChange={(event) => onPatch({
                 definitionKey: event.target.value,
-              })} />
+              })}  />
           </div>
         </>
       )}
@@ -2674,43 +2548,43 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
         <>
           <div className="field">
             <label htmlFor="prop-plan-item">{tr('formBuilder.planItemID')}</label>
-            <input id="prop-plan-item"
+            <TextField id="prop-plan-item"
               value={component.planItemDefinitionId ?? ''}
               placeholder="planItemDefinitionId"
               onChange={(event) => onPatch({
                 planItemDefinitionId: event.target.value,
-              })} />
+              })}  />
           </div>
           <div className="field">
             <label htmlFor="prop-case-var">{tr('formBuilder.caseVariable')}
               <Hint text={tr('formBuilder.caseInstanceIdVariableVariableHoldingTheCaseInstance')} />
             </label>
-            <input id="prop-case-var"
+            <TextField id="prop-case-var"
               value={component.caseInstanceIdVariable ?? ''}
               placeholder="caseInstanceId"
               onChange={(event) => onPatch({
                 caseInstanceIdVariable: event.target.value || undefined,
-              })} />
+              })}  />
           </div>
         </>
       )}
       {type === 'expressionButton' && (
         <div className="field">
           <label htmlFor="prop-expression">{tr('common.expression')}</label>
-          <textarea id="prop-expression" rows={3}
+          <TextAreaField id="prop-expression" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
             value={component.expression ?? ''}
             placeholder={"status = 'done'; amount = 100"}
             onChange={(event) => onPatch({
               expression: event.target.value,
-            })} />
+            })}  />
           <Hint text={tr('formBuilder.assignVariableSafeExpressionLikeActionButton')} />
         </div>
       )}
       {type === 'dataObjectTable' && (
         <div className="field">
           <label htmlFor="prop-do-table-key">{tr('common.definitionKey')}</label>
-          <input id="prop-do-table-key"
+          <TextField id="prop-do-table-key"
             value={component.definitionKey ?? query.definitionKey ?? ''}
             placeholder="definitionKey"
             onChange={(event) => onPatch({
@@ -2720,7 +2594,7 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
                 definitionKey: event.target.value,
                 filters: query.filters,
               },
-            })} />
+            })}  />
           <Hint text={tr('formBuilder.pOSTApiFormsQueryTableSourceDataObject')} />
         </div>
       )}
@@ -2772,7 +2646,7 @@ function DatasourceEditor({ component, onPatch }: {
   return (
     <div className="field">
       <label htmlFor="prop-ds-kind">{tr('formBuilder.datasource')}</label>
-      <select id="prop-ds-kind" value={kind}
+      <SelectField id="prop-ds-kind" value={kind}
         onChange={(event) => {
           const next = event.target.value;
           if (next === '') setDatasource(undefined);
@@ -2794,57 +2668,57 @@ function DatasourceEditor({ component, onPatch }: {
         <option value="masterData">{tr('common.masterData')}</option>
         <option value="dataObject">{tr('common.dataObject')}</option>
         <option value="serviceRegistry">{tr('common.service')}</option>
-      </select>
+      </SelectField>
       {datasource?.type === 'static' && (
         <div style={{ marginTop: 8 }}>
           {datasource.options.map((option, index) => (
             <div key={index} className="builder-option">
-              <input aria-label={tr('formBuilder.optionLabelVI')} placeholder={tr('common.labelVI')}
+              <TextField aria-label={tr('formBuilder.optionLabelVI')} placeholder={tr('common.labelVI')}
                 value={localizedValue(option.label, 'vi')}
                 onChange={(event) => setDatasource({
                   type: 'static',
                   options: datasource.options.map((o, i) => i === index
                     ? { ...o, label: withLocalizedValue(o.label, 'vi', event.target.value) }
                     : o),
-                })} />
-              <input aria-label={tr('formBuilder.optionLabelEN')} placeholder={tr('common.labelEN')}
+                })}  />
+              <TextField aria-label={tr('formBuilder.optionLabelEN')} placeholder={tr('common.labelEN')}
                 value={localizedValue(option.label, 'en')}
                 onChange={(event) => setDatasource({
                   type: 'static',
                   options: datasource.options.map((o, i) => i === index
                     ? { ...o, label: withLocalizedValue(o.label, 'en', event.target.value) }
                     : o),
-                })} />
-              <input aria-label={tr('formBuilder.optionValue')} placeholder="value" value={option.value}
+                })}  />
+              <TextField aria-label={tr('formBuilder.optionValue')} placeholder="value" value={option.value}
                 onChange={(event) => setDatasource({
                   type: 'static',
                   options: datasource.options.map((o, i) => i === index
                     ? { ...o, value: event.target.value } : o),
-                })} />
-              <IconBtn label={tr('formBuilder.deleteOption')} danger onClick={() => setDatasource({
+                })}  />
+              <DsIconBtn label={tr('formBuilder.deleteOption')} danger onClick={() => setDatasource({
                   type: 'static',
                   options: datasource.options.filter((_, i) => i !== index),
-                })}><DeleteOutlined /></IconBtn>
+                })} icon={<DeleteOutlined />} dataIcon="trash" />
             </div>
           ))}
-          <IconBtn label={tr('formBuilder.addOption')} onClick={() => setDatasource({
+          <DsIconBtn label={tr('formBuilder.addOption')} onClick={() => setDatasource({
               type: 'static',
               options: [...datasource.options, {
                 label: { vi: 'Lựa chọn mới', en: 'New option' },
                 value: `option${datasource.options.length + 1}`,
               }],
-            })}><PlusOutlined /></IconBtn>
+            })} icon={<PlusOutlined />} dataIcon="plus" />
         </div>
       )}
       {datasource?.type === 'masterData' && (
         <div style={{ marginTop: 8 }}>
           <div className="field">
             <label htmlFor="prop-ds-collection">{tr('formBuilder.collectionKey')}</label>
-            <input id="prop-ds-collection" value={datasource.collectionKey}
+            <TextField id="prop-ds-collection" value={datasource.collectionKey}
               placeholder="businessTypes"
               onChange={(event) => setDatasource({
                 ...datasource, collectionKey: event.target.value,
-              })} />
+              })}  />
           </div>
           <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
         </div>
@@ -2853,10 +2727,10 @@ function DatasourceEditor({ component, onPatch }: {
         <div style={{ marginTop: 8 }}>
           <div className="field">
             <label htmlFor="prop-ds-definition">{tr('common.definitionKey')}</label>
-            <input id="prop-ds-definition" value={datasource.definitionKey}
+            <TextField id="prop-ds-definition" value={datasource.definitionKey}
               onChange={(event) => setDatasource({
                 ...datasource, definitionKey: event.target.value,
-              })} />
+              })}  />
           </div>
           <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
         </div>
@@ -2865,17 +2739,17 @@ function DatasourceEditor({ component, onPatch }: {
         <div style={{ marginTop: 8 }}>
           <div className="field">
             <label htmlFor="prop-ds-service">{tr('formBuilder.serviceKey')}</label>
-            <input id="prop-ds-service" value={datasource.serviceKey}
+            <TextField id="prop-ds-service" value={datasource.serviceKey}
               onChange={(event) => setDatasource({
                 ...datasource, serviceKey: event.target.value,
-              })} />
+              })}  />
           </div>
           <div className="field">
             <label htmlFor="prop-ds-operation">{tr('formBuilder.operationKey')}</label>
-            <input id="prop-ds-operation" value={datasource.operationKey}
+            <TextField id="prop-ds-operation" value={datasource.operationKey}
               onChange={(event) => setDatasource({
                 ...datasource, operationKey: event.target.value,
-              })} />
+              })}  />
           </div>
           <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
           <Hint text={tr('formBuilder.fixedParametersIfAnyAreEditedVia')} />
@@ -2894,17 +2768,17 @@ function DatasourceFieldMapping({ datasource, setDatasource }: {
     <div className="grid-2">
       <div className="field">
         <label>{tr('formBuilder.labelField')}</label>
-        <input value={datasource.labelField ?? ''} placeholder={tr('form.reset')}
+        <TextField value={datasource.labelField ?? ''} placeholder={tr('form.reset')}
           onChange={(event) => setDatasource({
             ...datasource, labelField: event.target.value || undefined,
-          })} />
+          })}  />
       </div>
       <div className="field">
         <label>{tr('formBuilder.valueField')}</label>
-        <input value={datasource.valueField ?? ''} placeholder={tr('form.reset')}
+        <TextField value={datasource.valueField ?? ''} placeholder={tr('form.reset')}
           onChange={(event) => setDatasource({
             ...datasource, valueField: event.target.value || undefined,
-          })} />
+          })}  />
       </div>
     </div>
   );
@@ -2928,23 +2802,22 @@ function SectionsEditor({ component, variables, onPatch }: {
       {sections.map((section, index) => (
         <div key={index}>
         <div className="builder-option">
-          <input aria-label={`Label ${noun} VI`} placeholder={tr('common.labelVI')}
+          <TextField aria-label={`Label ${noun} VI`} placeholder={tr('common.labelVI')}
             value={localizedValue(section.label, 'vi')}
             onChange={(event) => setSections(sections.map((t, i) => i === index
               ? { ...t, label: withLocalizedValue(t.label, 'vi', event.target.value) }
-              : t))} />
-          <input aria-label={`Label ${noun} EN`} placeholder={tr('common.labelEN')}
+              : t))}  />
+          <TextField aria-label={`Label ${noun} EN`} placeholder={tr('common.labelEN')}
             value={localizedValue(section.label, 'en')}
             onChange={(event) => setSections(sections.map((t, i) => i === index
               ? { ...t, label: withLocalizedValue(t.label, 'en', event.target.value) }
-              : t))} />
+              : t))}  />
           <span className="muted" style={{ fontSize: 12 }}
             title={`${section.components.length} component`}>
             {section.components.length}
           </span>
-          <IconBtn label={tr('common.delete0034', [noun.toLowerCase()])} danger
-            onClick={() => setSections(sections.filter((_, i) => i !== index))}>
-            <DeleteOutlined /></IconBtn>
+          <DsIconBtn label={tr('common.delete0034', [noun.toLowerCase()])} danger
+            onClick={() => setSections(sections.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
         </div>
         {/* ui-3: điều kiện từng mục — runtime đã tôn trọng
             visibleWhen/enabledWhen/disabled, editor sửa được tại đây. */}
@@ -2967,26 +2840,22 @@ function SectionsEditor({ component, variables, onPatch }: {
                 { enabledWhen: condition });
               if (patch) onPatch(patch);
             }} />
-          <label className="builder-check">
-            <input type="checkbox" checked={Boolean(section.disabled)}
-              onChange={(event) => {
+          <CheckboxField className="builder-check" label={`${noun} ${index + 1} — ${tr('formBuilder.disabled')}`} checked={Boolean(section.disabled)} onChange={(event) => {
                 const patch = patchSection(component, index,
                   { disabled: event.target.checked || undefined });
                 if (patch) onPatch(patch);
               }} />
-            {`${noun} ${index + 1} — ${tr('formBuilder.disabled')}`}
-          </label>
         </div>
         </div>
       ))}
-      <IconBtn label={tr('common.add7904', [noun.toLowerCase()])}
+      <DsIconBtn label={tr('common.add7904', [noun.toLowerCase()])}
         onClick={() => setSections([...sections, {
           label: {
             vi: `${noun} ${sections.length + 1}`,
             en: `${noun} ${sections.length + 1}`,
           },
           components: [],
-        }])}><PlusOutlined /></IconBtn>
+        }])} icon={<PlusOutlined />} dataIcon="plus" />
     </div>
   );
 }
@@ -3000,7 +2869,7 @@ function ActionEditor({ component, onPatch }: {
   return (
     <div className="field">
       <label htmlFor="prop-action-kind">{tr('common.action')}</label>
-      <select id="prop-action-kind"
+      <SelectField id="prop-action-kind"
         value={component.type === 'button' && !component.action
           ? '' : action.kind}
         onChange={(event) => setAction(event.target.value === ''
@@ -3016,58 +2885,58 @@ function ActionEditor({ component, onPatch }: {
         <option value="script">{tr('common.script')}</option>
         <option value="service">{tr('common.service')}</option>
         <option value="event">{tr('common.event')}</option>
-      </select>
+      </SelectField>
       {component.type === 'button' && !component.action ? null
         : action.kind === 'event' ? (
         <div className="grid-2">
           <div className="field">
             <label htmlFor="prop-action-channel">{tr('formBuilder.channelKey')}</label>
-            <input id="prop-action-channel" value={action.channelKey ?? ''}
+            <TextField id="prop-action-channel" value={action.channelKey ?? ''}
               placeholder="loanInternalInbound"
               onChange={(event) => setAction({
                 ...action, channelKey: event.target.value,
-              })} />
+              })}  />
           </div>
           <div className="field">
             <label htmlFor="prop-action-event">{tr('common.eventKey')}</label>
-            <input id="prop-action-event" value={action.eventKey ?? ''}
+            <TextField id="prop-action-event" value={action.eventKey ?? ''}
               placeholder="loanApproved"
               onChange={(event) => setAction({
                 ...action, eventKey: event.target.value,
-              })} />
+              })}  />
           </div>
           <Hint text={tr('formBuilder.clickingPublishesAnEventWithTheCurrent')} />
         </div>
       ) : action.kind === 'script' ? (
         <>
-          <textarea aria-label={tr('formBuilder.assignmentExpressionScript')} rows={3}
+          <TextAreaField aria-label={tr('formBuilder.assignmentExpressionScript')} rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
             value={action.script ?? ''}
             placeholder={"status = 'done'; amount = 100"}
             onChange={(event) => setAction({
               kind: 'script', script: event.target.value,
-            })} />
+            })}  />
           <Hint text={tr('formBuilder.assignVariableSafeExpressionSeparatedByE')} />
         </>
       ) : (
         <div className="grid-2">
           <div className="field">
             <label htmlFor="prop-action-service">{tr('formBuilder.serviceKey')}</label>
-            <input id="prop-action-service" value={action.serviceKey ?? ''}
+            <TextField id="prop-action-service" value={action.serviceKey ?? ''}
               onChange={(event) => setAction({
                 ...action, serviceKey: event.target.value,
-              })} />
+              })}  />
           </div>
           <div className="field">
             <label htmlFor="prop-action-operation">{tr('formBuilder.operationKey')}</label>
-            <input id="prop-action-operation" value={action.operationKey ?? ''}
+            <TextField id="prop-action-operation" value={action.operationKey ?? ''}
               onChange={(event) => setAction({
                 ...action, operationKey: event.target.value,
-              })} />
+              })}  />
           </div>
           <div className="field">
             <label htmlFor="prop-action-parameters">{tr('common.parameters')} <Hint text="JSON." /></label>
-            <textarea id="prop-action-parameters" rows={2}
+            <TextAreaField id="prop-action-parameters" rows={2}
               style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
               defaultValue={JSON.stringify(action.parameters ?? {})}
               key={component.id}
@@ -3082,7 +2951,7 @@ function ActionEditor({ component, onPatch }: {
                     });
                   }
                 } catch { /* JSON sai: giữ parameters cũ */ }
-              }} />
+              }}  />
           </div>
         </div>
       )}
@@ -3109,59 +2978,58 @@ function ValidationEditor({ component, onPatch }: {
       {rules.map((rule, index) => (
         <div key={index} style={{ marginBottom: 10 }}>
           <div className="builder-option">
-            <select aria-label={tr('formBuilder.validationType')} value={rule.type}
+            <SelectField aria-label={tr('formBuilder.validationType')} value={rule.type}
               onChange={(event) => patchRule(index, {
                 type: event.target.value as ComponentValidation['type'],
               })}>
               {VALIDATION_TYPES.map((type) => (
                 <option key={type} value={type}>{type}</option>
               ))}
-            </select>
+            </SelectField>
             {rule.type === 'pattern' && (
-              <input aria-label={tr('formBuilder.pattern')} placeholder="^[A-Z]+$"
+              <TextField aria-label={tr('formBuilder.pattern')} placeholder="^[A-Z]+$"
                 value={rule.pattern ?? ''}
                 onChange={(event) => patchRule(index, {
                   pattern: event.target.value || undefined,
-                })} />
+                })}  />
             )}
             {['min', 'max', 'minLength', 'maxLength'].includes(rule.type) && (
-              <input aria-label={tr('formBuilder.validationValue')} type="number"
+              <TextField aria-label={tr('formBuilder.validationValue')} type="number"
                 value={rule.value ?? ''}
                 onChange={(event) => patchRule(index, {
                   value: event.target.value
                     ? Number(event.target.value) : undefined,
-                })} />
+                })}  />
             )}
             {rule.type === 'custom' && (
               typeof rule.condition === 'string' || rule.condition === undefined ? (
-                <input aria-label={tr('formBuilder.customCondition')}
+                <TextField aria-label={tr('formBuilder.customCondition')}
                   placeholder={tr('formBuilder.lenValue3')}
                   value={typeof rule.condition === 'string' ? rule.condition : ''}
                   onChange={(event) => patchRule(index, {
                     condition: event.target.value || undefined,
-                  })} />
+                  })}  />
               ) : (
                 <span className="muted" style={{ fontSize: 12 }}>
                   {JSON.stringify(rule.condition)}
                 </span>
               )
             )}
-            <IconBtn label={tr('formBuilder.deleteRule')} danger
-              onClick={() => setRules(rules.filter((_, i) => i !== index))}>
-              <DeleteOutlined /></IconBtn>
+            <DsIconBtn label={tr('formBuilder.deleteRule')} danger
+              onClick={() => setRules(rules.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
           </div>
           <div className="field" style={{ marginTop: 4 }}>
-            <input aria-label={tr('formBuilder.validationMessage')} placeholder={tr('common.message')}
+            <TextField aria-label={tr('formBuilder.validationMessage')} placeholder={tr('common.message')}
               value={singleTextValue(rule.message)}
               onChange={(event) => patchRule(index, {
                 message: event.target.value
                   ? withSingleText(event.target.value) : undefined,
-              })} />
+              })}  />
           </div>
         </div>
       ))}
-      <IconBtn label={tr('common.addRule')} onClick={() => setRules([...rules,
-        { type: 'pattern', pattern: '' }])}><PlusOutlined /></IconBtn>
+      <DsIconBtn label={tr('common.addRule')} onClick={() => setRules([...rules,
+        { type: 'pattern', pattern: '' }])} icon={<PlusOutlined />} dataIcon="plus" />
     </div>
   );
 }
@@ -3209,11 +3077,11 @@ function ActionListEditor({ label, actions, componentIds, onChange }: {
   const textField = (
     index: number, field: keyof FormAction, placeholder: string,
   ) => (
-    <input aria-label={`${label} ${field}`} placeholder={placeholder}
+    <TextField aria-label={`${label} ${field}`} placeholder={placeholder}
       value={String(actions[index][field] ?? '')}
       onChange={(event) => patchAction(index, {
         [field]: event.target.value || undefined,
-      })} />
+      })}  />
   );
   return (
     <div className="field">
@@ -3221,7 +3089,7 @@ function ActionListEditor({ label, actions, componentIds, onChange }: {
       {actions.map((action, index) => (
         <div key={index} style={{ marginBottom: 8 }}>
           <div className="builder-option">
-            <select aria-label={`${label} kind`} value={action.kind}
+            <SelectField aria-label={`${label} kind`} value={action.kind}
               onChange={(event) => patchAction(index, {
                 kind: event.target.value as FormAction['kind'],
               })}>
@@ -3230,24 +3098,21 @@ function ActionListEditor({ label, actions, componentIds, onChange }: {
                   {ACTION_KIND_LABELS[kind]}
                 </option>
               ))}
-            </select>
-            <IconBtn label={tr('common.up')} onClick={() => move(index, -1)}>
-              <ArrowUpOutlined /></IconBtn>
-            <IconBtn label={tr('common.down')} onClick={() => move(index, 1)}>
-              <ArrowDownOutlined /></IconBtn>
-            <IconBtn label={tr('formBuilder.deleteAction')} danger
-              onClick={() => onChange(actions.filter((_, i) => i !== index))}>
-              <DeleteOutlined /></IconBtn>
+            </SelectField>
+            <DsIconBtn label={tr('common.up')} onClick={() => move(index, -1)} icon={<ArrowUpOutlined />} dataIcon="chevronUp" />
+            <DsIconBtn label={tr('common.down')} onClick={() => move(index, 1)} icon={<ArrowDownOutlined />} dataIcon="chevronDown" />
+            <DsIconBtn label={tr('formBuilder.deleteAction')} danger
+              onClick={() => onChange(actions.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
           </div>
           <div className="grid-2" style={{ marginTop: 4 }}>
             {action.kind === 'script' && (
-              <textarea aria-label={`${label} script`} rows={2}
+              <TextAreaField aria-label={`${label} script`} rows={2}
                 style={{ fontFamily: 'monospace', fontSize: 12 }}
                 placeholder={"status = 'done'; total = amount * qty"}
                 value={action.script ?? ''}
                 onChange={(event) => patchAction(index, {
                   script: event.target.value || undefined,
-                })} />
+                })}  />
             )}
             {action.kind === 'assign' && (<>
               {textField(index, 'targetVariable', 'targetVariable')}
@@ -3263,26 +3128,26 @@ function ActionListEditor({ label, actions, componentIds, onChange }: {
             </>)}
             {action.kind === 'createInstance' && (<>
               {textField(index, 'definitionKey', 'definitionKey')}
-              <select aria-label={`${label} instanceKind`}
+              <SelectField aria-label={`${label} instanceKind`}
                 value={action.instanceKind ?? 'process'}
                 onChange={(event) => patchAction(index, {
                   instanceKind: event.target.value as 'process' | 'case',
                 })}>
                 <option value="process">{tr('common.process')}</option>
                 <option value="case">{tr('common.case')}</option>
-              </select>
+              </SelectField>
               {textField(index, 'navigationUrl', '#/work/...')}
             </>)}
             {action.kind === 'navigation'
               && textField(index, 'navigationUrl', '#/work/...')}
             {action.kind === 'reload' && (
               <>
-                <input aria-label={`${label} targetComponentId`}
+                <TextField aria-label={`${label} targetComponentId`}
                   placeholder="targetComponentId" list="builder-component-ids"
                   value={action.targetComponentId ?? ''}
                   onChange={(event) => patchAction(index, {
                     targetComponentId: event.target.value || undefined,
-                  })} />
+                  })}  />
                 <datalist id="builder-component-ids">
                   {componentIds.map((id) => <option key={id} value={id} />)}
                 </datalist>
@@ -3291,10 +3156,9 @@ function ActionListEditor({ label, actions, componentIds, onChange }: {
           </div>
         </div>
       ))}
-      <IconBtn label={tr('common.add7904', [label.toLowerCase()])}
+      <DsIconBtn label={tr('common.add7904', [label.toLowerCase()])}
         onClick={() => onChange([...actions,
-          { kind: 'assign', targetVariable: '', expression: '' }])}>
-        <PlusOutlined /></IconBtn>
+          { kind: 'assign', targetVariable: '', expression: '' }])} icon={<PlusOutlined />} dataIcon="plus" />
     </div>
   );
 }
@@ -3345,36 +3209,32 @@ function EventEditor({ component, components, onPatch }: {
         <div className="grid-2">
           <div className="field">
             <label htmlFor="prop-default-value">{tr('formBuilder.default')}</label>
-            <input id="prop-default-value"
+            <TextField id="prop-default-value"
               placeholder={tr('formBuilder.qty100')}
               value={defaultValueText(component.defaultValue)}
               onChange={(event) => onPatch({
                 defaultValue: parseDefaultValueText(event.target.value),
-              })} />
+              })}  />
           </div>
           <div className="field">
             <label htmlFor="prop-computed">{tr('formBuilder.computed')}</label>
-            <input id="prop-computed" placeholder={tr('formBuilder.amountQty')}
+            <TextField id="prop-computed" placeholder={tr('formBuilder.amountQty')}
               value={component.computed ?? ''}
               onChange={(event) => onPatch({
                 computed: event.target.value || undefined,
-              })} />
+              })}  />
           </div>
         </div>
       )}
       {isButton && (<>
-        <label className="builder-check" style={{ marginBottom: 8 }}>
-          <input type="checkbox" checked={Boolean(component.confirm)}
-            onChange={(event) => onPatch({
+        <CheckboxField className="builder-check builder-check-mb8" label={tr('common.confirm')} checked={Boolean(component.confirm)} onChange={(event) => onPatch({
               confirm: event.target.checked ? {} : undefined,
             })} />
-          {tr('common.confirm')}
-        </label>
         {component.confirm && (
           <div className="grid-2">
             <div className="field">
               <label htmlFor="prop-confirm-title">{tr('common.title')}</label>
-              <input id="prop-confirm-title"
+              <TextField id="prop-confirm-title"
                 value={singleTextValue(component.confirm.title)}
                 onChange={(event) => onPatch({
                   confirm: {
@@ -3382,11 +3242,11 @@ function EventEditor({ component, components, onPatch }: {
                     title: event.target.value
                       ? withSingleText(event.target.value) : undefined,
                   },
-                })} />
+                })}  />
             </div>
             <div className="field">
               <label htmlFor="prop-confirm-message">{tr('common.body')}</label>
-              <input id="prop-confirm-message"
+              <TextField id="prop-confirm-message"
                 value={singleTextValue(component.confirm.message)}
                 onChange={(event) => onPatch({
                   confirm: {
@@ -3394,13 +3254,13 @@ function EventEditor({ component, components, onPatch }: {
                     message: event.target.value
                       ? withSingleText(event.target.value) : undefined,
                   },
-                })} />
+                })}  />
             </div>
           </div>
         )}
         <div className="field">
           <label htmlFor="prop-permission-groups">{tr('common.groups')}</label>
-          <input id="prop-permission-groups" placeholder={tr('formBuilder.adminManager')}
+          <TextField id="prop-permission-groups" placeholder={tr('formBuilder.adminManager')}
             value={(component.permissionGroups ?? []).join(', ')}
             onChange={(event) => {
               const groups = event.target.value.split(',')
@@ -3408,41 +3268,39 @@ function EventEditor({ component, components, onPatch }: {
               onPatch({
                 permissionGroups: groups.length ? groups : undefined,
               });
-            }} />
+            }}  />
         </div>
         {component.type === 'createInstanceButton' && (
           <div className="field">
             <label htmlFor="prop-nav-url">{tr('formBuilder.navigationURL')}</label>
-            <input id="prop-nav-url" placeholder={tr('formBuilder.workResponseId')}
+            <TextField id="prop-nav-url" placeholder={tr('formBuilder.workResponseId')}
               value={component.navigationUrl ?? ''}
               onChange={(event) => onPatch({
                 navigationUrl: event.target.value || undefined,
-              })} />
+              })}  />
           </div>
         )}
         <div className="field">
           <label>{tr('formBuilder.responseMapping')}</label>
           {mappingEntries.map(([variable, path], index) => (
             <div key={index} className="builder-option" style={{ marginTop: 4 }}>
-              <input aria-label={tr('formBuilder.mappingVariable')} placeholder="createdId"
+              <TextField aria-label={tr('formBuilder.mappingVariable')} placeholder="createdId"
                 value={variable}
                 onChange={(event) => setMapping(mappingEntries.map(
                   (entry, i) => (i === index
-                    ? [event.target.value, entry[1]] : entry)))} />
-              <input aria-label={tr('formBuilder.mappingPath')}
+                    ? [event.target.value, entry[1]] : entry)))}  />
+              <TextField aria-label={tr('formBuilder.mappingPath')}
                 placeholder={tr('formBuilder.dataItems0Id')} value={path}
                 onChange={(event) => setMapping(mappingEntries.map(
                   (entry, i) => (i === index
-                    ? [entry[0], event.target.value] : entry)))} />
-              <IconBtn label={tr('common.deleteMapping')} danger
+                    ? [entry[0], event.target.value] : entry)))}  />
+              <DsIconBtn label={tr('common.deleteMapping')} danger
                 onClick={() => setMapping(
-                  mappingEntries.filter((_, i) => i !== index))}>
-                <DeleteOutlined /></IconBtn>
+                  mappingEntries.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
             </div>
           ))}
-          <IconBtn label={tr('formBuilder.addMapping')}
-            onClick={() => setMapping([...mappingEntries, ['', 'id']])}>
-            <PlusOutlined /></IconBtn>
+          <DsIconBtn label={tr('formBuilder.addMapping')}
+            onClick={() => setMapping([...mappingEntries, ['', 'id']])} icon={<PlusOutlined />} dataIcon="plus" />
         </div>
         <ActionListEditor label={tr('common.actions')}
           actions={component.actions ?? []} componentIds={componentIds}
@@ -3473,36 +3331,35 @@ function ChartEditor({ component, onPatch }: {
   return (
     <div className="field">
       <label htmlFor="prop-chart-type">{tr('common.chart')}</label>
-      <select id="prop-chart-type" value={component.chartType ?? 'bar'}
+      <SelectField id="prop-chart-type" value={component.chartType ?? 'bar'}
         onChange={(event) => onPatch({
           chartType: event.target.value as FormComponent['chartType'],
         })}>
         <option value="bar">{tr('formBuilder.bar')}</option>
         <option value="line">{tr('formBuilder.line')}</option>
-      </select>
+      </SelectField>
       {data.map((point, index) => (
         <div key={index} className="builder-option" style={{ marginTop: 6 }}>
-          <input aria-label={tr('formBuilder.dataPointLabelVI')} placeholder={tr('common.labelVI')}
+          <TextField aria-label={tr('formBuilder.dataPointLabelVI')} placeholder={tr('common.labelVI')}
             value={localizedValue(point.label, 'vi')}
             onChange={(event) => setData(data.map((d, i) => i === index
               ? { ...d, label: withLocalizedValue(d.label, 'vi', event.target.value) }
-              : d))} />
-          <input aria-label={tr('formBuilder.dataPointLabelEN')} placeholder={tr('common.labelEN')}
+              : d))}  />
+          <TextField aria-label={tr('formBuilder.dataPointLabelEN')} placeholder={tr('common.labelEN')}
             value={localizedValue(point.label, 'en')}
             onChange={(event) => setData(data.map((d, i) => i === index
               ? { ...d, label: withLocalizedValue(d.label, 'en', event.target.value) }
-              : d))} />
-          <input aria-label={tr('formBuilder.dataPointValue')} type="number" value={point.value}
+              : d))}  />
+          <TextField aria-label={tr('formBuilder.dataPointValue')} type="number" value={point.value}
             onChange={(event) => setData(data.map((d, i) => i === index
-              ? { ...d, value: Number(event.target.value) || 0 } : d))} />
-          <IconBtn label={tr('formBuilder.deletePoint')} danger
-            onClick={() => setData(data.filter((_, i) => i !== index))}>
-            <DeleteOutlined /></IconBtn>
+              ? { ...d, value: Number(event.target.value) || 0 } : d))}  />
+          <DsIconBtn label={tr('formBuilder.deletePoint')} danger
+            onClick={() => setData(data.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
         </div>
       ))}
-      <IconBtn label={tr('formBuilder.addPoint')} onClick={() => setData([...data, {
+      <DsIconBtn label={tr('formBuilder.addPoint')} onClick={() => setData([...data, {
           label: { vi: 'Mục mới', en: 'New' }, value: 0,
-        }])}><PlusOutlined /></IconBtn>
+        }])} icon={<PlusOutlined />} dataIcon="plus" />
     </div>
   );
 }
@@ -3526,49 +3383,45 @@ function ConditionEditor({ title, hint, condition, variables, onChange }: {
           {typeof condition === 'string' ? condition : JSON.stringify(condition, null, 2)}
         </pre>
         <div className="row">
-          <IconBtn label={tr('formBuilder.deleteCondition')} danger
-            onClick={() => onChange(undefined)}><DeleteOutlined /></IconBtn>
-          <IconBtn label={tr('formBuilder.simpleCondition')}
+          <DsIconBtn label={tr('formBuilder.deleteCondition')} danger
+            onClick={() => onChange(undefined)} icon={<DeleteOutlined />} dataIcon="trash" />
+          <DsIconBtn label={tr('formBuilder.simpleCondition')}
             onClick={() => onChange(buildSimpleCondition({
               variable: variables[0] ?? '', op: 'eq', value: '',
-            }))}><SwapOutlined /></IconBtn>
+            }))} icon={<SwapOutlined />} dataIcon="domain:swap" />
         </div>
       </div>
     );
   }
   return (
     <div className="field">
-      <label className="builder-check">
-        <input type="checkbox" checked={Boolean(simple)}
-          onChange={(event) => onChange(event.target.checked
+      <span className="builder-check-row"><CheckboxField className="builder-check" label={title} checked={Boolean(simple)} onChange={(event) => onChange(event.target.checked
             ? buildSimpleCondition({ variable: variables[0] ?? '', op: 'eq', value: '' })
-            : undefined)} />
-        {title}{hint && <Hint text={hint} />}
-      </label>
+            : undefined)} /> {hint && <Hint text={hint} />}</span>
       {simple && (
         <div className="builder-option" style={{ marginTop: 6 }}>
-          <input aria-label={tr('formBuilder.conditionVariable')} list={listId} value={simple.variable}
+          <TextField aria-label={tr('formBuilder.conditionVariable')} list={listId} value={simple.variable}
             placeholder="variable"
             onChange={(event) => onChange(buildSimpleCondition({
               ...simple, variable: event.target.value,
-            }))} />
+            }))}  />
           <datalist id={listId}>
             {variables.map((variable) => <option key={variable} value={variable} />)}
           </datalist>
-          <select aria-label={tr('formBuilder.conditionOperator')} value={simple.op}
+          <SelectField aria-label={tr('formBuilder.conditionOperator')} value={simple.op}
             onChange={(event) => onChange(buildSimpleCondition({
               ...simple, op: event.target.value as SimpleConditionOp,
             }))}>
             {SIMPLE_CONDITION_OPS.map(({ op, label }) => (
               <option key={op} value={op}>{label}</option>
             ))}
-          </select>
+          </SelectField>
           {simple.op !== 'empty' && simple.op !== 'notEmpty' && (
-            <input aria-label={tr('formBuilder.conditionValue')} value={simple.value}
+            <TextField aria-label={tr('formBuilder.conditionValue')} value={simple.value}
               placeholder={tr('formBuilder.value')} title={tr('formBuilder.trueFalseNumberString')}
               onChange={(event) => onChange(buildSimpleCondition({
                 ...simple, value: event.target.value,
-              }))} />
+              }))}  />
           )}
         </div>
       )}
@@ -3647,7 +3500,9 @@ function BuilderList(props: BuilderListProps) {
       )}
       {components.length === 0 && (depth === 0 ? (
         <div className="builder-empty">
-          <div className="builder-empty-icon" aria-hidden>⊞</div>
+          <div className="builder-empty-icon" aria-hidden>
+            <CanonicalIcon action="grid" />
+          </div>
           <strong>{blocked ? tr('formBuilder.cannotDropHere') : tr('common.empty8fc0')}</strong>
           {!blocked && <span>{tr('formBuilder.dragFromPalette')}</span>}
         </div>
@@ -3775,7 +3630,7 @@ function BuilderItem(props: BuilderListProps & {
     window.addEventListener('pointerup', onUp);
   };
   return (
-    <div
+    <div data-align-item
       className={`builder-item${component.id === selectedId ? ' selected' : ''}`
         + `${isDropBefore ? ' drop-before' : ''}${isDropAfter ? ' drop-after' : ''}`
         + `${resizingSpan !== null ? ' resizing' : ''}`
@@ -3822,7 +3677,7 @@ function BuilderItem(props: BuilderListProps & {
         </span>
       ) : null}
       {editingLabel !== null ? (
-        <input className="builder-inline-label" autoFocus
+        <TextField className="builder-inline-label" autoFocus
           aria-label={tr('formBuilder.editLabelInline')}
           value={editingLabel}
           onClick={(event) => event.stopPropagation()}
@@ -3832,7 +3687,7 @@ function BuilderItem(props: BuilderListProps & {
             if (event.key === 'Enter') commitLabel();
             if (event.key === 'Escape') setEditingLabel(null);
             event.stopPropagation();
-          }} />
+          }}  />
       ) : ['heading','label','textDisplay','divider','blankSpace','checkbox','switch',
         'button','actionButton','createInstanceButton','userEventListenerButton',
         'expressionButton','serviceButton','link','badge','alert'].includes(component.type) ? null : (
@@ -3851,11 +3706,8 @@ function BuilderItem(props: BuilderListProps & {
       {isSelected && (
         <span className="builder-floating-toolbar" role="toolbar"
           aria-label={tr('formBuilder.componentActions')}>
-          <button type="button" title={tr('formBuilder.duplicateCtrlD')} aria-label={tr('common.duplicate')}
-            onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }}><CopyOutlined /></button>
-          <button type="button" title={tr('formBuilder.deleteDelete')} aria-label={tr('form.clear')}
-            className="danger"
-            onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }}><DeleteIcon /></button>
+          <DsIconBtn label={tr('common.duplicate')} icon={<CopyOutlined />} dataIcon="copy" size="sm" onClick={(event) => { event.stopPropagation(); props.onDuplicate(component.id); }} />
+          <DsIconBtn label={tr('form.clear')} icon={<DeleteIcon />} dataIcon="trash" size="sm" danger onClick={(event) => { event.stopPropagation(); props.onRemove(component.id); }} />
         </span>
       )}
       {(component.type === 'subform' || component.type === 'panel'
@@ -3940,40 +3792,42 @@ function CanvasMock({ component, locale, currentUser }: {
   component: FormComponent; locale: Locale; currentUser?: string;
 }) {
   const label = canvasDisplayText(resolveLabel(component.label, locale), currentUser);
+  // Placeholder không nhân đôi nhãn đã hiện trên item: trống thì để
+  // ô mock trống (nbsp giữ chiều cao), không chép label vào ô.
   const placeholder = canvasDisplayText(
-    resolveLabel(component.placeholder, locale), currentUser) || label;
+    resolveLabel(component.placeholder, locale), currentUser) || '\u00a0';
   const options = component.datasource && 'options' in component.datasource
     ? component.datasource.options : [];
   switch (component.type) {
     case 'heading':
       return (
-        <span className={componentClassName(component, 'builder-mock mock-heading')}
+        <span data-mock className={componentClassName(component, 'builder-mock mock-heading')}
           style={componentCssStyle(component.style)}>{label}</span>
       );
     case 'label': case 'textDisplay':
       return (
-        <span className={componentClassName(component, 'builder-mock')}
+        <span data-mock className={componentClassName(component, 'builder-mock')}
           style={componentCssStyle(component.style)}>
           {canvasDisplayText(resolveLabel(component.text, locale), currentUser) || label}
         </span>
       );
-    case 'divider': return <span className="builder-mock mock-divider" aria-hidden />;
-    case 'blankSpace': return <span className="builder-mock muted">{tr('common.empty')}</span>;
+    case 'divider': return <span data-mock className="builder-mock mock-divider" aria-hidden />;
+    case 'blankSpace': return <span data-mock className="builder-mock muted">{tr('common.empty')}</span>;
     case 'checkbox':
       return (
-        <span className="builder-mock mock-check">
+        <span data-mock className="builder-mock mock-check">
           <span className="mock-checkbox" aria-hidden /> {label}
         </span>
       );
     case 'switch':
       return (
-        <span className="builder-mock mock-check">
+        <span data-mock className="builder-mock mock-check">
           <span className="mock-switch" aria-hidden><i /></span> {label}
         </span>
       );
     case 'radio': case 'checkboxGroup':
       return (
-        <span className="builder-mock mock-options">
+        <span data-mock className="builder-mock mock-options">
           {(options.length > 0 ? options.slice(0, 4) : [null, null]).map(
             (option, index) => (
               <span key={index} className="mock-option">
@@ -3989,20 +3843,20 @@ function CanvasMock({ component, locale, currentUser }: {
       );
     case 'select': case 'multiSelect': case 'userPicker': case 'person':
     case 'groupOfPeople': case 'dataObjectSelect': case 'serviceModelSelect':
-      return <span className="builder-mock mock-input">{placeholder} ▾</span>;
+      return <span data-mock className="builder-mock mock-input">{placeholder} ▾</span>;
     case 'textarea': case 'richText':
-      return <span className="builder-mock mock-textarea">{placeholder}</span>;
-    case 'date': return <span className="builder-mock mock-input">{placeholder} ▦</span>;
+      return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
+    case 'date': return <span data-mock className="builder-mock mock-input">{placeholder} ▦</span>;
     case 'number': case 'slider':
-      return <span className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;
-    case 'password': return <span className="builder-mock mock-input">••••••••</span>;
+      return <span data-mock className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;
+    case 'password': return <span data-mock className="builder-mock mock-input">••••••••</span>;
     case 'file': case 'signature':
-      return <span className="builder-mock mock-dashed">{component.type === 'file' ? `⇪ ${tr('formBuilder.file')}` : tr('formBuilder.sign')}</span>;
+      return <span data-mock className="builder-mock mock-dashed">{component.type === 'file' ? `⇪ ${tr('formBuilder.file')}` : tr('formBuilder.sign')}</span>;
     case 'button': case 'actionButton': case 'createInstanceButton':
     case 'userEventListenerButton': case 'expressionButton': case 'serviceButton':
     case 'modal':
       return (
-        <span className={mockButtonClass(component)}
+        <span data-mock className={mockButtonClass(component)}
           style={componentCssStyle(component.style)}>
           {component.type === 'modal'
             ? canvasDisplayText(
@@ -4011,10 +3865,10 @@ function CanvasMock({ component, locale, currentUser }: {
             : label}
         </span>
       );
-    case 'link': return <span className="builder-mock mock-link">{label} ↗</span>;
+    case 'link': return <span data-mock className="builder-mock mock-link">{label} ↗</span>;
     case 'badge':
       return (
-        <span className="builder-mock mock-badge-row">
+        <span data-mock className="builder-mock mock-badge-row">
           {label && <span className="mock-badge-label">{label}</span>}
           <span className={componentClassName(
             component, `badge ${component.level ?? 'info'}`)}
@@ -4025,7 +3879,7 @@ function CanvasMock({ component, locale, currentUser }: {
       );
     case 'alert':
       return (
-        <span className={componentClassName(component, 'builder-mock mock-alert')}
+        <span data-mock className={componentClassName(component, 'builder-mock mock-alert')}
           style={componentCssStyle(component.style)}>
           ! {canvasDisplayText(resolveLabel(component.text, locale), currentUser) || label}
         </span>
@@ -4033,19 +3887,19 @@ function CanvasMock({ component, locale, currentUser }: {
     case 'progress': {
       const value = Math.max(0, Math.min(100, component.value ?? 40));
       return (
-        <span className="builder-mock mock-progress-row">
+        <span data-mock className="builder-mock mock-progress-row">
           <span className="mock-progress"><i style={{ width: `${value}%` }} /></span>
           <span className="mock-progress-value">{value}%</span>
         </span>
       );
     }
     case 'image': case 'imageGallery': case 'documentGallery':
-      return <span className="builder-mock mock-dashed">▣ {label}</span>;
+      return <span data-mock className="builder-mock mock-dashed">▣ {label}</span>;
     case 'kpi':
       // Canvas = runtime khi chưa có dữ liệu: empty state trung tính,
       // không số giả (finding form-page-qa-ui-2, sổ tay §2/§5.9).
       return (
-        <span className="builder-mock mock-empty-data">
+        <span data-mock className="builder-mock mock-empty-data">
           <span className="mock-kpi">—</span>
           <span className="muted">{tr('common.noData')}</span>
         </span>
@@ -4053,7 +3907,7 @@ function CanvasMock({ component, locale, currentUser }: {
     case 'chart':
       // Không vẽ cột giả không trục: cùng empty state với runtime.
       return (
-        <span className="builder-mock mock-empty-data">
+        <span data-mock className="builder-mock mock-empty-data">
           <span aria-hidden>▥</span>
           <span className="muted">{tr('form.noChartData')}</span>
         </span>
@@ -4061,7 +3915,7 @@ function CanvasMock({ component, locale, currentUser }: {
     case 'taskList': case 'processList': case 'caseList': case 'queryTable':
     case 'dataObjectTable': case 'serviceModelTable': case 'list':
     case 'textList': case 'attachmentList': case 'datatable':
-      return <span className="builder-mock mock-table" aria-hidden><i /><i /><i /></span>;
+      return <span data-mock className="builder-mock mock-table" aria-hidden><i /><i /><i /></span>;
     case 'subform': case 'panel': case 'tabs': case 'wizard':
     case 'accordion': case 'masterDetail':
       // Container: nội dung con lồng bên dưới là hình thật; mock lặp nhãn
@@ -4069,7 +3923,7 @@ function CanvasMock({ component, locale, currentUser }: {
       return null;
     default:
       return isDisplayComponent(component.type)
-        ? <span className="builder-mock">{label}</span>
-        : <span className="builder-mock mock-input">{placeholder}</span>;
+        ? <span data-mock className="builder-mock">{label}</span>
+        : <span data-mock className="builder-mock mock-input">{placeholder}</span>;
   }
 }

@@ -2,18 +2,20 @@ import type { ComponentType as ReactComponentType } from 'react';
 import {
   AlignLeftOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined,
   BarChartOutlined, BoldOutlined, BorderOutlined,
-  BarsOutlined, BlockOutlined, CalendarOutlined,
+  BarsOutlined, BlockOutlined, BorderInnerOutlined, CalendarOutlined,
   CheckCircleOutlined, CheckSquareOutlined, CloudServerOutlined,
   ClusterOutlined, ColumnWidthOutlined, ContainerOutlined,
   DashboardOutlined, DatabaseOutlined, DownSquareOutlined, EditOutlined,
-  FileImageOutlined, FilePdfOutlined, FileTextOutlined, FilterOutlined,
+  EyeInvisibleOutlined, FileImageOutlined, FilePdfOutlined,
+  FileTextOutlined, FilterOutlined,
   FolderOutlined, FontSizeOutlined, FormOutlined, FunctionOutlined,
-  GlobalOutlined, IdcardOutlined,
+  GlobalOutlined, GroupOutlined, IdcardOutlined,
   InsertRowBelowOutlined, LayoutOutlined, LinkOutlined, LockOutlined,
   MenuOutlined, MinusOutlined, NumberOutlined, OrderedListOutlined,
   PaperClipOutlined, PartitionOutlined,
-  PictureOutlined, PlayCircleOutlined, PlusCircleOutlined,
-  PushpinOutlined, ReadOutlined, ScheduleOutlined, SlidersOutlined,
+  PictureOutlined, PlayCircleOutlined, PlaySquareOutlined, PlusCircleOutlined,
+  ProfileOutlined, PushpinOutlined, ReadOutlined, RiseOutlined,
+  ScheduleOutlined, SlidersOutlined,
   SnippetsOutlined,
   SolutionOutlined, SwapOutlined, TableOutlined, TagOutlined, TeamOutlined,
   ThunderboltOutlined, UnorderedListOutlined, UploadOutlined, UserOutlined,
@@ -57,7 +59,7 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   chart: BarChartOutlined,
   validationPanel: AuditOutlined,
   iframe: LayoutOutlined,
-  panel: BlockOutlined,
+  panel: GroupOutlined,
   tabs: FolderOutlined,
   wizard: PartitionOutlined,
   accordion: MenuOutlined,
@@ -81,9 +83,22 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   userEventListenerButton: ThunderboltOutlined,
   expressionButton: FunctionOutlined,
   serviceButton: ApiOutlined,
+  // F4A: 4 type trước rơi về BlockOutlined fallback trùng nhau —
+  // icon miền phân biệt được theo nghĩa (bảng dữ liệu lưới / KPI
+  // xu hướng / chi tiết hồ sơ / thao tác chạy trong khung).
+  datatable: BorderInnerOutlined,
+  kpi: RiseOutlined,
+  scopeDetail: ProfileOutlined,
+  'work-action': PlaySquareOutlined,
+  hidden: EyeInvisibleOutlined,
 };
 
 export function PaletteTypeIcon({ type }: { type: ComponentType }) {
   const Icon = TYPE_ICONS[type] ?? BlockOutlined;
-  return <Icon aria-hidden />;
+  return (
+    <span data-icon={`domain:form.${type}`} aria-hidden
+      style={{ display: 'inline-flex', alignItems: 'center' }}>
+      <Icon aria-hidden />
+    </span>
+  );
 }

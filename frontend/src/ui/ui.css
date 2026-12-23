@@ -1,0 +1,380 @@
+/* Primitive chrome src/ui (F2, design.md §4.2/§6.3).
+   - Một class một trách nhiệm, variant .ds-btn--primary, trạng thái
+     :hover/:disabled/[aria-pressed]. Cấm !important, cấm selector
+     theo màn/body chạm ruột primitive; CSS theo màn chỉ override
+     layout (width/margin/flex) qua className nơi gọi.
+   - Màu/kích thước chỉ qua token --ds-* (hợp đồng design.md §3);
+     không hex, không fallback hex trong var() — token là nguồn duy
+     nhất, thiếu token là lỗi F1 chứ không chép giá trị lần hai.
+   - Vùng chạm mobile ≥40px nằm một chỗ ở media query cuối file;
+     màn hình không ghi đè được chiều cao control. */
+
+.ds-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-2);
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius);
+  font: inherit;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ds-btn--sm {
+  min-height: var(--ds-control-h-sm);
+  padding: 3px 10px;
+  font-size: var(--ds-font-sm);
+}
+.ds-btn--md {
+  min-height: var(--ds-control-h);
+  padding: 5px 12px;
+  font-size: var(--ds-font);
+}
+.ds-btn--lg {
+  min-height: var(--ds-control-h-lg);
+  padding: 7px 16px;
+  font-size: var(--ds-font-md);
+}
+.ds-btn--primary {
+  background: var(--ds-primary);
+  border-color: var(--ds-primary);
+  color: var(--ds-surface);
+}
+.ds-btn--primary:hover:not(:disabled) {
+  background: var(--ds-primary-hover);
+  border-color: var(--ds-primary-hover);
+}
+.ds-btn--primary:active:not(:disabled) {
+  background: var(--ds-primary-active);
+  border-color: var(--ds-primary-active);
+}
+.ds-btn--secondary {
+  background: var(--ds-surface);
+  border-color: var(--ds-border-subtle);
+  color: var(--ds-text);
+}
+.ds-btn--secondary:hover:not(:disabled) {
+  background: var(--ds-surface-2);
+  border-color: var(--ds-primary);
+  color: var(--ds-primary);
+}
+.ds-btn--secondary:active:not(:disabled) {
+  background: var(--ds-primary-tint);
+}
+.ds-btn--ghost {
+  background: transparent;
+  color: var(--ds-text-muted);
+}
+.ds-btn--ghost:hover:not(:disabled) {
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
+}
+.ds-btn--ghost:active:not(:disabled) {
+  background: var(--ds-primary-tint);
+  color: var(--ds-primary);
+}
+.ds-btn--danger {
+  background: var(--ds-danger-bg);
+  border-color: var(--ds-danger-border);
+  color: var(--ds-danger);
+}
+.ds-btn--danger:hover:not(:disabled) {
+  border-color: var(--ds-danger);
+  color: var(--ds-danger-hover);
+}
+.ds-btn--danger:active:not(:disabled) {
+  border-color: var(--ds-danger-hover);
+  color: var(--ds-danger-hover);
+}
+.ds-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ds-btn[aria-busy="true"] {
+  opacity: 0.75;
+  cursor: wait;
+}
+.ds-btn__icon {
+  display: inline-flex;
+  line-height: 0;
+  flex: 0 0 auto;
+}
+
+.ds-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius);
+  background: transparent;
+  color: var(--ds-text-muted);
+  font: inherit;
+  font-size: var(--ds-font-md);
+  cursor: pointer;
+}
+.ds-icon-btn--sm {
+  width: var(--ds-control-h-sm);
+  height: var(--ds-control-h-sm);
+}
+.ds-icon-btn--md {
+  width: var(--ds-control-h);
+  height: var(--ds-control-h);
+}
+.ds-icon-btn--lg {
+  width: var(--ds-control-h-lg);
+  height: var(--ds-control-h-lg);
+}
+.ds-icon-btn:hover:not(:disabled) {
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
+}
+.ds-icon-btn:active:not(:disabled) {
+  background: var(--ds-primary-tint);
+  color: var(--ds-primary);
+}
+.ds-icon-btn.is-active {
+  background: var(--ds-primary-tint);
+  color: var(--ds-primary);
+}
+.ds-icon-btn.is-danger {
+  color: var(--ds-danger);
+}
+.ds-icon-btn.is-danger:hover:not(:disabled) {
+  background: var(--ds-danger-bg);
+  color: var(--ds-danger-hover);
+}
+.ds-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ds-icon-btn__icon {
+  display: inline-flex;
+  line-height: 0;
+  pointer-events: none;
+}
+
+.ds-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  min-height: var(--ds-control-h-sm);
+  padding: 3px 10px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: 999px;
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font: inherit;
+  font-size: var(--ds-font-sm);
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ds-chip:hover:not(:disabled) {
+  border-color: var(--ds-primary);
+  color: var(--ds-primary);
+}
+.ds-chip.is-active {
+  background: var(--ds-primary);
+  border-color: var(--ds-primary);
+  color: var(--ds-surface);
+}
+.ds-chip.is-active:hover:not(:disabled) {
+  background: var(--ds-primary-hover);
+  border-color: var(--ds-primary-hover);
+  color: var(--ds-surface);
+}
+.ds-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ds-chip__count {
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.ds-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+.ds-field__label {
+  font-size: var(--ds-font-sm);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ds-text);
+}
+.ds-field__required {
+  color: var(--ds-danger);
+}
+.ds-field__hint {
+  font-size: var(--ds-font-xs);
+  line-height: 16px;
+  color: var(--ds-text-muted);
+}
+.ds-field__error {
+  font-size: var(--ds-font-sm);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ds-danger);
+}
+
+.ds-text-field,
+.ds-select-field,
+.ds-textarea-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius);
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font: inherit;
+  font-size: var(--ds-font);
+}
+.ds-text-field,
+.ds-select-field {
+  padding: 5px 10px;
+}
+.ds-text-field--sm,
+.ds-select-field--sm {
+  min-height: var(--ds-control-h-sm);
+  padding: 3px 8px;
+  font-size: var(--ds-font-sm);
+}
+.ds-text-field--md,
+.ds-select-field--md {
+  min-height: var(--ds-control-h);
+}
+.ds-text-field--lg,
+.ds-select-field--lg {
+  min-height: var(--ds-control-h-lg);
+  padding: 7px 12px;
+  font-size: var(--ds-font-md);
+}
+.ds-select-field {
+  padding-right: var(--ds-space-6);
+  cursor: pointer;
+}
+.ds-textarea-field {
+  min-height: calc(var(--ds-control-h) * 2);
+  padding: 6px 10px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.ds-textarea-field--mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--ds-font-sm);
+}
+.ds-text-field:hover:not(:disabled),
+.ds-select-field:hover:not(:disabled),
+.ds-textarea-field:hover:not(:disabled) {
+  border-color: var(--ds-primary);
+}
+.ds-text-field:focus,
+.ds-select-field:focus,
+.ds-textarea-field:focus {
+  border-color: var(--ds-primary);
+}
+.ds-text-field::placeholder,
+.ds-textarea-field::placeholder {
+  color: var(--ds-placeholder);
+  opacity: 1;
+}
+.ds-text-field[aria-invalid="true"],
+.ds-select-field[aria-invalid="true"],
+.ds-textarea-field[aria-invalid="true"] {
+  border-color: var(--ds-danger);
+}
+.ds-text-field:disabled,
+.ds-select-field:disabled,
+.ds-textarea-field:disabled {
+  background: var(--ds-surface-2);
+  color: var(--ds-text-muted);
+  cursor: not-allowed;
+}
+.ds-text-field:read-only,
+.ds-textarea-field:read-only {
+  background: var(--ds-surface-2);
+}
+
+.ds-checkbox-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+}
+.ds-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  box-sizing: border-box;
+  min-height: var(--ds-control-h);
+  font-size: var(--ds-font);
+  line-height: 20px;
+  color: var(--ds-text);
+  cursor: pointer;
+}
+.ds-checkbox.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ds-checkbox__input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  flex: 0 0 auto;
+  accent-color: var(--ds-primary);
+  cursor: inherit;
+}
+.ds-checkbox-field__hint,
+.ds-checkbox-field__error {
+  padding-left: calc(16px + var(--ds-space-2));
+  line-height: 16px;
+}
+.ds-checkbox-field__hint {
+  font-size: var(--ds-font-xs);
+  color: var(--ds-text-muted);
+}
+.ds-checkbox-field__error {
+  font-size: var(--ds-font-sm);
+  font-weight: 600;
+  color: var(--ds-danger);
+}
+
+/* Focus ring chung 2px, nhìn thấy được bằng bàn phím (ds-2). */
+.ds-btn:focus-visible,
+.ds-icon-btn:focus-visible,
+.ds-chip:focus-visible,
+.ds-text-field:focus-visible,
+.ds-select-field:focus-visible,
+.ds-textarea-field:focus-visible,
+.ds-checkbox__input:focus-visible {
+  outline: 2px solid var(--ds-primary);
+  outline-offset: 1px;
+}
+
+/* Vùng chạm mobile ≥40px — một chỗ duy nhất (design.md §6.3).
+   Breakpoint chuẩn 640; màn hình không ghi đè chiều cao control. */
+@media (max-width: 640px) {
+  .ds-btn,
+  .ds-chip,
+  .ds-text-field,
+  .ds-select-field,
+  .ds-checkbox {
+    min-height: var(--ds-control-h-mobile);
+  }
+  .ds-icon-btn {
+    width: var(--ds-control-h-mobile);
+    height: var(--ds-control-h-mobile);
+    min-height: var(--ds-control-h-mobile);
+  }
+}

@@ -7,7 +7,7 @@ import {
 } from '@ant-design/icons';
 import { IconBtn } from '../ui';
 import { pageCount, statusColor, statusLabel } from './logic';
-
+import { Btn, TextField } from '../../ui';
 // Mảnh UI dùng chung Hub: pager, tag trạng thái, confirm có reason.
 
 export function StatusTag({ status }: { status?: string | null }) {
@@ -56,9 +56,9 @@ export function HubEmpty({ text, actionLabel, onAction }: {
       <InboxOutlined aria-hidden />
       <p className="muted">{text}</p>
       {actionLabel && onAction && (
-        <button type="button" className="btn secondary small" onClick={onAction}>
+        <Btn variant="secondary" size="sm" type="button" onClick={onAction}>
           {actionLabel}
-        </button>
+        </Btn>
       )}
     </div>
   );
@@ -132,7 +132,7 @@ export function DueDateInput({ onChange }: {
 }) {
   const [value, setValue] = useState('');
   return (
-    <input type="datetime-local" className="hub-datetime" value={value}
+    <TextField type="datetime-local" controlClassName="hub-datetime" value={value}
       aria-label={tr('common.dueDate')}
       onChange={(event) => {
         setValue(event.target.value);

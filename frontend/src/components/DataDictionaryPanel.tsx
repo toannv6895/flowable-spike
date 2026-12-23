@@ -5,7 +5,7 @@ import { ApiError, DataDictionaryDefinition, Identity } from '../api/types';
 import { ReloadOutlined } from '@ant-design/icons';
 import { Hint, IconBtn, InlineError } from './ui';
 import { useSaveAllRegistration } from './saveAll';
-
+import { Btn, TextAreaField, TextField } from '../ui';
 const SAMPLE_VALUE = JSON.stringify(
   { id: 'C-100', name: 'Acme Ltd', email: 'a@acme.example', risk: { tier: 'HIGH', score: 87 }, tags: ['vip'] },
   null, 2,
@@ -88,7 +88,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
   };
 
   return (
-    <div className="layout">
+    <div data-region="data-dictionary.panel" className="layout">
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2>{tr('dataDictionary.dictionaries')}</h2>
@@ -102,7 +102,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
         )}
         {definitions.length === 0 && <p className="muted">{tr('dataDictionary.noDictionariesYet')}</p>}
         {definitions.map((definition) => (
-          <button
+          <Btn variant="ghost"
             key={definition.key}
             className={`def-item${definition.key === selected?.key ? ' selected' : ''}`}
             onClick={() => setSelected(definition)}
@@ -112,7 +112,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
               <span>{definition.name ?? '—'}</span>
               <span>{definition.types.length} type</span>
             </span>
-          </button>
+          </Btn>
         ))}
         {selected && (
           <>
@@ -142,20 +142,20 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
       <div>
         <section className="card">
           <h2>{tr('common.editorJSON')}<Hint text={tr('dataDictionary.deployCreatesANewVersionTypesObject')} /></h2>
-          <textarea rows={16} aria-label={tr('dataDictionary.dictionaryJSON')} value={editor} onChange={(e) => setEditor(e.target.value)} />
+          <TextAreaField mono rows={16} aria-label={tr('dataDictionary.dictionaryJSON')} value={editor} onChange={(e) => setEditor(e.target.value)} />
           <div className="row" style={{ marginTop: 12 }}>
-            <button className="btn" onClick={() => void deploy()}>{tr('common.deploy')}</button>
+            <Btn variant="primary" onClick={() => void deploy()}>{tr('common.deploy')}</Btn>
           </div>
         </section>
         <section className="card" style={{ marginTop: 18 }}>
           <h2>{tr('common.validate')}</h2>
           <div className="field">
             <label>{tr('common.type')}</label>
-            <input value={typeName} onChange={(e) => setTypeName(e.target.value)} />
+            <TextField aria-label={tr('common.type')} value={typeName} onChange={(e) => setTypeName(e.target.value)} />
           </div>
-          <textarea rows={8} aria-label={tr('dataDictionary.jSONValue')} placeholder="JSON" value={value} onChange={(e) => setValue(e.target.value)} />
+          <TextAreaField mono rows={8} aria-label={tr('dataDictionary.jSONValue')} placeholder="JSON" value={value} onChange={(e) => setValue(e.target.value)} />
           <div className="row" style={{ marginTop: 12 }}>
-            <button className="btn" onClick={() => void validate()} disabled={!selected}>{tr('common.validate')}</button>
+            <Btn variant="primary" onClick={() => void validate()} disabled={!selected}>{tr('common.validate')}</Btn>
           </div>
           {result && <pre style={{ marginTop: 14 }}>{result}</pre>}
         </section>

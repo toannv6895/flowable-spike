@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
 import { Hint, InlineError } from './ui';
-
+import { Btn, TextAreaField, TextField } from '../ui';
 interface Props {
   identity: Identity;
   onImported: (definition: ServiceDefinition) => void;
@@ -46,23 +46,23 @@ export function OpenApiImport({ identity, onImported }: Props) {
   };
 
   return (
-    <section className="card">
+    <section data-region="openapi.import" className="card">
       <h2>{tr('serviceRegistry.openAPI')}<Hint text={tr('serviceRegistry.eachPathMethodBecomesAnOperationDeploys')} /></h2>
       <div className="field">
         <label>{tr('serviceRegistry.key')}</label>
-        <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="customerApiService" />
+        <TextField aria-label={tr('serviceRegistry.key')} value={key} onChange={(e) => setKey(e.target.value)} placeholder="customerApiService" />
       </div>
       <div className="field">
         <label>JSON</label>
-        <textarea rows={16} value={document} onChange={(e) => setDocument(e.target.value)} />
+        <TextAreaField aria-label="JSON" mono rows={16} value={document} onChange={(e) => setDocument(e.target.value)} />
       </div>
       {error && (
           <InlineError error={error}
             onDismiss={() => setError(null)} />
         )}
-      <button className="btn" onClick={run} disabled={importing || !key}>
+      <Btn variant="primary" onClick={run} disabled={importing || !key}>
         {importing ? 'Import…' : 'Import'}
-      </button>
+      </Btn>
     </section>
   );
 }

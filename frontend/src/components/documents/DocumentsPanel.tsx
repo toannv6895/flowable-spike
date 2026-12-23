@@ -30,7 +30,7 @@ import {
   type DestinationOption, type DocumentSearchFilters,
   type DocumentSearchResult,
 } from './logic';
-
+import { Btn, IconBtn as DsIconBtn } from '../../ui';
 // Work Documents: breadcrumb folder browser over the content API, plus
 // DOC-10 flat search (own-decision UI; the demo library has no search
 // box) and DOC-08 list thumbnails. Icon toolbar, short labels,
@@ -329,17 +329,17 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
   };
 
   return (
-    <section className="card doc-panel" style={{ marginBottom: 16 }}>
+    <section data-region="documents.panel" className="card doc-panel" style={{ marginBottom: 16 }}>
       <div className="doc-toolbar">
         <nav className="doc-breadcrumb" aria-label={DOC_LABELS.title}>
           {breadcrumb.map((entry, index) => (
             <span key={entry.id} className="doc-crumb-wrap">
               {index > 0 && <span className="doc-crumb-sep" aria-hidden>/</span>}
-              <button type="button" className="doc-crumb"
+              <Btn variant="ghost" type="button" className="doc-crumb"
                 disabled={index === breadcrumb.length - 1}
                 onClick={() => setCurrentId(entry.id)}>
                 {entry.name}
-              </button>
+              </Btn>
             </span>
           ))}
         </nav>
@@ -529,11 +529,9 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
                 items: menuItems(item),
                 onClick: ({ key }) => onMenuClick(item, key),
               }}>
-              <button type="button" className="icon-btn"
-                aria-label={`${DOC_LABELS.actions} ${item.name}`}
-                title={DOC_LABELS.actions}>
-                <MoreOutlined aria-hidden />
-              </button>
+              <DsIconBtn dataIcon="more"
+                label={`${DOC_LABELS.actions} ${item.name}`}
+                icon={<MoreOutlined aria-hidden />} />
             </Dropdown>
           </span>
         </div>

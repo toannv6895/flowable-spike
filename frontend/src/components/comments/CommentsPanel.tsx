@@ -32,7 +32,7 @@ import {
   personDisplayName, toggleReaction,
   type CommentNode, type MentionUser,
 } from './logic';
-
+import { Btn, Chip, IconBtn as DsIconBtn } from '../../ui';
 // Chỉ emoji backend cho phép (CommentConstants.ALLOWED_EMOJIS).
 const REACTION_CHOICES = ['👍', '❤️', '😂', '🎉', '👀'];
 const POLL_MS = 15_000;
@@ -196,7 +196,7 @@ function Composer({
             aria-label={tr('comments.mention')}>
             {suggestions.map((user, index) => (
               <li key={user.id}>
-                <button type="button" role="option"
+                <Btn variant="ghost" type="button" role="option"
                   aria-selected={index === active}
                   className={index === active ? 'active' : undefined}
                   onMouseDown={(e) => { e.preventDefault(); pick(user); }}>
@@ -205,7 +205,7 @@ function Composer({
                   </Avatar>
                   <span>{user.label}</span>
                   <span className="comments-mention-id">@{user.id}</span>
-                </button>
+                </Btn>
               </li>
             ))}
           </ul>
@@ -649,7 +649,7 @@ export function CommentsPanel({
                 {comment.edited && !comment.deleted
                   && (mine || identity.groups.split(',')
                     .map((g) => g.trim()).includes('admin')) && (
-                  <button type="button" className="comments-edited"
+                  <Btn variant="ghost" type="button" className="comments-edited"
                     style={{
                       display: 'inline-flex', alignItems: 'center',
                       minHeight: 24, lineHeight: 1.4, flexShrink: 0,
@@ -657,7 +657,7 @@ export function CommentsPanel({
                     }}
                     onClick={() => void openHistory(comment)}>
                     {tr('comments.edited')}
-                  </button>
+                  </Btn>
                 )}
                 </span>
               </span>
@@ -675,17 +675,10 @@ export function CommentsPanel({
                         attachTarget.current = comment.id;
                         attachRef.current?.click();
                       }],
-                  ] as const).map(([label, icon, onClick]) => (
-                    <Tooltip key={label} title={label}>
-                      <button type="button" className="icon-btn"
-                        aria-label={label} onClick={onClick}
-                        style={{
-                          width: narrow ? 40 : 32,
-                          height: narrow ? 40 : 32, flexShrink: 0,
-                        }}>
-                        {icon}
-                      </button>
-                    </Tooltip>
+                  ] as const).map(([label, icon, onClick], index) => (
+                    <DsIconBtn key={label} label={label}
+                      dataIcon={index === 0 ? 'edit' : 'domain:attach'}
+                      icon={icon} onClick={onClick} />
                   ))}
                   <Popconfirm title={tr('comments.deleteTitle')}
                     okText={tr('common.delete')}
@@ -693,16 +686,9 @@ export function CommentsPanel({
                     okButtonProps={{ danger: true }}
                     onConfirm={() => void remove(comment)}>
                     <span style={{ display: 'inline-flex', flexShrink: 0 }}>
-                      <Tooltip title={tr('comments.deleteComment')}>
-                        <button type="button" className="icon-btn danger"
-                          aria-label={tr('comments.deleteComment')}
-                          style={{
-                            width: narrow ? 40 : 32,
-                            height: narrow ? 40 : 32, flexShrink: 0,
-                          }}>
-                          <DeleteOutlined />
-                        </button>
-                      </Tooltip>
+                      <DsIconBtn danger dataIcon="trash"
+                        label={tr('comments.deleteComment')}
+                        icon={<DeleteOutlined />} />
                     </span>
                   </Popconfirm>
                 </span>
@@ -724,7 +710,7 @@ export function CommentsPanel({
               <ul className="comments-attachments">
                 {comment.attachments.map((attachment) => (
                   <li key={attachment.id || attachment.name}>
-                    <button type="button" className="comments-attachment"
+                    <Btn variant="ghost" type="button" className="comments-attachment"
                       onClick={() => void download(comment, attachment)}>
                       <PaperClipOutlined aria-hidden />
                       <span title={attachment.name}>{attachment.name}</span>
@@ -734,7 +720,7 @@ export function CommentsPanel({
                         </span>
                       )}
                       <DownloadOutlined aria-hidden />
-                    </button>
+                    </Btn>
                   </li>
                 ))}
               </ul>
@@ -742,15 +728,15 @@ export function CommentsPanel({
             {!comment.deleted && (
               <div className="comments-actions">
                 {comment.reactions.map((reaction) => (
-                  <button key={reaction.emoji} type="button"
+                  <Chip key={reaction.emoji}
                     disabled={readOnly}
-                    aria-pressed={reaction.reactedByMe}
+                    active={reaction.reactedByMe}
                     aria-label={tr('comments.reactionCount',
                       [reaction.emoji, reaction.count])}
-                    className={`comments-reaction${reaction.reactedByMe ? ' active' : ''}`}
+                    className="comments-reaction"
                     onClick={() => void react(comment, reaction.emoji)}>
                     {reaction.emoji} {reaction.count}
-                  </button>
+                  </Chip>
                 ))}
                 {!readOnly && (
                   <>
@@ -758,11 +744,12 @@ export function CommentsPanel({
                       content={(
                         <div className="comments-reaction-picker">
                           {REACTION_CHOICES.map((emoji) => (
-                            <button key={emoji} type="button"
+                            <Btn variant="ghost" key={emoji} type="button"
                               aria-label={tr('comments.reaction', [emoji])}
+                              title={tr('comments.reaction', [emoji])}
                               onClick={() => void react(comment, emoji)}>
                               {emoji}
-                            </button>
+                            </Btn>
                           ))}
                         </div>
                       )}>
@@ -806,7 +793,7 @@ export function CommentsPanel({
   const historyAt = historyOf?.updatedAt || historyOf?.createdAt;
 
   return (
-    <div className="comments-panel" style={{ gap: 12 }}>
+    <div data-region="comments.panel" className="comments-panel" style={{ gap: 12 }}>
       <div style={{
         display: 'flex', alignItems: 'center', gap: 8,
         minHeight: 28, minWidth: 0,

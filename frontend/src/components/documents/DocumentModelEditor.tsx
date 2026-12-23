@@ -136,7 +136,7 @@ export function DocumentModelEditor({ identity, modelKey, modelName,
   };
 
   return (
-    <section className="card" aria-label={DOC_LABELS.documentModel}>
+    <section data-region="documents.model-editor" className="card" aria-label={DOC_LABELS.documentModel}>
       {/* Tên/key/version ở shell header; ở đây chỉ usage + action. */}
       <div className="editor-action-row">
         <span className="editor-action-meta">

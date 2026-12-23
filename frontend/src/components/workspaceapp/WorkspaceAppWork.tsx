@@ -18,7 +18,7 @@ import {
   firstPage, homepageHash, isSelected, pageHash, pageLabel, sortApps,
   WORK_HASH, workspaceTheme,
 } from './logic';
-
+import { Btn } from '../../ui';
 // Work shell with Workspace App menu: favorites, then each app (level 1)
 // with its pages (sub-menu). Clicking an app opens its first page; the
 // hash route #/<appUrl>/<pageUrl> deep-links and survives reload. With
@@ -147,7 +147,7 @@ export function WorkspaceAppWork(props: {
   const theme = workspaceTheme(resolved?.app.theme ?? currentApp?.theme);
 
   return (
-    <div className={`workspace-app-layout${route === null ? ' no-menu' : ''}`}
+    <div data-region="workspace-app.work" className={`workspace-app-layout${route === null ? ' no-menu' : ''}`}
       data-wa-theme={theme.name}
       style={{
         '--wa-accent': theme.accent,
@@ -156,25 +156,25 @@ export function WorkspaceAppWork(props: {
         '--wa-active-bg': theme.activeBg,
       } as React.CSSProperties}>
       {route !== null && (<nav className="card workspace-app-menu" aria-label={tr('common.workspaceApp')}>
-        <button type="button"
+        <Btn variant="ghost" type="button"
           className={`workspace-app-item${route === null ? ' active' : ''}`}
           onClick={() => props.onNavigate(WORK_HASH)}>
           <InboxOutlined aria-hidden /> {tr('workspaceApp.inbox')}
-        </button>
+        </Btn>
         {favorites.length > 0 && (
           <>
             <div className="workspace-app-group">
               <StarFilled aria-hidden /> {tr('workspaceApp.favorites')}
             </div>
             {favorites.map((favorite) => (
-              <button key={`${favorite.appUrl}/${favorite.pageUrl}`} type="button"
+              <Btn variant="ghost" key={`${favorite.appUrl}/${favorite.pageUrl}`} type="button"
                 className={`workspace-app-item sub${
                   isSelected(route, favorite.appUrl ?? '', favorite.pageUrl ?? '')
                     ? ' active' : ''}`}
                 onClick={() => props.onNavigate(
                   pageHash(favorite.appUrl ?? '', favorite.pageUrl ?? ''))}>
                 {pageLabel(favorite, locale)}
-              </button>
+              </Btn>
             ))}
           </>
         )}
@@ -182,21 +182,21 @@ export function WorkspaceAppWork(props: {
           const first = firstPage(app);
           return (
             <div key={app.urlSegment}>
-              <button type="button" className="workspace-app-item app"
+              <Btn variant="ghost" type="button" className="workspace-app-item app"
                 disabled={!first}
                 onClick={() => first
                   && props.onNavigate(pageHash(app.urlSegment, first.urlSegment))}>
                 {APP_ICONS[app.icon] ?? APP_ICONS.appstore} {app.appName}
-              </button>
+              </Btn>
               {app.pages.map((mounted) => (
-                <button key={mounted.urlSegment} type="button"
+                <Btn variant="ghost" key={mounted.urlSegment} type="button"
                   className={`workspace-app-item sub${
                     isSelected(route, app.urlSegment, mounted.urlSegment) ? ' active' : ''}`}
                   onClick={() => props.onNavigate(
                     pageHash(app.urlSegment, mounted.urlSegment))}>
                   {pageLabel(mounted, locale)}
                   {mounted.favorite && <StarFilled aria-hidden className="workspace-app-star" />}
-                </button>
+                </Btn>
               ))}
             </div>
           );
@@ -238,10 +238,10 @@ export function WorkspaceAppWork(props: {
             {pageError && (
               <div className="alert error" style={{ marginTop: 12 }}>
                 {pageError}{' '}
-                <button type="button" className="btn"
+                <Btn variant="primary" type="button"
                   onClick={() => props.onNavigate(WORK_HASH)}>
                   {tr('workspaceApp.inbox')}
-                </button>
+                </Btn>
               </div>
             )}
             {page && !pageError && (

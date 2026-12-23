@@ -1,5 +1,6 @@
 import { t as tr } from '../../i18n';
-import { CloseOutlined, PlusOutlined } from '@ant-design/icons';
+import { Btn, TextField } from '../../ui';
+import { CloseOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { CmmnCaseRole, formatCaseRoles, parseCaseRoles } from './model';
 
@@ -24,12 +25,12 @@ export function CaseRolesEditor({ value, onChange }: {
     <div className="case-roles-editor">
       {roles.map((role, index) => (
         <div className="case-roles-row" key={index}>
-          <input aria-label={tr('cmmn.roleName')}
+          <TextField size="sm" aria-label={tr('cmmn.roleName')}
             placeholder={tr('cmmn.roleName')}
             value={role.name}
             onChange={(e) => update(roles.map((r, i) => (i === index
-              ? { ...r, name: e.target.value } : r)))} />
-          <input aria-label={tr('cmmn.roleGroups')}
+              ? { ...r, name: e.target.value } : r)))}  />
+          <TextField size="sm" aria-label={tr('cmmn.roleGroups')}
             placeholder={tr('cmmn.roleGroups')}
             value={role.groups.join(', ')}
             onChange={(e) => update(roles.map((r, i) => (i === index
@@ -37,19 +38,19 @@ export function CaseRolesEditor({ value, onChange }: {
                 ...r,
                 groups: e.target.value.split(',')
                   .map((g) => g.trim()).filter(Boolean),
-              } : r)))} />
-          <button type="button" className="assignment-clear"
+              } : r)))}  />
+          <Btn variant="ghost" size="sm" className="assignment-clear"
             aria-label={`${tr('common.delete')} ${role.name}`}
             title={tr('common.delete')}
             onClick={() => update(roles.filter((_, i) => i !== index))}>
             <CloseOutlined aria-hidden />
-          </button>
+          </Btn>
         </div>
       ))}
-      <button type="button" className="btn secondary builder-mini"
+      <Btn variant="secondary" size="sm" className="builder-mini"
         onClick={() => update([...roles, { name: '', groups: [] }])}>
-        <PlusOutlined aria-hidden /> {tr('cmmn.addCaseRole')}
-      </button>
+        {tr('cmmn.addCaseRole')}
+      </Btn>
     </div>
   );
 }

@@ -19,7 +19,7 @@ import { ContentPanel } from './ContentPanel';
 import { AuditPanel, IdentityPanel, IndexesPanel } from './AdminPanels';
 import { HousekeepingPanel } from './HousekeepingPanel';
 import { AppLogsPanel } from './AppLogsPanel';
-
+import { Btn } from '../../ui';
 // Hub shell: sidebar ít chữ (icon + nhãn ngắn), mỗi section một panel
 // tập trung. Thiếu access-hub/admin thì panel 403 gọn, backend vẫn
 // enforce 403 cho mọi /api/hub/**.
@@ -121,7 +121,7 @@ export function HubShell({ identity }: { identity: Identity }) {
   };
 
   return (
-    <div className="hub-shell">
+    <div data-region="hub.shell" className="hub-shell">
       <nav className="hub-sidebar" aria-label={tr('common.hub')}
         style={narrow ? {
           flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'thin',
@@ -131,7 +131,7 @@ export function HubShell({ identity }: { identity: Identity }) {
         {sections.map((value) => {
           const count = badge(value);
           return (
-            <button key={value} type="button"
+            <Btn variant="ghost" key={value} type="button"
               className={`hub-nav${section === value ? ' active' : ''}`}
               style={narrow
                 ? { flex: '0 0 auto', whiteSpace: 'nowrap', width: 'auto' }
@@ -146,7 +146,7 @@ export function HubShell({ identity }: { identity: Identity }) {
                   {count}
                 </span>
               )}
-            </button>
+            </Btn>
           );
         })}
       </nav>

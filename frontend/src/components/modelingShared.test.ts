@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { highlightXml, ProblemsList } from './modelingShared';
+import {
+  highlightXml, ModelingPalette, ProblemsList,
+} from './modelingShared';
 import { setLocale } from '../i18n';
 
 describe('highlightXml', () => {
@@ -197,7 +199,8 @@ describe('UI-army round4 editor shell/discoverability/glyph/panel', () => {
       expect(src).toContain('aria-pressed={showSim}');
       expect(src).toContain('aria-pressed={showStart}');
     }
-    expect(bpmn).toContain("{tr('bpmn.simulate')}</button>");
+    // F4B: nút Mô phỏng di trú raw <button> -> Btn src/ui, nhãn giữ nguyên.
+    expect(bpmn).toContain("{tr('bpmn.simulate')}</Btn>");
     expect(cmmn).toContain("{tr('cmmn.simulateShort')}");
     expect(cmmn).toContain("{tr('cmmn.startShort')}");
     expect(dmn).toContain("{tr('dmn.evaluateService')}");
@@ -231,5 +234,22 @@ describe('UI-army round4 editor shell/discoverability/glyph/panel', () => {
     const block = css.slice(css.indexOf('UI-army round4 editor'));
     expect(block).toContain('.bpmn-properties{display:flex');
     expect(block).toContain('.bpmn-properties>*{flex:none}');
+  });
+});
+
+describe('ModelingPalette hook đo lường (integrator F4)', () => {
+  it('data-region theo nơi gọi + data-align-item trên item', () => {
+    const html = renderToStaticMarkup(createElement(ModelingPalette, {
+      ariaLabel: 'Palette',
+      region: 'bpmn.palette',
+      dragMime: 'application/x-bpmn-node',
+      groups: [{
+        name: 'Tasks',
+        items: [{ type: 'userTask', label: 'User task', glyph: null }],
+      }],
+      onAdd: () => undefined,
+    }));
+    expect(html).toContain('data-region="bpmn.palette"');
+    expect(html).toContain('data-align-item="true"');
   });
 });

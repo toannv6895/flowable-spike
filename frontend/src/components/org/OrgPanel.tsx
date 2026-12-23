@@ -21,7 +21,7 @@ import {
 } from './types';
 import { AccessPanel } from '../AccessPanel';
 import { friendlyErrorText } from '../errorText';
-
+import { Btn, SelectField, TextField } from '../../ui';
 // Organization: cây unit · bảng position/user/delegate · resolve/approval.
 // Gọi API thật trước; API chưa có thì seed fallback (dot vàng) để xem/sửa
 // tại chỗ, mỗi mutation vẫn thử API lại trước khi áp local.
@@ -63,9 +63,9 @@ function OrgEmpty({ icon, text, actionLabel, onAction }: {
       {icon}
       <span className="muted">{text}</span>
       {actionLabel && onAction && (
-        <button type="button" className="btn small" onClick={onAction}>
+        <Btn variant="primary" size="sm" type="button" onClick={onAction}>
           <PlusOutlined aria-hidden /> {actionLabel}
-        </button>
+        </Btn>
       )}
     </div>
   );
@@ -423,8 +423,9 @@ export function OrgPanel({ identity }: { identity: Identity }) {
             <div className={`org-tree-row${selectedUnitId === node.id ? ' selected' : ''}`}
               style={{ paddingLeft: 6 + depth * 18 }}>
               {node.children.length > 0 ? (
-                <button type="button" className="org-tree-toggle"
+                <Btn variant="ghost" type="button" className="org-tree-toggle"
                   aria-label={isCollapsed ? tr('org.open', [node.name]) : `Thu ${node.name}`}
+                  title={isCollapsed ? tr('org.open', [node.name]) : `Thu ${node.name}`}
                   aria-expanded={!isCollapsed}
                   onClick={() => setCollapsed((prev) => {
                     const next = new Set(prev);
@@ -433,9 +434,9 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                     return next;
                   })}>
                   {isCollapsed ? <CaretRightOutlined /> : <CaretDownOutlined />}
-                </button>
+                </Btn>
               ) : <span className="org-tree-toggle" aria-hidden />}
-              <button type="button" className="org-tree-label" role="treeitem"
+              <Btn variant="ghost" type="button" className="org-tree-label" role="treeitem"
                 aria-selected={selectedUnitId === node.id}
                 onClick={() => setSelectedUnitId(node.id)}>
                 <ApartmentOutlined aria-hidden />
@@ -449,7 +450,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 {memberCount > 0 && selectedUnitId !== node.id && (
                   <span className="org-count" style={{ alignSelf: 'center' }}><UserOutlined aria-hidden />{memberCount}</span>
                 )}
-              </button>
+              </Btn>
               {selectedUnitId === node.id && (
                 <span className="org-row-actions">
                   <IconBtn label={tr('org.addChildUnitOf', [node.name])}
@@ -513,7 +514,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   );
 
   const addButton = view !== 'resolve' && view !== 'access' && (
-    <button type="button" className="btn org-add" onClick={() => {
+    <Btn variant="primary" type="button" className="org-add" onClick={() => {
       if (view === 'units') newUnit(selectedUnitId);
       else if (view === 'positions') openForm('positions', null, {
         code: '', name: '', unitId: selectedUnitId, level: '', authorityLimit: '',
@@ -526,11 +527,11 @@ export function OrgPanel({ identity }: { identity: Identity }) {
         delegatorUserId: '', delegateUserId: '', scope: 'ALL',
         startsAt: '', endsAt: '', reason: '',
       });
-    }}><PlusOutlined aria-hidden /> {tr(view === 'units' ? 'org.unitOne' : view === 'positions' ? 'org.positionOne' : view === 'users' ? 'org.userOne' : 'org.delegateOne')}</button>
+    }}><PlusOutlined aria-hidden /> {tr(view === 'units' ? 'org.unitOne' : view === 'positions' ? 'org.positionOne' : view === 'users' ? 'org.userOne' : 'org.delegateOne')}</Btn>
   );
 
   return (
-    <div className="org-panel">
+    <div data-region="org.panel" className="org-panel">
       <div className="org-toolbar">
         <div className="tabs org-tabs" role="tablist" aria-label={tr('common.organization')}
           style={{
@@ -539,7 +540,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
             scrollbarWidth: 'thin', paddingBottom: 2,
           }}>
           {VIEW_TABS.map(({ view: tabView, label, icon }) => (
-            <button key={tabView} type="button" role="tab"
+            <Btn variant="ghost" key={tabView} type="button" role="tab"
               aria-selected={view === tabView}
               className={`tab${view === tabView ? ' active' : ''}`}
               style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
@@ -550,13 +551,13 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   ? { opacity: 0.55, borderColor: 'transparent' }
                   : undefined}>{data[tabView].length}</span>
               )}
-            </button>
+            </Btn>
           ))}
         </div>
         {view !== 'resolve' && view !== 'access' && (
           <span className="org-search" style={{ flex: '1 1 140px', minWidth: 0, marginLeft: 0 }}>
             <SearchOutlined aria-hidden />
-            <input aria-label={tr('common.search')} placeholder={tr('common.search7bed')} value={query}
+            <TextField aria-label={tr('common.search')} placeholder={tr('common.search7bed')} value={query}
               style={{ width: '100%', minWidth: 0 }}
               onChange={(e) => { setQuery(e.target.value); setOrgPage(0); }} />
           </span>
@@ -798,51 +799,51 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 </h2>
                 <div className="field">
                   <label htmlFor="org-rule">{tr('common.rule')}</label>
-                  <select id="org-rule" value={rule}
+                  <SelectField id="org-rule" value={rule}
                     onChange={(e) => setRule(e.target.value)}>
                     {RESOLVE_RULES.map((r) => (
                       <option key={r} value={r}>{r}</option>
                     ))}
-                  </select>
+                  </SelectField>
                 </div>
                 <div className="field">
                   <label htmlFor="org-resolve-user">{tr('common.user')}</label>
-                  <select id="org-resolve-user" value={resolveUserId}
+                  <SelectField id="org-resolve-user" value={resolveUserId}
                     onChange={(e) => setResolveUserId(e.target.value)}>
                     {userOptions.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}</option>
                     ))}
-                  </select>
+                  </SelectField>
                 </div>
                 {rule === 'position' && (
                   <div className="field">
                     <label htmlFor="org-resolve-position">{tr('common.position893e')}</label>
-                    <select id="org-resolve-position" value={resolvePositionCode}
+                    <SelectField id="org-resolve-position" value={resolvePositionCode}
                       onChange={(e) => setResolvePositionCode(e.target.value)}>
                       {positionOptions.map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label}</option>
                       ))}
-                    </select>
+                    </SelectField>
                   </div>
                 )}
                 {rule === 'authority' && (
                   <div className="field">
                     <label htmlFor="org-resolve-amount">{tr('org.amount')}</label>
-                    <input id="org-resolve-amount" type="number" min="0"
+                    <TextField id="org-resolve-amount" type="number" min="0"
                       value={resolveAmount}
                       onChange={(e) => setResolveAmount(e.target.value)} />
                   </div>
                 )}
-                <button type="button" className="btn"
+                <Btn variant="primary" type="button"
                   disabled={busy || !resolveUserId
                     || (rule === 'position' && !resolvePositionCode)
                     || (rule === 'authority' && (resolveAmount.trim() === ''
                       || !Number.isFinite(Number(resolveAmount))))}
                   onClick={() => void runResolve()}>
                   <BranchesOutlined aria-hidden /> {tr('common.resolve')}
-                </button>
+                </Btn>
                 {steps && <div className="org-result">{chainView(steps)}</div>}
               </section>
 
@@ -854,34 +855,34 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 </h2>
                 <div className="field">
                   <label htmlFor="org-approver">{tr('org.approver')}</label>
-                  <select id="org-approver" value={approverId}
+                  <SelectField id="org-approver" value={approverId}
                     onChange={(e) => setApproverId(e.target.value)}>
                     {userOptions.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}</option>
                     ))}
-                  </select>
+                  </SelectField>
                 </div>
                 <div className="field">
                   <label htmlFor="org-initiator">{tr('org.initiator')}</label>
-                  <select id="org-initiator" value={initiatorId}
+                  <SelectField id="org-initiator" value={initiatorId}
                     onChange={(e) => setInitiatorId(e.target.value)}>
                     {userOptions.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}</option>
                     ))}
-                  </select>
+                  </SelectField>
                 </div>
                 <div className="field">
                   <label htmlFor="org-amount">{tr('org.amount')}</label>
-                  <input id="org-amount" type="number" min="0" value={amount}
+                  <TextField id="org-amount" type="number" min="0" value={amount}
                     onChange={(e) => setAmount(e.target.value)} />
                 </div>
-                <button type="button" className="btn"
+                <Btn variant="primary" type="button"
                   disabled={busy || !approverId || !initiatorId || amount.trim() === ''}
                   onClick={() => void runApproval()}>
                   <SafetyCertificateOutlined aria-hidden /> {tr('org.check')}
-                </button>
+                </Btn>
                 {approval && (
                   <div className="org-result">
                     <p className={`org-approval-verdict ${approval.allowed ? 'ok' : 'no'}`}>
@@ -935,7 +936,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
               <div className="field" key={field.name}>
                 <label htmlFor={`org-form-${field.name}`}>{field.label}</label>
                 {field.type === 'select' ? (
-                  <select id={`org-form-${field.name}`}
+                  <SelectField id={`org-form-${field.name}`}
                     value={form.values[field.name] ?? ''}
                     onChange={(e) => setForm({
                       ...form,
@@ -949,9 +950,9 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                         <option key={option.value} value={option.value}>
                           {option.label}</option>
                       ))}
-                  </select>
+                  </SelectField>
                 ) : (
-                  <input id={`org-form-${field.name}`} type={field.type}
+                  <TextField id={`org-form-${field.name}`} type={field.type}
                     value={form.values[field.name] ?? ''}
                     disabled={form.id != null && (
                       (form.kind === 'users' && field.name === 'id')
@@ -965,10 +966,10 @@ export function OrgPanel({ identity }: { identity: Identity }) {
               </div>
             ))}
             <div className="row">
-              <button type="button" className="btn" disabled={busy || !formValid}
-                onClick={() => void saveForm()}>{tr('common.save')}</button>
-              <button type="button" className="btn secondary"
-                onClick={() => setForm(null)}>{tr('common.cancel')}</button>
+              <Btn variant="primary" type="button" disabled={busy || !formValid}
+                onClick={() => void saveForm()}>{tr('common.save')}</Btn>
+              <Btn variant="secondary" type="button"
+                onClick={() => setForm(null)}>{tr('common.cancel')}</Btn>
             </div>
           </section>
         )}

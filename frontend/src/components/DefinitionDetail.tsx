@@ -2,7 +2,7 @@ import { t as tr } from '../i18n';
 import { ParameterDef, ServiceDefinition } from '../api/types';
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import { IconBtn } from './ui';
-
+import { Btn } from '../ui';
 interface Props {
   definition: ServiceDefinition;
   onEdit: () => void;
@@ -43,7 +43,7 @@ function ParameterTable({ title, parameters }: { title: string; parameters: Para
 
 export function DefinitionDetail({ definition, onEdit, onDelete, onTest }: Props) {
   return (
-    <section className="card">
+    <section data-region="definition.detail" className="card">
       {/* Tên/key/version ở shell header; ở đây chỉ type + action. */}
       <div className="editor-action-row">
         <span className="editor-action-meta">
@@ -68,7 +68,7 @@ export function DefinitionDetail({ definition, onEdit, onDelete, onTest }: Props
               {operation.method && <span className="badge method">{operation.method}</span>}{' '}
               <code>{operation.key}</code> <span className="badge">{operation.type}</span>
             </h3>
-            <button className="btn" onClick={() => onTest(operation.key)}><PlayCircleOutlined /> {tr('common.test')}</button>
+            <Btn variant="primary" onClick={() => onTest(operation.key)}><PlayCircleOutlined /> {tr('common.test')}</Btn>
           </div>
           {operation.pathTemplate && <p className="muted">{tr('common.path')} <code>{operation.pathTemplate}</code></p>}
           {operation.bodyTemplate && <p className="muted">{tr('serviceRegistry.body')} <code>{operation.bodyTemplate}</code></p>}

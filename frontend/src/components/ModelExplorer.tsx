@@ -1,12 +1,13 @@
 import { formatDate, t as tr, useLocale } from '../i18n';
 import { ReactNode, useMemo, useState } from 'react';
-import { Segmented, Select } from 'antd';
+import { Segmented } from 'antd';
 import {
   HistoryOutlined, LockOutlined, StarFilled, StarOutlined,
   UnlockOutlined,
 } from '@ant-design/icons';
 import { DesignModel, MODEL_TYPES } from '../api/design';
-import { IconBtn, Pager } from './ui';
+import { Pager, TabScrollCue } from './ui';
+import { Btn, IconBtn as DsIconBtn, SelectField } from '../ui';
 import { PAGE_SIZE, clampPage, pageSlice } from './pagination';
 
 // Model explorer + app overview by status [bundle: 7 tabs
@@ -73,8 +74,11 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
       ? tr('editorDepth.invalid') : tr('editorDepth.modified');
 
   return (
-    <div aria-label={tr('editorDepth.explorer')}>
+    <div data-region="design.explorer"
+      aria-label={tr('editorDepth.explorer')}>
       <div className="row explorer-toolbar">
+        <TabScrollCue className="explorer-segmented-scroll"
+          label={tr('editorDepth.explorer')}>
         <Segmented aria-label={tr('editorDepth.explorer')} value={tab}
           options={TABS.filter((value) => {
             // Hide filters that cannot distinguish anything: empty, or
@@ -88,16 +92,18 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
               overviewFilter(models, value, user).length})`,
           }))}
           onChange={(value) => { setTab(value as OverviewTab); setPage(0); }} />
-        <Select aria-label={tr('editorDepth.sortBy')} value={sort}
-          style={{ width: 150 }}
+        </TabScrollCue>
+        <SelectField aria-label={tr('editorDepth.sortBy')} value={sort}
+          className="explorer-sort-field"
           options={[
             { value: 'updated', label: tr('editorDepth.updated') },
             { value: 'name', label: tr('editorDepth.name') },
             { value: 'type', label: tr('editorDepth.type') },
             { value: 'version', label: tr('editorDepth.version') },
           ]}
-          onChange={(v) => { setSort(v); setPage(0); }} />
+          onChange={(e) => { setSort(e.target.value); setPage(0); }} />
       </div>
+      <TabScrollCue targetSelector=".explorer-table">
       <div className="explorer-table design-model-scroll" role="table"
         aria-label={tr('editorDepth.explorer')}>
         <div className="explorer-row explorer-head" role="row">
@@ -113,9 +119,9 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
           <p className="muted">{tr('editorDepth.noModelsInTab')}</p>
         )}
         {paged.map((model) => (
-          <div className="explorer-row" role="row"
+          <div className="explorer-row" role="row" data-row="design.model"
             key={`${model.type}/${model.key}`}>
-            <button type="button" className="explorer-open"
+            <Btn variant="ghost" className="explorer-open"
               aria-label={`${tr('editorDepth.openEditor')} ${model.name}`}
               title={model.name}
               onClick={() => onOpen(model)}>
@@ -125,7 +131,7 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
               <span className="explorer-name">
                 {model.name}
               </span>
-            </button>
+            </Btn>
             <span>{typeLabel(model)}</span>
             <span>
               {model.status === 'invalid' ? (
@@ -150,28 +156,33 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
             <span>{model.updatedAt
               ? formatDate(model.updatedAt) : '—'}</span>
             <span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
-              <IconBtn
+              <DsIconBtn
                 label={`${model.starred
                   ? tr('editorDepth.unstar') : tr('editorDepth.star')} ${model.name}`}
-                onClick={() => onToggleStar(model)}>
-                {model.starred ? <StarFilled /> : <StarOutlined />}
-              </IconBtn>
+                icon={model.starred
+                  ? <StarFilled aria-hidden /> : <StarOutlined aria-hidden />}
+                dataIcon="star" active={model.starred}
+                onClick={() => onToggleStar(model)} />
               {onHistory && (
-                <IconBtn label={`${tr('gov.diff')} ${model.name}`}
-                  onClick={() => onHistory(model)}>
-                  <HistoryOutlined />
-                </IconBtn>
+                <DsIconBtn label={`${tr('gov.diff')} ${model.name}`}
+                  icon={<HistoryOutlined aria-hidden />}
+                  dataIcon="domain:history"
+                  onClick={() => onHistory(model)} />
               )}
-              <IconBtn
+              <DsIconBtn
                 label={`${model.lockedBy
                   ? tr('editorDepth.unlock') : tr('editorDepth.lock')} ${model.name}`}
-                onClick={() => onToggleLock(model)}>
-                {model.lockedBy ? <LockOutlined /> : <UnlockOutlined />}
-              </IconBtn>
+                icon={model.lockedBy
+                  ? <LockOutlined aria-hidden />
+                  : <UnlockOutlined aria-hidden />}
+                dataIcon={model.lockedBy ? 'lock' : 'unlock'}
+                active={Boolean(model.lockedBy)}
+                onClick={() => onToggleLock(model)} />
             </span>
           </div>
         ))}
       </div>
+      </TabScrollCue>
       <div className="explorer-pager">
         <Pager page={safePage} perPage={PAGE_SIZE} total={visible.length} onPage={setPage} />
       </div>

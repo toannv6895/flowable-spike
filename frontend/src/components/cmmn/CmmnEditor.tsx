@@ -1,9 +1,10 @@
 import { t as tr } from '../../i18n';
+import { Btn, CheckboxField, SelectField, TextAreaField, TextField } from '../../ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AimOutlined, AlignCenterOutlined, AlignLeftOutlined,
   AlignRightOutlined, ApiOutlined, AuditOutlined, BlockOutlined,
-  CheckCircleOutlined, ClockCircleOutlined,
+  ClockCircleOutlined,
   CloseOutlined, CodeOutlined, ColumnWidthOutlined, CompassOutlined,
   ContainerOutlined, DatabaseOutlined, DeleteOutlined,
   DeploymentUnitOutlined, DiffOutlined, DownloadOutlined,
@@ -11,7 +12,7 @@ import {
   FormOutlined, LayoutOutlined, MinusOutlined,
   PartitionOutlined, PauseCircleOutlined, PlayCircleOutlined,
   PlusOutlined, ProfileOutlined, RadarChartOutlined, RedoOutlined,
-  ReloadOutlined, RocketOutlined, SaveOutlined, SearchOutlined,
+  ReloadOutlined, SaveOutlined, SearchOutlined,
   SelectOutlined, StepForwardOutlined, SwapOutlined, WarningOutlined,
   ThunderboltOutlined, UndoOutlined, UploadOutlined, UserOutlined,
   VerticalAlignMiddleOutlined, ZoomInOutlined, ZoomOutOutlined,
@@ -182,7 +183,7 @@ function CmmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
   const sorted = [...graph.nodes].sort((a, b) => (
     nodeSize(b).w * nodeSize(b).h - nodeSize(a).w * nodeSize(a).h));
   return (
-    <svg className="bpmn-minimap" aria-label={tr('common.minimap')} role="img"
+    <svg className="bpmn-minimap" data-region="cmmn.minimap" aria-label={tr('common.minimap')} role="img"
       viewBox={`${minX} ${minY} ${boundsW} ${boundsH}`}
       preserveAspectRatio="xMidYMid meet"
       onPointerDown={(event) => {
@@ -556,6 +557,17 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
     return () => { observer.disconnect(); window.clearTimeout(fitTimer); editor.destroy(); editorRef.current = null; };
   }, [epoch, loading]);
 
+  // Scene snapshot cho linter: chỉ DEV hoặc ?uigate=1, production
+  // không lộ window.__UIGATE_SCENE__ (LINTER-DOM-TRANSFER mục 5).
+  useEffect(() => {
+    const enabled = import.meta.env.DEV
+      || new URLSearchParams(window.location.search).has('uigate');
+    if (!enabled) return undefined;
+    const w = window as unknown as Record<string, unknown>;
+    w.__UIGATE_SCENE__ = () => editorRef.current?.getSceneSnapshot();
+    return () => { delete w.__UIGATE_SCENE__; };
+  }, []);
+
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setError(null);
     try { await action(); } catch (e) { setError(describeError(e)); }
@@ -763,33 +775,33 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
     onChange: (v: string) => void, placeholder = '', withHint = false) => (
     <div className="field" key={label}>
       <label>{label}{withHint ? <> <Hint text={hint} /></> : null}</label>
-      <input value={value ?? ''} placeholder={placeholder} aria-label={label}
-        onChange={(e) => onChange(e.target.value)} />
+      <TextField size="sm" value={value ?? ''} placeholder={placeholder} aria-label={label}
+        onChange={(e) => onChange(e.target.value)}  />
     </div>
   );
   const flag = (label: string, hint: string, value: boolean | undefined,
     onChange: (v: boolean) => void) => (
     <div className="field" key={label}>
       <label>
-        <input type="checkbox" checked={Boolean(value)} aria-label={label}
-          onChange={(e) => onChange(e.target.checked)} /> {label} <Hint text={hint} />
+        <CheckboxField label="" checked={Boolean(value)} aria-label={label}
+          onChange={(e) => onChange(e.target.checked)}  /> {label} <Hint text={hint} />
       </label>
     </div>
   );
 
   return (
-    <section className="card modeling-editor">
+    <section className="card modeling-editor cmmn-editor">
       {/* UI-army round3: toolbar <=14 cum thay duoc o Diagram (toggle,
           undo, redo, zoom-fit/in/out, can-chinh, tim, xoa, lock, luu,
           kiem tra, trien khai, tran) + StatusDot; phu vao menu tran. */}
-      <div className="modeling-toolbar">
+      <div className="modeling-toolbar" data-region="cmmn.toolbar" data-row>
         <span className="builder-mode-toggle" role="group" aria-label={tr('cmmn.cMMNEditMode')}>
           {([['lifecycle', 'Lifecycle'], ['canvas', 'Diagram'], ['xml', 'XML']] as const)
             .map(([value, label]) => (
-              <button key={value} type="button" aria-label={label}
+              <Btn variant="ghost" size="sm" key={value} aria-label={label}
                 aria-pressed={mode === value}
                 className={mode === value ? 'active' : ''}
-                onClick={() => switchMode(value)}>{label}</button>
+                onClick={() => switchMode(value)}>{label}</Btn>
             ))}
         </span>
         <ToolbarSeparator />
@@ -844,7 +856,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           ]} />
         <span className="bpmn-search">
           <SearchOutlined aria-hidden />
-          <input value={search} aria-label={tr('common.searchElements')} placeholder={tr('cmmn.searchElementPlaceholder')}
+          <TextField size="sm" value={search} aria-label={tr('common.searchElements')} placeholder={tr('cmmn.searchElementPlaceholder')}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && searchResults[0]) {
@@ -852,7 +864,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 setSearch('');
               }
               if (e.key === 'Escape') setSearch('');
-            }} />
+            }}  />
           {search.trim() && searchResults.length === 0 && (
             <span className="bpmn-search-results bpmn-search-empty"
               role="status">
@@ -862,13 +874,13 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           {searchResults.length > 0 && (
             <span className="bpmn-search-results">
               {searchResults.map((node) => (
-                <button key={node.id} type="button"
+                <Btn variant="ghost" size="sm" key={node.id}
                   onClick={() => {
                     editorRef.current?.focusDiffElement(node.id);
                     setSearch('');
                   }}>
                   {GLYPH[node.type]} {node.label}
-                </button>
+                </Btn>
               ))}
             </span>
           )}
@@ -887,10 +899,12 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               ? await modelingApi.releaseLock(identity, 'cmmn', key)
               : await modelingApi.acquireLock(identity, 'cmmn', key));
           })} />
-        <IconBtn label={tr('common.save')} disabled={busy || loading}
+        <Btn variant="primary" size="sm" className="builder-mini editor-save-btn"
+          icon={<SaveOutlined aria-hidden />} dataIcon="save"
+          aria-label={tr('common.save')} disabled={busy || loading}
           onClick={() => void run(async () => { await save(); setNotice(tr('cmmn.savedOk')); })}>
-          <SaveOutlined /></IconBtn>
-        <button type="button" className="btn secondary builder-mini cmmn-primary-action"
+          {tr('common.save')}</Btn>
+        <Btn variant="secondary" size="sm" className="builder-mini cmmn-primary-action"
           disabled={busy || loading} aria-label={tr('common.validate')}
           onClick={() => void run(async () => {
             const current = await applyXml();
@@ -913,20 +927,20 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
             else if (hasError) toastWarning(tr('cmmn.validateErrors', [total]));
             else toastWarning(tr('cmmn.validateWarnings', [total]));
           })}>
-          <CheckCircleOutlined aria-hidden /> {tr('common.validate')}
+          {tr('common.validate')}
           {problemCount > 0 && <span className="problem-badge">{problemCount}</span>}
-        </button>
-        <button type="button" className="btn builder-mini cmmn-primary-action"
+        </Btn>
+        <Btn variant="secondary" size="sm" className="builder-mini cmmn-primary-action"
           disabled={busy || loading || graph.nodes.length === 0}
           title={graph.nodes.length === 0 ? tr('cmmn.noStageYet') : undefined}
           aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
-          <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
+          {tr('common.deploy')}</Btn>
         {/* Round4: Mo phong/Chay thu co nhan ngoai menu tran;
             aria-label day du, nhan ngan de toolbar mot hang. */}
         {mode === 'canvas' && (
-          <button type="button"
-            className={`btn secondary builder-mini toolbar-run-btn${showSim ? ' active' : ''}`}
+          <Btn variant="secondary" size="sm"
+            className={`builder-mini toolbar-run-btn${showSim ? ' active' : ''}`}
             aria-label={tr('cmmn.caseSimulation')} aria-pressed={showSim}
             onClick={() => {
               setShowSim((v) => !v);
@@ -936,15 +950,15 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 editorRef.current?.setSimulationMarkers({}, []);
               }
             }}>
-            <StepForwardOutlined aria-hidden /> {tr('cmmn.simulateShort')}
-          </button>
+            {tr('cmmn.simulateShort')}
+          </Btn>
         )}
-        <button type="button"
-          className={`btn secondary builder-mini toolbar-run-btn${showStart ? ' active' : ''}`}
+        <Btn variant="secondary" size="sm"
+          className={`builder-mini toolbar-run-btn${showStart ? ' active' : ''}`}
           aria-label={tr('cmmn.testStartCase')} aria-pressed={showStart}
           onClick={() => setShowStart((v) => !v)}>
-          <PlayCircleOutlined aria-hidden /> {tr('cmmn.startShort')}
-        </button>
+          {tr('cmmn.startShort')}
+        </Btn>
         <ToolbarOverflowMenu label={tr('work.moreActions')} items={[
           ...(mode === 'canvas' ? [
             { key: 'minimap', label: tr('common.minimap'),
@@ -989,23 +1003,23 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           </li>
           {localProblems.map((item, i) => (
             <li key={i} className="warning">
-              <button type="button" className="bpmn-problem-link"
+              <Btn variant="ghost" size="sm" className="bpmn-problem-link"
                 disabled={!item.nodeId}
                 onClick={() => item.nodeId && editorRef.current?.selectElement(item.nodeId)}>
                 <WarningOutlined aria-hidden /> {item.message}
-              </button>
+              </Btn>
             </li>
           ))}
           {dedupedProblems.map((p, i) => {
             const nodeId = problemNodeId(p, graph);
             return (
               <li key={i} className={p.severity?.toLowerCase() === 'error' ? 'error' : 'warning'}>
-                <button type="button" className="bpmn-problem-link"
+                <Btn variant="ghost" size="sm" className="bpmn-problem-link"
                   disabled={!nodeId}
                   onClick={() => nodeId
                     && editorRef.current?.selectElement(nodeId)}>
                   <WarningOutlined aria-hidden /> {problemText(p, graph)}
-                </button>
+                </Btn>
               </li>
             );
           })}
@@ -1027,6 +1041,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
       )}
       <div className="bpmn-layout" style={mode !== 'canvas' ? { display: 'none' } : undefined}>
         <ModelingPalette ariaLabel={tr('cmmn.palette')}
+          region="cmmn.palette"
           dragMime="application/x-cmmn-node"
           hint={tr('cmmn.connectSentrySelectANodeDragThe')}
           searchHints={[
@@ -1048,7 +1063,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               })),
           }))}
           onAdd={(type) => editorRef.current?.addShape(type as CmmnNodeType)} />
-        <div className="bpmn-canvas-wrap"
+        <div className="bpmn-canvas-wrap" data-region="cmmn.canvas" data-scene="cmmn"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
@@ -1071,29 +1086,29 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           {!loading && graph.nodes.length === 0 && (
             <div className="cmmn-diagram-empty" role="status">
               <p className="muted">{tr('cmmn.noStageYet')}</p>
-              <button type="button" className="btn builder-mini"
+              <Btn variant="primary" size="sm" className="builder-mini"
                 onClick={() => editorRef.current?.addShape('stage')}>
                 {tr('cmmn.addFirstStage')}
-              </button>
+              </Btn>
             </div>
           )}
           {showDiff && (
             <div className="bpmn-diff-panel" aria-label={tr('common.revisionDiff')}>
               <div className="bpmn-diff-controls">
                 <SwapOutlined aria-hidden />
-                <select aria-label={tr('common.diffFromVersion')} value={diffA ?? ''}
+                <SelectField size="sm" aria-label={tr('common.diffFromVersion')} value={diffA ?? ''}
                   onChange={(e) => setDiffA(Number(e.target.value))}>
                   {serverVersions.map((v) => (
                     <option key={v} value={v}>v{v}</option>
                   ))}
-                </select>
+                </SelectField>
                 <span aria-hidden>→</span>
-                <select aria-label={tr('common.diffToVersion')} value={diffB ?? ''}
+                <SelectField size="sm" aria-label={tr('common.diffToVersion')} value={diffB ?? ''}
                   onChange={(e) => setDiffB(Number(e.target.value))}>
                   {serverVersions.map((v) => (
                     <option key={v} value={v}>v{v}</option>
                   ))}
-                </select>
+                </SelectField>
                 <IconBtn label={tr('common.compareTwoVersions')}
                   disabled={busy || serverVersions.length === 0}
                   onClick={() => void loadServerDiff()}>
@@ -1121,7 +1136,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     : serverDiff.length === 0
                       ? <span className="muted">{tr('common.same')}</span>
                       : serverDiff.map((item, index) => (
-                        <button key={`${item.label}-${index}`} type="button"
+                        <Btn variant="ghost" size="sm" key={`${item.label}-${index}`}
                           title={item.label}
                           className={`bpmn-diff-item ${item.kind}`}
                           disabled={!item.nodeId}
@@ -1133,7 +1148,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                                 : <EditOutlined />}
                           </span>
                           <span className="bpmn-diff-label">{item.label}</span>
-                        </button>
+                        </Btn>
                       ))}
               </div>
               {localDiff.length > 0 && (
@@ -1141,7 +1156,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   <summary>{tr('common.local')}{localDiff.length})</summary>
                   <div className="bpmn-diff-list" aria-label={tr('common.diffSavedVersion')}>
                     {localDiff.map((item, index) => (
-                      <button key={`${item.label}-${index}`} type="button"
+                      <Btn variant="ghost" size="sm" key={`${item.label}-${index}`}
                         title={item.label}
                         className={`bpmn-diff-item ${item.kind}`}
                         disabled={!item.nodeId}
@@ -1157,7 +1172,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                               : <EditOutlined />}
                         </span>
                         <span className="bpmn-diff-label">{item.label}</span>
-                      </button>
+                      </Btn>
                     ))}
                   </div>
                 </details>
@@ -1171,7 +1186,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               onPan={(x, y) => editorRef.current?.setViewportCenter(x, y)} />
           )}
         </div>
-        <aside className="bpmn-properties" aria-label={tr('cmmn.propertiesCMMN')}>
+        <aside className="bpmn-properties" data-region="cmmn.props" aria-label={tr('cmmn.propertiesCMMN')}>
           {selectedNode ? (
             <>
               <div className="bpmn-properties-title">
@@ -1188,12 +1203,12 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     (v) => patchLifecycle({ lifecycleEntryCondition: v || undefined }), '${missingDocuments}')}
                   <div className="field">
                     <label>{tr('cmmn.returnStage')} <Hint text={tr('cmmn.primaryStageToReturnToAfterThe')} /></label>
-                    <select aria-label={tr('cmmn.returnStage')} value={selectedNode.props.lifecycleReturnStageId ?? ''}
+                    <SelectField size="sm" aria-label={tr('cmmn.returnStage')} value={selectedNode.props.lifecycleReturnStageId ?? ''}
                       onChange={(e) => patchLifecycle({ lifecycleReturnStageId: e.target.value || undefined })}>
                       <option value="">—</option>
                       {graph.nodes.filter((n) => n.type === 'stage' && n.props.lifecycleKind !== 'alternate' && n.id !== selectedNode.id)
                         .map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
-                    </select>
+                    </SelectField>
                   </div>
                   {field(tr('cmmn.fieldReturnCondition'), tr('cmmn.alternateExitConditionToReturn'),
                     selectedNode.props.lifecycleReturnCondition,
@@ -1203,7 +1218,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               {selectedNode.type === 'stage' && (
                 <div className="field">
                   <label>{tr('cmmn.stageTransition')} <Hint text={tr('cmmn.hintAutoUserEvent')} /></label>
-                  <select aria-label={tr('cmmn.stageTransition')}
+                  <SelectField size="sm" aria-label={tr('cmmn.stageTransition')}
                     value={selectedNode.props.lifecycleTransition ?? 'auto'}
                     onChange={(e) => patchLifecycle({
                       lifecycleTransition: e.target.value as 'auto' | 'user' | 'resolve',
@@ -1211,25 +1226,25 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     <option value="auto">{tr('cmmn.auto')}</option>
                     <option value="user">{tr('cmmn.userEvent')}</option>
                     <option value="resolve">{tr('cmmn.resolveCase')}</option>
-                  </select>
+                  </SelectField>
                 </div>
               )}
               {selectedNode.props.lifecyclePreset === 'approval' && <>
                 <div className="field">
                   <label>{tr('cmmn.onApprove')} <Hint text={tr('cmmn.hintEntryApprove')} /></label>
-                  <select aria-label={tr('cmmn.onApprove')} value={selectedNode.props.approvalApproveStageId ?? ''}
+                  <SelectField size="sm" aria-label={tr('cmmn.onApprove')} value={selectedNode.props.approvalApproveStageId ?? ''}
                     onChange={(e) => patchLifecycle({ approvalApproveStageId: e.target.value || undefined })}>
                     <option value="">—</option>
                     {graph.nodes.filter((n) => n.type === 'stage').map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
-                  </select>
+                  </SelectField>
                 </div>
                 <div className="field">
                   <label>{tr('cmmn.onReject')} <Hint text={tr('cmmn.hintEntryReject')} /></label>
-                  <select aria-label={tr('cmmn.onReject')} value={selectedNode.props.approvalRejectStageId ?? ''}
+                  <SelectField size="sm" aria-label={tr('cmmn.onReject')} value={selectedNode.props.approvalRejectStageId ?? ''}
                     onChange={(e) => patchLifecycle({ approvalRejectStageId: e.target.value || undefined })}>
                     <option value="">—</option>
                     {graph.nodes.filter((n) => n.type === 'stage').map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
-                  </select>
+                  </SelectField>
                 </div>
                 {flag(tr('cmmn.approvalLink'), tr('cmmn.approveViaEmailMobileLink'),
                   selectedNode.props.approvalLinkEnabled,
@@ -1248,7 +1263,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 && selectedNode.props.automationKind && <>
                 <div className="field">
                   <label>{tr('cmmn.automation')} <Hint text={tr('cmmn.hintDelegateLifecycle')} /></label>
-                  <select aria-label={tr('cmmn.automationKind')}
+                  <SelectField size="sm" aria-label={tr('cmmn.automationKind')}
                     value={selectedNode.props.automationKind}
                     onChange={(e) => patchLifecycle({
                       automationKind: e.target.value as
@@ -1259,7 +1274,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     <option value="generateDocument">{tr('cmmn.generateDocument')}</option>
                     <option value="searchDuplicate">{tr('cmmn.searchDuplicate')}</option>
                     <option value="updateVariables">{tr('cmmn.updateVariables')}</option>
-                  </select>
+                  </SelectField>
                 </div>
                 {selectedNode.props.automationKind === 'generateDocument' && (
                   <GenerateDocumentFields identity={identity}
@@ -1346,11 +1361,11 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 </div>
                 {onOpenForm && selectedNode.props.formKey && (
                   <div className="field">
-                    <button type="button" className="btn secondary"
+                    <Btn variant="secondary" size="sm"
                       aria-label={tr('cmmn.configureForm')}
                       onClick={() => onOpenForm(selectedNode.props.formKey!)}>
                       {tr('cmmn.configureForm')}
-                    </button>
+                    </Btn>
                   </div>
                 )}
                 {selectedNode.props.lifecyclePreset !== 'approval'
@@ -1444,21 +1459,21 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   (v) => patchNode({ scriptFormat: v }), 'groovy')}
                 <div className="field">
                   <label>{tr('common.script')} <Hint text={tr('cmmn.scriptContentRunWhenTheTaskIs')} /></label>
-                  <textarea rows={4} aria-label={tr('common.script')}
+                  <TextAreaField mono rows={4} aria-label={tr('common.script')}
                     value={selectedNode.props.script ?? ''}
-                    onChange={(e) => patchNode({ script: e.target.value })} />
+                    onChange={(e) => patchNode({ script: e.target.value })}  />
                 </div>
               </>}
               {selectedNode.type === 'httpTask' && <>
                 <div className="field">
                   <label>{tr('common.method')} <Hint text={tr('cmmn.hTTPMethodOfTheRequest')} /></label>
-                  <select value={selectedNode.props.httpMethod ?? 'GET'}
+                  <SelectField size="sm" value={selectedNode.props.httpMethod ?? 'GET'}
                     aria-label={tr('cmmn.hTTPMethod')}
                     onChange={(e) => patchNode({ httpMethod: e.target.value })}>
                     {['GET', 'POST', 'PUT', 'DELETE', 'PATCH'].map((m) => (
                       <option key={m} value={m}>{m}</option>
                     ))}
-                  </select>
+                  </SelectField>
                 </div>
                 {field(tr('cmmn.fieldUrl'), tr('cmmn.requestURLMayContainVariable'),
                   selectedNode.props.httpUrl,
@@ -1480,7 +1495,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   (v) => patchNode({ variableName: v }))}
                 <div className="field">
                   <label>{tr('cmmn.changeType')} <Hint text={tr('cmmn.changeTypeThatTriggersTheListener')} /></label>
-                  <select value={selectedNode.props.variableChangeType ?? ''}
+                  <SelectField size="sm" value={selectedNode.props.variableChangeType ?? ''}
                     aria-label={tr('cmmn.variableChangeType')}
                     onChange={(e) => patchNode({
                       variableChangeType: e.target.value || undefined,
@@ -1489,7 +1504,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     <option value="create">{tr('cmmn.createOnly')}</option>
                     <option value="update">{tr('cmmn.updateOnly')}</option>
                     <option value="createAndUpdate">{tr('cmmn.createAndUpdate')}</option>
-                  </select>
+                  </SelectField>
                 </div>
               </>}
               {selectedNode.type === 'genericEventListener' && <>
@@ -1509,14 +1524,14 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   (v) => patchNode({ definitionType: v }))}
                 <div className="field">
                   <label>{tr('cmmn.multiplicity')} <Hint text={tr('cmmn.itemQuantityOMGTheOSSEngineDoes')} /></label>
-                  <select value={selectedNode.props.multiplicity ?? 'ExactlyOne'}
+                  <SelectField size="sm" value={selectedNode.props.multiplicity ?? 'ExactlyOne'}
                     aria-label={tr('cmmn.multiplicity')}
                     onChange={(e) => patchNode({ multiplicity: e.target.value })}>
                     {['ExactlyOne', 'ZeroOrOne', 'ZeroOrMore', 'OneOrMore',
                       'Unspecified'].map((m) => (
                       <option key={m} value={m}>{m}</option>
                     ))}
-                  </select>
+                  </SelectField>
                 </div>
               </>}
               {['processTask', 'caseTask', 'decisionTask'].includes(selectedNode.type) && <>
@@ -1560,13 +1575,13 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                       <summary>{tr('cmmn.stageSteps')}: {steps.length}</summary>
                       <div className="lifecycle-panel-steps">
                         {steps.map((step) => (
-                          <button key={step.id} type="button"
+                          <Btn variant="ghost" size="sm" key={step.id}
                             className="lifecycle-panel-step"
                             onClick={() => editorRef.current
                               ?.selectElement(step.id)}>
                             <span className="lifecycle-group-name">
                               {step.label}</span>
-                          </button>
+                          </Btn>
                         ))}
                       </div>
                     </details>
@@ -1584,7 +1599,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   .includes(selectedNode.type) && (
                   <div className="field">
                     <label>{tr('cmmn.planFragment')} <Hint text={tr('cmmn.hintPlanFragment')} /></label>
-                    <select aria-label={tr('cmmn.planFragment')}
+                    <SelectField size="sm" aria-label={tr('cmmn.planFragment')}
                       value={graph.nodes.find((n) => n.id
                         === selectedNode.props.parentId
                         && n.type === 'planFragment')?.id ?? ''}
@@ -1613,7 +1628,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                             {fragment.label}
                           </option>
                         ))}
-                    </select>
+                    </SelectField>
                   </div>
                 )}
               </>)}
@@ -1664,7 +1679,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                   (v) => patchNode({ applicabilityRule: v }), '${amount > 1000}')}
                 <div className="field">
                   <label>{tr('cmmn.planningTable')} <Hint text={tr('cmmn.stageOrHumanTaskContainingThisDiscretionary')} /></label>
-                  <select value={selectedNode.props.discretionaryParentId ?? ''}
+                  <SelectField size="sm" value={selectedNode.props.discretionaryParentId ?? ''}
                     aria-label={tr('cmmn.planningTableOwner')}
                     onChange={(e) => patchNode({
                       discretionaryParentId: e.target.value || undefined,
@@ -1678,7 +1693,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                           {n.label} ({n.type})
                         </option>
                       ))}
-                  </select>
+                  </SelectField>
                 </div>
                 {field(tr('cmmn.fieldPlanningGroup'),
                   tr('cmmn.nestedPlanningTableGroupPlanningTableIdBlankDirectly'),
@@ -1703,16 +1718,16 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               </div>
               <div className="field">
                 <label>{tr('common.kind')} <Hint text={tr('cmmn.entryActivatesTheTargetExitEndsThe')} /></label>
-                <select value={selectedEdge.kind} aria-label={tr('cmmn.sentryKind')}
+                <SelectField size="sm" value={selectedEdge.kind} aria-label={tr('cmmn.sentryKind')}
                   onChange={(e) => editorRef.current?.updateEdge(selectedEdge.id,
                     { kind: e.target.value as 'entry' | 'exit' })}>
                   <option value="entry">{tr('cmmn.entry')}</option>
                   <option value="exit">{tr('cmmn.exit')}</option>
-                </select>
+                </SelectField>
               </div>
               <div className="field">
                 <label>{tr('common.on')} <Hint text={tr('cmmn.sourceEventTriggeringTheSentry')} /></label>
-                <select value={selectedEdge.standardEvent
+                <SelectField size="sm" value={selectedEdge.standardEvent
                     ?? defaultStandardEvent(
                       graph.nodes.find((n) => n.id === selectedEdge.source)
                         ?.type ?? 'humanTask')}
@@ -1731,7 +1746,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                         <option key={event} value={event}>{event}</option>
                       ));
                   })()}
-                </select>
+                </SelectField>
               </div>
               {field(tr('cmmn.fieldCondition'), 'ifPart, vd ${approved}.', selectedEdge.condition,
                 (v) => editorRef.current?.updateEdge(selectedEdge.id, { condition: v }),
@@ -1812,7 +1827,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               </details>
               <div className="field">
                 <label>{tr('common.dataContract')} <Hint text={tr('cmmn.oneNameTypePerLineTrailingRequired')} /></label>
-                <textarea rows={4} aria-label={tr('common.dataContract')}
+                <TextAreaField mono rows={4} aria-label={tr('common.dataContract')}
                   placeholder={tr('cmmn.dataContractPlaceholder')}
                   value={formatDataContract(graph.variables)}
                   onChange={(e) => {
@@ -1821,13 +1836,13 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                       ...graphRef.current,
                       variables: variables.length ? variables : undefined,
                     });
-                  }} />
+                  }}  />
               </div>
               {whereUsed.length > 0 && (
                 <div className="bpmn-properties-title">{tr('common.whereUsed')}</div>)}
               <div className="bpmn-where-used" aria-label={tr('cmmn.whereUsed')}>
                 {whereUsed.map((item) => (
-                  <button key={`${item.kind}-${item.key}`} type="button"
+                  <Btn variant="ghost" size="sm" key={`${item.kind}-${item.key}`}
                     title={item.nodeIds
                       .map((id) => graph.nodes.find((n) => n.id === id)?.label ?? '')
                       .filter(Boolean).join(', ') || tr('common.case')}
@@ -1837,7 +1852,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     {item.kind === 'form' ? tr('common.form')
                       : item.kind === 'sla' ? 'SLA' : item.kind}
                     {item.nodeIds.length ? ` ·${item.nodeIds.length}` : ''}
-                  </button>
+                  </Btn>
                 ))}
               </div>
             </>
@@ -1876,7 +1891,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           </div>
           <div className="field">
             <label>{tr('common.variables')} <Hint text={tr('cmmn.caseVariablesJSONForSentryConditionCompletion')} /></label>
-            <textarea value={variablesText} aria-label={tr('cmmn.simulationVariablesJSON')}
+            <TextAreaField mono value={variablesText} aria-label={tr('cmmn.simulationVariablesJSON')}
               rows={3}
               onChange={(e) => {
                 setVariablesText(e.target.value);
@@ -1886,7 +1901,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     applySim(simRef.current.setVariables(variables));
                   }
                 } catch { /* JSON chưa hợp lệ: giữ biến cũ */ }
-              }} />
+              }}  />
           </div>
           {simState && graph.nodes.some(
             (n) => simState.status[n.id] === 'available') && (
@@ -1894,14 +1909,14 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
               {graph.nodes
                 .filter((n) => simState.status[n.id] === 'available')
                 .map((node) => (
-                  <button key={node.id} type="button"
-                    className="btn secondary builder-mini"
+                  <Btn variant="secondary" size="sm" key={node.id}
+                    className="builder-mini"
                     onClick={() => simRef.current
                       && applySim(simRef.current.trigger(node.id))}>
                     {node.type === 'timerEvent'
                       ? <ClockCircleOutlined aria-hidden />
                       : <AimOutlined aria-hidden />} {node.label}
-                  </button>
+                  </Btn>
                 ))}
             </div>
           )}
@@ -1909,12 +1924,12 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
             <ol className="bpmn-sim-log" aria-label={tr('common.simulationLog')}>
               {simState.log.map((entry, index) => (
                 <li key={index}>
-                  <button type="button" className="bpmn-problem-link"
+                  <Btn variant="ghost" size="sm" className="bpmn-problem-link"
                     disabled={!entry.nodeId}
                     onClick={() => entry.nodeId
                       && editorRef.current?.focusDiffElement(entry.nodeId)}>
                     {entry.label}: {renderSimLogNote(entry)}
-                  </button>
+                  </Btn>
                 </li>
               ))}
             </ol>
@@ -1979,11 +1994,11 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                     {variable.type ? <span className="muted"> · {variable.type}</span> : null}
                   </label>
                   {variable.type === 'boolean' ? (
-                    <input type="checkbox" aria-label={label}
+                    <CheckboxField label="" aria-label={label}
                       checked={value === true}
-                      onChange={(e) => setValue(e.target.checked)} />
+                      onChange={(e) => setValue(e.target.checked)}  />
                   ) : (
-                    <input aria-label={label}
+                    <TextField size="sm" aria-label={label}
                       type={variable.type === 'number'
                         || variable.type === 'integer' ? 'number' : 'text'}
                       value={value == null ? '' : String(value)}
@@ -1992,7 +2007,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                           || variable.type === 'integer'
                           ? (e.target.value === ''
                             ? undefined : Number(e.target.value))
-                          : e.target.value)} />
+                          : e.target.value)}  />
                   )}
                 </div>
               );
@@ -2006,18 +2021,18 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           <summary>{tr('cmmn.startVariablesAdvanced')}</summary>
           <div className="field">
             <label>{tr('common.variables')} <Hint text={tr('cmmn.caseVariablesJSONAtStart')} /></label>
-            <textarea value={variablesText} aria-label={tr('cmmn.variablesJSON')} rows={5}
+            <TextAreaField mono value={variablesText} aria-label={tr('cmmn.variablesJSON')} rows={5}
               aria-invalid={variablesError ? true : undefined}
               onChange={(e) => {
                 setVariablesText(e.target.value);
                 setVariablesError(null);
-              }} />
+              }}  />
             {variablesError && (
               <p className="field-error" role="alert">{variablesError}</p>
             )}
           </div>
         </details>
-        <button type="button" className="btn" disabled={busy || loading}
+        <Btn variant="primary" size="sm" disabled={busy || loading}
           onClick={() => {
             let variables: Record<string, unknown>;
             try {
@@ -2048,7 +2063,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
             });
           }}>
           <PlayCircleOutlined aria-hidden /> {tr('cmmn.startCase')}
-        </button>
+        </Btn>
         {startResult && <pre>{startResult}</pre>}
       </Drawer>
     </section>

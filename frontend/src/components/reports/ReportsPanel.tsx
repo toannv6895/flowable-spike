@@ -10,6 +10,7 @@ import {
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { IconBtn } from '../ui';
+import { CanonicalIcon } from '../../icons';
 import {
   ReportParams, ReportResult, SearchItem, searchReportsApi,
 } from './api';
@@ -19,7 +20,7 @@ import {
   heatCellStyle, isInstancesReport, itemSubtitle, itemTitle, presetRange,
   statusLabel,
 } from './logic';
-
+import { Btn, IconBtn as DsIconBtn, TextField } from '../../ui';
 // Work > Reports: 6 report thật trên search index — thẻ tổng, filter
 // ngày/group-by/definition/state/status/assignee, bảng groups, instances,
 // heat-map ma trận. Ít chữ, icon/button gọn.
@@ -62,7 +63,8 @@ export function ReportsPanel({ identity, onOpenItem }: {
   const [result, setResult] = useState<ReportResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [rebuildMsg, setRebuildMsg] = useState<string | null>(null);
+  const [rebuildMsg, setRebuildMsg] = useState<
+    { ok: boolean; text: string } | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
   const [nonce, setNonce] = useState(0);
   const requestSeq = useRef(0);
@@ -135,10 +137,11 @@ export function ReportsPanel({ identity, onOpenItem }: {
     try {
       const job = await searchReportsApi.rebuildIndex(identity);
       setRebuildMsg(job.status === 'completed'
-        ? `✓ ${job.indexed?.total ?? 0}` : `✗ ${job.error ?? job.status}`);
+        ? { ok: true, text: String(job.indexed?.total ?? 0) }
+        : { ok: false, text: String(job.error ?? job.status) });
       setNonce((n) => n + 1);
     } catch (rebuildError) {
-      setRebuildMsg(`✗ ${describeError(rebuildError)}`);
+      setRebuildMsg({ ok: false, text: describeError(rebuildError) });
     } finally {
       setRebuilding(false);
     }
@@ -150,11 +153,16 @@ export function ReportsPanel({ identity, onOpenItem }: {
   const totalPages = Math.max(1, Math.ceil((result?.total ?? 0) / PER_PAGE));
 
   return (
-    <section className="card reports-panel" style={{ marginBottom: 16 }}>
+    <section data-region="reports.panel" className="card reports-panel" style={{ marginBottom: 16 }}>
       <div className="reports-head">
         <h2 style={{ margin: 0 }}><BarChartOutlined aria-hidden /> {tr('reports.reports')}</h2>
         <span className="reports-head-actions">
-          {rebuildMsg && <span className="muted">{rebuildMsg}</span>}
+          {rebuildMsg && (
+            <span className="muted">
+              <CanonicalIcon action={rebuildMsg.ok ? 'check' : 'x'}
+                context="status" /> {rebuildMsg.text}
+            </span>
+          )}
           {canRebuild(identity.groups) && (
             <IconBtn label={tr('reports.rebuildIndex')} disabled={rebuilding}
               onClick={() => void rebuild()}>
@@ -169,13 +177,13 @@ export function ReportsPanel({ identity, onOpenItem }: {
 
       <div className="work-report-grid reports-cards">
         {REPORT_KEYS.map((key) => (
-          <button key={key} type="button" aria-pressed={selected === key}
+          <Btn variant="ghost" key={key} type="button" aria-pressed={selected === key}
             className={`work-report-card${selected === key ? ' active' : ''}`}
             onClick={() => selectReport(key)}>
             {REPORT_ICONS[key]}
             <span>{REPORT_LABELS[key]}</span>
             <strong>{totals[key] ?? '—'}</strong>
-          </button>
+          </Btn>
         ))}
       </div>
 
@@ -184,9 +192,9 @@ export function ReportsPanel({ identity, onOpenItem }: {
           onChange={(value) => setPreset(value as RangePreset)} />
         {preset === 'custom' && (
           <>
-            <input type="date" className="reports-date" aria-label={tr('common.from')}
+            <TextField type="date" controlClassName="reports-date" aria-label={tr('common.from')}
               value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
-            <input type="date" className="reports-date" aria-label={tr('common.to')}
+            <TextField type="date" controlClassName="reports-date" aria-label={tr('common.to')}
               value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
           </>
         )}
@@ -273,7 +281,7 @@ export function ReportsPanel({ identity, onOpenItem }: {
             <>
               <div className="reports-items">
                 {items.map((item) => (
-                  <button key={`${item.type}-${item.id}`} type="button"
+                  <Btn variant="ghost" key={`${item.type}-${item.id}`} type="button"
                     className="reports-item" onClick={() => onOpenItem(item)}>
                     <span className="reports-item-main">
                       <strong>{itemTitle(item)}</strong>
@@ -282,19 +290,23 @@ export function ReportsPanel({ identity, onOpenItem }: {
                     <span className="reports-item-meta muted">
                       {statusLabel(item.status)} · {formatDate(item.startTime)}
                     </span>
-                  </button>
+                  </Btn>
                 ))}
                 {items.length === 0 && <p className="muted">—</p>}
               </div>
               {totalPages > 1 && (
                 <div className="reports-pager">
-                  <button type="button" className="btn secondary"
+                  <DsIconBtn label={tr('common.previousPage')}
+                    dataIcon="chevronLeft"
+                    icon={<CanonicalIcon action="chevronLeft" context="navigation" />}
                     disabled={page <= 0}
-                    onClick={() => setPage((p) => Math.max(0, p - 1))}>‹</button>
+                    onClick={() => setPage((p) => Math.max(0, p - 1))} />
                   <span className="muted">{page + 1}/{totalPages}</span>
-                  <button type="button" className="btn secondary"
+                  <DsIconBtn label={tr('common.nextPage')}
+                    dataIcon="chevronRight"
+                    icon={<CanonicalIcon action="chevronRight" context="navigation" />}
                     disabled={page + 1 >= totalPages}
-                    onClick={() => setPage((p) => p + 1)}>›</button>
+                    onClick={() => setPage((p) => p + 1)} />
                 </div>
               )}
             </>

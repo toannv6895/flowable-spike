@@ -8,12 +8,13 @@ import { Segmented } from 'antd';
 import type { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { EditorLoading, InlineError, Pager, ScrollCue } from '../ui';
+import { CanonicalIcon } from '../../icons';
 import { historyApi, type HistoryRow } from './api';
 import {
   decisionEntries, displayValue, formatDuration, historyKindLabel,
   historyStateLabel,
 } from './logic';
-
+import { Btn } from '../../ui';
 // Tab History (batch E): timeline activity (process) / plan-item
 // (case) + decisions DMN list/detail inputs/outputs (redact sẵn ở
 // backend). Phân trang server start/size.
@@ -76,7 +77,7 @@ export function HistoryPanel({ identity, scope, scopeId }: {
   };
 
   return (
-    <div className="history-panel">
+    <div data-region="history.panel" className="history-panel">
       <div className="audit-trail-filters">
         <Segmented size="small" value={view}
           options={[
@@ -136,7 +137,7 @@ export function HistoryPanel({ identity, scope, scopeId }: {
             );
           })}
           {view === 'decisions' && rows.map((row, i) => (
-            <button key={String(row.id ?? i)} type="button"
+            <Btn variant="ghost" key={String(row.id ?? i)} type="button"
               className={`audit-trail-row clickable${selected?.id === row.id ? ' active' : ''}`}
               onClick={() => void openDecision(row)}>
               <span className="audit-trail-icon">
@@ -148,14 +149,15 @@ export function HistoryPanel({ identity, scope, scopeId }: {
                     ?? row.decisionServiceKey)}
                 </strong>
                 <span className="muted">
-                  {row.failed ? '✗ ' : '✓ '}
+                  <CanonicalIcon action={row.failed ? 'x' : 'check'}
+                    context="status" />{' '}
                   {fmt(row.createdAt)}
                   {typeof row.durationMs === 'number'
                     ? ` · ${formatDuration(row.durationMs)}` : ''}
                   {row.actor ? ` · ${text(row.actor)}` : ''}
                 </span>
               </span>
-            </button>
+            </Btn>
           ))}
         </div>
       </ScrollCue>

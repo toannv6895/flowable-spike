@@ -290,7 +290,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
       - (retentionDays ?? 365) * 24 * 60 * 60 * 1000);
 
   return (
-    <section className="hub-panel housekeeping" aria-label={tr('housekeeping.title')}>
+    <section data-region="hub.housekeeping" className="hub-panel housekeeping" aria-label={tr('housekeeping.title')}>
       <div className="hub-filters">
         <strong><ClearOutlined aria-hidden /> {tr('housekeeping.title')}</strong>
         <span className="audit-head-actions">

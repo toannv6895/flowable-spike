@@ -14,7 +14,7 @@ import { formatBytes, formatDateTime, typeLabel } from './logic';
 import {
   HubEmpty, HubError, HubPager, MetaRow, confirmWithReason,
 } from './shared';
-
+import { Btn } from '../../ui';
 const PER_PAGE = 20;
 const SCOPE_OPTIONS = [
   { value: '', get label() { return tr('common.scope'); } },
@@ -104,7 +104,7 @@ export function ContentPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="hub-panel" aria-label={tr('common.content')}>
+    <section data-region="hub.content" className="hub-panel" aria-label={tr('common.content')}>
       <div className="hub-filters">
         <Select className="hub-filter" value={scopeType} aria-label={tr('common.scope')}
           options={SCOPE_OPTIONS.map((o) => ({ ...o }))}
@@ -122,7 +122,7 @@ export function ContentPanel({ identity }: { identity: Identity }) {
         {items.map((item) => (
           <div key={item.id} className="hub-row">
             <FileOutlined aria-hidden />
-            <button type="button" className="hub-row-main"
+            <Btn variant="ghost" type="button" className="hub-row-main"
               onClick={() => { void openDetail(item); }}>
               <strong>{item.name}</strong>
               <span className="muted">
@@ -131,7 +131,7 @@ export function ContentPanel({ identity }: { identity: Identity }) {
                     : item.scopeType) : '—'} · {item.createdBy ?? '—'}
                 {' · v'}{item.version ?? 1}
               </span>
-            </button>
+            </Btn>
             <span className="hub-row-meta muted">
               {formatBytes(item.size)} · {formatDateTime(item.lastModifiedAt)}
             </span>

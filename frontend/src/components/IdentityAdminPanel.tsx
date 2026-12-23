@@ -12,7 +12,7 @@ import { IconBtn, toastError, toastSuccess, toastWarning } from './ui';
 import { friendlyErrorText } from './errorText';
 import { AuditPanel } from './AuditPanel';
 import { AccessPanel } from './AccessPanel';
-
+import { Btn, CheckboxField, SelectField, TextAreaField, TextField } from '../ui';
 type Settings = Record<string, string | boolean | null>;
 interface Check { name: string; ok: boolean; detail?: string }
 interface View {
@@ -279,7 +279,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
   const counts = sync?.counts ?? {};
 
   return (
-    <section className="identity-admin" aria-label={tr('identity.identityProvider')}>
+    <section data-region="identity-admin.panel" className="identity-admin" aria-label={tr('identity.identityProvider')}>
       <div className="identity-admin-head">
         <h2><SafetyCertificateOutlined aria-hidden /> {tr('common.identity')}</h2>
         <span className="org-count" title={tr('common.active')}>
@@ -305,7 +305,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               method: 'PUT', body: JSON.stringify(form),
             }));
           })}><SaveOutlined /></IconBtn>
-          <button type="button" className="btn secondary" disabled={busy || !oidc}
+          <Btn variant="secondary" type="button" disabled={busy || !oidc}
             style={{ whiteSpace: 'nowrap', flex: '0 1 auto', minWidth: 0,
               overflow: 'hidden', textOverflow: 'ellipsis' }}
             onClick={() => void run('Test xong', async () => {
@@ -316,8 +316,8 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               if (!result.ok) throw new Error('Test failed');
             })}>
             <ApiOutlined aria-hidden /> {tr('common.test')}
-          </button>
-          <button type="button" className="btn" disabled={busy}
+          </Btn>
+          <Btn variant="primary" type="button" disabled={busy}
             style={{ whiteSpace: 'nowrap', flex: '0 1 auto', minWidth: 0,
               overflow: 'hidden', textOverflow: 'ellipsis' }}
             onClick={() => void run(tr('identity.activated'), async () => {
@@ -329,7 +329,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               setChecks(next.test?.checks ?? []);
             })}>
             <RocketOutlined aria-hidden /> {tr('common.activate')}
-          </button>
+          </Btn>
           <IconBtn label={tr('identity.rollback')} disabled={busy} onClick={() => void run(tr('identity.rolledBack'), async () => {
             const next = await call<View>(identity, '/rollback',
               { method: 'POST' });
@@ -343,32 +343,29 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
         <div className="card">
           <div className="identity-admin-row">
             <label>{tr('common.mode')}
-              <select aria-label={tr('common.mode')} value={String(form.mode ?? 'dev-header')}
+              <SelectField aria-label={tr('common.mode')} value={String(form.mode ?? 'dev-header')}
                 onChange={(e) => set('mode', e.target.value)}>
                 <option value="dev-header">{tr('identity.devHeader')}</option>
                 <option value="oidc">OIDC</option>
-              </select>
+              </SelectField>
             </label>
             <label>{tr('identity.preset')}
-              <select aria-label={tr('identity.preset')} value={String(form.preset ?? 'generic')}
+              <SelectField aria-label={tr('identity.preset')} value={String(form.preset ?? 'generic')}
                 onChange={(e) => set('preset', e.target.value)}>
                 {PRESETS.map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
+              </SelectField>
             </label>
             <label>{tr('identity.directory')}
-              <select aria-label={tr('identity.directorySource')}
+              <SelectField aria-label={tr('identity.directorySource')}
                 value={String(form.directoryType ?? '')}
                 onChange={(e) => set('directoryType', e.target.value)}>
                 {DIRECTORY_TYPES.map((t) => (
                   <option key={t} value={t}>{t || 'global'}</option>))}
-              </select>
+              </SelectField>
             </label>
-            <label className="identity-admin-check">
-              <input type="checkbox"
-                checked={Boolean(form.opaqueTokenIntrospection)}
-                onChange={(e) => set('opaqueTokenIntrospection', e.target.checked)} />
-              {tr('identity.opaqueIntrospection')}
-            </label>
+            <CheckboxField label={tr('identity.opaqueIntrospection')}
+              checked={Boolean(form.opaqueTokenIntrospection)}
+              onChange={(e) => set('opaqueTokenIntrospection', e.target.checked)} />
           </div>
           <h3 style={{ marginTop: 0 }}>
             <SafetyCertificateOutlined aria-hidden />{' '}
@@ -382,7 +379,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                 'issuerUri', 'discoveryUri', 'redirectUri', 'scopes',
               ].includes(f.key) ? { gridColumn: '1 / -1' } : undefined}>
                 {f.label}
-                <input aria-label={f.label} placeholder={f.ph ?? ''}
+                <TextField aria-label={f.label} placeholder={f.ph ?? ''}
                   value={String(form[f.key] ?? '')}
                   onChange={(e) => set(f.key, e.target.value)} />
               </label>
@@ -393,7 +390,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             <div className="identity-admin-fields" style={{ marginTop: 8 }}>
               {FIELDS.filter((f) => !BASIC_FIELD_KEYS.has(f.key)).map((f) => (
                 <label key={f.key}>{f.label}
-                  <input aria-label={f.label} placeholder={f.ph ?? ''}
+                  <TextField aria-label={f.label} placeholder={f.ph ?? ''}
                     value={String(form[f.key] ?? '')}
                     onChange={(e) => set(f.key, e.target.value)} />
                 </label>
@@ -403,7 +400,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             <div className="identity-admin-fields claims">
               {CLAIMS.map((f) => (
                 <label key={f.key}>{f.label}
-                  <input aria-label={`${f.label} claim`}
+                  <TextField aria-label={`${f.label} claim`}
                     placeholder="preset"
                     value={String(form[f.key] ?? '')}
                     onChange={(e) => set(f.key, e.target.value)} />
@@ -438,11 +435,11 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             <h3><ApiOutlined aria-hidden /> {tr('identity.dryRun')}</h3>
             <details className="ds-disclosure">
               <summary>{tr('identity.sampleClaims')}</summary>
-              <textarea aria-label={tr('identity.sampleClaims')} rows={3} value={dryClaims}
+              <TextAreaField mono aria-label={tr('identity.sampleClaims')} rows={3} value={dryClaims}
                 onChange={(e) => setDryClaims(e.target.value)}
                 style={{ width: '100%', boxSizing: 'border-box' }} />
             </details>
-            <button type="button" className="btn secondary" disabled={busy}
+            <Btn variant="secondary" type="button" disabled={busy}
               onClick={() => void run('Dry-run xong', async () => {
                 setDryResult(await call<Record<string, unknown>>(
                   identity, '/dry-run', {
@@ -452,7 +449,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                       sampleClaims: JSON.parse(dryClaims),
                     }),
                   }));
-              })}><ApiOutlined aria-hidden /> {tr('common.preview')}</button>
+              })}><ApiOutlined aria-hidden /> {tr('common.preview')}</Btn>
             {dryResult && (() => {
               const result = (dryResult.identity ?? dryResult) as
                 Record<string, unknown>;
@@ -499,11 +496,11 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             <div className="identity-sync-head">
               <h3><SyncOutlined aria-hidden /> {tr('identity.sync')}</h3>
               <span className="identity-sync-actions">
-                <button type="button" className="btn secondary"
+                <Btn variant="secondary" type="button"
                   disabled={!sync?.enabled || syncRunning}
                   onClick={() => void runSync('incremental')}>
                   <SyncOutlined aria-hidden spin={syncRunning} /> {tr('identity.sync')}
-                </button>
+                </Btn>
                 <IconBtn label={tr('identity.fullReconcile')}
                   disabled={!sync?.enabled || syncRunning}
                   onClick={() => void runSync('full')}>
@@ -607,7 +604,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                   <span className="muted identity-mapping-name">
                     {m.displayName ?? m.externalId}
                   </span>
-                  <input aria-label={`Group key ${m.displayName ?? m.externalId}`}
+                  <TextField aria-label={`Group key ${m.displayName ?? m.externalId}`}
                     value={mappingDraft[m.id] ?? m.groupKey}
                     onChange={(e) => setMappingDraft((d) => ({
                       ...d, [m.id]: e.target.value }))} />

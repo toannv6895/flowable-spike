@@ -1,53 +1,223 @@
-// §13 design system chung (wave1b): một hệ token cho mọi bề mặt
-// CMMN/Work/Hub/Inspect/shell. CSS .btn/.ui-btn/.icon-btn/chip/input
-// trong styles.css đọc cùng giá trị qua biến --ds-*; antd nhận cùng
-// token qua DS_ANTD_THEME để Button/Input/Select/Tabs không lệch hệ.
-// DC-1/2/4/5/6 (design-critic 2026-12-22): placeholder đạt AA, thang
-// control 28/32/36, thang chữ 11/12/13/14/16 + 3 độ đậm 400/600/700,
-// badge trạng thái đang chạy/đã giao là teal primary duy nhất.
-export const DS_PRIMARY = '#0e7490';
-export const DS_PRIMARY_HOVER = '#155e75';
-export const DS_PRIMARY_ACTIVE = '#164e63';
-export const DS_DANGER = '#b42318';
-export const DS_TEXT = '#24313a';
-export const DS_MUTED = '#52616c';
-// Placeholder là chữ thường: cùng màu chữ phụ (6.39:1 trên trắng),
-// không dùng mặc định antd rgba(0,0,0,0.25) ≈ 1.84:1 (DC-1).
-export const DS_PLACEHOLDER = DS_MUTED;
-export const DS_BORDER = '#dde3e6';
-export const DS_RADIUS = 6;
-export const DS_CONTROL_HEIGHT = 32;
-export const DS_CONTROL_HEIGHT_SM = 28;
-export const DS_CONTROL_HEIGHT_LG = 36;
-// Thang chữ chốt (DC-6): chú thích 11, phụ 12, chính 13, nhấn 14,
-// tiêu đề 16. Không còn 12.5/15 chen thang.
-export const DS_FONT_SM = 12;
-export const DS_FONT = 13;
-export const DS_FONT_MD = 14;
+// F1 token một nguồn (refactor frontend 2026-12-23, design.md §3):
+// DS_TOKENS là bảng token duy nhất. CSS đọc qua biến --ds-* do
+// applyDesignTokens() bơm vào <html> trước render (main.tsx); antd
+// đọc cùng bảng qua DS_ANTD_THEME. styles.css không còn định nghĩa
+// biến :root nào (trừ --wa-* là theme runtime theo Workspace App).
+//
+// F1 giữ nguyên từng giá trị hiệu lực đang thắng cascade trước đây
+// (computed diff = 0 là mục tiêu), chỉ tách ngữ nghĩa:
+// - Khung panel/card/vùng đậm #8496a1 là `frame`; viền control/
+//   divider antd #dde3e6 là `borderSubtle`. Hai giá trị khác nhau
+//   có chủ đích, không hợp nhất trong lát cấu trúc này.
+// - success/danger/warning tách fill (chấm/nền đặc, giá trị legacy)
+//   khỏi text (chữ trạng thái đạt AA, giá trị --ds-* cũ).
+// - Biến legacy (--border/--accent/...) giữ làm alias trỏ token mới
+//   đúng giá trị cũ, để 778 lượt dùng trong styles.css (và các lượt
+//   trong TSX) không đổi màu. Đổi tên lượt dùng là lát sau.
+// - --ds-border cũ trong CSS mang màu khung #8496a1 (5 lượt dùng,
+//   fallback #dde3e6 không bao giờ thắng) nên alias của nó trỏ
+//   --ds-frame, KHÔNG trỏ --ds-border-subtle, để không đổi màu.
+//   --ds-frame cũ là shorthand `1px solid var(--ds-border)` với
+//   0 lượt dùng; từ F1 nó là màu khung theo design.md §3.2.
+// §13/DC cũ: placeholder đạt AA, thang control 28/32/36, thang chữ
+// 11/12/13/14/16, badge trạng thái đang chạy/đã giao là teal duy nhất.
+export const DS_TOKENS = {
+  color: {
+    primary: '#0e7490',
+    primaryHover: '#155e75',
+    primaryActive: '#164e63',
+    primaryTintSolid: '#e6f2f5',
+    bg: '#f2f4f5',
+    surface: '#ffffff',
+    surface2: '#f7f9fa',
+    text: '#24313a',
+    textMuted: '#52616c',
+    // Placeholder là chữ thường: cùng màu chữ phụ (6.39:1 trên trắng),
+    // không dùng mặc định antd rgba(0,0,0,0.25) ≈ 1.84:1 (DC-1).
+    placeholder: '#52616c',
+    frame: '#8496a1',
+    borderSubtle: '#dde3e6',
+    borderStrong: '#64748b',
+    // Chữ trạng thái (AA) tách khỏi fill đặc bên dưới.
+    success: '#157347',
+    successBg: '#eef7f1',
+    successBorder: '#a3cbb2',
+    danger: '#b42318',
+    dangerHover: '#912018',
+    dangerBg: '#fff5f5',
+    dangerBorder: '#f0b4b4',
+    // Badge warning AA: #92400e trên #fffbeb = 6.84:1.
+    warning: '#92400e',
+    warningBg: '#fffbeb',
+    warningBorder: '#f0d48a',
+    // Fill đặc: giá trị legacy --success/--danger/--warning cũ.
+    successFill: '#1a9e54',
+    dangerFill: '#c62f3b',
+    warningFill: '#d9930d',
+    scrollThumb: 'rgba(82,97,108,.55)',
+    scrollThumbHover: 'rgba(82,97,108,.8)',
+  },
+  // Palette biểu đồ: giữ nguyên 8 màu PIE_COLORS hiện tại ở
+  // DashboardsPanel (F1 chỉ khai báo nguồn token + --ds-chart-1..8;
+  // component chưa chuyển sang đọc token vì ngoài phạm vi file F1).
+  // Debt ghi rõ: #7c3aed (tím) và #db2777 (hồng) ngoài họ teal,
+  // pie gán màu theo thứ tự dữ liệu — chốt palette + ánh xạ trạng
+  // thái cố định là quyết định thị giác F5 (design.md §3.3/§13.1).
+  chart: [
+    '#0e7490', '#d97706', '#65a30d', '#7c3aed',
+    '#dc2626', '#0891b2', '#db2777', '#52616c',
+  ],
+  radius: { sm: 4, md: 6, lg: 8, pill: 999 },
+  control: { sm: 28, md: 32, lg: 36, mobile: 40 },
+  // Tên khớp biến cũ: --ds-font=13 (base), --ds-font-md=14,
+  // --ds-font-lg=16. Không đổi tên để giữ nguyên giá trị hiệu lực.
+  font: { xs: 11, sm: 12, base: 13, md: 14, lg: 16 },
+  space: { 1: 4, 2: 8, 3: 12, 4: 16, 6: 24 },
+} as const;
 
+// Alias legacy: tên cũ -> token mới mang đúng giá trị đang thắng
+// cascade trước F1. Không thêm fallback hex ở bất kỳ đâu.
+export const DS_LEGACY_ALIASES: Record<string, string> = {
+  '--bg': 'var(--ds-bg)',
+  '--surface': 'var(--ds-surface)',
+  '--surface-2': 'var(--ds-surface-2)',
+  '--border': 'var(--ds-frame)',
+  '--text': 'var(--ds-text)',
+  '--muted': 'var(--ds-text-muted)',
+  '--accent': 'var(--ds-primary)',
+  '--accent-2': 'var(--ds-primary)',
+  '--success': 'var(--ds-success-fill)',
+  '--danger': 'var(--ds-danger-fill)',
+  '--warning': 'var(--ds-warning-fill)',
+  '--radius': 'var(--ds-radius)',
+};
+
+/** Thuần, test được không cần DOM: token -> CSS custom properties. */
+export function dsCssVars(): Record<string, string> {
+  const c = DS_TOKENS.color;
+  const px = (n: number) => `${n}px`;
+  const vars: Record<string, string> = {
+    '--ds-primary': c.primary,
+    '--ds-primary-hover': c.primaryHover,
+    '--ds-primary-active': c.primaryActive,
+    // Tint suy từ primary bằng color-mix như CSS cũ, không chép hex.
+    '--ds-primary-tint': 'color-mix(in srgb,var(--ds-primary) 8%,#fff)',
+    '--ds-primary-tint-solid': c.primaryTintSolid,
+    '--ds-bg': c.bg,
+    '--ds-surface': c.surface,
+    '--ds-surface-2': c.surface2,
+    '--ds-text': c.text,
+    '--ds-text-muted': c.textMuted,
+    '--ds-placeholder': c.placeholder,
+    '--ds-frame': c.frame,
+    '--ds-border-subtle': c.borderSubtle,
+    '--ds-border-strong': c.borderStrong,
+    // Alias giữ giá trị hiệu lực cũ của --ds-border (màu khung).
+    '--ds-border': 'var(--ds-frame)',
+    '--ds-success': c.success,
+    '--ds-success-strong': c.success,
+    '--ds-success-bg': c.successBg,
+    '--ds-success-border': c.successBorder,
+    '--ds-success-fill': c.successFill,
+    '--ds-danger': c.danger,
+    '--ds-danger-hover': c.dangerHover,
+    '--ds-danger-bg': c.dangerBg,
+    '--ds-danger-border': c.dangerBorder,
+    '--ds-danger-fill': c.dangerFill,
+    '--ds-warning': c.warning,
+    '--ds-warning-strong': c.warning,
+    '--ds-warning-bg': c.warningBg,
+    '--ds-warning-border': c.warningBorder,
+    '--ds-warning-fill': c.warningFill,
+    '--ds-scroll-thumb': c.scrollThumb,
+    '--ds-scroll-thumb-hover': c.scrollThumbHover,
+    '--ds-radius-sm': px(DS_TOKENS.radius.sm),
+    '--ds-radius': px(DS_TOKENS.radius.md),
+    '--ds-radius-lg': px(DS_TOKENS.radius.lg),
+    '--ds-radius-pill': px(DS_TOKENS.radius.pill),
+    '--ds-control-h-sm': px(DS_TOKENS.control.sm),
+    '--ds-control-h': px(DS_TOKENS.control.md),
+    '--ds-control-h-lg': px(DS_TOKENS.control.lg),
+    '--ds-control-h-mobile': px(DS_TOKENS.control.mobile),
+    '--ds-font-xs': px(DS_TOKENS.font.xs),
+    '--ds-font-sm': px(DS_TOKENS.font.sm),
+    '--ds-font': px(DS_TOKENS.font.base),
+    '--ds-font-md': px(DS_TOKENS.font.md),
+    '--ds-font-lg': px(DS_TOKENS.font.lg),
+    '--ds-space-1': px(DS_TOKENS.space[1]),
+    '--ds-space-2': px(DS_TOKENS.space[2]),
+    '--ds-space-3': px(DS_TOKENS.space[3]),
+    '--ds-space-4': px(DS_TOKENS.space[4]),
+    '--ds-space-6': px(DS_TOKENS.space[6]),
+  };
+  DS_TOKENS.chart.forEach((color, i) => {
+    vars[`--ds-chart-${i + 1}`] = color;
+  });
+  return { ...vars, ...DS_LEGACY_ALIASES };
+}
+
+/** Gọi một lần trong main.tsx trước createRoot().render(). */
+export function applyDesignTokens(
+  el: HTMLElement = document.documentElement,
+): void {
+  for (const [name, value] of Object.entries(dsCssVars())) {
+    el.style.setProperty(name, value);
+  }
+}
+
+// Tên export cũ giữ nguyên cho nơi đang import, suy từ DS_TOKENS.
+export const DS_PRIMARY = DS_TOKENS.color.primary;
+export const DS_PRIMARY_HOVER = DS_TOKENS.color.primaryHover;
+export const DS_PRIMARY_ACTIVE = DS_TOKENS.color.primaryActive;
+export const DS_DANGER = DS_TOKENS.color.danger;
+export const DS_TEXT = DS_TOKENS.color.text;
+export const DS_MUTED = DS_TOKENS.color.textMuted;
+export const DS_PLACEHOLDER = DS_TOKENS.color.placeholder;
+// DS_BORDER phía TS luôn là viền control nhạt #dde3e6 (colorBorder
+// antd); màu khung đậm là DS_FRAME. Không trộn hai ngữ nghĩa này.
+export const DS_BORDER = DS_TOKENS.color.borderSubtle;
+export const DS_FRAME = DS_TOKENS.color.frame;
+export const DS_RADIUS = DS_TOKENS.radius.md;
+export const DS_CONTROL_HEIGHT = DS_TOKENS.control.md;
+export const DS_CONTROL_HEIGHT_SM = DS_TOKENS.control.sm;
+export const DS_CONTROL_HEIGHT_LG = DS_TOKENS.control.lg;
+export const DS_FONT_SM = DS_TOKENS.font.sm;
+export const DS_FONT = DS_TOKENS.font.base;
+export const DS_FONT_MD = DS_TOKENS.font.md;
+
+// Theme antd suy hoàn toàn từ DS_TOKENS, giữ nguyên đúng tập khóa
+// và giá trị trước F1. Chưa đặt colorSuccess/colorWarning: antd đang
+// dùng mặc định của nó, đặt thêm là đổi màu dẫn xuất — việc của lát
+// thị giác riêng, không gộp vào lát giữ-nguyên-hiệu-lực này.
 export const DS_ANTD_THEME = {
   token: {
-    colorPrimary: DS_PRIMARY,
-    colorPrimaryHover: DS_PRIMARY_HOVER,
-    colorPrimaryActive: DS_PRIMARY_ACTIVE,
-    colorLink: DS_PRIMARY,
-    colorLinkHover: DS_PRIMARY_HOVER,
-    colorError: DS_DANGER,
-    colorText: DS_TEXT,
-    colorTextSecondary: DS_MUTED,
-    colorTextPlaceholder: DS_PLACEHOLDER,
-    colorBorder: DS_BORDER,
-    borderRadius: DS_RADIUS,
-    controlHeight: DS_CONTROL_HEIGHT,
-    controlHeightSM: DS_CONTROL_HEIGHT_SM,
-    controlHeightLG: DS_CONTROL_HEIGHT_LG,
-    fontSize: DS_FONT,
-    fontSizeSM: DS_FONT_SM,
-    fontSizeLG: DS_FONT_MD,
+    colorPrimary: DS_TOKENS.color.primary,
+    colorPrimaryHover: DS_TOKENS.color.primaryHover,
+    colorPrimaryActive: DS_TOKENS.color.primaryActive,
+    colorLink: DS_TOKENS.color.primary,
+    colorLinkHover: DS_TOKENS.color.primaryHover,
+    colorError: DS_TOKENS.color.danger,
+    colorText: DS_TOKENS.color.text,
+    colorTextSecondary: DS_TOKENS.color.textMuted,
+    colorTextPlaceholder: DS_TOKENS.color.placeholder,
+    colorBorder: DS_TOKENS.color.borderSubtle,
+    borderRadius: DS_TOKENS.radius.md,
+    controlHeight: DS_TOKENS.control.md,
+    controlHeightSM: DS_TOKENS.control.sm,
+    controlHeightLG: DS_TOKENS.control.lg,
+    fontSize: DS_TOKENS.font.base,
+    fontSizeSM: DS_TOKENS.font.sm,
+    fontSizeLG: DS_TOKENS.font.md,
   },
   components: {
     Button: { fontWeight: 600 },
-    Input: { activeBorderColor: DS_PRIMARY, hoverBorderColor: DS_PRIMARY },
-    Select: { activeBorderColor: DS_PRIMARY, hoverBorderColor: DS_PRIMARY },
+    Input: {
+      activeBorderColor: DS_TOKENS.color.primary,
+      hoverBorderColor: DS_TOKENS.color.primary,
+    },
+    Select: {
+      activeBorderColor: DS_TOKENS.color.primary,
+      hoverBorderColor: DS_TOKENS.color.primary,
+    },
   },
 } as const;

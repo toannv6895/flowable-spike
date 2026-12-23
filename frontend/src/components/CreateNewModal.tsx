@@ -121,7 +121,7 @@ export function CreateNewModal({ identity, locale, open, handlers,
       const body = await workApi.startDefinition(identity, item.kind, item.key);
       const instanceId = typeof body.instanceId === 'string'
         ? body.instanceId : '';
-      toastSuccess(`✓ ${item.name}`);
+      toastSuccess(`${item.name}`);
       onClose();
       if (instanceId) onStarted(item.kind, instanceId, item.key, item.name);
     } catch (startError) {
@@ -140,7 +140,7 @@ export function CreateNewModal({ identity, locale, open, handlers,
         const instanceId = typeof body.processInstanceId === 'string'
           ? body.processInstanceId
           : typeof body.id === 'string' ? body.id : '';
-        toastSuccess(`✓ ${startForm.item.name}`);
+        toastSuccess(`${startForm.item.name}`);
         onClose();
         if (instanceId) {
           onStarted('process', instanceId,
@@ -220,7 +220,7 @@ export function CreateNewModal({ identity, locale, open, handlers,
                   ...(adHoc.description
                     ? { description: adHoc.description } : {}),
                 }).then((body) => {
-                  toastSuccess(`✓ ${adHoc.name.trim()}`);
+                  toastSuccess(`${adHoc.name.trim()}`);
                   onClose();
                   onCreatedTask?.({
                     ...(body as unknown as WorkTask),
