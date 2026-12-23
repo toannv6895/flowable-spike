@@ -16,6 +16,10 @@ public final class AuditEventTypes {
     public static final String COMPLETION_BREACHED = "COMPLETION_BREACHED";
     public static final String COMPLETED = "COMPLETED";
     public static final String ACTION_FAILED = "ACTION_FAILED";
+    /** Pending signal exhausted its replay budget (S5/S6). */
+    public static final String PENDING_SIGNAL_FAILED = "PENDING_SIGNAL_FAILED";
+    /** Operator requeued a FAILED pending signal (F-QA-5). */
+    public static final String PENDING_SIGNAL_REQUEUED = "PENDING_SIGNAL_REQUEUED";
     public static final String EMAIL_SENT = "EMAIL_SENT";
     public static final String EMAIL_QUEUED = "EMAIL_QUEUED";
     public static final String EMAIL_FAILED = "EMAIL_FAILED";

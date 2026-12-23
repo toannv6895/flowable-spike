@@ -40,7 +40,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * SLA runtime lifecycle (SLA-02/SLA-04/SLA-09): create instance on scope
@@ -72,6 +75,14 @@ public class SlaRuntimeService {
     // Named wallClock for symmetry with MlClockService, where a
     // local MlClockEntity named clock would shadow a clock field.
     private final Clock wallClock;
+    /**
+     * Classic-half completion transaction (S5): REQUIRES_NEW so the
+     * classic completion commits independently of the multilevel
+     * exit that follows it — an ML exit failure must neither roll
+     * the classic completion back nor be swallowed; it propagates
+     * to the pending-signal caller, which retries the ML half.
+     */
+    private final TransactionTemplate classicCompletionTx;
 
     public SlaRuntimeService(SlaDefinitionService definitionService,
                              HolidayCalendarService holidayCalendarService,
@@ -87,7 +98,8 @@ public class SlaRuntimeService {
                              MlClockLifecycleFacade clockFacade,
                              @Value("${sla.default-timezone:" + SlaDefaults.DEFAULT_TIMEZONE + "}")
                              String defaultTimezone,
-                             @Qualifier(SlaClockConfig.BEAN_NAME) Clock wallClock) {
+                             @Qualifier(SlaClockConfig.BEAN_NAME) Clock wallClock,
+                             PlatformTransactionManager transactionManager) {
         this.definitionService = definitionService;
         this.holidayCalendarService = holidayCalendarService;
         this.calendarEngine = calendarEngine;
@@ -102,6 +114,9 @@ public class SlaRuntimeService {
         this.clockFacade = clockFacade;
         this.defaultTimezone = defaultTimezone;
         this.wallClock = wallClock;
+        this.classicCompletionTx = new TransactionTemplate(transactionManager);
+        this.classicCompletionTx.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /**
@@ -243,10 +258,6 @@ public class SlaRuntimeService {
         }
     }
 
-    // REQUIRES_NEW: callers run in a transaction afterCommit callback, where
-    // REQUIRED would join the dying transaction and the completion save
-    // would never commit (W3-SLA-3).
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void onScopeCompleted(String scopeType, String scopeId, String actor) {
         onScopeCompleted(scopeType, scopeId, actor, null, null, null, null);
     }
@@ -255,11 +266,52 @@ public class SlaRuntimeService {
      * Scope ended. The clock coordinates are explicit for STAGE
      * scopes (the stage definition id is not stored on the classic
      * instance); other scopes derive them from the instance.
+     *
+     * <p>Idempotent per half (S5, design §4.3.4) — the pending-signal
+     * sweeper replays this handler at-least-once, so each half must
+     * be safe to re-run and neither half may short-circuit the
+     * other:
+     * <ol>
+     *   <li>Classic half, in its own REQUIRES_NEW transaction
+     *       (callers run in an afterCommit callback, where REQUIRED
+     *       would join the dying transaction and the completion
+     *       save would never commit — W3-SLA-3). An already
+     *       COMPLETED instance is left untouched; completion steps
+     *       therefore run at most once per committed classic
+     *       completion. A step failure rolls the classic half back
+     *       and propagates; replay re-runs the steps (external step
+     *       effects are at-least-once, stated in design §8).</li>
+     *   <li>Multilevel exit, after the classic half has committed,
+     *       in the facade's own transaction. Closing an
+     *       already-closed clock is a no-op. A failure propagates
+     *       (audited first) instead of being swallowed, so the
+     *       pending signal stays PENDING and the sweeper retries
+     *       the ML half — previously the COMPLETED early-return
+     *       meant a failed ML exit was never retried and the clock
+     *       stayed ACTIVE forever (F-5-2).</li>
+     * </ol>
+     * The pending signal is DONE only when this method returns
+     * normally, i.e. both halves are complete.
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void onScopeCompleted(String scopeType, String scopeId, String actor,
                                  String clockLevel, String clockSubjectId,
                                  String clockScopeKey, String clockOutcome) {
+        ClassicCompletion classic = classicCompletionTx.execute(status ->
+                completeClassicHalf(scopeType, scopeId, actor));
+        exitMultilevelClock(classic.instance(), scopeType, scopeId, actor,
+                clockLevel, clockSubjectId, clockScopeKey, clockOutcome,
+                classic.completedAt());
+    }
+
+    /** Result of the classic half: instance (null when none) + the
+     *  completion instant the multilevel exit must agree with. */
+    private record ClassicCompletion(SlaInstanceEntity instance,
+                                     Instant completedAt) {
+    }
+
+    private ClassicCompletion completeClassicHalf(String scopeType,
+                                                  String scopeId,
+                                                  String actor) {
         SlaInstanceEntity instance = ScopeTypes.TASK.equals(scopeType)
                 ? instanceRepository.findFirstByTaskIdOrderByIdDesc(scopeId).orElse(null)
                 : instanceRepository.findFirstByScopeTypeAndScopeIdOrderByIdDesc(scopeType, scopeId).orElse(null);
@@ -267,14 +319,18 @@ public class SlaRuntimeService {
             // No classic instance (definition tracked neither
             // reaction nor completion, or already cleaned up): the
             // clock coordinates, when the producer knows them, are
-            // still closed so no clock outlives its scope.
-            exitMultilevelClock(null, scopeType, scopeId, actor,
-                    clockLevel, clockSubjectId, clockScopeKey, clockOutcome,
-                    now());
-            return;
+            // still closed by the ML half so no clock outlives its
+            // scope.
+            return new ClassicCompletion(null, now());
         }
         if (InstanceStates.COMPLETED.equals(instance.getState())) {
-            return;
+            // Classic half already done (replay after a crash or an
+            // ML-exit failure): do not re-run steps or re-stamp, but
+            // still let the ML half run at the original completion
+            // instant.
+            Instant completedAt = instance.getCompletionActual() != null
+                    ? instance.getCompletionActual() : now();
+            return new ClassicCompletion(instance, completedAt);
         }
         SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
         for (SlaDefinition.Step step : definition.safeCompletion()) {
@@ -290,9 +346,7 @@ public class SlaRuntimeService {
         instance.setCompletionActor(actor);
         instanceRepository.save(instance);
         audit(instance, AuditEventTypes.COMPLETED, actor, null);
-        exitMultilevelClock(instance, scopeType, scopeId, actor,
-                clockLevel, clockSubjectId, clockScopeKey, clockOutcome,
-                completedAt);
+        return new ClassicCompletion(instance, completedAt);
     }
 
     @Transactional
@@ -767,10 +821,15 @@ public class SlaRuntimeService {
     /**
      * Close the clock(s) of an ended scope. CASE/PROCESS end closes
      * every still-active clock of the subject (child stage/step/
-     * task scopes ended with it). A close failure is audited on the
-     * classic instance and logged, never silently dropped, and does
-     * not roll back the classic completion (facade exit runs in its
-     * own transaction).
+     * task scopes ended with it). Already-closed clocks are a
+     * no-op (facade filters to active runs), so replay is safe.
+     *
+     * <p>A close failure is audited on the classic instance, logged
+     * and then <em>rethrown</em> (S5): the classic half has already
+     * committed in its own transaction, so propagating cannot roll
+     * it back, and the pending-signal caller must know the ML half
+     * is unfinished so the sweeper retries it. Swallowing the
+     * failure here was the F-5-2 loss window.
      */
     private void exitMultilevelClock(SlaInstanceEntity instance, String scopeType,
                                      String scopeId, String actor,
@@ -804,11 +863,19 @@ public class SlaRuntimeService {
                     scopeType, scopeId, coordinates.level(),
                     coordinates.subjectId(), e.getMessage(), e);
             if (instance != null) {
-                audit(instance, AuditEventTypes.ACTION_FAILED, actor,
-                        "multilevel clock exit failed level="
-                                + coordinates.level() + " scope="
-                                + coordinates.scopeKey() + ": " + e.getMessage());
+                try {
+                    audit(instance, AuditEventTypes.ACTION_FAILED, actor,
+                            "multilevel clock exit failed level="
+                                    + coordinates.level() + " scope="
+                                    + coordinates.scopeKey() + ": " + e.getMessage());
+                } catch (RuntimeException auditFailure) {
+                    // Never mask the exit failure with an audit one.
+                    log.error("Multilevel clock exit failure audit also "
+                            + "failed for {} {}: {}", scopeType, scopeId,
+                            auditFailure.getMessage());
+                }
             }
+            throw e;
         }
     }
 

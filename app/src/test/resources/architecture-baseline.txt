@@ -1,3 +1,13 @@
+# SLA pending-signal checkpoint (2026-12-23, QA/integrator merge on
+# main b6b6c9f): S6 dedupeKey on AssignmentActionRequested with the
+# legacy 10-arg constructor kept as a compatibility shim (+1), and
+# F-QA-5 ApiPaths.PENDING_SIGNAL_REQUEUE constant (+1), so
+# apiSurfaceSlaPublicMembers 16 -> 18. No new api class or module
+# edge; F-QA-3 imports org.api.OrgException in
+# MlEscalationActionListener to tell a terminal recipient from a
+# transient directory failure, growing the existing sla->org edge
+# 5 -> 6 and crossModuleImports 816 -> 817. Removal condition: delete the shim and lower by 1 once
+# parallel branches no longer construct the 10-arg form.
 # Hub/Inspect/Governance/Search checkpoint (2026-12-23, integrator
 # merge to main): HubInstanceService imports identity.api
 # IdentityDirectory so assign/unassign/delegate validate the target
@@ -175,7 +185,7 @@
 # metrics are admission tripwires - raising one needs architect
 # review recorded here, not a silent baseline edit.
 metric.modules=38
-metric.crossModuleImports=816
+metric.crossModuleImports=817
 metric.moduleEdges=182
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -248,7 +258,7 @@ metric.apiSurfaceEventregistryClasses=5
 metric.apiSurfaceEventregistryPublicMembers=1
 metric.frameworkApiEventregistry=3
 metric.apiSurfaceSlaClasses=13
-metric.apiSurfaceSlaPublicMembers=16
+metric.apiSurfaceSlaPublicMembers=18
 metric.frameworkApiSla=5
 metric.apiSurfaceAssignmentClasses=3
 metric.apiSurfaceAssignmentPublicMembers=10
@@ -431,7 +441,7 @@ edge.sla->assignment=3
 edge.sla->audit=19
 edge.sla->engineshared=2
 edge.sla->notification=2
-edge.sla->org=5
+edge.sla->org=6
 edge.sla->web=1
 edge.testmodel->bpmn=1
 edge.testmodel->cmmn=1

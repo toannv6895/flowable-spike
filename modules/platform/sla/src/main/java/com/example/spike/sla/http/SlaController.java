@@ -18,6 +18,7 @@ import com.example.spike.sla.application.HolidayCalendarService;
 import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.application.SlaDashboardService;
 import com.example.spike.sla.application.SlaDefinitionService;
+import com.example.spike.sla.application.SlaPendingSignalOpsService;
 import com.example.spike.sla.application.SlaPreviewService;
 import com.example.spike.sla.application.SlaRuntimeService;
 import com.example.spike.sla.domain.ErrorCodes;
@@ -54,6 +55,7 @@ public class SlaController {
     private final SlaAuditRepository auditRepository;
     private final SlaDashboardService dashboardService;
     private final SlaPreviewService previewService;
+    private final SlaPendingSignalOpsService pendingSignalOps;
 
     public SlaController(SlaDefinitionService definitionService,
                          HolidayCalendarService holidayCalendarService,
@@ -61,7 +63,8 @@ public class SlaController {
                          SlaAccessControl accessControl,
                          SlaAuditRepository auditRepository,
                          SlaDashboardService dashboardService,
-                         SlaPreviewService previewService) {
+                         SlaPreviewService previewService,
+                         SlaPendingSignalOpsService pendingSignalOps) {
         this.definitionService = definitionService;
         this.holidayCalendarService = holidayCalendarService;
         this.runtimeService = runtimeService;
@@ -69,6 +72,25 @@ public class SlaController {
         this.auditRepository = auditRepository;
         this.dashboardService = dashboardService;
         this.previewService = previewService;
+        this.pendingSignalOps = pendingSignalOps;
+    }
+
+    /**
+     * Operator requeue of a FAILED pending signal (F-QA-5): same
+     * access-slas permission and tenant scoping as the other
+     * management endpoints. 404 for an id outside the caller's
+     * tenant, 409 when the signal is not FAILED.
+     */
+    @PostMapping(ApiPaths.PENDING_SIGNAL_REQUEUE)
+    public SlaPendingSignalOpsService.RequeueView requeuePendingSignal(
+            @PathVariable Long id,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireAccessSlas(identity);
+        return pendingSignalOps.requeueFailed(identity.effectiveTenant(),
+                id, identity.userId());
     }
 
     @GetMapping(ApiPaths.DASHBOARD)

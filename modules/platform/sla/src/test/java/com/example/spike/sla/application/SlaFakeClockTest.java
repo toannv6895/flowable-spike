@@ -155,7 +155,8 @@ class SlaFakeClockTest {
                 mock(SlaAuditWriter.class), mock(TaskService.class),
                 mock(CmmnTaskService.class), List.of(), facade,
                 "Asia/Ho_Chi_Minh",
-                Clock.fixed(FIXED, ZoneOffset.UTC));
+                Clock.fixed(FIXED, ZoneOffset.UTC),
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
 
         runtime.onScopeCompleted(ScopeTypes.CASE, "case-9", "alice");
 

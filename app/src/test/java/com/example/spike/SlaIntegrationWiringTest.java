@@ -268,12 +268,16 @@ class SlaIntegrationWiringTest {
                 .processInstanceId(processInstance.getId()).singleResult();
         assertThat(task.getAssignee()).isEqualTo("olivia");
 
-        // Cross-tenant event must not touch the task.
-        eventPublisher.publishEvent(new MlEscalationEvents
-                .AssignmentActionRequested("other-tenant", 1L,
-                        processInstance.getId(), "STEP", "step:" + task.getId(),
-                        task.getId(), "DEADLINE", MlConstants.ACTION_REASSIGN,
-                        "mallory", Instant.now()));
+        // Cross-tenant event must not touch the task. The failure
+        // propagates after audit (F-QA-1) so a pending-tracked
+        // signal would stay PENDING for replay, not mark DONE.
+        assertThatThrownBy(() -> eventPublisher.publishEvent(
+                new MlEscalationEvents.AssignmentActionRequested(
+                        "other-tenant", 1L, processInstance.getId(), "STEP",
+                        "step:" + task.getId(), task.getId(), "DEADLINE",
+                        MlConstants.ACTION_REASSIGN, "mallory",
+                        Instant.now())))
+                .isInstanceOf(IllegalStateException.class);
         assertThat(taskService.createTaskQuery().taskId(task.getId())
                 .singleResult().getAssignee()).isEqualTo("olivia");
 

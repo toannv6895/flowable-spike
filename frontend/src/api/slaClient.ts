@@ -164,6 +164,8 @@ export interface SlaClock {
   businessElapsedSeconds?: number | null;
   nudgeCount?: number | null;
   csatScore?: number | null;
+  /** Optimistic-lock version; bắt buộc gửi lại khi xin/duyệt override. */
+  version?: number | null;
   pendingOverride?: SlaPendingOverride | null;
 }
 
@@ -282,6 +284,7 @@ function normalizeClock(raw: Record<string, unknown>): SlaClock {
     businessElapsedSeconds: num(raw.businessElapsedSeconds),
     nudgeCount: num(raw.nudgeCount),
     csatScore: num(raw.csatScore),
+    version: num(raw.version),
     // Pending override rides in the list response (AG-3): no
     // per-clock override request any more.
     pendingOverride: normalizePendingOverride(raw.pendingOverride),
@@ -381,18 +384,24 @@ export const slaClient = {
 
   requestOverride: (
     identity: Identity, clockId: string,
-    input: { extensionBusinessMinutes: number; reason: string },
+    input: {
+      extensionBusinessMinutes: number; reason: string;
+      /** Version hiện tại của đồng hồ; thiếu là backend 422. */
+      expectedVersion: string;
+    },
   ) => slaRequest<unknown>(
     identity, `${ML_BASE}/clocks/${encodeURIComponent(clockId)}/overrides`,
     { method: 'POST', body: JSON.stringify(input) }),
 
   decideOverride: (
     identity: Identity, overrideId: string, approve: boolean,
+    /** Version hiện tại của đồng hồ; thiếu là backend 422. */
+    expectedVersion: string,
   ) => slaRequest<unknown>(
     identity,
     `${ML_BASE}/overrides/${encodeURIComponent(overrideId)}`
       + `/${approve ? 'approve' : 'reject'}`,
-    { method: 'POST', body: JSON.stringify({}) }),
+    { method: 'POST', body: JSON.stringify({ expectedVersion }) }),
 
   /**
    * Cảnh báo thiết kế từ cấu hình đồng hồ thật của Hồ sơ (POST

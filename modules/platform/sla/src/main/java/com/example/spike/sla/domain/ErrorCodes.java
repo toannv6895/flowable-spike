@@ -13,6 +13,8 @@ public final class ErrorCodes {
     public static final String SUSPEND_NOT_ALLOWED = "SLA_SUSPEND_NOT_ALLOWED";
     public static final String CUSTOM_CALENDAR_NOT_FOUND = "SLA_CUSTOM_CALENDAR_NOT_FOUND";
     public static final String EXPRESSION_INVALID = "SLA_EXPRESSION_INVALID";
+    public static final String PENDING_SIGNAL_NOT_FOUND = "SLA_PENDING_SIGNAL_NOT_FOUND";
+    public static final String PENDING_SIGNAL_STATE_INVALID = "SLA_PENDING_SIGNAL_STATE_INVALID";
 
     private ErrorCodes() {
     }

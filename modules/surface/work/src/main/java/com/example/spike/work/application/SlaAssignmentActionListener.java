@@ -31,9 +31,14 @@ import com.example.spike.audit.api.AuditTrail;
  * BPMN and CMMN task services and only touched when its tenant
  * matches the event tenant (blank engine tenant = default tenant);
  * a cross-tenant task is never modified. Every outcome — executed,
- * no-op, or refused — is written to unified audit. The event is
- * published after the evaluate transaction commits, so failures
- * here are audited, never thrown back into a committed escalation.
+ * no-op, or refused — is written to unified audit. Failures are
+ * rethrown after the audit (F-QA-1): the caller is the pending-
+ * signal fast path / sweeper, which must see the failure to keep
+ * the signal PENDING for replay instead of marking it DONE. A
+ * RESOLVE whose task is already gone stays a no-op success (the
+ * goal state holds); terminal failures (task not found for
+ * REASSIGN, tenant mismatch, bad recipient) retry through the
+ * attempt budget and end FAILED, visible, not silently dropped.
  */
 @Component
 public class SlaAssignmentActionListener {
@@ -64,8 +69,13 @@ public class SlaAssignmentActionListener {
             LOG.warn("SLA assignment action failed clock={} task={} action={}: {}",
                     event.clockId(), event.taskId(), event.action(),
                     e.getMessage());
-            audit(event, AuditDefaults.FAILURE,
-                    "executionFailed=" + e.getMessage());
+            try {
+                audit(event, AuditDefaults.FAILURE,
+                        "executionFailed=" + e.getMessage());
+            } catch (RuntimeException auditFailure) {
+                e.addSuppressed(auditFailure);
+            }
+            throw e;
         }
     }
 

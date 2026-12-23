@@ -228,7 +228,9 @@ class SlaMultilevelRegressionTest {
         JsonNode pending = call(tenant, "alice", "POST",
                 BASE + "/clocks/" + id + "/overrides",
                 "{\"extensionBusinessMinutes\":60,\"reason\":\"complex\","
-                        + "\"occurredAt\":\"" + MON_08 + "\"}", 200);
+                        + "\"expectedVersion\":"
+                        + clock.get("version").asLong()
+                        + ",\"occurredAt\":\"" + MON_08 + "\"}", 200);
         call(tenant, "alice", "POST", BASE + "/clocks/" + id + "/close",
                 "{\"occurredAt\":\"2026-12-14T02:00:00Z\"}", 200);
         call(tenant, "bob", "POST",
@@ -255,10 +257,13 @@ class SlaMultilevelRegressionTest {
         JsonNode pending = call(tenant, "alice", "POST",
                 BASE + "/clocks/" + id + "/overrides",
                 "{\"extensionBusinessMinutes\":60,\"reason\":\"complex\","
-                        + "\"occurredAt\":\"2026-12-14T03:30:00Z\"}", 200);
+                        + "\"expectedVersion\":"
+                        + resumed.get("version").asLong()
+                        + ",\"occurredAt\":\"2026-12-14T03:30:00Z\"}", 200);
         call(tenant, "bob", "POST",
                 BASE + "/overrides/" + pending.get("id").asLong() + "/approve",
-                "{\"occurredAt\":\"2026-12-14T04:00:00Z\"}", 200);
+                "{\"expectedVersion\":" + resumed.get("version").asLong()
+                        + ",\"occurredAt\":\"2026-12-14T04:00:00Z\"}", 200);
         JsonNode current = call(tenant, "alice", "GET", BASE + "/clocks/" + id, null, 200);
         assertThat(current.get("deadlineAt").asString())
                 .isNotEqualTo(resumed.get("deadlineAt").asString());
@@ -522,12 +527,14 @@ class SlaMultilevelRegressionTest {
         clockService.resume(tenant, "alice", id, new MlRequests.Resume(
                 Instant.parse("2026-12-14T03:00:00Z"), null, null, null));
 
+        String version = String.valueOf(
+                clockService.list(tenant, "case-12", null).get(0).version());
         var override = clockService.requestOverride(tenant, "alice", id,
-                new MlRequests.OverrideRequest("60", "complex", null,
+                new MlRequests.OverrideRequest("60", "complex", version,
                         Instant.parse("2026-12-14T03:30:00Z")));
         AtomicInteger approved = race(() -> clockService.decideOverride(
                 tenant, "bob", override.id(), true,
-                new MlRequests.Decide(null,
+                new MlRequests.Decide(version,
                         Instant.parse("2026-12-14T04:00:00Z"), null)));
         assertThat(approved.get()).isEqualTo(1);
     }

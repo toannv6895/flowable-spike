@@ -75,13 +75,22 @@ class SlaOverrideSelfApprovalTest {
         return clock.get("id").asLong();
     }
 
+    /** S1b: expectedVersion is mandatory on override create/decide. */
+    private long clockVersion(String tenant, String user, long clockId)
+            throws Exception {
+        return call(tenant, user, "GET", BASE + "/clocks/" + clockId,
+                null, 200).get("version").asLong();
+    }
+
     private JsonNode requestOverride(String tenant, String user,
                                      long clockId, int expectedStatus)
             throws Exception {
         return call(tenant, user, "POST",
                 BASE + "/clocks/" + clockId + "/overrides",
                 "{\"extensionBusinessMinutes\":60,\"reason\":\"complex\","
-                        + "\"occurredAt\":\"" + MON_08 + "\"}",
+                        + "\"expectedVersion\":"
+                        + clockVersion(tenant, user, clockId)
+                        + ",\"occurredAt\":\"" + MON_08 + "\"}",
                 expectedStatus);
     }
 
@@ -120,7 +129,9 @@ class SlaOverrideSelfApprovalTest {
         // A genuinely different approver still decides, exactly once.
         JsonNode approved = call(tenant, "bob", "POST",
                 BASE + "/overrides/" + overrideId + "/approve",
-                "{\"occurredAt\":\"2026-12-14T02:00:00Z\"}", 200);
+                "{\"expectedVersion\":"
+                        + clockVersion(tenant, "bob", clockId)
+                        + ",\"occurredAt\":\"2026-12-14T02:00:00Z\"}", 200);
         assertThat(approved.get("state").asString()).isEqualTo("APPROVED");
         call(tenant, "carol", "POST",
                 BASE + "/overrides/" + overrideId + "/reject", "{}", 409);
@@ -129,7 +140,8 @@ class SlaOverrideSelfApprovalTest {
         JsonNode second = requestOverride(tenant, "olivia", clockId, 200);
         JsonNode rejected = call(tenant, "carol", "POST",
                 BASE + "/overrides/" + second.get("id").asLong() + "/reject",
-                "{}", 200);
+                "{\"expectedVersion\":"
+                        + clockVersion(tenant, "carol", clockId) + "}", 200);
         assertThat(rejected.get("state").asString()).isEqualTo("REJECTED");
     }
 
@@ -149,7 +161,8 @@ class SlaOverrideSelfApprovalTest {
         call(tenant, "bob", "POST",
                 BASE + "/overrides/" + override.get("id").asLong()
                         + "/approve",
-                "{}", 200);
+                "{\"expectedVersion\":"
+                        + clockVersion(tenant, "bob", clockId) + "}", 200);
     }
 
     @Test
@@ -176,7 +189,9 @@ class SlaOverrideSelfApprovalTest {
         call("default", "SYSTEM", "POST",
                 BASE + "/overrides/" + overrideId + "/approve", "{}", 403);
         JsonNode approved = call("default", "bob", "POST",
-                BASE + "/overrides/" + overrideId + "/approve", "{}", 200);
+                BASE + "/overrides/" + overrideId + "/approve",
+                "{\"expectedVersion\":"
+                        + clockVersion("default", "bob", clockId) + "}", 200);
         assertThat(approved.get("state").asString()).isEqualTo("APPROVED");
     }
 }

@@ -4,8 +4,10 @@ import java.util.List;
 
 import com.example.spike.audit.api.AuditMirror;
 import com.example.spike.org.api.OrgDirectory;
+import com.example.spike.org.api.OrgException;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.sla.application.SlaNotificationSender;
+import com.example.spike.sla.application.SlaPendingSignalService;
 import com.example.spike.sla.api.MlConstants;
 import com.example.spike.sla.api.MlEscalationEvents;
 import org.slf4j.Logger;
@@ -36,6 +38,21 @@ import com.example.spike.audit.api.AuditTrail;
  * </ul>
  * Every executed action also lands in unified audit (outbox-backed),
  * so Hub/Audit sees multilevel escalation next to core SLA events.
+ *
+ * <p>Reliability (S6/F-5-4): the evaluate transaction records a
+ * pending-signal intent for every action; this listener is the
+ * fast path and marks it DONE on success. A failure (or a crash
+ * before this listener runs) leaves the signal PENDING for
+ * {@code SlaPendingSignalSweeper} to replay through
+ * {@link #execute} — at-least-once, so a crash after sending but
+ * before mark-done can duplicate a notification; that rare
+ * duplicate is chosen over silent loss inside the dedupe window.
+ * An undeliverable recipient is a terminal outcome (audited
+ * FAILURE, marked DONE): replaying cannot invent an email address.
+ * Only not-found / inactive recipients are terminal (F-QA-3); an
+ * org-directory infrastructure failure propagates so the pending
+ * signal stays PENDING and the sweeper retries instead of the
+ * notification being stamped undeliverable forever.
  */
 @Component
 public class MlEscalationActionListener {
@@ -47,42 +64,59 @@ public class MlEscalationActionListener {
     private final AuditTrail unifiedAudit;
     private final OrgDirectory orgDirectory;
     private final ApplicationEventPublisher eventPublisher;
+    private final SlaPendingSignalService pendingSignals;
 
     public MlEscalationActionListener(SlaNotificationSender notificationSender,
                                       AuditTrail unifiedAudit,
                                       OrgDirectory orgDirectory,
-                                      ApplicationEventPublisher eventPublisher) {
+                                      ApplicationEventPublisher eventPublisher,
+                                      SlaPendingSignalService pendingSignals) {
         this.notificationSender = notificationSender;
         this.unifiedAudit = unifiedAudit;
         this.orgDirectory = orgDirectory;
         this.eventPublisher = eventPublisher;
+        this.pendingSignals = pendingSignals;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onEscalationAction(
             MlEscalationEvents.EscalationActionRequested event) {
         try {
-            if (MlConstants.ACTION_NOTIFY.equals(event.action())) {
-                notifyRecipient(event);
-            } else {
-                eventPublisher.publishEvent(
-                        new MlEscalationEvents.AssignmentActionRequested(
-                                event.tenantId(), event.clockId(),
-                                event.subjectId(), event.level(),
-                                event.scopeKey(), event.taskId(),
-                                event.milestone(), event.action(),
-                                event.recipient(), event.occurredAt()));
-                audit(event, AuditDefaults.SUCCESS,
-                        "assignmentActionRequested=" + event.action());
-            }
+            execute(event);
+            pendingSignals.markDone(event.dedupeKey());
         } catch (RuntimeException e) {
-            // Post-commit: the dedupe ledger already committed, so a
-            // failed execution must be visible, never retried blindly
-            // (that would double-notify). Audit the failure.
-            LOG.warn("Multilevel escalation action failed clock={} action={}: {}",
+            // Post-commit: the dedupe ledger already committed. The
+            // pending signal stays PENDING for sweeper replay
+            // (at-least-once); audit this failed attempt so the
+            // failure is visible even before the replay.
+            LOG.warn("Multilevel escalation action failed clock={} action={} "
+                    + "(pending signal kept for sweeper replay): {}",
                     event.clockId(), event.action(), e.getMessage());
             audit(event, AuditDefaults.FAILURE,
                     "executionFailed=" + e.getMessage());
+        }
+    }
+
+    /**
+     * Execute one escalation action; throws on failure so the
+     * caller (fast path or pending sweeper) knows the signal is
+     * not done. Shared by both paths so replay semantics cannot
+     * drift from fast-path semantics.
+     */
+    public void execute(MlEscalationEvents.EscalationActionRequested event) {
+        if (MlConstants.ACTION_NOTIFY.equals(event.action())) {
+            notifyRecipient(event);
+        } else {
+            eventPublisher.publishEvent(
+                    new MlEscalationEvents.AssignmentActionRequested(
+                            event.tenantId(), event.clockId(),
+                            event.subjectId(), event.level(),
+                            event.scopeKey(), event.taskId(),
+                            event.milestone(), event.action(),
+                            event.recipient(), event.occurredAt(),
+                            event.dedupeKey()));
+            audit(event, AuditDefaults.SUCCESS,
+                    "assignmentActionRequested=" + event.action());
         }
     }
 
@@ -116,8 +150,16 @@ public class MlEscalationActionListener {
         try {
             var user = orgDirectory.getUser(tenantId, recipient);
             return user.active() ? user.email() : null;
-        } catch (RuntimeException e) {
-            return null;
+        } catch (OrgException e) {
+            // Not-found is a property of the recipient, not of the
+            // directory's health: terminal. Any other org failure
+            // (and any non-org runtime failure, which is not caught
+            // here at all) is treated as transient and propagates
+            // for pending-signal replay.
+            if (e.getStatus() == 404) {
+                return null;
+            }
+            throw e;
         }
     }
 

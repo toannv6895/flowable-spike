@@ -308,7 +308,8 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
                     icon={<CheckOutlined />}
                     onClick={() => void act(clock,
                       () => slaClient.decideOverride(
-                        identity, clock.pendingOverride!.id, true),
+                        identity, clock.pendingOverride!.id, true,
+                        String(clock.version ?? '')),
                       tr('sla.mlOverrideApproved'))}>
                     {tr('sla.mlApprove')}
                   </Button>
@@ -316,7 +317,8 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
                     icon={<CloseOutlined />}
                     onClick={() => void act(clock,
                       () => slaClient.decideOverride(
-                        identity, clock.pendingOverride!.id, false),
+                        identity, clock.pendingOverride!.id, false,
+                        String(clock.version ?? '')),
                       tr('sla.mlOverrideRejected'))}>
                     {tr('sla.mlReject')}
                   </Button>
@@ -627,7 +629,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
     <>
       <style>{LOCAL_CSS}</style>
       {variant === 'overview' ? (
-        <section data-region="sla.multilevel" className="card" style={{ marginBottom: 16 }}
+        <section className="card" style={{ marginBottom: 16 }}
           aria-label={tr('sla.mlTitle')}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0 }}>{tr('sla.mlTitle')}</h2>
@@ -689,10 +691,15 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
           if (!overrideTarget || !(overrideHours > 0)) return;
           const target = overrideTarget;
           setOverrideTarget(null);
+          // Version mới nhất trong list (modal mở lâu có thể cũ).
+          const latest = clocks.status === 'ok'
+            ? clocks.data.find((c) => c.id === target.id) : undefined;
           void act(target, () => slaClient.requestOverride(
             identity, target.id, {
               extensionBusinessMinutes: Math.round(overrideHours * 60),
               reason: overrideReason.trim(),
+              expectedVersion: String(
+                latest?.version ?? target.version ?? ''),
             }), tr('sla.mlOverrideSent'));
           setOverrideReason('');
         }}>

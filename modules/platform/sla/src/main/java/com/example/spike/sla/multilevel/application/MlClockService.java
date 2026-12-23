@@ -17,6 +17,7 @@ import com.example.spike.org.api.OrgDirectory;
 import com.example.spike.audit.api.AuditDefaults;
 
 import com.example.spike.sla.application.BusinessCalendarEngine;
+import com.example.spike.sla.application.SlaPendingSignalService;
 import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.application.SlaClockConfig;
 import com.example.spike.sla.domain.HolidayCalendar;
@@ -873,12 +874,23 @@ public class MlClockService {
                     created++;
                     // Executed after commit by MlEscalationActionListener
                     // (notification module / assignment event + audit).
+                    // S6/F-5-4: SlaPendingSignalService records the
+                    // pending intent in this same transaction
+                    // (BEFORE_COMMIT) keyed by the dedupe tuple, so a
+                    // lost after-commit execution is replayed by the
+                    // sweeper instead of vanishing inside the dedupe
+                    // window.
                     eventPublisher.publishEvent(
                             new MlEscalationEvents.EscalationActionRequested(
                                     tenantId, clock.getId(), clock.getSubjectId(),
                                     clock.getLevel(), clock.getScopeKey(),
                                     clock.getTaskId(), milestone.name(), action,
-                                    recipient, at));
+                                    recipient, at, windowKey,
+                                    SlaPendingSignalService.escalationDedupeKey(
+                                            tenantId, clock.getSubjectId(),
+                                            clock.getLevel(), clock.getScopeKey(),
+                                            milestone.name(), recipient,
+                                            windowKey)));
                 }
                 actions.add(new MlViews.EscalationAction(
                         milestone.name(), action, recipient, exists));
@@ -980,7 +992,7 @@ public class MlClockService {
         if (!MlConstants.ACTIVE_STATES.contains(clock.getState())) {
             throw stateError("Only an active clock can request a deadline override");
         }
-        checkVersion(clock, request.expectedVersion());
+        requireVersion(clock, request.expectedVersion());
         // One pending override per clock (F-5-12): a second pending
         // request would carry a preview computed against a deadline
         // the first approval is about to move, and approving both in
@@ -1044,8 +1056,9 @@ public class MlClockService {
         Instant at = request == null || request.occurredAt() == null
                 ? now() : request.occurredAt();
         checkNotFuture(at, "occurredAt");
+        requireVersion(clock,
+                request == null ? null : request.expectedVersion());
         if (request != null) {
-            checkVersion(clock, request.expectedVersion());
             checkLength(request.note(), MlConstants.MAX_NOTE_LENGTH, "note");
         }
         override.setState(approve
@@ -1395,6 +1408,21 @@ public class MlClockService {
         // Version is the JPA @Version optimistic lock, incremented by
         // Hibernate on flush; never bumped by hand.
         clock.setUpdatedAt(now());
+    }
+
+    /**
+     * Override create/decide (S1b): expectedVersion is mandatory —
+     * a missing/blank value is 422 ERR_INVALID, a stale one stays
+     * the 409 version conflict from {@link #checkVersion}. Other
+     * lifecycle actions keep the optional check.
+     */
+    private void requireVersion(MlClockEntity clock, String expectedVersion) {
+        if (expectedVersion == null || expectedVersion.isBlank()) {
+            throw invalid("expectedVersion is required for a deadline "
+                    + "override; pass the clock's current version ("
+                    + clock.getVersion() + ")");
+        }
+        checkVersion(clock, expectedVersion);
     }
 
     private void checkVersion(MlClockEntity clock, String expectedVersion) {

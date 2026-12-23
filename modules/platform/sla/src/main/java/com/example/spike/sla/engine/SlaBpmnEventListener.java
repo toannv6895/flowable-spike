@@ -3,6 +3,7 @@ package com.example.spike.sla.engine;
 import java.time.Instant;
 import java.util.Date;
 
+import com.example.spike.sla.application.SlaPendingSignalService;
 import com.example.spike.sla.application.SlaRuntimeService;
 import com.example.spike.sla.domain.ScopeTypes;
 import com.example.spike.sla.api.MlConstants;
@@ -43,13 +44,16 @@ public class SlaBpmnEventListener implements FlowableEventListener {
     private final ProcessEngineConfigurationImpl processEngineConfiguration;
     private final RepositoryService repositoryService;
     private final SlaRuntimeService runtimeService;
+    private final SlaPendingSignalService pendingSignals;
 
     public SlaBpmnEventListener(ProcessEngineConfigurationImpl processEngineConfiguration,
                                 RepositoryService repositoryService,
-                                SlaRuntimeService runtimeService) {
+                                SlaRuntimeService runtimeService,
+                                SlaPendingSignalService pendingSignals) {
         this.processEngineConfiguration = processEngineConfiguration;
         this.repositoryService = repositoryService;
         this.runtimeService = runtimeService;
+        this.pendingSignals = pendingSignals;
     }
 
     @PostConstruct
@@ -78,7 +82,8 @@ public class SlaBpmnEventListener implements FlowableEventListener {
                 }
                 case TASK_COMPLETED -> {
                     DelegateTask task = (DelegateTask) entity;
-                    completeAfterCommit(ScopeTypes.TASK, task.getId(), task.getAssignee());
+                    completeAfterCommit(task.getTenantId(), ScopeTypes.TASK,
+                            task.getId(), task.getAssignee());
                 }
                 case PROCESS_STARTED -> onProcessStarted((ProcessInstance) entity);
                 case PROCESS_COMPLETED, PROCESS_CANCELLED -> {
@@ -91,8 +96,11 @@ public class SlaBpmnEventListener implements FlowableEventListener {
                             : event instanceof FlowableEngineEvent engineEvent
                                     ? engineEvent.getProcessInstanceId() : null;
                     if (processInstanceId != null) {
-                        completeAfterCommit(ScopeTypes.BPMN, processInstanceId,
-                                null, MlConstants.LEVEL_PROCESS, processInstanceId,
+                        String tenantId = entity instanceof ProcessInstance pi
+                                ? pi.getTenantId() : null;
+                        completeAfterCommit(tenantId, ScopeTypes.BPMN,
+                                processInstanceId, null,
+                                MlConstants.LEVEL_PROCESS, processInstanceId,
                                 "process:" + processInstanceId, outcome);
                     }
                 }
@@ -153,21 +161,35 @@ public class SlaBpmnEventListener implements FlowableEventListener {
                         "process:" + processInstance.getProcessInstanceId()));
     }
 
-    /** SLA completion only after the engine transaction commits. */
-    private void completeAfterCommit(String scopeType, String scopeId,
-            String actor) {
-        completeAfterCommit(scopeType, scopeId, actor, null, null, null, null);
+    private void completeAfterCommit(String tenantId, String scopeType,
+            String scopeId, String actor) {
+        completeAfterCommit(tenantId, scopeType, scopeId, actor,
+                null, null, null, null);
     }
 
-    private void completeAfterCommit(String scopeType, String scopeId,
-            String actor, String clockLevel, String clockSubjectId,
-            String clockScopeKey, String clockOutcome) {
+    /**
+     * SLA completion only after the engine transaction commits
+     * (fast path, unchanged timing), backed by a pending-signal
+     * row written synchronously inside that same transaction
+     * (S5/F-5-2): rollback takes the row with it, commit without a
+     * surviving fast path leaves the row for the sweeper. A
+     * fast-path failure leaves the row PENDING instead of losing
+     * the completion silently.
+     */
+    private void completeAfterCommit(String tenantId, String scopeType,
+            String scopeId, String actor, String clockLevel,
+            String clockSubjectId, String clockScopeKey, String clockOutcome) {
+        String dedupeKey = pendingSignals.recordCompletion(tenantId,
+                scopeType, scopeId, actor, clockLevel, clockSubjectId,
+                clockScopeKey, clockOutcome);
         AfterCommit.run(() -> {
             try {
                 runtimeService.onScopeCompleted(scopeType, scopeId, actor,
                         clockLevel, clockSubjectId, clockScopeKey, clockOutcome);
+                pendingSignals.markDone(dedupeKey);
             } catch (Exception e) {
-                log.error("SLA completion failed for {} {}: {}",
+                log.error("SLA completion failed for {} {} (pending "
+                        + "signal kept for sweeper replay): {}",
                         scopeType, scopeId, e.getMessage(), e);
             }
         });
