@@ -31,11 +31,17 @@ import org.springframework.web.context.WebApplicationContext;
  * service-layer epic tests bypass. Added after Data Dictionary validate and
  * Data Object create returned HTTP 500 live while service tests passed.
  */
-@SpringBootTest(properties = "spike.customer-service.base-url=http://stub.local")
+// P0 egress: stub transport only, no real socket. Loopback stub hosts are
+// exact-allowlisted in this test context; an unresolvable stub host would
+// be blocked even when allowlisted, so stubs use 127.0.0.1/localhost.
+@SpringBootTest(properties = {
+        "spike.customer-service.base-url=http://127.0.0.1",
+        "spike.egress.user-defined.allowed-hosts=127.0.0.1,localhost"})
 class HttpFlowTest {
 
     private static final String TENANT = "X-Tenant";
     private static final String USER = "X-User";
+    private static final String GROUPS = "X-Groups";
     private static final Pattern ID_PATTERN = Pattern.compile("\"id\"\\s*:\\s*(\\d+)");
 
     @Autowired
@@ -67,6 +73,7 @@ class HttpFlowTest {
     void dataDictionaryValidateAcceptsValidAndReportsInvalid() throws Exception {
         mockMvc.perform(post("/api/data-dictionary/definitions/customerDictionary/validate/Customer")
                         .header(TENANT, "default").header(USER, "olivia")
+                        .header(GROUPS, "access-design")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"id\":\"C-100\",\"name\":\"Acme Ltd\","
                                 + "\"risk\":{\"tier\":\"HIGH\",\"score\":87}}"))
@@ -76,6 +83,7 @@ class HttpFlowTest {
 
         mockMvc.perform(post("/api/data-dictionary/definitions/customerDictionary/validate/Customer")
                         .header(TENANT, "default").header(USER, "olivia")
+                        .header(GROUPS, "access-design")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"id\":\"X-1\"}"))
                 .andExpect(status().isOk())
@@ -123,6 +131,7 @@ class HttpFlowTest {
     void serviceRegistryTestAndSearchSerializeJsonNodeResponse() throws Exception {
         mockMvc.perform(post("/api/service-registry/definitions/customerService/operations/lookupCustomer/test")
                         .header(TENANT, "default").header(USER, "olivia")
+                        .header(GROUPS, "access-design")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"inputs\":{\"customerId\":\"C-100\"}}"))
                 .andExpect(status().isOk())

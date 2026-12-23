@@ -33,7 +33,12 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
-@SpringBootTest(properties = "spike.customer-service.base-url=http://stub.local")
+// P0 egress: stub transport only, no real socket. Loopback stub hosts are
+// exact-allowlisted in this test context; an unresolvable stub host would
+// be blocked even when allowlisted, so stubs use 127.0.0.1/localhost.
+@SpringBootTest(properties = {
+        "spike.customer-service.base-url=http://127.0.0.1",
+        "spike.egress.user-defined.allowed-hosts=127.0.0.1,localhost"})
 class DataObjectEpicTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
