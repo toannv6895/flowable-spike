@@ -304,7 +304,8 @@ public class IdentityClaimMapper {
         // the raw identifier stays the tenant, keeping isolation
         // per IdP organisation.
         if (raw != null && !raw.isBlank()) {
-            if (isIdpScopedTenantClaim(names.tenant())) {
+            if (isIdpScopedTenantClaim(names.tenant())
+                    && !isMultiTenantIssuer(oidc.getIssuerUri())) {
                 String fallback = blankToNull(oidc.getDefaultTenant());
                 return fallback != null ? fallback : raw.trim();
             }
@@ -316,6 +317,28 @@ public class IdentityClaimMapper {
     /** Tenant claims whose value identifies the IdP-side org. */
     private static boolean isIdpScopedTenantClaim(String claim) {
         return "tid".equals(claim) || "org_id".equals(claim);
+    }
+
+    /**
+     * Multi-tenant IdP endpoints (Entra common/organizations/
+     * consumers) accept tokens from any organisation: an unmapped
+     * tid there must stay its own tenant, never collapse into the
+     * configured default. The default fallback above is only for
+     * a tenant-specific issuer, where the issuer itself already
+     * pins the organisation. Multi-tenant deployments map tid via
+     * tenantMappings.
+     */
+    private static boolean isMultiTenantIssuer(String issuerUri) {
+        if (issuerUri == null) {
+            return false;
+        }
+        String issuer = issuerUri.toLowerCase(java.util.Locale.ROOT);
+        return issuer.contains("/common/")
+                || issuer.contains("/organizations/")
+                || issuer.contains("/consumers/")
+                || issuer.endsWith("/common")
+                || issuer.endsWith("/organizations")
+                || issuer.endsWith("/consumers");
     }
 
     private void addAuthority(IdentityProperties.Oidc oidc, Set<String> groups,

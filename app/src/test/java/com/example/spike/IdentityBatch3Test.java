@@ -229,6 +229,28 @@ class IdentityBatch3Test {
     }
 
     @Test
+    void entraMultiTenantIssuerKeepsUnmappedTidIsolated() {
+        // common/organizations endpoints accept any Entra org: an
+        // unmapped tid must not collapse into the default tenant.
+        for (String issuer : List.of(
+                "https://login.microsoftonline.com/common/v2.0",
+                "https://login.microsoftonline.com/organizations/v2.0",
+                "https://login.microsoftonline.com/consumers/v2.0")) {
+            IdentityProperties identityProps = new IdentityProperties();
+            identityProps.getOidc().setPreset("entra");
+            identityProps.getOidc().setDefaultTenant("default");
+            identityProps.getOidc().setIssuerUri(issuer);
+            var claimMapper = new IdentityClaimMapper(identityProps,
+                    providerOf(null), providerOf(null));
+            var mapped = claimMapper.map(Map.of(
+                    "sub", "sub-1", "oid", "oid-9",
+                    "preferred_username", "x@other.example",
+                    "tid", "other-org-guid"));
+            assertEquals("other-org-guid", mapped.tenant(), issuer);
+        }
+    }
+
+    @Test
     void groupMappingAutoCreateCollisionRenameAndDisable() {
         List<GroupMapping> store = new ArrayList<>();
         GroupMappingRepository repo = mock(GroupMappingRepository.class);
