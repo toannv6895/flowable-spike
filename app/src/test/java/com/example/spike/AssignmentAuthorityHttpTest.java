@@ -276,6 +276,10 @@ class AssignmentAuthorityHttpTest {
                 </cmmn:definitions>
                 """.formatted(caseKey);
         saveModeling("cmmn", caseKey, content, xml);
+        mockMvc.perform(post(MODELING + "/cmmn/" + caseKey + "/deploy")
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS, WRITE))
+                .andExpect(status().isOk());
         MvcResult started = mockMvc.perform(post(MODELING + "/cmmn/" + caseKey + "/start")
                         .header(USER, "officer1").header(TENANT, "default")
                         .header(GROUPS, WRITE).contentType(MediaType.APPLICATION_JSON)

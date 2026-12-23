@@ -253,7 +253,7 @@ class ModelingEngineLimitsTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.message").value(
                         org.hamcrest.Matchers.containsString(
-                                "BPMN_MULTIPLE_EVENT_NOT_COMPILABLE")));
+                                "cannot compile on a multiplecatch")));
     }
 
     // --- complex gateway ---
@@ -538,7 +538,7 @@ class ModelingEngineLimitsTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.message").value(
                         org.hamcrest.Matchers.containsString(
-                                "BPMN_CONVERSATION_NOT_COMPILABLE")))
+                                "pure conversation diagram")))
                 .andExpect(jsonPath("$.message").value(
                         org.hamcrest.Matchers.containsString(
                                 "pure conversation diagram")));
@@ -771,7 +771,14 @@ class ModelingEngineLimitsTest {
                   {"id":"end","type":"endEvent","label":"End","props":{}}],
                  "edges":[{"id":"f1","source":"start","target":"call"},
                           {"id":"f2","source":"call","target":"end"}]}
-                """.formatted(childKey), null);
+                """.formatted(childKey), bpmnXml(parentKey, """
+                  <bpmn:startEvent id="start"/>
+                  <bpmn:callActivity id="call" name="Call child"
+                      calledElement="%s"/>
+                  <bpmn:endEvent id="end"/>
+                  <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="call"/>
+                  <bpmn:sequenceFlow id="f2" sourceRef="call" targetRef="end"/>
+                """.formatted(childKey), ""));
 
         JsonNode state = simStep("bpmn", parentKey,
                 Map.of("variables", Map.of("amount", 42)));

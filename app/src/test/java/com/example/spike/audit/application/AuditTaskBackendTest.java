@@ -66,7 +66,9 @@ class AuditTaskBackendTest {
                   {"id":"review","type":"userTask",
                    "props":{"assignee":"olivia"}},
                   {"id":"end","type":"endEvent","props":{}}],
-                 "edges":[]}
+                 "edges":[{"id":"f1","source":"start","target":"auditLoan"},
+                          {"id":"f2","source":"auditLoan","target":"review"},
+                          {"id":"f3","source":"review","target":"end"}]}
                 """, """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -109,8 +111,10 @@ class AuditTaskBackendTest {
         assertThat(processId).isNotBlank();
 
         JsonNode trail = trail("bpmn", processId, tenant);
-        assertThat(trail.path("total").asLong()).isEqualTo(1);
-        JsonNode entry = trail.path("items").get(0);
+        // Generic process-created + task-created entries surround the
+        // auditTask entry; select it by type.
+        assertThat(trail.path("total").asLong()).isEqualTo(3);
+        JsonNode entry = entryOfType(trail, "approval", "auditLoan");
         assertThat(entry.path("scopeType").asText()).isEqualTo("bpmn");
         assertThat(entry.path("scopeId").asText()).isEqualTo(processId);
         assertThat(entry.path("subScopeId").asText()).isEqualTo("auditLoan");
@@ -163,7 +167,8 @@ class AuditTaskBackendTest {
                                         autoComplete="false">
                       <cmmn:planItem id="pi_audit" definitionRef="auditCaseTask"/>
                       <cmmn:planItem id="pi_main" definitionRef="main"/>
-                      <cmmn:task id="auditCaseTask" name="Audit case">
+                      <cmmn:task id="auditCaseTask" name="Audit case" flowable:type="java"
+                                      flowable:delegateExpression="${auditTask}">
                         <cmmn:extensionElements>
                           <sr:reference auditTask="true" auditType="case"
                               auditSubType="opened"
@@ -177,6 +182,8 @@ class AuditTaskBackendTest {
                   </cmmn:case>
                 </cmmn:definitions>
                 """.formatted(key));
+        postJson("/api/modeling/definitions/cmmn/" + key + "/deploy",
+                DESIGNER, tenant, "{}");
         JsonNode started = postJson(
                 "/api/modeling/definitions/cmmn/" + key + "/start",
                 DESIGNER, tenant, """
@@ -187,8 +194,8 @@ class AuditTaskBackendTest {
         assertThat(caseId).isNotBlank();
 
         JsonNode trail = trail("cmmn", caseId, tenant);
-        assertThat(trail.path("total").asLong()).isEqualTo(1);
-        JsonNode entry = trail.path("items").get(0);
+        assertThat(trail.path("total").asLong()).isEqualTo(3);
+        JsonNode entry = entryOfType(trail, "case", "auditCaseTask");
         assertThat(entry.path("scopeType").asText()).isEqualTo("cmmn");
         assertThat(entry.path("scopeId").asText()).isEqualTo(caseId);
         assertThat(entry.path("subScopeId").asText())
@@ -224,7 +231,8 @@ class AuditTaskBackendTest {
                   {"id":"start","type":"startEvent","props":{}},
                   {"id":"auditLoan","type":"auditTask","props":{}},
                   {"id":"end","type":"endEvent","props":{}}],
-                 "edges":[]}
+                 "edges":[{"id":"f1","source":"start","target":"auditLoan"},
+                          {"id":"f2","source":"auditLoan","target":"end"}]}
                 """, """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -250,6 +258,19 @@ class AuditTaskBackendTest {
                 .andExpect(status().isUnprocessableEntity()).andReturn();
         assertThat(result.getResponse().getContentAsString())
                 .contains("audit type");
+    }
+
+    private JsonNode entryOfType(JsonNode trail, String type,
+                                 String subScopeId) {
+        for (JsonNode item : trail.path("items")) {
+            if (type.equals(item.path("type").asText())
+                    && subScopeId.equals(
+                            item.path("subScopeId").asText())) {
+                return item;
+            }
+        }
+        throw new AssertionError("No audit entry type " + type
+                + " in " + trail);
     }
 
     private JsonNode trail(String scopeType, String scopeId,

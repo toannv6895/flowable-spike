@@ -430,7 +430,47 @@ class ModelingSliceBTest {
                   {"id":"f6","source":"gw","target":"end"},
                   {"id":"f7","source":"review","target":"end"},
                   {"id":"f8","source":"timer","target":"escalated"}]}
-                """.formatted(serviceKey), null);
+                """.formatted(serviceKey), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    xmlns:flowable="http://flowable.org/bpmn"
+                    xmlns:sr="http://orchestrate.example/sr"
+                    id="Defs" targetNamespace="http://example">
+                  <process id="%s" name="Sim" isExecutable="true">
+                    <startEvent id="start" name="Start"/>
+                    <scriptTask id="script" name="Calc" scriptFormat="spel">
+                      <script>total = amount * 2; execution.setVariable('label', upper('ok'))</script>
+                    </scriptTask>
+                    <serviceTask id="svc" name="Vat">
+                      <extensionElements>
+                        <sr:reference serviceKey="%s" operationKey="vat"/>
+                      </extensionElements>
+                    </serviceTask>
+                    <businessRuleTask id="dmn" name="Decide"
+                        flowable:decisionTableReferenceKey="loanDecision"/>
+                    <exclusiveGateway id="gw" name="Approved?"/>
+                    <userTask id="review" name="Review"/>
+                    <boundaryEvent id="timer" name="Overdue" attachedToRef="review"
+                        cancelActivity="true">
+                      <timerEventDefinition>
+                        <timeDuration>PT60S</timeDuration>
+                      </timerEventDefinition>
+                    </boundaryEvent>
+                    <endEvent id="end" name="Done"/>
+                    <endEvent id="escalated" name="Escalated"/>
+                    <sequenceFlow id="f1" sourceRef="start" targetRef="script"/>
+                    <sequenceFlow id="f2" sourceRef="script" targetRef="svc"/>
+                    <sequenceFlow id="f3" sourceRef="svc" targetRef="dmn"/>
+                    <sequenceFlow id="f4" sourceRef="dmn" targetRef="gw"/>
+                    <sequenceFlow id="f5" sourceRef="gw" targetRef="review">
+                      <conditionExpression>${approved}</conditionExpression>
+                    </sequenceFlow>
+                    <sequenceFlow id="f6" sourceRef="gw" targetRef="end"/>
+                    <sequenceFlow id="f7" sourceRef="review" targetRef="end"/>
+                    <sequenceFlow id="f8" sourceRef="timer" targetRef="escalated"/>
+                  </process>
+                </definitions>
+                """.formatted(key, serviceKey));
 
         JsonNode state = simStep("bpmn", key, Map.of(
                 "variables", Map.of("amount", 100, "salary", 2000,
@@ -591,7 +631,21 @@ class ModelingSliceBTest {
                   {"id":"end","type":"endEvent","label":"Done","props":{}}],
                  "edges":[{"id":"f1","source":"start","target":"evil"},
                           {"id":"f2","source":"evil","target":"end"}]}
-                """, null);
+                """, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                    id="Defs" targetNamespace="http://example">
+                  <process id="%s" name="Sandbox" isExecutable="true">
+                    <startEvent id="start" name="Start"/>
+                    <scriptTask id="evil" name="Evil" scriptFormat="groovy">
+                      <script>System.exit(0)</script>
+                    </scriptTask>
+                    <endEvent id="end" name="Done"/>
+                    <sequenceFlow id="f1" sourceRef="start" targetRef="evil"/>
+                    <sequenceFlow id="f2" sourceRef="evil" targetRef="end"/>
+                  </process>
+                </definitions>
+                """.formatted(key));
         JsonNode state = simStep("bpmn", key, Map.of());
         state = simStep("bpmn", key, echo(state, "step"));
         state = simStep("bpmn", key, echo(state, "step"));

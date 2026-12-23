@@ -165,7 +165,19 @@ class LifecycleAutomationTest {
                   </case>
                 </definitions>
                 """.formatted(key);
-        saveCmmn(key, "{\"nodes\":[],\"edges\":[],\"sentries\":[],"
+        // Diagram derived from the XML, as import does: an empty
+        // editor graph over full XML is a mismatch and deploy blocks.
+        saveCmmn(key, "{\"nodes\":["
+                + "{\"id\":\"updateVars\",\"type\":\"serviceTask\",\"props\":{}},"
+                + "{\"id\":\"sendMail\",\"type\":\"serviceTask\",\"props\":{}},"
+                + "{\"id\":\"hold\",\"type\":\"humanTask\","
+                + "\"props\":{\"assignee\":\"olivia\"}},"
+                + "{\"id\":\"genDoc\",\"type\":\"serviceTask\",\"props\":{}}],"
+                + "\"edges\":[{\"id\":\"sentry_update\",\"kind\":\"entry\","
+                + "\"source\":\"updateVars\",\"target\":\"sendMail\"},"
+                + "{\"id\":\"sentry_email\",\"kind\":\"entry\","
+                + "\"source\":\"sendMail\",\"target\":\"genDoc\"}],"
+                + "\"sentries\":[],"
                 + "\"caseProps\":{\"initiator\":\"caseOwner\"}}", xml);
         String caseInstanceId = deployAndStart(key,
                 "{\"customerName\":\"Loan A\","
@@ -236,7 +248,11 @@ class LifecycleAutomationTest {
                   </case>
                 </definitions>
                 """.formatted(key);
-        saveCmmn(key, "{\"nodes\":[],\"edges\":[],\"sentries\":[]}", xml);
+        saveCmmn(key, "{\"nodes\":["
+                + "{\"id\":\"dupCheck\",\"type\":\"serviceTask\",\"props\":{}},"
+                + "{\"id\":\"review\",\"type\":\"humanTask\","
+                + "\"props\":{\"assignee\":\"olivia\"}}],"
+                + "\"edges\":[],\"sentries\":[]}", xml);
 
         String first = deployAndStart(key, "{\"taxId\":\"" + taxId + "\"}");
         assertThat(cmmnRuntimeService.getVariables(first))
@@ -272,7 +288,12 @@ class LifecycleAutomationTest {
                   </case>
                 </definitions>
                 """.formatted(key);
-        saveCmmn(key, "{\"nodes\":[],\"edges\":[],\"sentries\":[]}", xml);
+        saveCmmn(key, "{\"nodes\":["
+                + "{\"id\":\"approve\",\"type\":\"humanTask\","
+                + "\"props\":{\"assignee\":\"olivia\"}},"
+                + "{\"id\":\"hold\",\"type\":\"humanTask\","
+                + "\"props\":{\"assignee\":\"olivia\"}}],"
+                + "\"edges\":[],\"sentries\":[]}", xml);
         String caseInstanceId = deployAndStart(key, "{}");
         Task task = cmmnTaskService.createTaskQuery()
                 .scopeId(caseInstanceId).taskDefinitionKey("approve")
@@ -391,7 +412,10 @@ class LifecycleAutomationTest {
                   </case>
                 </definitions>
                 """.formatted(childKey);
-        saveCmmn(childKey, "{\"nodes\":[],\"edges\":[],\"sentries\":[]}",
+        saveCmmn(childKey, "{\"nodes\":[{\"id\":\"work\","
+                + "\"type\":\"humanTask\","
+                + "\"props\":{\"assignee\":\"olivia\"}}],"
+                + "\"edges\":[],\"sentries\":[]}",
                 childXml);
         deploy(childKey);
 
@@ -423,7 +447,12 @@ class LifecycleAutomationTest {
                   </case>
                 </definitions>
                 """.formatted(parentKey, childKey);
-        saveCmmn(parentKey, "{\"nodes\":[],\"edges\":[],\"sentries\":[]}",
+        saveCmmn(parentKey, "{\"nodes\":["
+                + "{\"id\":\"childTask\",\"type\":\"caseTask\","
+                + "\"props\":{\"caseRef\":\"" + childKey + "\"}},"
+                + "{\"id\":\"hold\",\"type\":\"humanTask\","
+                + "\"props\":{\"assignee\":\"olivia\"}}],"
+                + "\"edges\":[],\"sentries\":[]}",
                 parentXml);
         String parentId = deployAndStart(parentKey,
                 "{\"parentAmount\":500}");
