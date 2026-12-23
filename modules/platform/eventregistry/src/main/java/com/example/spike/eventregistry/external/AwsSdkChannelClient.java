@@ -11,6 +11,7 @@ import com.example.spike.eventregistry.application.EventSecretResolver;
 import com.example.spike.eventregistry.domain.ChannelDefinition;
 import com.example.spike.eventregistry.domain.ChannelTypes;
 import com.example.spike.eventregistry.engine.BrokerProperties;
+import com.example.spike.secrets.api.SecretContext;
 import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -163,8 +164,29 @@ public class AwsSdkChannelClient implements AwsChannelClient {
         });
     }
 
+    /**
+     * Exact AWS destination the credentials will be sent to:
+     * configured endpoint, else the regional service endpoint.
+     * Null (fail closed) when the channel type is not SQS/SNS.
+     */
+    private SecretContext.Destination awsDestination(
+            ChannelDefinition channel) {
+        var endpoint = endpoint(channel);
+        if (endpoint.isPresent()) {
+            return SecretContext.Destination.fromUrl(
+                    endpoint.get().toString());
+        }
+        String service = ChannelTypes.SQS.equals(channel.type()) ? "sqs"
+                : ChannelTypes.SNS.equals(channel.type()) ? "sns" : null;
+        return service == null ? null
+                : SecretContext.Destination.of("https",
+                        service + "." + region(channel).id()
+                                + ".amazonaws.com", 443);
+    }
+
     private String clientKey(ChannelDefinition channel) {
-        return region(channel).id() + "|" + endpoint(channel).map(URI::toString).orElse("")
+        return channel.effectiveTenant() + "|" + region(channel).id()
+                + "|" + endpoint(channel).map(URI::toString).orElse("")
                 + "|" + channel.option("credentialsSecretRef");
     }
 
@@ -186,16 +208,20 @@ public class AwsSdkChannelClient implements AwsChannelClient {
         if (ref == null) {
             return java.util.Optional.empty(); // default chain: IAM role / env / profile
         }
-        String value = secretResolver.resolve(ref);
+        String value = secretResolver.resolve(
+                SecretContext.tenant(channel.effectiveTenant(),
+                        SecretContext.Purpose.CHANNEL_EXTERNAL,
+                        awsDestination(channel)), ref);
         if (value == null) {
-            throw new IllegalStateException("AWS credentials secret " + ref
-                    + " cannot be resolved (set spike.eventregistry.secrets.<name> "
-                    + "or EVENT_SECRET_<NAME>)");
+            throw new IllegalStateException(
+                    "AWS credentials secret cannot be resolved "
+                            + "for the requested scope");
         }
         String[] parts = value.split(":", 3);
         if (parts.length < 2) {
-            throw new IllegalStateException("AWS credentials secret " + ref
-                    + " must have format accessKeyId:secretAccessKey[:sessionToken]");
+            throw new IllegalStateException(
+                    "AWS credentials secret must have format "
+                            + "accessKeyId:secretAccessKey[:sessionToken]");
         }
         return java.util.Optional.of(StaticCredentialsProvider.create(parts.length == 3
                 ? AwsSessionCredentials.create(parts[0], parts[1], parts[2])

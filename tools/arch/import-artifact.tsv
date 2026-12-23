@@ -67,6 +67,8 @@ org.springframework.jms	org.springframework:spring-jms
 jakarta.jms	jakarta.jms:jakarta.jms-api
 org.apache.activemq.artemis.jms.client	org.apache.activemq:artemis-jakarta-client
 org.apache.camel	org.apache.camel:camel-core-engine	plus fixed camel-core-languages/file/sql in eventregistry (runtime adapters, no direct import)
+org.apache.hc.client5	org.apache.httpcomponents.client5:httpclient5	ADR-0001 pinned egress DnsResolver seam; version managed by Spring Boot parent
+org.apache.hc.core5	org.apache.httpcomponents.core5:httpcore5	ADR-0001 pinned egress; version managed by Spring Boot parent
 software.amazon.awssdk.services.s3	software.amazon.awssdk:s3
 software.amazon.awssdk.services.sqs	software.amazon.awssdk:sqs
 software.amazon.awssdk.services.sns	software.amazon.awssdk:sns

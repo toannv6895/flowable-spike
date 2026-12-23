@@ -4,7 +4,10 @@ import java.net.IDN;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -44,12 +47,15 @@ import org.springframework.stereotype.Component;
  *       explicit entry.</li>
  * </ul>
  *
- * <p>Known residual (DL-P0-08): the checked DNS answer is not
- * pinned to the connect, so a hostile resolver can still rebind
- * between check and connect when no allowlist is configured.
- * Allowlisting in prod plus an egress firewall that blocks the
- * metadata address are the deployment controls; pinned-DNS
- * transport is phase 2.
+ * <p>DNS pinning (P0 residual cụm G, closes DL-P0-08 for the
+ * HTTP transports wired to {@link EgressTarget}): the checked
+ * DNS answer is returned inside the target and the transport
+ * connects only to those addresses, keeping the canonical
+ * hostname for TLS SNI/hostname verification and Host. The
+ * guard resolves exactly once per send; a hostile resolver
+ * answering differently on a second lookup never gets a second
+ * lookup. Transports ignore JVM proxy system properties, so a
+ * proxy cannot resolve the target instead of the guard.
  *
  * <p>Properties: {@code spike.egress.user-defined.allowed-hosts},
  * {@code spike.egress.operator.allowed-hosts},
@@ -146,27 +152,30 @@ public class EgressGuard {
     }
 
     /** User-defined URL; extra CSVs are legacy allowlist properties. */
-    public URI checkUserDefined(String url, String... legacyAllowlistCsvs)
+    public EgressTarget checkUserDefined(String url,
+                                         String... legacyAllowlistCsvs)
             throws EgressBlockedException {
-        List<String> allowlist = new java.util.ArrayList<>(
+        List<String> allowlist = new ArrayList<>(
                 userDefinedAllowlist);
         allowlist.addAll(EgressPolicy.unionAllowlist(legacyAllowlistCsvs));
         return check(url, EgressPolicy.userDefined(allowlist));
     }
 
     /** Operator-configured URL (OIDC, directory, secret store). */
-    public URI checkOperator(String url) throws EgressBlockedException {
+    public EgressTarget checkOperator(String url)
+            throws EgressBlockedException {
         return check(url, EgressPolicy.operator(operatorAllowlist,
                 operatorHttpsRequired));
     }
 
     /** Platform-internal URL (Quickwit): private ok, metadata not. */
-    public URI checkInternal(String url) throws EgressBlockedException {
+    public EgressTarget checkInternal(String url)
+            throws EgressBlockedException {
         return check(url, EgressPolicy.internal());
     }
 
     public EgressPolicy userDefinedPolicy(String... legacyAllowlistCsvs) {
-        List<String> allowlist = new java.util.ArrayList<>(
+        List<String> allowlist = new ArrayList<>(
                 userDefinedAllowlist);
         allowlist.addAll(EgressPolicy.unionAllowlist(legacyAllowlistCsvs));
         return EgressPolicy.userDefined(allowlist);
@@ -179,9 +188,11 @@ public class EgressGuard {
 
     /**
      * Validate {@code url} against {@code policy}; returns the
-     * parsed URI. Throws before any network I/O beyond DNS.
+     * pinned target (canonical URI + the exact checked
+     * addresses). Throws before any network I/O beyond the one
+     * DNS resolution whose answer is pinned.
      */
-    public URI check(String url, EgressPolicy policy)
+    public EgressTarget check(String url, EgressPolicy policy)
             throws EgressBlockedException {
         Parsed parsed = parse(url);
         String host = parsed.host();
@@ -205,7 +216,11 @@ public class EgressGuard {
                             + " for an on-prem http endpoint");
         }
 
-        Set<Scope> scopes = scopesOf(parsed, policy);
+        List<InetAddress> addresses = addressesOf(parsed, policy);
+        Set<Scope> scopes = new java.util.HashSet<>();
+        for (InetAddress address : addresses) {
+            scopes.add(AddressScope.classify(address));
+        }
         for (Scope scope : scopes) {
             if (scope == Scope.METADATA) {
                 throw blocked(Reason.METADATA, host,
@@ -220,7 +235,7 @@ public class EgressGuard {
         }
         boolean nonPublic = scopes.stream().anyMatch(s -> !s.isPublic());
         if (!nonPublic) {
-            return parsed.uri();
+            return target(parsed, policy, addresses);
         }
         switch (policy.trustClass()) {
             case USER_DEFINED, OPERATOR -> {
@@ -242,18 +257,46 @@ public class EgressGuard {
                 }
             }
         }
-        return parsed.uri();
+        return target(parsed, policy, addresses);
     }
 
-    private Set<Scope> scopesOf(Parsed parsed, EgressPolicy policy)
+    private EgressTarget target(Parsed parsed, EgressPolicy policy,
+                                List<InetAddress> addresses) {
+        return new EgressTarget(parsed.uri(), parsed.host(),
+                parsed.port(), addresses, policy.trustClass(),
+                Instant.now());
+    }
+
+    /**
+     * Resolve exactly once and return the addresses to pin.
+     * Loopback hostnames and IP literals never touch DNS.
+     */
+    private List<InetAddress> addressesOf(Parsed parsed,
+                                          EgressPolicy policy)
             throws EgressBlockedException {
         String host = parsed.host();
         if (AddressScope.isLoopbackHostname(host)) {
-            return Set.of(Scope.LOOPBACK);
+            try {
+                return List.of(
+                        InetAddress.getByAddress(host,
+                                new byte[] { 127, 0, 0, 1 }),
+                        InetAddress.getByAddress(host,
+                                new byte[] { 0, 0, 0, 0, 0, 0, 0, 0,
+                                        0, 0, 0, 0, 0, 0, 0, 1 }));
+            } catch (UnknownHostException e) {
+                throw blocked(Reason.NON_PUBLIC, host,
+                        "loopback address is not usable");
+            }
         }
         var literal = AddressScope.parseLiteral(host);
         if (literal.isPresent()) {
-            return Set.of(AddressScope.classify(literal.get()));
+            try {
+                return List.of(InetAddress.getByAddress(host,
+                        literal.get()));
+            } catch (UnknownHostException e) {
+                throw blocked(Reason.HOST_MISSING, host,
+                        "host is a malformed IP literal");
+            }
         }
         if (AddressScope.isNumericLiteralCandidate(host)
                 || host.indexOf(':') >= 0) {
@@ -264,30 +307,26 @@ public class EgressGuard {
         try {
             addresses = resolver.resolve(host);
         } catch (UnknownHostException | RuntimeException e) {
-            if (policy.trustClass() == TrustClass.INTERNAL) {
-                // Internal service may legitimately start after the
-                // app; syntax/literal/metadata-name checks above
-                // still applied. The connect itself will fail until
-                // DNS answers, and a metadata answer is caught on
-                // the next check once it resolves.
-                return Set.of(Scope.PRIVATE);
-            }
+            // Pinning needs a checked address for every trust
+            // class: an unresolvable host is refused here instead
+            // of being handed to the transport to resolve again
+            // (internal callers retry; the next check pins the
+            // then-current answer).
             throw blocked(Reason.NON_PUBLIC, host,
                     "host does not resolve; refusing to hand an "
                             + "unverified host to the transport");
         }
-        if (addresses == null || addresses.isEmpty()) {
+        if (addresses == null || addresses.isEmpty()
+                || addresses.stream().anyMatch(a -> a == null)) {
             throw blocked(Reason.NON_PUBLIC, host,
                     "host resolves to no addresses");
         }
-        Set<Scope> scopes = new java.util.HashSet<>();
-        for (InetAddress address : addresses) {
-            scopes.add(AddressScope.classify(address));
-        }
-        return scopes;
+        // Dedupe, preserving resolver order (fallback order).
+        return List.copyOf(new LinkedHashSet<>(addresses));
     }
 
-    private record Parsed(URI uri, String scheme, String host, int port) {
+    private record Parsed(URI uri, String scheme, String host, int port,
+                          boolean explicitPort) {
     }
 
     /**
@@ -353,7 +392,31 @@ public class EgressGuard {
         String host = normalizeHost(hostPart);
         int effectivePort = port > 0 ? port
                 : scheme.equals("https") ? 443 : 80;
-        return new Parsed(uri, scheme, host, effectivePort);
+        return new Parsed(canonicalUri(uri, scheme, host, port),
+                scheme, host, effectivePort, port > 0);
+    }
+
+    /**
+     * Rebuild the URI with the canonical authority so the
+     * transport, TLS SNI/hostname verification and the Host
+     * header all see the exact hostname the guard checked
+     * (no trailing-dot / case / IDN spelling split), preserving
+     * the raw path and query and dropping any fragment (never
+     * sent over HTTP).
+     */
+    private URI canonicalUri(URI uri, String scheme, String host,
+                             int explicitPort) {
+        String authority = host.indexOf(':') >= 0
+                ? "[" + host + "]" : host;
+        if (explicitPort > 0) {
+            authority += ":" + explicitPort;
+        }
+        String path = uri.getRawPath() == null
+                || uri.getRawPath().isEmpty()
+                ? "/" : uri.getRawPath();
+        String query = uri.getRawQuery() == null
+                ? "" : "?" + uri.getRawQuery();
+        return URI.create(scheme + "://" + authority + path + query);
     }
 
     private int parsePort(String text) throws EgressBlockedException {

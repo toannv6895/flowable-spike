@@ -149,9 +149,12 @@ public class DefinitionValidators {
                         "Option " + name + " must be a secret:// reference, not a plain value"));
             }
             if (name.endsWith("SecretRef")
-                    && !value.startsWith(EventDefaults.SECRET_REFERENCE_PREFIX)) {
+                    && com.example.spike.secrets.api.SecretRefs
+                            .tenantName(value) == null) {
                 problems.add(problem(ProblemIds.SECRET_REFERENCE_INVALID, "options." + name,
-                        "Option " + name + " must be a secret:// reference"));
+                        "Option " + name + " must be secret://<name> "
+                                + "(no env/store path; operator binding "
+                                + "decides the backend)"));
             }
             if (AWS_ACCESS_KEY_PATTERN.matcher(value).find()
                     && !value.startsWith(EventDefaults.SECRET_REFERENCE_PREFIX)) {
@@ -431,10 +434,12 @@ public class DefinitionValidators {
 
     private void validateSecretReference(String ref, String field,
                                          List<ValidationProblem> problems) {
-        if (ref == null || !ref.startsWith(EventDefaults.SECRET_REFERENCE_PREFIX)
-                || ref.length() <= EventDefaults.SECRET_REFERENCE_PREFIX.length()) {
+        if (com.example.spike.secrets.api.SecretRefs
+                .tenantName(ref) == null) {
             problems.add(problem(ProblemIds.SECRET_REFERENCE_INVALID, field,
-                    "Credential must be a secret:// reference"));
+                    "Credential must be secret://<name> (no env/store "
+                            + "path; operator binding decides the "
+                            + "backend)"));
         }
     }
 

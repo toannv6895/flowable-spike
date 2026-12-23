@@ -141,7 +141,7 @@ class GovernanceTest {
         mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"approvalRequired\":true,"
-                                + "\"gitSecretRef\":\"secret://git/token\"}"))
+                                + "\"gitSecretRef\":\"secret://git-token\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.approvalRequired").value(true));
         mockMvc.perform(as(post("/api/design/apps/appOne/package/deploy"),
@@ -446,9 +446,10 @@ class GovernanceTest {
         // with a newer commit.
         java.nio.file.Path allowedDir = java.nio.file.Path.of(
                 "/tmp/flowable-governance-test-remotes");
-        java.nio.file.Files.createDirectories(allowedDir);
+        java.nio.file.Path tenantDir = allowedDir.resolve(tenant);
+        java.nio.file.Files.createDirectories(tenantDir);
         java.nio.file.Path remote = java.nio.file.Files
-                .createTempDirectory(allowedDir, "gov-remote-")
+                .createTempDirectory(tenantDir, "gov-remote-")
                 .resolve("remote.git");
         git(null, "init", "--bare", "-b", "main", remote.toString());
         mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)

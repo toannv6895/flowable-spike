@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import com.example.spike.web.api.EgressGuard;
 import com.example.spike.web.api.HttpTransport;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -63,10 +64,17 @@ class JdkHttpTransportRedirectTest {
         server.stop(0);
     }
 
+    private com.example.spike.web.api.EgressTarget target(String url)
+            throws Exception {
+        return new EgressGuard(EgressGuard.defaultResolver(),
+                java.util.List.of("127.0.0.1"), java.util.List.of(),
+                true).checkUserDefined(url);
+    }
+
     @Test
     void redirectToPrivateIsNotFollowed() throws Exception {
         HttpTransport.Response response = new JdkHttpTransport()
-                .send("GET", base + "/redir", Map.of(), null);
+                .send(target(base + "/redir"), "GET", Map.of(), null);
         assertEquals(302, response.status());
         assertEquals(0, privateHits.get());
     }
@@ -75,6 +83,6 @@ class JdkHttpTransportRedirectTest {
     void responseCapEnforcedWhileStreaming() {
         JdkHttpTransport transport = new JdkHttpTransport(1024);
         assertThrows(IOException.class, () -> transport.send(
-                "GET", base + "/big", Map.of(), null));
+                target(base + "/big"), "GET", Map.of(), null));
     }
 }

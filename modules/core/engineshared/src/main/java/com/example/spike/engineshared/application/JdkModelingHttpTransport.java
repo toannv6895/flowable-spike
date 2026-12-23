@@ -1,21 +1,19 @@
 package com.example.spike.engineshared.application;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+
+import javax.net.ssl.SSLContext;
 
 import com.example.spike.kernel.net.AddressScope;
 import com.example.spike.kernel.net.AddressScope.Scope;
@@ -24,7 +22,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Real HTTP execution for modeled HTTP tasks over {@code java.net.http},
+ * Real HTTP execution for modeled HTTP tasks (pinned connect),
  * hardened against SSRF because the URL comes from a model
  * (USER_DEFINED trust class, P0 design §3.3). This module is core
  * and must not depend on {@code web}, so the guard is local on the
@@ -54,12 +52,11 @@ import org.springframework.stereotype.Component;
  *       1 MiB) enforced while streaming, not after buffering;</li>
  *   <li>hop-by-hop / framing headers from the model are dropped.</li>
  * </ul>
- * Known partial (DL-P0-08): the resolved-address check and the
- * connect are not pinned to the same DNS answer, so a hostile DNS
- * rebinding between the two could still reach a private address
- * when no allowlist is configured; set the allowlist for
- * untrusted models and block the metadata address at the egress
- * firewall.
+ * DNS pinning (P0 residual cụm G, closes DL-P0-08 here): the
+ * guard resolves exactly once and the connect uses only that
+ * checked address set, keeping the canonical hostname for TLS
+ * SNI/hostname verification and Host; redirects are never
+ * followed and JVM proxy system properties are ignored.
  */
 @Component
 public class JdkModelingHttpTransport implements ModelingHttpTransport {
@@ -81,7 +78,7 @@ public class JdkModelingHttpTransport implements ModelingHttpTransport {
     private final Duration timeout;
     private final int maxResponseBytes;
     private final HostResolver resolver;
-    private final HttpClient httpClient;
+    private final SSLContext sslContext;
 
     @Autowired
     public JdkModelingHttpTransport(
@@ -110,6 +107,17 @@ public class JdkModelingHttpTransport implements ModelingHttpTransport {
                                     long timeoutSeconds,
                                     int maxResponseBytes,
                                     HostResolver resolver) {
+        this(allowedHosts, egressAllowedHosts, timeoutSeconds,
+                maxResponseBytes, resolver, null);
+    }
+
+    /** Test seam: scripted DNS + custom TLS trust store. */
+    JdkModelingHttpTransport(String allowedHosts,
+                             String egressAllowedHosts,
+                             long timeoutSeconds,
+                             int maxResponseBytes,
+                             HostResolver resolver,
+                             SSLContext sslContext) {
         List<String> entries = new ArrayList<>();
         entries.addAll(parseAllowlist(allowedHosts));
         entries.addAll(parseAllowlist(egressAllowedHosts));
@@ -117,11 +125,13 @@ public class JdkModelingHttpTransport implements ModelingHttpTransport {
         this.timeout = Duration.ofSeconds(Math.max(1, timeoutSeconds));
         this.maxResponseBytes = Math.max(1024, maxResponseBytes);
         this.resolver = resolver;
-        this.httpClient = HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(this.timeout)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .build();
+        this.sslContext = sslContext;
+    }
+
+    /** Guard-checked, pinned connect target (single send). */
+    record PinnedTarget(URI uri, String host, int port,
+                        List<InetAddress> addresses,
+                        Instant checkedAt) {
     }
 
     private static List<String> parseAllowlist(String csv) {
@@ -144,42 +154,36 @@ public class JdkModelingHttpTransport implements ModelingHttpTransport {
             throw new IOException("HTTP method '" + method
                     + "' is not allowed for modeling HTTP tasks");
         }
-        URI uri = guard(url);
-        HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
-                .timeout(timeout)
-                .header("Accept", "application/json, text/plain, */*");
+        PinnedTarget target = guardPinned(url);
+        Map<String, String> filtered = new java.util.LinkedHashMap<>();
         if (headers != null) {
             headers.forEach((name, value) -> {
                 if (name != null && value != null && !BLOCKED_HEADERS
                         .contains(name.trim().toLowerCase(Locale.ROOT))) {
-                    builder.header(name.trim(), value);
+                    filtered.put(name.trim(), value);
                 }
             });
         }
-        builder.method(verb, body == null || body.isEmpty()
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofString(body,
-                        StandardCharsets.UTF_8));
-        HttpResponse<InputStream> response = httpClient.send(builder.build(),
-                HttpResponse.BodyHandlers.ofInputStream());
-        try (InputStream in = response.body()) {
-            byte[] bytes = in.readNBytes(maxResponseBytes + 1);
-            if (bytes.length > maxResponseBytes) {
-                throw new IOException("HTTP response exceeds the "
-                        + maxResponseBytes + "-byte modeling cap");
-            }
-            return new Response(response.statusCode(),
-                    new String(bytes, StandardCharsets.UTF_8),
-                    response.headers().map().entrySet().stream()
-                            .collect(java.util.stream.Collectors.toMap(
-                                    Map.Entry::getKey,
-                                    entry -> String.join(",",
-                                            entry.getValue()))));
-        }
+        PinnedHttpSender.Result result = PinnedHttpSender.send(
+                target.uri(), target.host(), target.addresses(),
+                target.checkedAt(), verb, filtered, body,
+                Map.of("Accept", "application/json, text/plain, */*"),
+                timeout, timeout, maxResponseBytes, sslContext);
+        return new Response(result.status(), result.body(),
+                result.headers());
     }
 
-    /** SSRF guard; package-visible for tests. Returns the parsed URI. */
+    /**
+     * SSRF guard validation only; returns the canonical URI.
+     * Sends must use the pinned target from {@link #guardPinned}
+     * so the checked DNS answer is the connected one.
+     */
     public URI guard(String url) throws IOException {
+        return guardPinned(url).uri();
+    }
+
+    /** Guard + pin: resolve once, classify every address. */
+    PinnedTarget guardPinned(String url) throws IOException {
         Parsed parsed = parse(url);
         String host = parsed.host();
         if (AddressScope.isMetadataHostname(host)) {
@@ -193,7 +197,9 @@ public class JdkModelingHttpTransport implements ModelingHttpTransport {
                     + "modeling HTTP allowlist "
                     + "(spike.modeling.http.allowed-hosts)");
         }
-        for (Scope scope : scopesOf(host)) {
+        List<InetAddress> addresses = addressesOf(host);
+        for (InetAddress address : addresses) {
+            Scope scope = AddressScope.classify(address);
             if (scope.isAlwaysBlocked()) {
                 throw new IOException("Host '" + host + "' resolves "
                         + "to a non-public metadata/link-local "
@@ -208,17 +214,34 @@ public class JdkModelingHttpTransport implements ModelingHttpTransport {
                         + "intended");
             }
         }
-        return parsed.uri();
+        return new PinnedTarget(parsed.uri(), host, parsed.port(),
+                addresses, Instant.now());
     }
 
-    private java.util.Set<Scope> scopesOf(String host)
+    private List<InetAddress> addressesOf(String host)
             throws IOException {
         if (AddressScope.isLoopbackHostname(host)) {
-            return java.util.Set.of(Scope.LOOPBACK);
+            try {
+                return List.of(
+                        InetAddress.getByAddress(host,
+                                new byte[] { 127, 0, 0, 1 }),
+                        InetAddress.getByAddress(host,
+                                new byte[] { 0, 0, 0, 0, 0, 0, 0, 0,
+                                        0, 0, 0, 0, 0, 0, 0, 1 }));
+            } catch (UnknownHostException e) {
+                throw new IOException("Host '" + host
+                        + "' loopback address is not usable");
+            }
         }
         var literal = AddressScope.parseLiteral(host);
         if (literal.isPresent()) {
-            return java.util.Set.of(AddressScope.classify(literal.get()));
+            try {
+                return List.of(InetAddress.getByAddress(host,
+                        literal.get()));
+            } catch (UnknownHostException e) {
+                throw new IOException("Host '" + host
+                        + "' is a malformed IP literal");
+            }
         }
         if (AddressScope.isNumericLiteralCandidate(host)
                 || host.indexOf(':') >= 0) {
@@ -233,16 +256,13 @@ public class JdkModelingHttpTransport implements ModelingHttpTransport {
                     + "resolve to a non-public-verified address; "
                     + "refused by the modeling SSRF guard");
         }
-        if (addresses == null || addresses.isEmpty()) {
+        if (addresses == null || addresses.isEmpty()
+                || addresses.stream().anyMatch(a -> a == null)) {
             throw new IOException("Host '" + host + "' resolves to "
                     + "no addresses; refused by the modeling SSRF "
                     + "guard");
         }
-        java.util.Set<Scope> scopes = new java.util.HashSet<>();
-        for (InetAddress address : addresses) {
-            scopes.add(AddressScope.classify(address));
-        }
-        return scopes;
+        return List.copyOf(new java.util.LinkedHashSet<>(addresses));
     }
 
     private boolean isAllowlisted(String host, int effectivePort) {
@@ -380,7 +400,20 @@ public class JdkModelingHttpTransport implements ModelingHttpTransport {
         }
         int effective = port > 0 ? port
                 : scheme.equals("https") ? 443 : 80;
-        return new Parsed(uri, canonical(host), effective);
+        String canonicalHost = canonical(host);
+        String canonicalAuthority = canonicalHost.indexOf(':') >= 0
+                ? "[" + canonicalHost + "]" : canonicalHost;
+        if (port > 0) {
+            canonicalAuthority += ":" + port;
+        }
+        String path = uri.getRawPath() == null
+                || uri.getRawPath().isEmpty()
+                ? "/" : uri.getRawPath();
+        String query = uri.getRawQuery() == null
+                ? "" : "?" + uri.getRawQuery();
+        URI canonicalUri = URI.create(
+                scheme + "://" + canonicalAuthority + path + query);
+        return new Parsed(canonicalUri, canonicalHost, effective);
     }
 
     private int parsePort(String text) throws IOException {

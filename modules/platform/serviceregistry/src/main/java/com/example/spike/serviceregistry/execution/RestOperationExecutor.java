@@ -9,6 +9,7 @@ import com.example.spike.serviceregistry.api.ErrorMapping;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import com.example.spike.serviceregistry.api.ServiceTypes;
+import com.example.spike.web.api.EgressTarget;
 import com.example.spike.web.api.HttpTransport;
 import com.example.spike.web.api.HttpConstants;
 import tools.jackson.databind.JsonNode;
@@ -48,8 +49,8 @@ public class RestOperationExecutor implements OperationExecutor {
         // Guard the final rendered URL (path/query input must not
         // be able to change the host) before auth headers resolve
         // any secret.
-        ssrfGuard.check(url);
-        Map<String, String> headers = buildHeaders(definition, operation, inputs);
+        EgressTarget target = ssrfGuard.check(url);
+        Map<String, String> headers = buildHeaders(definition, operation, inputs, url);
         String body = operation.bodyTemplate() == null ? null : templateRenderer.render(operation.bodyTemplate(), inputs);
         if (body != null && !headers.containsKey(HttpConstants.CONTENT_TYPE)) {
             headers.put(HttpConstants.CONTENT_TYPE, HttpConstants.APPLICATION_JSON);
@@ -57,7 +58,7 @@ public class RestOperationExecutor implements OperationExecutor {
         String method = operation.method() == null ? HttpMethods.GET : operation.method().toUpperCase();
         HttpTransport.Response response;
         try {
-            response = transport.send(method, url, headers, body);
+            response = transport.send(target, method, headers, body);
         } catch (Exception e) {
             throw new ServiceRegistryException(ErrorCodes.SERVICE_CALL_FAILED, 0,
                     "Call to " + definition.key() + " failed: " + e);
@@ -106,12 +107,13 @@ public class RestOperationExecutor implements OperationExecutor {
 
     private Map<String, String> buildHeaders(ServiceDefinition definition,
                                              ServiceDefinition.OperationDefinition operation,
-                                             Map<String, Object> inputs) {
+                                             Map<String, Object> inputs,
+                                             String destinationUrl) {
         Map<String, String> headers = new LinkedHashMap<>();
         if (operation.headers() != null) {
             operation.headers().forEach((k, v) -> headers.put(k, templateRenderer.render(v, inputs)));
         }
-        authApplier.apply(definition, headers);
+        authApplier.apply(definition, headers, destinationUrl);
         return headers;
     }
 }
