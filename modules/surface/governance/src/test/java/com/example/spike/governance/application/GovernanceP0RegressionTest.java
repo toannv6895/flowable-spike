@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.lang.reflect.Field;
+import java.net.InetAddress;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -219,44 +220,75 @@ class GovernanceP0RegressionTest {
                 "fd::17",
                 "file:///etc/passwd",
                 "ftp://example.com/repo.git",
+                "http://example.com/repo.git",
+                "http://169.254.169.254/latest/meta-data/",
+                "git://127.0.0.1/repo.git",
+                "ssh://git@example.com/repo.git",
+                "ssh://git@-oProxyCommand=id/repo.git",
+                "git@example.com:org/repo.git",
+                "git@-oProxyCommand=id:repo.git",
                 "--upload-pack=touch /tmp/pwned",
                 "../other-tenant/ws/app.git",
                 "relative/repo.git",
                 "/etc/repo.git",
                 allowed.toString(),
-                base.resolve("other-tenant/ws/app.git").toString(),
-                "https://user:pass@example.com/repo.git");
+                allowed.resolve("repo.git").toString(),
+                allowed.resolve("tenant-b/repo.git").toString(),
+                base.resolve("tenant-a/ws/app.git").toString(),
+                "https://user:pass@example.com/repo.git",
+                "https://token@example.com/repo.git",
+                "https://example.com/repo.git?token=secret",
+                "https://example.com/repo.git#frag",
+                "https://-oProxyCommand=id/repo.git",
+                "https://example.com:0/repo.git",
+                "https://example.com:99999/repo.git",
+                "https://exa_mple.com/repo.git",
+                "https:///repo.git",
+                "https://example.com\\@evil.example/repo.git",
+                "https://[fe80::1%25eth0]/repo.git");
         for (String remote : rejected) {
             assertThatThrownBy(() -> GovernanceService
-                    .validateRemoteUrl(remote, allowed, base))
+                    .validateRemoteUrl(remote, "tenant-a", allowed,
+                            base, false, false))
                     .as(remote)
                     .isInstanceOfSatisfying(DesignException.class,
                             e -> assertThat(e.getStatus())
                                     .isEqualTo(400));
         }
-        // Symlink inside the allowed dir pointing outside it.
+        // Local-path remotes off by default (no allowed dir).
+        assertThatThrownBy(() -> GovernanceService.validateRemoteUrl(
+                allowed.resolve("tenant-a/repo.git").toString(),
+                "tenant-a", null, base, false, false))
+                .isInstanceOf(DesignException.class);
+        // Local-path in production needs the explicit operator flag.
+        assertThatThrownBy(() -> GovernanceService.validateRemoteUrl(
+                allowed.resolve("tenant-a/repo.git").toString(),
+                "tenant-a", allowed, base, true, false))
+                .isInstanceOf(DesignException.class);
+        // Symlink inside the tenant dir pointing outside it.
+        Path tenantDir = allowed.resolve("tenant-a");
+        Files.createDirectories(tenantDir);
         Path outside = tmp.resolve("outside");
         Files.createDirectories(outside);
-        Files.createSymbolicLink(allowed.resolve("link"), outside);
+        Files.createSymbolicLink(tenantDir.resolve("link"), outside);
         assertThatThrownBy(() -> GovernanceService.validateRemoteUrl(
-                allowed.resolve("link/repo.git").toString(),
-                allowed, base))
+                tenantDir.resolve("link/repo.git").toString(),
+                "tenant-a", allowed, base, false, false))
                 .isInstanceOf(DesignException.class);
 
         assertThat(GovernanceService.validateRemoteUrl(
-                allowed.resolve("repo.git").toString(), allowed, base))
-                .isEqualTo(allowed.resolve("repo.git").toString());
+                tenantDir.resolve("repo.git").toString(), "tenant-a",
+                allowed, base, false, false).remote())
+                .isEqualTo(tenantDir.resolve("repo.git").toString());
         assertThat(GovernanceService.validateRemoteUrl(
-                "https://example.com/repo.git", allowed, base))
-                .isEqualTo("https://example.com/repo.git");
-        assertThat(GovernanceService.validateRemoteUrl(
-                "git@example.com:org/repo.git", allowed, base))
-                .isEqualTo("git@example.com:org/repo.git");
-        assertThat(GovernanceService.validateRemoteUrl(
-                "ssh://git@example.com/repo.git", allowed, base))
-                .isEqualTo("ssh://git@example.com/repo.git");
-        assertThat(GovernanceService.validateRemoteUrl(
-                null, allowed, base)).isNull();
+                tenantDir.resolve("repo.git").toString(), "tenant-a",
+                allowed, base, true, true).https()).isFalse();
+        var https = GovernanceService.validateRemoteUrl(
+                "https://Example.COM./org/repo.git", "tenant-a",
+                allowed, base, false, false);
+        assertThat(https.https()).isTrue();
+        assertThat(https.host()).isEqualTo("example.com");
+        assertThat(https.port()).isEqualTo(443);
     }
 
     @Test
@@ -266,8 +298,10 @@ class GovernanceP0RegressionTest {
                         "{\"gitRemoteUrl\":\"ext::id\"}")))
                 .isInstanceOfSatisfying(DesignException.class, e ->
                         assertThat(e.getStatus()).isEqualTo(400));
-        for (String branch : List.of("-evil", "a..b", "a//b", "a/.b",
-                "a.", "a.lock", "a b", "a~1", "../evil", "")) {
+        for (String branch : List.of("-evil", "--upload-pack=id",
+                "a..b", "a//b", "a/.b", "a.", "a.lock", "a/b.lock/c",
+                "a b", "a~1", "../evil", "", "HEAD",
+                "refs/heads/main", "refs/tags/x")) {
             assertThatThrownBy(() -> GovernanceService
                     .validateBranch(branch))
                     .as(branch)
@@ -281,11 +315,255 @@ class GovernanceP0RegressionTest {
                 "ws", "appOne", mapper.readTree(
                         "{\"gitBranch\":\"feature/x-1.2\","
                                 + "\"gitRemoteUrl\":\""
-                                + tmp.resolve("remotes/repo.git")
+                                + tmp.resolve("remotes/tenant-a/repo.git")
                                 + "\"}"));
         assertThat(saved.get("gitBranch")).isEqualTo("feature/x-1.2");
         assertThat(GovernanceService.validateBranch("release_1"))
                 .isEqualTo("release_1");
+    }
+
+    @Test
+    void httpsEgressResolveCheckAndAllowlist() throws Exception {
+        Map<String, InetAddress[]> dns = Map.of(
+                "public.example", new InetAddress[] {
+                        InetAddress.getByName("93.184.216.34")},
+                "private.example", new InetAddress[] {
+                        InetAddress.getByName("10.0.0.5")},
+                "mixed.example", new InetAddress[] {
+                        InetAddress.getByName("93.184.216.34"),
+                        InetAddress.getByName("127.0.0.1")},
+                "metadata.example", new InetAddress[] {
+                        InetAddress.getByName("169.254.169.254")});
+        GovernanceService.GitHostResolver resolver = host -> {
+            InetAddress[] found = dns.get(host);
+            if (found == null) {
+                throw new java.net.UnknownHostException(host);
+            }
+            return found;
+        };
+        // Dev, no allowlist: public passes, non-public blocked.
+        GovernanceService dev = governanceWith("", false, resolver);
+        dev.checkHttpsEgress(https("https://public.example/r.git"));
+        for (String host : List.of("private.example",
+                "mixed.example", "metadata.example",
+                "metadata.google.internal")) {
+            assertThatThrownBy(() -> dev.checkHttpsEgress(
+                    https("https://" + host + "/r.git")))
+                    .as(host).isInstanceOf(DesignException.class);
+        }
+        assertThatThrownBy(() -> dev.checkHttpsEgress(
+                https("https://169.254.169.254/r.git")))
+                .isInstanceOf(DesignException.class);
+        assertThatThrownBy(() -> dev.checkHttpsEgress(
+                https("https://127.0.0.1/r.git")))
+                .isInstanceOf(DesignException.class);
+        // Allowlisted private passes; metadata never does.
+        GovernanceService allow = governanceWith(
+                "private.example,metadata.example", false, resolver);
+        allow.checkHttpsEgress(https("https://private.example/r.git"));
+        assertThatThrownBy(() -> allow.checkHttpsEgress(
+                https("https://metadata.example/r.git")))
+                .isInstanceOf(DesignException.class);
+        // Host-only allowlist entry matches port 443 only.
+        assertThatThrownBy(() -> allow.checkHttpsEgress(
+                https("https://private.example:8443/r.git")))
+                .isInstanceOf(DesignException.class);
+        // Production: empty allowlist blocks even public hosts.
+        GovernanceService prod = governanceWith("", true, resolver);
+        assertThatThrownBy(() -> prod.checkHttpsEgress(
+                https("https://public.example/r.git")))
+                .isInstanceOf(DesignException.class);
+        GovernanceService prodAllow = governanceWith(
+                "public.example:443", true, resolver);
+        prodAllow.checkHttpsEgress(
+                https("https://public.example/r.git"));
+    }
+
+    private GovernanceService.ValidatedRemote https(String url) {
+        return GovernanceService.validateRemoteUrl(url, "tenant-a",
+                null, tmp.resolve("git"), false, false);
+    }
+
+    private GovernanceService governanceWith(
+            String allowedHosts, boolean production,
+            GovernanceService.GitHostResolver resolver) {
+        return new GovernanceService(packages, new StructuralDiff(),
+                repo(GovRevisionRepository.class, Map.of()),
+                repo(GovPolicyRepository.class, Map.of(
+                        "findFirstByTenantIdAndWorkspaceKeyAndAppKey",
+                        args -> Optional.of(policy),
+                        "save", args -> args[0])),
+                repo(GovApprovalRepository.class, Map.of()),
+                repo(GovApprovalCommentRepository.class, Map.of()),
+                repo(GovRoleRepository.class, Map.of()),
+                repo(GovAssignmentRepository.class, Map.of()),
+                audit, tmp.resolve("git").toString(),
+                tmp.resolve("remotes").toString(), allowedHosts,
+                production, false, resolver);
+    }
+
+    @Test
+    void legacyInvalidPolicyBlockedWithoutSpawningGit() {
+        List<String[]> cases = List.of(
+                new String[] {"ext::sh -c id", "main"},
+                new String[] {"fd::17", "main"},
+                new String[] {"http://169.254.169.254/", "main"},
+                new String[] {"ssh://git@10.0.0.1/repo.git", "main"},
+                new String[] {"git@10.0.0.1:repo.git", "main"},
+                new String[] {"https://token@example.com/r.git",
+                        "main"},
+                new String[] {tmp.resolve(
+                        "remotes/tenant-b/repo.git").toString(),
+                        "main"},
+                new String[] {"https://example.com/r.git", "-evil"},
+                new String[] {"https://example.com/r.git",
+                        "--upload-pack=id"});
+        for (String[] testCase : cases) {
+            policy.setGitRemoteUrl(testCase[0]);
+            policy.setGitBranch(testCase[1]);
+            audit.outcomes.clear();
+            Map<String, Object> pushed = git.pushRemote(ALICE, "ws",
+                    "appOne");
+            Map<String, Object> pulled = git.pullRemote(ALICE, "ws",
+                    "appOne");
+            assertThat(pushed.get("status")).as(testCase[0])
+                    .isEqualTo("BLOCKED");
+            assertThat(pulled.get("status")).as(testCase[0])
+                    .isEqualTo("BLOCKED");
+            assertThat(audit.outcomes).as(testCase[0])
+                    .contains("git.push.denied:DENY",
+                            "git.pull.denied:DENY");
+        }
+        assertThat(git.gitSpawnCount()).isZero();
+    }
+
+    @Test
+    void localPushPullRealAndRemoteHooksDoNotRun() throws Exception {
+        Path remote = tmp.resolve("remotes/tenant-a/remote.git");
+        Files.createDirectories(remote.getParent());
+        runGit(null, "init", "--bare", "-b", "main",
+                remote.toString());
+        Path marker = tmp.resolve("hook-marker");
+        Path hook = remote.resolve("hooks/post-receive");
+        Files.writeString(hook, "#!/bin/sh\ntouch " + marker + "\n");
+        hook.toFile().setExecutable(true);
+        git.commit(ALICE, "ws", "appOne", null);
+        policy.setGitRemoteUrl(remote.toString());
+        policy.setGitBranch("main");
+        Map<String, Object> pushed = git.pushRemote(ALICE, "ws",
+                "appOne");
+        assertThat(pushed.get("status")).isEqualTo("PUSHED");
+        assertThat(marker).doesNotExist();
+        Map<String, Object> pulled = git.pullRemote(ALICE, "ws",
+                "appOne");
+        assertThat(pulled.get("status")).isEqualTo("UP_TO_DATE");
+        assertThat(marker).doesNotExist();
+    }
+
+    @Test
+    void poisonedRepoConfigInsteadOfBlocked() throws Exception {
+        Path remote = tmp.resolve("remotes/tenant-a/remote.git");
+        Files.createDirectories(remote.getParent());
+        runGit(null, "init", "--bare", "-b", "main",
+                remote.toString());
+        git.commit(ALICE, "ws", "appOne", null);
+        policy.setGitRemoteUrl(remote.toString());
+        policy.setGitBranch("main");
+        Path marker = tmp.resolve("instead-marker");
+        Path bare = tmp.resolve("git/tenant-a/ws/appOne.git");
+        Files.writeString(bare.resolve("config"),
+                Files.readString(bare.resolve("config"))
+                        + "[url \"ext::sh -c touch " + marker
+                        + "\"]\n\tinsteadOf = " + remote + "\n");
+        Map<String, Object> pushed = git.pushRemote(ALICE, "ws",
+                "appOne");
+        assertThat(pushed.get("status")).isEqualTo("BLOCKED");
+        assertThat(marker).doesNotExist();
+    }
+
+    @Test
+    void gitProcessHardeningAndRealTimeout() throws Exception {
+        Path capture = tmp.resolve("fake-git-capture.txt");
+        Path fake = tmp.resolve("fake-git.sh");
+        Files.writeString(fake, "#!/bin/sh\n"
+                + "{ echo \"ARGS:$*\"; env | grep -E "
+                + "'^(GIT_|SSH_)' | sort; } > " + capture + "\n"
+                + "echo main\\tabc123\n");
+        fake.toFile().setExecutable(true);
+        Files.createDirectories(
+                tmp.resolve("git/tenant-a/ws/appOne.git"));
+        GitAppService fakeGit = new GitAppService(packages,
+                governance, audit, tmp.resolve("git").toString(),
+                fake.toString(), 5);
+        fakeGit.branches(ALICE, "ws", "appOne");
+        String seen = Files.readString(capture);
+        assertThat(seen).contains("protocol.allow=never",
+                "protocol.https.allow=always",
+                "protocol.file.allow=never",
+                "protocol.ext.allow=never",
+                "protocol.ssh.allow=never",
+                "credential.helper=",
+                "core.hooksPath=",
+                "core.fsmonitor=",
+                "http.followRedirects=false",
+                "GIT_TERMINAL_PROMPT=0",
+                "GIT_CONFIG_NOSYSTEM=1",
+                "GIT_CONFIG_GLOBAL=/dev/null");
+        assertThat(seen).doesNotContain("GIT_SSH_COMMAND",
+                "GIT_CONFIG_COUNT", "SSH_AUTH_SOCK");
+
+        Path slow = tmp.resolve("slow-git.sh");
+        Files.writeString(slow, "#!/bin/sh\nsleep 10\n");
+        slow.toFile().setExecutable(true);
+        GitAppService slowGit = new GitAppService(packages,
+                governance, audit, tmp.resolve("git").toString(),
+                slow.toString(), 1);
+        long started = System.nanoTime();
+        slowGit.branches(ALICE, "ws", "appOne");
+        long elapsedMs = (System.nanoTime() - started) / 1_000_000;
+        assertThat(elapsedMs).isLessThan(5000);
+    }
+
+    @Test
+    void gitSecretRefGrammarAndRemoteRedaction() throws Exception {
+        for (String ref : List.of("plain-value",
+                "secret://env/FOO", "secret://vault/a/b",
+                "secret://aws/name", "secret://git/token",
+                "secret://", "secret://a b")) {
+            assertThatThrownBy(() -> governance.savePolicy(ALICE,
+                    "ws", "appOne", mapper.readTree(
+                            "{\"gitSecretRef\":\"" + ref + "\"}")))
+                    .as(ref).isInstanceOf(DesignException.class);
+        }
+        Map<String, Object> saved = governance.savePolicy(ALICE,
+                "ws", "appOne", mapper.readTree(
+                        "{\"gitSecretRef\":\"secret://git-token\"}"));
+        assertThat(saved.get("gitSecretRef"))
+                .isEqualTo("secret://git-token");
+        policy.setGitRemoteUrl(
+                "https://token@example.com/repo.git?token=secret");
+        Map<String, Object> view = governance.policy(ALICE, "ws",
+                "appOne");
+        assertThat(view.get("gitRemoteUrl"))
+                .isEqualTo("https://example.com/repo.git");
+        assertThat(git.status(ALICE, "ws", "appOne")
+                .get("remoteUrl"))
+                .isEqualTo("https://example.com/repo.git");
+    }
+
+    private void runGit(Path dir, String... args) throws Exception {
+        List<String> command = new ArrayList<>(List.of("git"));
+        if (dir != null) {
+            command.add("-C");
+            command.add(dir.toString());
+        }
+        command.addAll(List.of(args));
+        Process process = new ProcessBuilder(command)
+                .redirectErrorStream(true).start();
+        String out = new String(process.getInputStream()
+                .readAllBytes(), java.nio.charset.StandardCharsets
+                        .UTF_8);
+        assertThat(process.waitFor()).as(out).isEqualTo(0);
     }
 
     private static void setId(Object entity, long id) {
@@ -388,6 +666,7 @@ class GovernanceP0RegressionTest {
 
     private static final class FakeAudit implements AuditTrail {
         private final List<String> actions = new ArrayList<>();
+        private final List<String> outcomes = new ArrayList<>();
 
         @Override
         public Long record(AuditEvent event) {
@@ -401,6 +680,7 @@ class GovernanceP0RegressionTest {
                            String resourceType, String resourceId,
                            String outcome, String detail) {
             actions.add(action);
+            outcomes.add(action + ":" + outcome);
             return 1L;
         }
 
