@@ -1,5 +1,6 @@
 package com.example.spike.sla.application;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -36,6 +37,7 @@ import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.task.api.Task;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +69,9 @@ public class SlaRuntimeService {
     private final List<SlaBusinessCalendar> customCalendars;
     private final MlClockLifecycleFacade clockFacade;
     private final String defaultTimezone;
+    // Named wallClock for symmetry with MlClockService, where a
+    // local MlClockEntity named clock would shadow a clock field.
+    private final Clock wallClock;
 
     public SlaRuntimeService(SlaDefinitionService definitionService,
                              HolidayCalendarService holidayCalendarService,
@@ -81,7 +86,8 @@ public class SlaRuntimeService {
                              List<SlaBusinessCalendar> customCalendars,
                              MlClockLifecycleFacade clockFacade,
                              @Value("${sla.default-timezone:" + SlaDefaults.DEFAULT_TIMEZONE + "}")
-                             String defaultTimezone) {
+                             String defaultTimezone,
+                             @Qualifier(SlaClockConfig.BEAN_NAME) Clock wallClock) {
         this.definitionService = definitionService;
         this.holidayCalendarService = holidayCalendarService;
         this.calendarEngine = calendarEngine;
@@ -95,6 +101,17 @@ public class SlaRuntimeService {
         this.customCalendars = customCalendars == null ? List.of() : customCalendars;
         this.clockFacade = clockFacade;
         this.defaultTimezone = defaultTimezone;
+        this.wallClock = wallClock;
+    }
+
+    /**
+     * The single "now" source for this service (S3): claim/reaction/
+     * completion stamps and suspend/resume instants read the
+     * injected SLA clock, never the static Instant.now directly, so tests
+     * can fix time. Guarded by SlaClockRatchetTest.
+     */
+    private Instant now() {
+        return wallClock.instant();
     }
 
     /**
@@ -145,7 +162,7 @@ public class SlaRuntimeService {
             return existing;
         }
         SlaDefinition definition = definitionService.getRequired(tenant, definitionKey, versionPin);
-        Instant createdAt = binding.createdAt() == null ? Instant.now() : binding.createdAt();
+        Instant createdAt = binding.createdAt() == null ? now() : binding.createdAt();
 
         SlaInstanceEntity instance = new SlaInstanceEntity();
         instance.setTenantId(tenant);
@@ -211,7 +228,7 @@ public class SlaRuntimeService {
         instance.setLastAssignee(assignee);
         if (assignee != null && instance.getClaimedBy() == null) {
             instance.setClaimedBy(assignee);
-            instance.setClaimedAt(Instant.now());
+            instance.setClaimedAt(now());
             audit(instance, AuditEventTypes.CLAIMED, assignee, null);
             if (definition.claimStartsReaction() && instance.getReactionActual() == null
                     && instance.getReactionDue() != null) {
@@ -252,7 +269,8 @@ public class SlaRuntimeService {
             // clock coordinates, when the producer knows them, are
             // still closed so no clock outlives its scope.
             exitMultilevelClock(null, scopeType, scopeId, actor,
-                    clockLevel, clockSubjectId, clockScopeKey, clockOutcome);
+                    clockLevel, clockSubjectId, clockScopeKey, clockOutcome,
+                    now());
             return;
         }
         if (InstanceStates.COMPLETED.equals(instance.getState())) {
@@ -264,12 +282,17 @@ public class SlaRuntimeService {
         }
         timerScheduler.cancelAll(instance.getId());
         instance.setState(InstanceStates.COMPLETED);
-        instance.setCompletionActual(Instant.now());
+        // One instant for the whole completion: the classic
+        // completionActual and the multilevel exit occurredAt are
+        // the same event and must agree exactly.
+        Instant completedAt = now();
+        instance.setCompletionActual(completedAt);
         instance.setCompletionActor(actor);
         instanceRepository.save(instance);
         audit(instance, AuditEventTypes.COMPLETED, actor, null);
         exitMultilevelClock(instance, scopeType, scopeId, actor,
-                clockLevel, clockSubjectId, clockScopeKey, clockOutcome);
+                clockLevel, clockSubjectId, clockScopeKey, clockOutcome,
+                completedAt);
     }
 
     @Transactional
@@ -288,7 +311,7 @@ public class SlaRuntimeService {
     }
 
     private void applyReaction(SlaInstanceEntity instance, String actor) {
-        instance.setReactionActual(Instant.now());
+        instance.setReactionActual(now());
         instance.setReactionActor(actor);
         timerScheduler.cancel(instance.getId(), Set.of(TimerKinds.REACTION_BREACH));
         cancelEscalationTimers(instance, SlaTypes.IN_PROGRESS_START);
@@ -310,7 +333,7 @@ public class SlaRuntimeService {
         }
         requireSuspendRole(instance, definition, actor, actorGroups);
 
-        Instant now = Instant.now();
+        Instant now = now();
         WorkingSchedule schedule = scheduleOf(definition);
         HolidayCalendar holidays = holidayCalendarService.find(instance.getTenantId(),
                 definition.holidayCalendarKey());
@@ -351,7 +374,7 @@ public class SlaRuntimeService {
                     "SLA instance is not suspended");
         }
         SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
-        Instant now = Instant.now();
+        Instant now = now();
         WorkingSchedule schedule = scheduleOf(definition);
         HolidayCalendar holidays = holidayCalendarService.find(instance.getTenantId(),
                 definition.holidayCalendarKey());
@@ -752,7 +775,8 @@ public class SlaRuntimeService {
     private void exitMultilevelClock(SlaInstanceEntity instance, String scopeType,
                                      String scopeId, String actor,
                                      String clockLevel, String clockSubjectId,
-                                     String clockScopeKey, String clockOutcome) {
+                                     String clockScopeKey, String clockOutcome,
+                                     Instant occurredAt) {
         ClockCoordinates coordinates = clockLevel != null
                 ? new ClockCoordinates(clockLevel, clockSubjectId, clockScopeKey)
                 : instance == null ? null
@@ -769,11 +793,11 @@ public class SlaRuntimeService {
             if (MlConstants.LEVEL_CASE.equals(coordinates.level())
                     || MlConstants.LEVEL_PROCESS.equals(coordinates.level())) {
                 clockFacade.exitAll(tenant, actor, coordinates.subjectId(),
-                        outcome, Instant.now());
+                        outcome, occurredAt);
             } else {
                 clockFacade.exit(tenant, actor, coordinates.subjectId(),
                         coordinates.level(), coordinates.scopeKey(),
-                        outcome, Instant.now());
+                        outcome, occurredAt);
             }
         } catch (RuntimeException e) {
             log.error("Multilevel clock exit failed for {} {} level={} subject={}: {}",

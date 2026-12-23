@@ -432,10 +432,15 @@ class ArchitectureRatchetTest {
             // the recognition rule is its syntax twin; both are
             // owner + adapter only, so no third module gains the
             // capability by offsetting a pair on the same edge.
+            // F-5-11 (ADR-0001): cmmn joins the syntax consumers —
+            // its XML validator must recognise sla:reference with
+            // the same rule as bpmn and the runtime; the syntax is
+            // pure recognition, the write capability stays behind
+            // SlaReferencePort, which already listed cmmn.
             Map.entry("com.example.spike.engineshared.api.SlaReferencePort",
                     Set.of("engineshared", "bpmn", "cmmn", "sla")),
             Map.entry("com.example.spike.engineshared.api.SlaReferenceSyntax",
-                    Set.of("engineshared", "bpmn", "sla")),
+                    Set.of("engineshared", "bpmn", "cmmn", "sla")),
             // Step 7b inbound closure, homes finalised at 7d: every
             // core contract lists exactly its measured consumers
             // (owner plus referencing modules at the 7d checkpoint)
@@ -2027,7 +2032,8 @@ class ArchitectureRatchetTest {
         // including a flat-api-shaped target and FQCN inline; the
         // port accepts only engineshared (owner), bpmn/cmmn
         // (validators) and sla (adapter), the recognition rule
-        // only engineshared, bpmn and sla — never a third module.
+        // only engineshared, bpmn, cmmn (F-5-11, ADR-0001) and
+        // sla — never a fifth module.
         assertFalse(step4ReferenceViolations("bpmn", "application",
                 "X.java", "com.example.spike.sla.api.SlaWorkQuery")
                 .isEmpty(), "forbidden bpmn->sla via api");
@@ -2063,6 +2069,11 @@ class ArchitectureRatchetTest {
                 "X.java",
                 "com.example.spike.engineshared.api.SlaReferencePort")
                 .isEmpty(), "sla port wrong consumer");
+        assertTrue(step4ReferenceViolations("cmmn", "application",
+                "CmmnXmlRules.java",
+                "com.example.spike.engineshared.api.SlaReferenceSyntax")
+                .isEmpty(), "cmmn validator may reference the syntax"
+                        + " rule (F-5-11, ADR-0001)");
         assertFalse(step4ReferenceViolations("design", "application",
                 "X.java",
                 "com.example.spike.engineshared.api.SlaReferenceSyntax")

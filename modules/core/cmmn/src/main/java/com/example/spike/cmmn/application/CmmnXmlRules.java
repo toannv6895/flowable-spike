@@ -1,7 +1,9 @@
 package com.example.spike.cmmn.application;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -10,6 +12,7 @@ import com.example.spike.engineshared.api.JsonNodes;
 import com.example.spike.engineshared.api.XmlDom;
 import com.example.spike.engineshared.api.XmlInspector;
 import com.example.spike.engineshared.api.ProblemIds;
+import com.example.spike.engineshared.api.SlaReferenceSyntax;
 import com.example.spike.engineshared.api.ValidationProblem;
 import com.example.spike.engineshared.api.ModelElementCatalog;
 import static com.example.spike.cmmn.application.CmmnValidationContext.OCCUR_ONLY_TYPES;
@@ -217,6 +220,165 @@ final class CmmnXmlRules {
                                 + "deploying"));
             }
         }
+    }
+
+    /**
+     * XML {@code sla:reference} integrity (F-5-11): the graph check
+     * ({@code CmmnNodeReferenceRules}) only sees {@code slaKey} in
+     * node props, but the runtime ({@code SlaCmmnEventListener})
+     * reads the reference from the XML — a ghost key present only
+     * in the XML validated clean, deployed, then failed case start
+     * (validate ⇔ deployable, §7.1). Existence is therefore checked
+     * in the XML too, at exactly the three positions the runtime
+     * reads — {@code case}, {@code stage} and {@code humanTask}
+     * extensionElements — recognised by the one shared rule
+     * ({@link SlaReferenceSyntax}). A reference anywhere else
+     * (milestone, sentry, planFragment, casePlanModel, outside
+     * extensionElements) is never read and must not block a model
+     * that runs; scanning every element like BPMN would over-block.
+     *
+     * <p>Stage/humanTask nodes also agree graph↔XML (presence and
+     * value over every occurrence, so a duplicate ghost cannot hide
+     * behind an existing key the runtime's first-wins read would
+     * pick). Case-level is existence only: the graph has no
+     * case-level SLA field, so a presence mismatch would kill the
+     * legitimate XML-only authoring path (decision D-2 still open).
+     * XML-only definitions (no editor nodes) get existence only.
+     * Seed policy is the checker's existing one (MATERIALISE when
+     * Spring-wired); lookups are deduped per key so N occurrences
+     * do not mean N materialising port calls. Version pins are not
+     * judged here (F-5-10, separate carry-over).
+     */
+    static void validateXmlSlaReferences(CmmnValidationContext ctx) {
+        if (!ctx.xmlActive) {
+            return;
+        }
+        org.w3c.dom.Document document;
+        try {
+            document = XmlDom.parse(ctx.xml);
+        } catch (Exception e) {
+            return; // unparsable XML: reported as not well-formed
+        }
+        List<ValidationProblem> problems = ctx.problems;
+        Map<String, Boolean> existsByKey = new HashMap<>();
+        Map<String, org.w3c.dom.Element> elementById = new HashMap<>();
+        for (org.w3c.dom.Element element
+                : XmlDom.allElements(document)) {
+            if (!ModelElementCatalog.isModelElementFor(element, "CMMN")
+                    || ModelElementCatalog
+                            .hasExtensionAncestor(element)) {
+                continue;
+            }
+            String id = CmmnValidationContext.blankToNull(
+                    element.getAttribute("id"));
+            if (id != null) {
+                elementById.putIfAbsent(id, element);
+            }
+            String localName = element.getLocalName();
+            if (!"case".equals(localName)
+                    && !"stage".equals(localName)
+                    && !"humanTask".equals(localName)) {
+                continue;
+            }
+            String nodeId = id == null ? "<no id>" : id;
+            for (String slaKey : new LinkedHashSet<>(
+                    xmlSlaReferenceKeys(element))) {
+                boolean exists = !slaKey.isBlank()
+                        && existsByKey.computeIfAbsent(slaKey,
+                                key -> ctx.referenceChecker.slaExists(
+                                        ctx.tenantId, key));
+                if (!exists) {
+                    // Same message as the graph check, so a ghost
+                    // declared in both graph and XML dedupes to
+                    // one problem line.
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.CMMN_SLA_REFERENCE_NOT_FOUND,
+                            "Node '" + nodeId + "' SLA reference '"
+                                    + displaySlaKey(slaKey)
+                                    + "' does not exist in this tenant"
+                                    + "; create and deploy it in this"
+                                    + " tenant or change the reference"
+                                    + " — deploy is blocked"));
+                }
+            }
+        }
+        JsonNode nodes = JsonNodes.isObject(ctx.content)
+                ? JsonNodes.array(ctx.content, "nodes") : null;
+        if (JsonNodes.size(nodes) == 0) {
+            return; // XML-only definition: existence above only
+        }
+        Set<String> seen = new HashSet<>();
+        for (JsonNode node : nodes) {
+            String id = JsonNodes.text(node, "id");
+            String type = normalizedType(JsonNodes.text(node, "type"));
+            if (id == null || !seen.add(id)
+                    || (!CmmnValidationContext.STAGE.equals(type)
+                            && !CmmnValidationContext.HUMAN_TASK
+                                    .equals(type))) {
+                continue;
+            }
+            org.w3c.dom.Element element = elementById.get(id);
+            if (element == null) {
+                continue; // id mismatch already reported
+            }
+            String graphKey = propsText(node, "slaKey", "slaRef");
+            Set<String> xmlKeys = new LinkedHashSet<>(
+                    xmlSlaReferenceKeys(element));
+            Set<String> expected = graphKey == null
+                    ? Set.of() : Set.of(graphKey);
+            if (!xmlKeys.equals(expected)) {
+                problems.add(ValidationProblem.error(
+                        ProblemIds.CMMN_CONTENT_XML_MISMATCH,
+                        "Node '" + id + "' SLA reference is '"
+                                + (graphKey == null ? "(none)"
+                                        : graphKey)
+                                + "' in the editor but '"
+                                + (xmlKeys.isEmpty() ? "(none)"
+                                        : String.join(", ",
+                                                xmlKeys.stream()
+                                                        .map(CmmnXmlRules
+                                                                ::displaySlaKey)
+                                                        .toList()))
+                                + "' in the XML; deploying the XML"
+                                + " would run a different SLA than"
+                                + " the editor shows"));
+            }
+        }
+    }
+
+    /**
+     * Every SLA reference key one element carries, in document
+     * order: direct {@code reference} children of its
+     * extensionElements recognised by the runtime's own rule
+     * ({@link SlaReferenceSyntax#isSlaReferenceElement}). Keys are
+     * trimmed like the graph check ({@code JsonNodes.text}); a
+     * blank key (missing, empty or whitespace) is kept as
+     * {@code ""} so it fails existence instead of vanishing.
+     */
+    static List<String> xmlSlaReferenceKeys(
+            org.w3c.dom.Element element) {
+        List<String> keys = new ArrayList<>();
+        for (org.w3c.dom.Element extensions
+                : XmlDom.children(element, "extensionElements")) {
+            var children = extensions.getChildNodes();
+            for (int i = 0; i < children.getLength(); i++) {
+                if (children.item(i) instanceof org.w3c.dom.Element child
+                        && "reference".equals(child.getLocalName())
+                        && SlaReferenceSyntax.isSlaReferenceElement(
+                                child.getNamespaceURI(),
+                                child.getPrefix())) {
+                    String key = child.getAttribute("key");
+                    keys.add(key == null ? "" : key.trim());
+                }
+            }
+        }
+        return keys;
+    }
+
+    /** Blank SLA keys read as {@code (blank)} in problem text. */
+    static String displaySlaKey(String slaKey) {
+        return slaKey == null || slaKey.isBlank()
+                ? "(blank)" : slaKey;
     }
 
     /**

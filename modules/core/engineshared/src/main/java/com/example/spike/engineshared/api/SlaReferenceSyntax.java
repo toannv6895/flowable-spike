@@ -13,8 +13,9 @@ package com.example.spike.engineshared.api;
  * as before, and the runtime delegates to this same method. There
  * must never be a second copy of this rule — a reference the runtime
  * reads but the validator cannot see validates clean and deploys
- * (GF-1 ghost alias). Only modeling and sla may reference this
- * class; ArchitectureRatchetTest enforces the allowlist.
+ * (GF-1 ghost alias; F-5-11 for CMMN). Only engineshared (owner),
+ * bpmn, cmmn and sla may reference this class (ADR-0001);
+ * ArchitectureRatchetTest enforces the allowlist.
  */
 public final class SlaReferenceSyntax {
 

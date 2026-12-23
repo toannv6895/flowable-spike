@@ -5,6 +5,8 @@ public final class SlaDefaults {
     public static final String DEFAULT_TENANT = "default";
     public static final String DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
     public static final String PERMISSION_ACCESS_SLAS = "access-slas";
+    /** Actor recorded when a call carries no user identity. */
+    public static final String SYSTEM_ACTOR = "system";
     /** Sample SLA seed; materialises lazily per tenant (EXP-W5-5). */
     public static final String SEED_SLA_KEY = "loanApplicationSLA";
     public static final String VAR_SCOPE_ID = "flwSlaScopeId";

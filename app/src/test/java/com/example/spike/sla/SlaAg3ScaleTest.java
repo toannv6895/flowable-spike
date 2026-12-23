@@ -15,7 +15,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
 
@@ -128,7 +130,8 @@ class SlaAg3ScaleTest {
                 new MlCalendarResolver(mock(HolidayCalendarRepository.class)),
                 mock(UnifiedAuditService.class),
                 mock(com.example.spike.org.api.OrgDirectory.class),
-                mock(ApplicationEventPublisher.class));
+                mock(ApplicationEventPublisher.class),
+                Clock.fixed(NOW, ZoneOffset.UTC));
         var page = service.listPage(TENANT, null, NOW);
 
         assertFalse(page.scanTruncated());

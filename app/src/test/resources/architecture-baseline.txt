@@ -11,6 +11,15 @@
 # (eventregistry 1 -> 3, identity 8 -> 14, serviceregistry 5 -> 7),
 # no new module edge, no cycle: crossModuleImports 804 -> 814.
 # Measured exact, no buffer.
+# F-5-11 checkpoint (2026-12-23, SLA team S2, ADR-0001): cmmn
+# validator recognises XML sla:reference with the shared
+# engineshared.api.SlaReferenceSyntax rule (consumer added to
+# PORT_CONSUMERS, architect design sla-team section 2). One new
+# import on the existing cmmn->engineshared edge: 85 -> 86,
+# crossModuleImports +1 (804 -> 805 on base; 814 -> 815
+# cumulative after the P0 merge below). No new module edge, no cycle,
+# syntax is pure recognition (write capability stays behind
+# SlaReferencePort).
 # Step 8c checkpoint (2026-12-23, integrator): kernelClasses 5 -> 6
 # for the new kernel/package-info.java (step8-design.md section 8:
 # every module carries a package-info, check-index enforces it).
@@ -160,7 +169,7 @@
 # metrics are admission tripwires - raising one needs architect
 # review recorded here, not a silent baseline edit.
 metric.modules=38
-metric.crossModuleImports=814
+metric.crossModuleImports=815
 metric.moduleEdges=182
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -276,7 +285,7 @@ edge.businessapimodel->bpmn=1
 edge.businessapimodel->cmmn=1
 edge.businessapimodel->design=13
 edge.cmmn->dmn=1
-edge.cmmn->engineshared=85
+edge.cmmn->engineshared=86
 edge.comments->audit=2
 edge.comments->identity=1
 edge.comments->notification=1

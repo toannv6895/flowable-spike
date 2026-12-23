@@ -28,7 +28,9 @@ import jakarta.persistence.Version;
         @Index(name = "idx_sla_ml_clock_subject",
                 columnList = "tenant_id,subject_id,clock_level,scope_key,run_number"),
         @Index(name = "idx_sla_ml_clock_tenant_state",
-                columnList = "tenant_id,state")})
+                columnList = "tenant_id,state"),
+        @Index(name = "idx_sla_ml_clock_escalation_scan",
+                columnList = "state,last_escalation_scan_at,id")})
 public class MlClockEntity {
 
     @Id
@@ -167,6 +169,23 @@ public class MlClockEntity {
     @Column(name = "boosted_milestones", length = 512)
     private String boostedMilestones;
 
+    /**
+     * Escalation scheduler claim lease (S4): non-null while one node
+     * holds this clock for evaluation; an expired lease may be taken
+     * over, so a node dying mid-scan never wedges the clock.
+     */
+    @Column(name = "escalation_claimed_until")
+    private Instant escalationClaimedUntil;
+
+    /**
+     * Last scheduler evaluation attempt (S4). The due query orders by
+     * this ascending, nulls first, so clocks rotate round-robin
+     * instead of the lowest ids monopolising every scan (a due clock
+     * stays due until it closes).
+     */
+    @Column(name = "last_escalation_scan_at")
+    private Instant lastEscalationScanAt;
+
     @Column(name = "created_by", length = 256)
     private String createdBy;
 
@@ -257,6 +276,10 @@ public class MlClockEntity {
     public void setActiveKey(String v) { this.activeKey = v; }
     public String getBoostedMilestones() { return boostedMilestones; }
     public void setBoostedMilestones(String v) { this.boostedMilestones = v; }
+    public Instant getEscalationClaimedUntil() { return escalationClaimedUntil; }
+    public void setEscalationClaimedUntil(Instant v) { this.escalationClaimedUntil = v; }
+    public Instant getLastEscalationScanAt() { return lastEscalationScanAt; }
+    public void setLastEscalationScanAt(Instant v) { this.lastEscalationScanAt = v; }
     public String getCreatedBy() { return createdBy; }
     public void setCreatedBy(String v) { this.createdBy = v; }
     public Instant getCreatedAt() { return createdAt; }

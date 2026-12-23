@@ -1,5 +1,6 @@
 package com.example.spike.sla.multilevel.application;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -16,6 +17,8 @@ import com.example.spike.org.api.OrgDirectory;
 import com.example.spike.audit.api.AuditDefaults;
 
 import com.example.spike.sla.application.BusinessCalendarEngine;
+import com.example.spike.sla.application.SlaAccessControl;
+import com.example.spike.sla.application.SlaClockConfig;
 import com.example.spike.sla.domain.HolidayCalendar;
 import com.example.spike.sla.api.SlaDefaults;
 import com.example.spike.sla.api.SlaException;
@@ -34,6 +37,7 @@ import com.example.spike.sla.multilevel.persistence.MlOverrideEntity;
 import com.example.spike.sla.multilevel.persistence.MlOverrideRepository;
 import com.example.spike.sla.multilevel.persistence.MlPauseEntity;
 import com.example.spike.sla.multilevel.persistence.MlPauseRepository;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -76,6 +80,9 @@ public class MlClockService {
     private final AuditTrail unifiedAudit;
     private final OrgDirectory orgDirectory;
     private final ApplicationEventPublisher eventPublisher;
+    // Named wallClock, not clock: most methods hold a local
+    // MlClockEntity named clock, which would shadow the field.
+    private final Clock wallClock;
 
     public MlClockService(MlClockRepository clocks, MlEventRepository events,
                           MlPauseRepository pauses, MlOverrideRepository overrides,
@@ -83,7 +90,8 @@ public class MlClockService {
                           BusinessCalendarEngine engine, MlCalendarResolver calendars,
                           AuditTrail unifiedAudit,
                           OrgDirectory orgDirectory,
-                          ApplicationEventPublisher eventPublisher) {
+                          ApplicationEventPublisher eventPublisher,
+                          @Qualifier(SlaClockConfig.BEAN_NAME) Clock wallClock) {
         this.clocks = clocks;
         this.events = events;
         this.pauses = pauses;
@@ -94,6 +102,18 @@ public class MlClockService {
         this.unifiedAudit = unifiedAudit;
         this.orgDirectory = orgDirectory;
         this.eventPublisher = eventPublisher;
+        this.wallClock = wallClock;
+    }
+
+    /**
+     * The single "now" source for this service (S3): every default
+     * occurredAt/at, created/updated stamp and the checkNotFuture
+     * judgement read the injected SLA clock, never the static Instant.now
+     * directly, so tests can fix time. Guarded by
+     * SlaClockRatchetTest.
+     */
+    private Instant now() {
+        return wallClock.instant();
     }
 
     // ------------------------------------------------------------------
@@ -182,7 +202,7 @@ public class MlClockService {
         ZoneId zone = calendars.zone(request.timezone());
         HolidayCalendar holidays = calendars.holidays(tenantId, request.holidayCalendarKey());
 
-        Instant occurredAt = request.occurredAt() == null ? Instant.now() : request.occurredAt();
+        Instant occurredAt = request.occurredAt() == null ? now() : request.occurredAt();
         checkNotFuture(occurredAt, "occurredAt");
         Instant enteredAt = request.startAt() != null ? request.startAt()
                 : delayMinutes != null
@@ -246,8 +266,12 @@ public class MlClockService {
         clock.setUrgency(initialUrgency);
         clock.setRecipient(request.recipient());
         clock.setCreatedBy(actor);
-        clock.setCreatedAt(Instant.now());
-        clock.setUpdatedAt(Instant.now());
+        // One instant for the whole create: created and updated
+        // stamps must agree exactly, not differ by the gap between
+        // two now() calls.
+        Instant createdAt = now();
+        clock.setCreatedAt(createdAt);
+        clock.setUpdatedAt(createdAt);
         clock.setActiveKey(activeKey(tenantId, subjectId, level, scopeKey));
         // Flush so a concurrent create of the same active scope fails
         // here as a constraint violation (mapped to 409), not at commit.
@@ -366,7 +390,7 @@ public class MlClockService {
 
     @Transactional(readOnly = true)
     public MlViews.ClockView get(String tenantId, Long id, Instant at) {
-        return view(requireClock(tenantId, id), at == null ? Instant.now() : at);
+        return view(requireClock(tenantId, id), at == null ? now() : at);
     }
 
     @Transactional(readOnly = true)
@@ -384,7 +408,7 @@ public class MlClockService {
     @Transactional(readOnly = true)
     public MlViews.ClockListView listPage(String tenantId, String subjectId,
                                           Instant at) {
-        Instant when = at == null ? Instant.now() : at;
+        Instant when = at == null ? now() : at;
         boolean noSubject = subjectId == null || subjectId.isBlank();
         List<MlClockEntity> scanned = noSubject
                 ? clocks.findByTenantIdOrderByIdAsc(tenantId,
@@ -462,7 +486,7 @@ public class MlClockService {
             throw stateError("Only a RUNNING clock can be paused (state=" + clock.getState() + ")");
         }
         checkVersion(clock, request.expectedVersion());
-        Instant at = request.occurredAt() == null ? Instant.now() : request.occurredAt();
+        Instant at = request.occurredAt() == null ? now() : request.occurredAt();
         checkBusinessInstant(clock, at, "pause");
         Long planned = parseLong(request.plannedBusinessMinutes(),
                 "plannedBusinessMinutes");
@@ -533,7 +557,7 @@ public class MlClockService {
                                     MlRequests.Resume request) {
         MlClockEntity clock = requireClock(tenantId, id);
         Instant at = request == null || request.occurredAt() == null
-                ? Instant.now() : request.occurredAt();
+                ? now() : request.occurredAt();
         checkNotFuture(at, "occurredAt");
         if (request != null) {
             checkVersion(clock, request.expectedVersion());
@@ -629,7 +653,12 @@ public class MlClockService {
         if (approverId == null || approverId.isBlank()) {
             throw invalid(message + " (approverId is required)");
         }
-        if (approverId.equals(pauseActor) || approverId.equals(resumer)) {
+        // Same canonical-principal SoD as override decide (F-5-12
+        // family): naming yourself as approver in another case or
+        // spelling variant is still self-approval. The org-directory
+        // lookup below stays exact-match, fail-closed.
+        if (SlaAccessControl.samePrincipal(approverId, pauseActor)
+                || SlaAccessControl.samePrincipal(approverId, resumer)) {
             throw new SlaException(MlConstants.ERR_SELF_APPROVE, 403,
                     message + " and the approver must differ from the "
                             + "pause actor and the resumer");
@@ -673,7 +702,7 @@ public class MlClockService {
                                    MlRequests.Lifecycle request) {
         MlClockEntity clock = requireClock(tenantId, id);
         Instant at = request == null || request.occurredAt() == null
-                ? Instant.now() : request.occurredAt();
+                ? now() : request.occurredAt();
         if (request != null) {
             checkVersion(clock, request.expectedVersion());
             checkLength(request.note(), MlConstants.MAX_NOTE_LENGTH, "note");
@@ -710,7 +739,7 @@ public class MlClockService {
                                     MlRequests.Lifecycle request) {
         MlClockEntity clock = requireClock(tenantId, id);
         Instant at = request == null || request.occurredAt() == null
-                ? Instant.now() : request.occurredAt();
+                ? now() : request.occurredAt();
         if (request != null) {
             checkVersion(clock, request.expectedVersion());
             checkLength(request.note(), MlConstants.MAX_NOTE_LENGTH, "note");
@@ -767,7 +796,7 @@ public class MlClockService {
     public MlViews.EvaluateView evaluate(String tenantId, String actor, Long id,
                                          MlRequests.Evaluate request) {
         MlClockEntity clock = requireClock(tenantId, id);
-        Instant at = request == null || request.at() == null ? Instant.now() : request.at();
+        Instant at = request == null || request.at() == null ? now() : request.at();
         // No future-dated evaluation: milestones escalate when they
         // are actually crossed, not when a caller claims they will be.
         checkNotFuture(at, "at");
@@ -952,7 +981,19 @@ public class MlClockService {
             throw stateError("Only an active clock can request a deadline override");
         }
         checkVersion(clock, request.expectedVersion());
-        Instant at = request.occurredAt() == null ? Instant.now() : request.occurredAt();
+        // One pending override per clock (F-5-12): a second pending
+        // request would carry a preview computed against a deadline
+        // the first approval is about to move, and approving both in
+        // sequence would stack extensions nobody previewed. The
+        // pending_clock_key unique constraint is the race-proof half
+        // of this check; losing that race surfaces as 409 too.
+        if (overrides.existsByTenantIdAndClockIdAndState(
+                tenantId, clock.getId(), MlConstants.OVERRIDE_PENDING)) {
+            throw new SlaException(MlConstants.ERR_CONFLICT, 409,
+                    "Clock already has a pending deadline override; "
+                            + "decide it before requesting another");
+        }
+        Instant at = request.occurredAt() == null ? now() : request.occurredAt();
         checkNotFuture(at, "occurredAt");
         WorkingSchedule schedule = calendars.schedule(clock.getCalendarPreset());
         ZoneId zone = calendars.zone(clock.getTimezone());
@@ -961,6 +1002,7 @@ public class MlClockService {
         override.setTenantId(tenantId);
         override.setClockId(clock.getId());
         override.setState(MlConstants.OVERRIDE_PENDING);
+        override.setPendingClockKey(clock.getId());
         override.setExtensionBusinessMinutes(extension);
         override.setReason(request.reason());
         override.setRequestedBy(actor);
@@ -990,12 +1032,17 @@ public class MlClockService {
             throw stateError("Cannot approve a deadline override on a closed "
                     + "clock (state=" + clock.getState() + ")");
         }
-        if (actor != null && actor.equals(override.getRequestedBy())) {
+        // Separation of duties on canonical principals (F-5-12):
+        // a case/whitespace/Unicode variant of the requester, or a
+        // missing actor deciding a system request, is still the
+        // requester. Applies to reject as well as approve, as before.
+        if (SlaAccessControl.samePrincipal(actor,
+                override.getRequestedBy())) {
             throw new SlaException(MlConstants.ERR_SELF_APPROVE, 403,
                     "The approver must differ from the requester");
         }
         Instant at = request == null || request.occurredAt() == null
-                ? Instant.now() : request.occurredAt();
+                ? now() : request.occurredAt();
         checkNotFuture(at, "occurredAt");
         if (request != null) {
             checkVersion(clock, request.expectedVersion());
@@ -1003,6 +1050,10 @@ public class MlClockService {
         }
         override.setState(approve
                 ? MlConstants.OVERRIDE_APPROVED : MlConstants.OVERRIDE_REJECTED);
+        // Release the one-pending slot; the @Version on the override
+        // makes a concurrent second decide lose with 409 instead of
+        // overwriting this decision.
+        override.setPendingClockKey(null);
         override.setDecidedBy(actor);
         override.setDecidedAt(at);
         overrides.saveAndFlush(override);
@@ -1138,7 +1189,7 @@ public class MlClockService {
                     + MlConstants.MAX_CUSTOMER_SIGNALS
                     + " per clock reached");
         }
-        Instant at = request.occurredAt() == null ? Instant.now() : request.occurredAt();
+        Instant at = request.occurredAt() == null ? now() : request.occurredAt();
         checkBusinessInstant(clock, at, "nudge");
         if (MlConstants.NUDGE.equals(kind)) {
             clock.setNudgeCount(clock.getNudgeCount() + 1);
@@ -1173,7 +1224,7 @@ public class MlClockService {
                             + clock.getVersion() + " to replace it");
         }
         checkVersion(clock, request.expectedVersion());
-        Instant at = request.occurredAt() == null ? Instant.now() : request.occurredAt();
+        Instant at = request.occurredAt() == null ? now() : request.occurredAt();
         checkNotFuture(at, "occurredAt");
         if (clock.getClosedAt() != null && at.isBefore(clock.getClosedAt())) {
             throw invalid("CSAT occurredAt is before the close instant");
@@ -1343,7 +1394,7 @@ public class MlClockService {
     private void touch(MlClockEntity clock) {
         // Version is the JPA @Version optimistic lock, incremented by
         // Hibernate on flush; never bumped by hand.
-        clock.setUpdatedAt(Instant.now());
+        clock.setUpdatedAt(now());
     }
 
     private void checkVersion(MlClockEntity clock, String expectedVersion) {
@@ -1371,7 +1422,7 @@ public class MlClockService {
     }
 
     private void checkNotFuture(Instant at, String field) {
-        if (at != null && at.isAfter(Instant.now()
+        if (at != null && at.isAfter(now()
                 .plus(Duration.ofMinutes(MlConstants.FUTURE_SKEW_MINUTES)))) {
             throw invalid(field + " must not be in the future");
         }

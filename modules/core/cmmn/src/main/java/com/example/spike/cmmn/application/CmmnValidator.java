@@ -98,6 +98,8 @@ public class CmmnValidator implements CmmnValidation {
                     CmmnXmlRules::validateXmlHead),
             new Rule("xml.references", "xml",
                     CmmnXmlRules::validateXmlReferences),
+            new Rule("xml.slaReferences", "xml",
+                    CmmnXmlRules::validateXmlSlaReferences),
             new Rule("xml.srReferences", "xml",
                     CmmnSrReferenceRules::validateXmlSrReferences),
             new Rule("xml.decisionTasks", "xml",

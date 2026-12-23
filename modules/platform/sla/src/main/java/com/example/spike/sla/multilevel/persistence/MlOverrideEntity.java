@@ -9,6 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 
 /**
@@ -17,7 +18,9 @@ import jakarta.persistence.Version;
  * business/holiday calendar so approval never recalculates silently.
  */
 @Entity
-@Table(name = "sla_ml_override", indexes = {
+@Table(name = "sla_ml_override", uniqueConstraints = {
+        @UniqueConstraint(name = "uq_sla_ml_override_pending",
+                columnNames = {"pending_clock_key"})}, indexes = {
         @Index(name = "idx_sla_ml_override_clock", columnList = "tenant_id,clock_id,id")})
 public class MlOverrideEntity {
 
@@ -55,6 +58,12 @@ public class MlOverrideEntity {
     @Column(name = "decided_at")
     private Instant decidedAt;
 
+    /** clock_id while the override is PENDING, null once decided;
+     *  the unique constraint makes "one pending override per clock"
+     *  race-proof (F-5-12), same pattern as the open-pause key. */
+    @Column(name = "pending_clock_key")
+    private Long pendingClockKey;
+
     /** Optimistic lock: an override is decided exactly once. */
     @Version
     @Column(name = "version", nullable = false)
@@ -87,6 +96,8 @@ public class MlOverrideEntity {
     public void setPreviewNewDeadlineAt(Instant v) { this.previewNewDeadlineAt = v; }
     public Instant getDecidedAt() { return decidedAt; }
     public void setDecidedAt(Instant v) { this.decidedAt = v; }
+    public Long getPendingClockKey() { return pendingClockKey; }
+    public void setPendingClockKey(Long v) { this.pendingClockKey = v; }
     public long getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
 }

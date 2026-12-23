@@ -1,5 +1,7 @@
 package com.example.spike.sla.application;
 
+import java.text.Normalizer;
+import java.util.Locale;
 import java.util.Set;
 
 import com.example.spike.sla.domain.ErrorCodes;
@@ -45,6 +47,49 @@ public class SlaAccessControl {
         }
         throw new SlaException(ErrorCodes.FORBIDDEN, 403,
                 "Permission " + SlaDefaults.PERMISSION_ACCESS_SLAS + " is required");
+    }
+
+    /**
+     * Canonical principal for separation-of-duties comparisons
+     * (F-5-12): the one place in this module that decides whether two
+     * actor strings are the same person, so no call site compares raw
+     * header strings again.
+     *
+     * <p>Interim defensive canonicalisation while identity is still a
+     * header stand-in and no IdP-issued stable subject exists: strip
+     * surrounding whitespace, NFC-normalise (an NFD spelling of the
+     * same name is the same principal), then case-fold with
+     * {@link Locale#ROOT} plus the {@code ß -> ss} fold that plain
+     * lower-casing misses. A missing/blank actor is the system
+     * principal, the same value the controllers record for a call
+     * with no user header, so system can never approve its own
+     * request by omitting the header. The stored audit strings are
+     * never rewritten; canonicalisation applies only at comparison
+     * points. When a real IdP subject lands, this function is the
+     * single seam to replace with that subject.
+     *
+     * <p>Accepted cost, by design: if a future IdP treats user ids as
+     * case-sensitive, two distinct users differing only by case,
+     * surrounding whitespace or Unicode composition are treated as
+     * one principal here and the second is refused as approver
+     * (fail-closed for SoD) rather than letting a case variant
+     * self-approve.
+     */
+    public static String canonicalPrincipal(String actor) {
+        if (actor == null || actor.isBlank()) {
+            return SlaDefaults.SYSTEM_ACTOR;
+        }
+        String folded = Normalizer.normalize(actor.strip(),
+                        Normalizer.Form.NFC)
+                .toLowerCase(Locale.ROOT)
+                .replace("ß", "ss");
+        return folded.isEmpty() ? SlaDefaults.SYSTEM_ACTOR : folded;
+    }
+
+    /** True when both actor strings denote the same principal. */
+    public static boolean samePrincipal(String first, String second) {
+        return canonicalPrincipal(first)
+                .equals(canonicalPrincipal(second));
     }
 
 }

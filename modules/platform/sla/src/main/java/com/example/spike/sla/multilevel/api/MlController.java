@@ -19,6 +19,7 @@ import com.example.spike.sla.application.SlaAccessControl;
 import com.example.spike.sla.multilevel.application.MlClockService;
 import com.example.spike.sla.multilevel.application.MlReportService;
 import com.example.spike.sla.api.MlConstants;
+import com.example.spike.sla.api.SlaDefaults;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -92,7 +93,8 @@ public class MlController {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessSlas(identity);
         return new Caller(identity.effectiveTenant(),
-                identity.userId() == null ? "system" : identity.userId());
+                identity.userId() == null
+                        ? SlaDefaults.SYSTEM_ACTOR : identity.userId());
     }
 
     @PostMapping("/clocks")
