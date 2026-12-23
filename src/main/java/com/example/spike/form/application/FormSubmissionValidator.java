@@ -10,11 +10,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.form.domain.ComponentTypes;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.ComponentTypes;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.ValidationActionTypes;
-import com.example.spike.form.domain.ValidationProblem;
+import com.example.spike.form.api.ValidationProblem;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -166,7 +166,7 @@ public class FormSubmissionValidator {
     public Result validate(JsonNode definition, String outcome, JsonNode variablesNode, String actor) {
         return validate(definition, outcome, variablesNode,
                 new AttachmentSubmissionValidator.Context(
-                        com.example.spike.form.domain.FormDefaults.DEFAULT_TENANT,
+                        com.example.spike.form.api.FormDefaults.DEFAULT_TENANT,
                         actor, actor == null || actor.isBlank(), null, null));
     }
 

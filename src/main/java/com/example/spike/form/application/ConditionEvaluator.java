@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.form.domain.ConditionTypes;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.FormFields;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.form.engine.FormReference;
+import com.example.spike.form.api.FormReference;
 import com.example.spike.modeling.application.BpmnRuntimeService;
 import com.example.spike.modeling.application.CmmnRuntimeService;
 import com.example.spike.modeling.application.ModelingDefinitionService;

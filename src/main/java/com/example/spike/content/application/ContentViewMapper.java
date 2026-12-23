@@ -6,7 +6,7 @@ import java.util.Map;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import com.example.spike.content.domain.ContentConstants;
+import com.example.spike.content.api.ContentConstants;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import org.springframework.stereotype.Component;
 

@@ -13,6 +13,7 @@ import java.util.Map;
 import com.example.spike.form.application.ConditionEvaluator;
 import com.example.spike.form.application.FlwExpressionEvaluator;
 import com.example.spike.form.application.FormDefinitionValidator;
+import com.example.spike.form.application.FormValidationServiceImpl;
 import com.example.spike.form.application.FormSubmissionValidator;
 import com.example.spike.form.application.RichTextSanitizer;
 import com.example.spike.form.application.SafeExpressionEvaluator;
@@ -51,7 +52,7 @@ class ValidationEventBackendTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final SafeExpressionEvaluator expressions = new SafeExpressionEvaluator();
     private final FormDefinitionValidator formValidator = new FormDefinitionValidator();
-    private final PageDefinitionValidator pageValidator = new PageDefinitionValidator();
+    private final PageDefinitionValidator pageValidator = new PageDefinitionValidator(new FormValidationServiceImpl());
     private final FormSubmissionValidator submissionValidator =
             new FormSubmissionValidator(
                     new ConditionEvaluator(new FlwExpressionEvaluator()),

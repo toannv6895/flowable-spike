@@ -11,9 +11,9 @@ import java.util.Map;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import com.example.spike.content.domain.ContentCaller;
-import com.example.spike.content.domain.ContentConstants;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentCaller;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentException;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import org.springframework.stereotype.Service;

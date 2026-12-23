@@ -5,17 +5,18 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.assignment.application.AuthorityEnforcementService;
-import com.example.spike.design.application.SecurityPolicyService;
+import com.example.spike.form.api.FormTasks;
+import com.example.spike.form.api.SecurityPolicyPort;
+import com.example.spike.form.api.TaskHistoryPort;
+import com.example.spike.security.abac.AbacModels;
 import com.example.spike.security.abac.AbacResourceService;
-import com.example.spike.work.infrastructure.persistence.WorkTaskHistoryEntity;
-import com.example.spike.work.infrastructure.persistence.WorkTaskHistoryRepository;
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.form.domain.FormException;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.FormDefaults;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.ScopeTypes;
-import com.example.spike.form.engine.FormReference;
+import com.example.spike.form.api.FormReference;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -43,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  * variables plus the {@code outcome} variable, in one transaction.
  */
 @Service
-public class FormTaskService {
+public class FormTaskService implements FormTasks {
 
     private final TaskService taskService;
     private final RepositoryService repositoryService;
@@ -52,18 +53,18 @@ public class FormTaskService {
     private final FormDefinitionService definitionService;
     private final FormSubmissionService submissionService;
     private final AuthorityEnforcementService authorityEnforcement;
-    private final SecurityPolicyService securityPolicies;
+    private final SecurityPolicyPort securityPolicies;
     private final AbacResourceService abacResources;
-    private final WorkTaskHistoryRepository taskHistory;
+    private final TaskHistoryPort taskHistory;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormTaskService(TaskService taskService, RepositoryService repositoryService,
                            CmmnTaskService cmmnTaskService, CmmnRepositoryService cmmnRepositoryService,
                            FormDefinitionService definitionService, FormSubmissionService submissionService,
                            AuthorityEnforcementService authorityEnforcement,
-                           SecurityPolicyService securityPolicies,
+                           SecurityPolicyPort securityPolicies,
                            AbacResourceService abacResources,
-                           WorkTaskHistoryRepository taskHistory) {
+                           TaskHistoryPort taskHistory) {
         this.taskService = taskService;
         this.repositoryService = repositoryService;
         this.cmmnTaskService = cmmnTaskService;
@@ -84,8 +85,32 @@ public class FormTaskService {
         if (!resource.policyKeys().isEmpty()) {
             securityPolicies.enforce(tenantId, actor,
                     groups == null ? java.util.Set.of() : groups,
-                    resource.policyKeys(), action, resource);
+                    resource.policyKeys(), action, toPortResource(resource));
         }
+    }
+
+    /**
+     * ABAC resource context to the port DTO, field for field with
+     * null/empty distinctions preserved (step 4: dropping a field
+     * would loosen policy). Form still builds the context through
+     * security.abac; that edge closes when security gets an api.
+     */
+    private SecurityPolicyPort.Resource toPortResource(
+            AbacModels.ResourceContext resource) {
+        AbacModels.ParentContext parent = resource.parent();
+        return new SecurityPolicyPort.Resource(resource.resourceType(),
+                resource.resourceId(), resource.definitionKey(),
+                resource.owner(), resource.assignee(),
+                resource.candidateUsers(), resource.candidateGroups(),
+                resource.participants(), resource.watchers(),
+                resource.initiator(), resource.variables(),
+                resource.policyKeys(),
+                parent == null ? null : new SecurityPolicyPort.Parent(
+                        parent.resourceType(), parent.resourceId(),
+                        parent.owner(), parent.assignee(),
+                        parent.candidateUsers(), parent.candidateGroups(),
+                        parent.participants(), parent.watchers(),
+                        parent.initiator()));
     }
 
     private record ResolvedTask(Task task, boolean cmmn, FormReference reference, String formKey) {
@@ -214,14 +239,11 @@ public class FormTaskService {
         // audit names the actor who closed them (wave1 adv-4).
         taskService.getSubTasks(taskId).forEach(sub -> {
             taskService.complete(sub.getId());
-            try {
-                taskHistory.save(new WorkTaskHistoryEntity(
-                        sub.getId(), sub.getTenantId(),
-                        "USER_TASK_COMPLETED", actor, sub.getName(),
-                        java.time.Instant.now()));
-            } catch (RuntimeException ignored) {
-                // History never fails the mutation.
-            }
+            // Best-effort history through the driven port: the adapter
+            // joins this transaction and swallows save failures, so
+            // history never fails the mutation (as before).
+            taskHistory.recordSubtaskCompleted(sub.getId(),
+                    sub.getTenantId(), actor, sub.getName());
         });
         if (resolved.cmmn()) {
             cmmnTaskService.complete(taskId, completionVariables);
@@ -241,6 +263,7 @@ public class FormTaskService {
      * when the task has no form (plain complete stays allowed).
      * Throws 422 with problems when invalid; nothing completes.
      */
+    @Override
     @Transactional
     public Map<String, Object> validateCompletion(String tenantId,
             String taskId, String outcome,
@@ -284,6 +307,7 @@ public class FormTaskService {
      * or null when the task has no form. Used by the Work inbox listing,
      * which shows tasks with and without forms.
      */
+    @Override
     public String formKeyFor(Task task) {
         boolean cmmn = task.getScopeDefinitionId() != null && task.getProcessDefinitionId() == null;
         FormReference reference = cmmn ? cmmnReference(task) : bpmnReference(task);

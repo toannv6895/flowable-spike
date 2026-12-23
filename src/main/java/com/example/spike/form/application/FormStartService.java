@@ -5,11 +5,11 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.form.domain.FormException;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.FormDefaults;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ProblemIds;
-import com.example.spike.form.engine.FormReference;
+import com.example.spike.form.api.FormReference;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;

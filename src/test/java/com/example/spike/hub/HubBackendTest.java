@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.content.application.ContentService;
-import com.example.spike.content.domain.ContentCaller;
+import com.example.spike.content.api.ContentCaller;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import tools.jackson.databind.JsonNode;
@@ -328,7 +328,7 @@ class HubBackendTest {
         String name = "hub-note-" + suffix + ".txt";
         ContentItemEntity item = contentService.createLegacyFile(
                 new ContentCaller(tenant, "someone-else", Set.of(), false),
-                new ContentService.LegacyFileCommand(null, name,
+                new com.example.spike.content.api.ContentFileService.LegacyFileCommand(null, name,
                         "hub content body".getBytes(StandardCharsets.UTF_8),
                         null, null, "library", "hub test", null, null));
 

@@ -6,8 +6,8 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-import com.example.spike.form.domain.ComponentTypes;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.ComponentTypes;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.ValidationActionTypes;
 import tools.jackson.databind.JsonNode;

@@ -15,9 +15,10 @@ import com.example.spike.form.application.ConditionEvaluator;
 import com.example.spike.form.application.FlwExpressionEvaluator;
 import com.example.spike.form.application.FormDefinitionService;
 import com.example.spike.form.application.FormDefinitionValidator;
+import com.example.spike.form.application.FormValidationServiceImpl;
 import com.example.spike.form.application.FormSubmissionValidator;
 import com.example.spike.form.application.RichTextSanitizer;
-import com.example.spike.form.domain.ValidationProblem;
+import com.example.spike.form.api.ValidationProblem;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionEntity;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
 import com.example.spike.page.application.PageDefinitionService;
@@ -79,7 +80,7 @@ class SeedSyncAndNegativeAmountTest {
 
     private PageDefinitionService pageService(List<PageDefinitionEntity> rows) {
         return new PageDefinitionService(
-                fakePageRepository(rows), new PageDefinitionValidator());
+                fakePageRepository(rows), new PageDefinitionValidator(new FormValidationServiceImpl()));
     }
 
     private FormDefinitionService formService(List<FormDefinitionEntity> rows) {

@@ -3,7 +3,7 @@ package com.example.spike.history.api;
 import java.util.Map;
 
 import com.example.spike.form.application.FormAccessControl;
-import com.example.spike.form.domain.FormDefaults;
+import com.example.spike.form.api.FormDefaults;
 import com.example.spike.history.application.WorkHistoryService;
 import com.example.spike.history.domain.HistoryException;
 import com.example.spike.kernel.http.ApiHeaders;

@@ -6,9 +6,9 @@ import java.util.Set;
 
 import tools.jackson.databind.JsonNode;
 import com.example.spike.form.domain.AttachmentFields;
-import com.example.spike.form.domain.ComponentTypes;
+import com.example.spike.form.api.ComponentTypes;
 import com.example.spike.form.domain.ProblemIds;
-import com.example.spike.form.domain.ValidationProblem;
+import com.example.spike.form.api.ValidationProblem;
 
 /**
  * Deploy-time shape validation of the DOC-06 attachment config on

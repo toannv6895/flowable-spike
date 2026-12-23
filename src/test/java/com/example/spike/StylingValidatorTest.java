@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.spike.form.application.FormDefinitionValidator;
+import com.example.spike.form.application.FormValidationServiceImpl;
 import com.example.spike.page.application.PageDefinitionValidator;
 import com.example.spike.workspaceapp.domain.WorkspaceAppDefaults;
 import org.junit.jupiter.api.Test;
@@ -16,7 +17,7 @@ class StylingValidatorTest {
     private final FormDefinitionValidator formValidator =
             new FormDefinitionValidator();
     private final PageDefinitionValidator pageValidator =
-            new PageDefinitionValidator();
+            new PageDefinitionValidator(new FormValidationServiceImpl());
 
     @Test
     void validStylingPassesFormAndPage() throws Exception {

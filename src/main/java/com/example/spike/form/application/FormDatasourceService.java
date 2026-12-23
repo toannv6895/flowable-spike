@@ -11,7 +11,8 @@ import com.example.spike.dataobject.api.DataObjectDefaults;
 import com.example.spike.dataobject.api.DataObjectException;
 import com.example.spike.dataobject.api.DataObjectInstance;
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.FormException;
+import com.example.spike.form.api.FormDatasources;
+import com.example.spike.form.api.FormException;
 import com.example.spike.masterdata.api.MasterDataService;
 import com.example.spike.masterdata.api.MasterDataCollection;
 import com.example.spike.masterdata.api.MasterDataException;
@@ -32,22 +33,32 @@ import org.springframework.stereotype.Service;
  * {@code labelField}/{@code valueField} when configured.
  */
 @Service
-public class FormDatasourceService {
+public class FormDatasourceService implements FormDatasources {
 
     private final MasterDataService masterDataService;
     private final DataObjectInstanceService dataObjectInstanceService;
     private final ServiceExecutionService serviceExecutionService;
     private final CurrentUserContext userContext;
+    private final FormQueryTableService queryTableService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormDatasourceService(MasterDataService masterDataService,
                                  DataObjectInstanceService dataObjectInstanceService,
                                  ServiceExecutionService serviceExecutionService,
-                                 CurrentUserContext userContext) {
+                                 CurrentUserContext userContext,
+                                 FormQueryTableService queryTableService) {
         this.masterDataService = masterDataService;
         this.dataObjectInstanceService = dataObjectInstanceService;
         this.serviceExecutionService = serviceExecutionService;
         this.userContext = userContext;
+        this.queryTableService = queryTableService;
+    }
+
+    /** Query-table rows for page datatables (step 4 contract). */
+    @Override
+    public Map<String, Object> queryTable(String userId, String tenantId,
+                                          Set<String> groups, JsonNode body) {
+        return queryTableService.query(userId, tenantId, groups, body);
     }
 
     /**
@@ -74,6 +85,7 @@ public class FormDatasourceService {
      * instance; giá trị rỗng chỉ khớp field rỗng/thiếu (cha chưa chọn
      * không trả toàn bộ). Không parameters = toàn bộ như trước.
      */
+    @Override
     public Map<String, Object> dataObjectItems(String userId, String tenantId, Set<String> groups,
                                                String definitionKey,
                                                String labelField, String valueField,
@@ -183,6 +195,7 @@ public class FormDatasourceService {
      * của item (vd province trong attributes), nhất quán dataObject/
      * serviceRegistry. Giá trị rỗng không trả toàn bộ.
      */
+    @Override
     public Map<String, Object> masterDataItems(String tenantId, String collectionKey,
                                                String labelField, String valueField,
                                                JsonNode parameters) {
@@ -324,6 +337,7 @@ public class FormDatasourceService {
      * scalar rows wrapped as {value}. Same tenant/identity handling and error
      * mapping as {@link #serviceRegistryItems}.
      */
+    @Override
     public ArrayNode serviceRegistryRows(String userId, String tenantId, java.util.Set<String> groups,
                                          String serviceKey, String operationKey, JsonNode parameters) {
         JsonNode result = executeServiceRegistry(userId, tenantId, groups, serviceKey, operationKey,

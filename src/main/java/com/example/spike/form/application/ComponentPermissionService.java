@@ -5,15 +5,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.example.spike.form.domain.ComponentTypes;
+import com.example.spike.form.api.ComponentTypes;
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.form.domain.FormException;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.FormDefaults;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.ValidationActionTypes;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
-import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
+import com.example.spike.form.api.PageDefinitionPort;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -66,13 +66,13 @@ public class ComponentPermissionService {
     }
 
     private final FormDefinitionRepository formRepository;
-    private final PageDefinitionRepository pageRepository;
+    private final PageDefinitionPort pageDefinitions;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public ComponentPermissionService(FormDefinitionRepository formRepository,
-                                      PageDefinitionRepository pageRepository) {
+                                      PageDefinitionPort pageDefinitions) {
         this.formRepository = formRepository;
-        this.pageRepository = pageRepository;
+        this.pageDefinitions = pageDefinitions;
     }
 
     /**
@@ -224,12 +224,10 @@ public class ComponentPermissionService {
                         definitions.add(entity.getDefinitionJson());
                     }
                 });
-        pageRepository.findByTenantIdOrderByPageKeyAscVersionDesc(tenant)
-                .forEach(entity -> {
-                    if (seen.add("page:" + entity.getPageKey())) {
-                        definitions.add(entity.getDefinitionJson());
-                    }
-                });
+        // Raw latest page definition JSON via the driven port, in
+        // pageKey asc / version desc order deduped to latest; broken
+        // JSON is skipped by the parse loop below, as before.
+        definitions.addAll(pageDefinitions.latestDefinitionJsons(tenant));
         for (String json : definitions) {
             JsonNode definition;
             try {
@@ -482,9 +480,7 @@ public class ComponentPermissionService {
 
     private JsonNode loadDefinition(String tenant, String key, String modelType) {
         String json = ValidationActionTypes.MODEL_PAGE.equals(modelType)
-                ? pageRepository
-                        .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, key)
-                        .map(entity -> entity.getDefinitionJson()).orElse(null)
+                ? pageDefinitions.definitionJson(tenant, key)
                 : formRepository
                         .findFirstByTenantIdAndFormKeyOrderByVersionDesc(tenant, key)
                         .map(entity -> entity.getDefinitionJson()).orElse(null);

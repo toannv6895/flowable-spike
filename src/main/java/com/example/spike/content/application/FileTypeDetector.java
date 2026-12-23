@@ -4,8 +4,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.content.domain.ContentConstants;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentException;
 import org.springframework.stereotype.Component;
 
 /**

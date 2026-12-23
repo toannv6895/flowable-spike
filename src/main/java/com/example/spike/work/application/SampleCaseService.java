@@ -3,10 +3,10 @@ package com.example.spike.work.application;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.form.application.FormDefinitionService;
-import com.example.spike.form.domain.FormException;
-import com.example.spike.form.domain.FormFields;
-import com.example.spike.form.engine.FormReference;
+import com.example.spike.form.api.FormDefinitions;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
+import com.example.spike.form.api.FormReference;
 import com.example.spike.work.domain.WorkDefaults;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -66,11 +66,11 @@ public class SampleCaseService implements ApplicationRunner {
 
     private final CmmnRepositoryService cmmnRepositoryService;
     private final CmmnRuntimeService cmmnRuntimeService;
-    private final FormDefinitionService formDefinitionService;
+    private final FormDefinitions formDefinitionService;
 
     public SampleCaseService(CmmnRepositoryService cmmnRepositoryService,
                              CmmnRuntimeService cmmnRuntimeService,
-                             FormDefinitionService formDefinitionService) {
+                             FormDefinitions formDefinitionService) {
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.formDefinitionService = formDefinitionService;

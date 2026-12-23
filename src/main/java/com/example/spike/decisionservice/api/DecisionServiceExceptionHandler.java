@@ -5,7 +5,7 @@ import java.util.Map;
 
 import com.example.spike.decisionservice.domain.DecisionServiceException;
 import com.example.spike.design.domain.DesignException;
-import com.example.spike.form.domain.FormException;
+import com.example.spike.form.api.FormException;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.page.domain.PageException;
 import org.springframework.http.HttpStatus;

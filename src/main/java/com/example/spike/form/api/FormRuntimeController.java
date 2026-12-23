@@ -11,7 +11,7 @@ import com.example.spike.form.application.FormDefinitionService;
 import com.example.spike.form.application.FormScopeService;
 import com.example.spike.form.application.FormSubmissionService;
 import com.example.spike.form.application.FormTaskService;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.GetMapping;

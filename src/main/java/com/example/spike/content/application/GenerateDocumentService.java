@@ -6,8 +6,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.content.domain.ContentCaller;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentCaller;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentException;
 import com.example.spike.content.domain.TemplateConstants;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import org.springframework.stereotype.Service;
@@ -51,7 +52,7 @@ public class GenerateDocumentService {
                 command.tenant(), command.templateKey());
         if (model == null) {
             throw new ContentException(
-                    com.example.spike.content.domain.ContentConstants
+                    com.example.spike.content.api.ContentConstants
                             .ERR_NOT_FOUND,
                     404, TemplateConstants.PROBLEM_TEMPLATE_NOT_FOUND,
                     "Template " + command.templateKey() + " not found");
@@ -85,8 +86,7 @@ public class GenerateDocumentService {
             if (TemplateConstants.FORMAT_PDF.equals(format)) {
                 bytes = renderer.textToPdf(
                         List.of(rendered.split("\n", -1)));
-                mimeType = com.example.spike.content.domain
-                        .ContentConstants.MIME_PDF;
+                mimeType = ContentConstants.MIME_PDF;
                 extension = TemplateConstants.EXT_PDF;
             } else {
                 bytes = renderer.textBytes(rendered);
@@ -98,8 +98,7 @@ public class GenerateDocumentService {
             switch (format) {
                 case TemplateConstants.FORMAT_PDF -> {
                     bytes = renderer.docxToPdf(docx);
-                    mimeType = com.example.spike.content.domain
-                            .ContentConstants.MIME_PDF;
+                    mimeType = ContentConstants.MIME_PDF;
                     extension = TemplateConstants.EXT_PDF;
                 }
                 case TemplateConstants.FORMAT_TEXT -> {

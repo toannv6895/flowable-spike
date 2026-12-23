@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import tools.jackson.databind.JsonNode;
-import com.example.spike.content.domain.ContentConstants;
+import com.example.spike.content.api.ContentConstants;
 import com.example.spike.modeling.application.ModelingDefinitionService;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;

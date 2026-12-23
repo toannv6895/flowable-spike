@@ -5,7 +5,7 @@ import java.util.Map;
 
 import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.form.application.FormStartService;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.GetMapping;

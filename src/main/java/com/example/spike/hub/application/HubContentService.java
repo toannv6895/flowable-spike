@@ -8,7 +8,7 @@ import java.util.Map;
 
 import com.example.spike.content.application.ContentService;
 import com.example.spike.content.application.RenditionService;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentException;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import com.example.spike.content.infrastructure.persistence.ContentRenditionRepository;

@@ -102,6 +102,33 @@ import static org.junit.jupiter.api.Assertions.fail;
  * split (decision DL-3-1), so the {@code identity->serviceregistry}
  * edge remains by design for now.
  *
+ * <p>Step 4 (content/form/page/work cycle break, DAG
+ * content &lt; form &lt; page &lt; work): two new ratcheted measures on the
+ * same pair unit — {@code nonApiCrossPairs} (cross-module pairs whose
+ * target is not a flat {@code <module>.api.<Class>}; the internal-layer
+ * denylist hid 113 such pairs) and tier violations (target tier above
+ * source tier in the TIER map, kernel &lt; core &lt; platform &lt; surface),
+ * both total and per-edge ({@code nonapi.}/{@code tier.} baseline lines),
+ * plus {@code domainFrameworkImports} (Spring/JPA/servlet/Hibernate/
+ * Jackson references, import or inline FQCN, either Jackson namespace,
+ * from files directly in a module's {@code domain} package) and the
+ * cluster api-surface tripwire (flat contract classes + indented public
+ * members per cluster module, controllers/handlers/ApiPaths excluded).
+ * Hard rules with no baseline allowance: no cross-module reference to a
+ * {@code *Controller}/{@code *ExceptionHandler}/{@code ApiPaths}; the
+ * eight FORBIDDEN_EDGES cut in step 4 stay absent even if the baseline
+ * is hand-edited; the five CLUSTER_API_EDGES are 100% flat-api; every
+ * driven port and writable cluster contract has a consumer allowlist
+ * (owner + adapter/consumer modules only, so a writable port cannot
+ * gain a caller by offsetting another pair on the same edge); and a
+ * cluster contract file (flat api, not a controller/handler/ApiPaths/
+ * ContentCallerFactory) references only flat api classes and the
+ * kernel, so a signature cannot leak an internal type behind
+ * {@code var}. Controllers still call their own module's application
+ * services — that debt closes with API_ONLY at steps 6-7, it is not
+ * api-clean today. A module missing from (or extra in) the TIER map
+ * fails hard: a new module declares its tier in the same diff.
+ *
  * <p>Scope and known limits: only {@code src/main/java} is scanned (test
  * code is white-box and its coupling is handled separately). Comments and
  * string/char/text-block literals are stripped before scanning, so an FQCN
@@ -150,6 +177,91 @@ class ArchitectureRatchetTest {
     // Steps 2-3: modules whose api contract is closed (see class javadoc).
     private static final Set<String> API_ONLY_MODULES =
             Set.of("dataobject", "datadictionary", "masterdata", "serviceregistry");
+    // Step 4 tier map (folder-structure discussion): kernel < core <
+    // platform < surface. Every module on disk must appear exactly
+    // once; scan() fails hard on a missing or stale entry.
+    private static final Map<String, Integer> TIER = tierMap();
+    private static final Set<String> CLUSTER_MODULES =
+            Set.of("content", "form", "page", "work");
+    // Edges cut in step 4: absent absolutely, baseline cannot reopen.
+    private static final Set<String> FORBIDDEN_EDGES = Set.of(
+            "content->form", "content->design", "form->page", "form->work",
+            "form->design", "page->work", "page->design",
+            "page->workspaceapp");
+    // Cluster edges that must be 100% flat-api (the step-4 contract
+    // closure in place of API_ONLY for these modules, DL-4-1).
+    private static final Set<String> CLUSTER_API_EDGES = Set.of(
+            "form->content", "page->form", "work->form", "work->content",
+            "work->page");
+    // Driven ports and writable cluster contracts: only the listed
+    // modules (owner + adapter/consumer) may reference each contract.
+    // A new consumer is a rule change with architect review, never a
+    // baseline edit. Read-only vocabulary types (constants, exceptions,
+    // caller/identity types) are not listed: they carry no capability.
+    private static final Map<String, Set<String>> PORT_CONSUMERS = Map.ofEntries(
+            Map.entry("com.example.spike.content.api.MetadataFormPort",
+                    Set.of("content", "form")),
+            Map.entry("com.example.spike.content.api.LegacyFormFilePort",
+                    Set.of("content", "form")),
+            Map.entry("com.example.spike.content.api.TemplateUsagePort",
+                    Set.of("content", "design")),
+            Map.entry("com.example.spike.content.api.ContentFileService",
+                    Set.of("content", "form", "work")),
+            Map.entry("com.example.spike.content.api.ContentAttachmentService",
+                    Set.of("content", "form")),
+            Map.entry("com.example.spike.content.api.ContentDefinitions",
+                    Set.of("content", "form")),
+            Map.entry("com.example.spike.content.api.ContentScopeService",
+                    Set.of("content", "form")),
+            Map.entry("com.example.spike.form.api.PageDefinitionPort",
+                    Set.of("form", "page")),
+            Map.entry("com.example.spike.form.api.TaskHistoryPort",
+                    Set.of("form", "work")),
+            Map.entry("com.example.spike.form.api.ModelRegistryPort",
+                    Set.of("form", "design")),
+            Map.entry("com.example.spike.form.api.SecurityPolicyPort",
+                    Set.of("form", "design")),
+            Map.entry("com.example.spike.form.api.FormAccessService",
+                    Set.of("form", "page", "work")),
+            Map.entry("com.example.spike.form.api.FormDefinitions",
+                    Set.of("form", "work")),
+            Map.entry("com.example.spike.form.api.FormTasks",
+                    Set.of("form", "work")),
+            Map.entry("com.example.spike.form.api.FormDatasources",
+                    Set.of("form", "page")),
+            Map.entry("com.example.spike.form.api.FormValidationService",
+                    Set.of("form", "page")),
+            Map.entry("com.example.spike.page.api.WorkDatasourcePort",
+                    Set.of("page", "work")),
+            Map.entry("com.example.spike.page.api.PageAccessPort",
+                    Set.of("page", "workspaceapp")),
+            Map.entry("com.example.spike.page.api.ModelRegistryPort",
+                    Set.of("page", "design")),
+            Map.entry("com.example.spike.page.api.PageDefinitions",
+                    Set.of("page", "workspaceapp")));
+    private static final Set<String> FRAMEWORK_PREFIXES = Set.of(
+            "org.springframework.", "jakarta.", "javax.",
+            "org.hibernate.", "tools.jackson.", "com.fasterxml.jackson.");
+
+    private static Map<String, Integer> tierMap() {
+        Map<String, Integer> tier = new HashMap<>();
+        tier.put("kernel", 0);
+        tier.put("modeling", 1);
+        for (String module : List.of("action", "assignment", "auditmirror",
+                "comments", "content", "dashboard", "dashboardcomponent",
+                "datadictionary", "dataobject", "decisionservice",
+                "eventregistry", "form", "history", "identity",
+                "masterdata", "notification", "org", "page", "platform",
+                "query", "search", "security", "serviceregistry", "sla")) {
+            tier.put(module, 2);
+        }
+        for (String module : List.of("design", "work", "hub", "inspect",
+                "workspaceapp", "governance", "modeltypes3")) {
+            tier.put(module, 3);
+        }
+        return Map.copyOf(tier);
+    }
+
     private static final Set<String> KERNEL_ALLOWED_PREFIXES =
             Set.of("java.util.", "java.time.", "java.math.", "java.lang.");
     private static final Set<String> KERNEL_FORBIDDEN_PREFIXES =
@@ -161,12 +273,17 @@ class ArchitectureRatchetTest {
     private record Graph(Set<String> modules,
                          Map<String, Integer> edges,
                          Map<String, Integer> internal,
+                         Map<String, Integer> nonApi,
+                         Map<String, Integer> tier,
                          Set<String> pairs,
                          int apiOwnInfrastructureImports,
                          List<String> apiOtherInfrastructureImports,
                          int kernelImports,
                          int kernelClasses,
                          int kernelPublicMembers,
+                         int domainFrameworkImports,
+                         Map<String, Integer> apiSurfaceClasses,
+                         Map<String, Integer> apiSurfaceMembers,
                          List<String> kernelViolations,
                          List<String> boundaryViolations) {
     }
@@ -185,6 +302,8 @@ class ArchitectureRatchetTest {
 
         checkRatchet("module edge", graph.edges(), baseline.edges(), violations);
         checkRatchet("internal-layer import", graph.internal(), baseline.internal(), violations);
+        checkRatchet("non-api cross-module pair", graph.nonApi(), baseline.nonApi(), violations);
+        checkRatchet("tier-violation pair", graph.tier(), baseline.tier(), violations);
 
         for (String pair : graph.pairs()) {
             if (!baseline.pairs().contains(pair)) {
@@ -216,6 +335,47 @@ class ArchitectureRatchetTest {
         if (graph.pairs().size() > baseline.metric("bidirectionalPairs")) {
             violations.add("bidirectionalPairs " + graph.pairs().size()
                     + " > baseline " + baseline.metric("bidirectionalPairs"));
+        }
+        int nonApiTotal = graph.nonApi().values().stream()
+                .mapToInt(Integer::intValue).sum();
+        if (nonApiTotal > baseline.metric("nonApiCrossPairs")) {
+            violations.add("nonApiCrossPairs " + nonApiTotal + " > baseline "
+                    + baseline.metric("nonApiCrossPairs"));
+        }
+        int tierTotal = graph.tier().values().stream()
+                .mapToInt(Integer::intValue).sum();
+        if (tierTotal > baseline.metric("tierViolationPairs")) {
+            violations.add("tierViolationPairs " + tierTotal + " > baseline "
+                    + baseline.metric("tierViolationPairs"));
+        }
+        if (graph.tier().size() > baseline.metric("tierViolationEdges")) {
+            violations.add("tierViolationEdges " + graph.tier().size()
+                    + " > baseline " + baseline.metric("tierViolationEdges"));
+        }
+        if (graph.domainFrameworkImports()
+                > baseline.metric("domainFrameworkImports")) {
+            violations.add("domainFrameworkImports "
+                    + graph.domainFrameworkImports() + " > baseline "
+                    + baseline.metric("domainFrameworkImports"));
+        }
+        // Cluster api-surface tripwire: a new contract class or public
+        // member forces the same admission discussion as the kernel.
+        for (String module : CLUSTER_MODULES) {
+            String label = "apiSurface"
+                    + Character.toUpperCase(module.charAt(0))
+                    + module.substring(1);
+            int classes = graph.apiSurfaceClasses().getOrDefault(module, 0);
+            if (classes > baseline.metric(label + "Classes")) {
+                violations.add(label + "Classes " + classes + " > baseline "
+                        + baseline.metric(label + "Classes")
+                        + " (api surface needs architect review)");
+            }
+            int members = graph.apiSurfaceMembers().getOrDefault(module, 0);
+            if (members > baseline.metric(label + "PublicMembers")) {
+                violations.add(label + "PublicMembers " + members
+                        + " > baseline " + baseline.metric(label + "PublicMembers")
+                        + " (api surface needs architect review)");
+            }
         }
         // Kernel admission tripwires: depending on the fan-out-0 kernel is
         // the intended direction, but every new kernel consumer, class or
@@ -279,11 +439,30 @@ class ArchitectureRatchetTest {
             stream.filter(Files::isDirectory)
                     .forEach(p -> modules.add(p.getFileName().toString()));
         }
+        List<String> tierViolations = new ArrayList<>();
+        for (String module : modules) {
+            if (!TIER.containsKey(module)) {
+                tierViolations.add("module '" + module
+                        + "' has no tier in the TIER map (declare its tier"
+                        + " in the same diff that adds the module)");
+            }
+        }
+        for (String module : TIER.keySet()) {
+            if (!modules.contains(module)) {
+                tierViolations.add("TIER map lists module '" + module
+                        + "' which does not exist on disk (stale tier entry)");
+            }
+        }
         Map<String, Integer> edges = new TreeMap<>();
         Map<String, Integer> internal = new TreeMap<>();
+        Map<String, Integer> nonApi = new TreeMap<>();
+        Map<String, Integer> tier = new TreeMap<>();
+        Map<String, Integer> apiSurfaceClasses = new TreeMap<>();
+        Map<String, Integer> apiSurfaceMembers = new TreeMap<>();
+        int domainFrameworkImports = 0;
         List<String> apiOtherInfra = new ArrayList<>();
         List<String> kernelViolations = new ArrayList<>();
-        List<String> boundaryViolations = new ArrayList<>();
+        List<String> boundaryViolations = new ArrayList<>(tierViolations);
         int apiOwnInfra = 0;
         int kernelImports = 0;
         int kernelClasses = 0;
@@ -306,6 +485,22 @@ class ArchitectureRatchetTest {
                     for (String violation : extraction.violations()) {
                         boundaryViolations.add(rel + ": " + violation);
                     }
+                    if ("domain".equals(layer) && rel.getNameCount() == 3) {
+                        for (String external : extraction.externalReferences()) {
+                            if (isDomainFrameworkExternal(external)) {
+                                domainFrameworkImports++;
+                            }
+                        }
+                    }
+                    String fileName = rel.getFileName().toString();
+                    if (CLUSTER_MODULES.contains(module)
+                            && "api".equals(layer) && rel.getNameCount() == 3
+                            && isContractFile(fileName)) {
+                        apiSurfaceClasses.merge(module, 1, Integer::sum);
+                        apiSurfaceMembers.merge(module,
+                                countKernelPublicMembers(stripped),
+                                Integer::sum);
+                    }
                     if ("kernel".equals(module)) {
                         kernelClasses++;
                         kernelPublicMembers += countKernelPublicMembers(stripped);
@@ -323,6 +518,10 @@ class ArchitectureRatchetTest {
                     // are the same dependency and count exactly once.
                     for (String reference : extraction.spikeReferences()) {
                         for (String violation : apiOnlyViolations(module, layer, reference)) {
+                            boundaryViolations.add(rel + ": " + violation);
+                        }
+                        for (String violation : step4ReferenceViolations(
+                                module, layer, fileName, reference)) {
                             boundaryViolations.add(rel + ": " + violation);
                         }
                         String[] segments = reference.split("\\.");
@@ -352,6 +551,12 @@ class ArchitectureRatchetTest {
                         if (INTERNAL_LAYERS.contains(sub)) {
                             internal.merge(module + "->" + other + "." + sub, 1, Integer::sum);
                         }
+                        if (!isFlatApiClass(reference)) {
+                            nonApi.merge(module + "->" + other, 1, Integer::sum);
+                        }
+                        if (isTierViolation(module, other)) {
+                            tier.merge(module + "->" + other, 1, Integer::sum);
+                        }
                     }
                 }
             }
@@ -363,9 +568,105 @@ class ArchitectureRatchetTest {
                 pairs.add(parts[0] + "<->" + parts[1]);
             }
         }
-        return new Graph(modules, edges, internal, pairs, apiOwnInfra, apiOtherInfra,
+        return new Graph(modules, edges, internal, nonApi, tier, pairs,
+                apiOwnInfra, apiOtherInfra,
                 kernelImports, kernelClasses, kernelPublicMembers,
+                domainFrameworkImports, apiSurfaceClasses, apiSurfaceMembers,
                 kernelViolations, boundaryViolations);
+    }
+
+    /** Flat api class: exactly {@code com.example.spike.<module>.api.<Class>}. */
+    private static boolean isFlatApiClass(String reference) {
+        String[] segments = reference.split("\\.");
+        return segments.length == 6
+                && "api".equals(segments[4])
+                && Character.isUpperCase(segments[5].charAt(0));
+    }
+
+    private static boolean isTierViolation(String source, String target) {
+        Integer sourceTier = TIER.get(source);
+        Integer targetTier = TIER.get(target);
+        return sourceTier != null && targetTier != null
+                && targetTier > sourceTier;
+    }
+
+    private static boolean isDomainFrameworkExternal(String outermost) {
+        for (String prefix : FRAMEWORK_PREFIXES) {
+            if (outermost.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Cluster contract file for the api-clean rule and the api-surface
+     * tripwire: flat api file that is not a controller, exception
+     * handler, ApiPaths or the content caller factory. Controllers
+     * still call their own module's application services (debt until
+     * API_ONLY at steps 6-7); contract files may not.
+     */
+    private static boolean isContractFile(String fileName) {
+        return fileName.endsWith(".java")
+                && !fileName.endsWith("Controller.java")
+                && !fileName.endsWith("ExceptionHandler.java")
+                && !"ApiPaths.java".equals(fileName)
+                && !"ContentCallerFactory.java".equals(fileName)
+                && !"package-info.java".equals(fileName);
+    }
+
+    /**
+     * Step 4 hard rules on one normalized outermost-class reference:
+     * forbidden edges, cluster edges 100% flat-api, no cross-module
+     * controller/handler/ApiPaths, port consumer allowlist, and
+     * api-clean cluster contract files. Same-module references are
+     * only checked by the api-clean rule (a contract file must not
+     * reach its own module's internals either).
+     */
+    private static List<String> step4ReferenceViolations(String sourceModule,
+                                                         String sourceLayer,
+                                                         String sourceFile,
+                                                         String reference) {
+        String[] segments = reference.split("\\.");
+        if (segments.length < 4) {
+            return List.of();
+        }
+        String target = segments[3];
+        List<String> violations = new ArrayList<>();
+        if (!target.equals(sourceModule)) {
+            String edge = sourceModule + "->" + target;
+            if (FORBIDDEN_EDGES.contains(edge)) {
+                violations.add("forbidden step-4 edge " + edge
+                        + " must stay absent (" + reference + ")");
+            }
+            if (CLUSTER_API_EDGES.contains(edge) && !isFlatApiClass(reference)) {
+                violations.add("cluster edge " + edge
+                        + " must be a flat api class, not " + reference);
+            }
+            String className = segments[segments.length - 1];
+            if (className.endsWith("Controller")
+                    || className.endsWith("ExceptionHandler")
+                    || "ApiPaths".equals(className)) {
+                violations.add("cross-module reference to controller/handler/"
+                        + "ApiPaths of '" + target + "': " + reference);
+            }
+        }
+        Set<String> allowedConsumers = PORT_CONSUMERS.get(reference);
+        if (allowedConsumers != null
+                && !allowedConsumers.contains(sourceModule)) {
+            violations.add("module '" + sourceModule
+                    + "' may not reference port/contract " + reference
+                    + " (consumer allowlist " + allowedConsumers
+                    + "; a new consumer needs architect review)");
+        }
+        if (CLUSTER_MODULES.contains(sourceModule)
+                && "api".equals(sourceLayer) && isContractFile(sourceFile)
+                && !"kernel".equals(target) && !isFlatApiClass(reference)) {
+            violations.add("cluster contract file references non-api class "
+                    + reference + " (contract signatures must not leak"
+                    + " internal types)");
+        }
+        return violations;
     }
 
     /**
@@ -456,7 +757,7 @@ class ArchitectureRatchetTest {
             String dotted = SPIKE_PREFIX + fqcn.group(1).replaceAll("\\s+", "");
             spikeReferences.add(outermostClass(dotted));
         }
-        if ("kernel".equals(sourceModule)) {
+        if ("kernel".equals(sourceModule) || "domain".equals(sourceLayer)) {
             collectExternalInline(rest, externalReferences);
         }
         return new Extraction(spikeReferences, externalReferences, violations);
@@ -886,12 +1187,151 @@ class ArchitectureRatchetTest {
                 "nested api type cuts to outermost api class");
         // A missing baseline metric fails closed instead of silently
         // disabling its tripwire.
-        assertEquals(7, new Baseline(Map.of("x", 7), Set.of(), Map.of(), Map.of())
-                .metric("x"), "baseline metric present");
+        assertEquals(7, new Baseline(Map.of("x", 7), Set.of(), Map.of(),
+                Map.of(), Map.of(), Map.of()).metric("x"),
+                "baseline metric present");
         assertThrows(AssertionError.class,
-                () -> new Baseline(Map.of(), Set.of(), Map.of(), Map.of())
-                        .metric("crossModuleImports"),
+                () -> new Baseline(Map.of(), Set.of(), Map.of(), Map.of(),
+                        Map.of(), Map.of()).metric("crossModuleImports"),
                 "missing baseline metric fails closed");
+        // Step 4 measures and hard rules. Non-api is an allowlist
+        // (flat api only), so every other spelling of a reference into
+        // a module counts, including FQCN inline.
+        assertTrue(isFlatApiClass("com.example.spike.content.api.ContentCaller"));
+        assertFalse(isFlatApiClass(
+                "com.example.spike.content.domain.ContentCaller"));
+        assertFalse(isFlatApiClass(
+                "com.example.spike.content.api.internal.Foo"));
+        assertFalse(isFlatApiClass("com.example.spike.content.Foo"));
+        Extraction nonApiFqcn = references(
+                "class X { com.example.spike.content.domain.ContentCaller c; }",
+                "form", "application");
+        assertEquals(Set.of("com.example.spike.content.domain.ContentCaller"),
+                nonApiFqcn.spikeReferences(), "non-api FQCN inline seen");
+        assertFalse(isFlatApiClass(
+                nonApiFqcn.spikeReferences().iterator().next()),
+                "non-api FQCN inline counted");
+        // Tier is blind to the api allowlist: a legal flat-api reference
+        // from core to platform is still a tier violation, in every
+        // spelling.
+        assertTrue(isTierViolation("modeling", "serviceregistry"),
+                "core -> platform api is a tier violation");
+        assertTrue(isTierViolation("form", "work"), "platform -> surface");
+        assertFalse(isTierViolation("work", "form"), "surface -> platform");
+        assertFalse(isTierViolation("form", "content"), "same tier");
+        Extraction tierFqcn = references(
+                "class X { com.example.spike.work.api.ApiPaths p; }",
+                "form", "application");
+        assertTrue(isTierViolation("form", "work"), "tier FQCN inline");
+        assertEquals(33, TIER.size(), "tier map covers every module");
+        assertEquals(2, TIER.get("content"));
+        assertEquals(3, TIER.get("work"));
+        // Forbidden edges stay absent in every spelling, including a
+        // flat-api target and a static/nested import (merged pair unit).
+        assertFalse(step4ReferenceViolations("form", "application", "X.java",
+                "com.example.spike.page.api.PageDefinitions").isEmpty(),
+                "forbidden form->page via api");
+        assertFalse(step4ReferenceViolations("content", "application", "X.java",
+                "com.example.spike.form.api.FormDefinitions").isEmpty(),
+                "forbidden content->form via api");
+        Extraction forbiddenStatic = references(
+                "import static com.example.spike.page.api.PageDefinitions"
+                        + ".TYPE_PAGE;\nclass X {}",
+                "form", "application");
+        assertFalse(step4ReferenceViolations("form", "application", "X.java",
+                forbiddenStatic.spikeReferences().iterator().next()).isEmpty(),
+                "forbidden edge via static import");
+        // Cluster edges are 100% flat-api.
+        assertFalse(step4ReferenceViolations("form", "application", "X.java",
+                "com.example.spike.content.domain.ContentCaller").isEmpty(),
+                "cluster edge non-api");
+        assertTrue(step4ReferenceViolations("form", "application", "X.java",
+                "com.example.spike.content.api.ContentCaller").isEmpty(),
+                "cluster edge flat api");
+        assertTrue(step4ReferenceViolations("work", "application", "X.java",
+                "com.example.spike.page.api.WorkDatasourcePort").isEmpty(),
+                "work->page adapter edge flat api");
+        // No cross-module controller/handler/ApiPaths, import or FQCN;
+        // same-module controller references stay legal.
+        assertFalse(step4ReferenceViolations("design", "application", "X.java",
+                "com.example.spike.form.api.FormController").isEmpty(),
+                "controller cross-module");
+        assertFalse(step4ReferenceViolations("design", "application", "X.java",
+                "com.example.spike.form.api.FormExceptionHandler").isEmpty(),
+                "exception handler cross-module");
+        assertFalse(step4ReferenceViolations("design", "application", "X.java",
+                "com.example.spike.form.api.ApiPaths").isEmpty(),
+                "ApiPaths cross-module");
+        Extraction controllerFqcn = references(
+                "class X { com.example.spike.form.api.FormController c; }",
+                "design", "application");
+        assertFalse(step4ReferenceViolations("design", "application", "X.java",
+                controllerFqcn.spikeReferences().iterator().next()).isEmpty(),
+                "controller cross-module via FQCN");
+        assertTrue(step4ReferenceViolations("form", "api", "FormController.java",
+                "com.example.spike.form.api.FormController").isEmpty(),
+                "same-module controller");
+        // Port consumer allowlist: owner and adapter/consumer only.
+        assertFalse(step4ReferenceViolations("hub", "application", "X.java",
+                "com.example.spike.content.api.LegacyFormFilePort").isEmpty(),
+                "driven port wrong consumer");
+        assertTrue(step4ReferenceViolations("form", "application",
+                "LegacyFormFileAdapter.java",
+                "com.example.spike.content.api.LegacyFormFilePort").isEmpty(),
+                "driven port adapter consumer");
+        assertTrue(step4ReferenceViolations("content", "application", "X.java",
+                "com.example.spike.content.api.LegacyFormFilePort").isEmpty(),
+                "driven port owner consumer");
+        assertFalse(step4ReferenceViolations("hub", "application", "X.java",
+                "com.example.spike.form.api.FormDefinitions").isEmpty(),
+                "writable contract wrong consumer");
+        assertTrue(step4ReferenceViolations("work", "application", "X.java",
+                "com.example.spike.form.api.FormDefinitions").isEmpty(),
+                "writable contract allowed consumer");
+        assertFalse(step4ReferenceViolations("dashboard", "application",
+                "X.java", "com.example.spike.page.api.WorkDatasourcePort")
+                .isEmpty(), "work datasource port wrong consumer");
+        // Api-clean cluster contract files: flat api and kernel only;
+        // controllers are exempt (own-module application debt).
+        assertFalse(step4ReferenceViolations("content", "api",
+                "ContentFileService.java",
+                "com.example.spike.content.infrastructure.persistence"
+                        + ".ContentItemEntity").isEmpty(),
+                "contract file leaks own internal");
+        assertFalse(step4ReferenceViolations("form", "api",
+                "SecurityPolicyPort.java",
+                "com.example.spike.security.abac.AbacModels").isEmpty(),
+                "contract file leaks other internal");
+        assertTrue(step4ReferenceViolations("form", "api",
+                "SecurityPolicyPort.java",
+                "com.example.spike.content.api.ContentCaller").isEmpty(),
+                "contract file flat api");
+        assertTrue(step4ReferenceViolations("form", "api",
+                "SecurityPolicyPort.java",
+                "com.example.spike.kernel.context.CurrentUserContext")
+                .isEmpty(), "contract file kernel");
+        assertTrue(step4ReferenceViolations("content", "api",
+                "ContentController.java",
+                "com.example.spike.content.application.ContentService")
+                .isEmpty(), "controller exempt from api-clean");
+        assertFalse(isContractFile("ContentCallerFactory.java"));
+        assertTrue(isContractFile("ContentFileService.java"));
+        // Domain framework imports: both Jackson namespaces, import
+        // and inline FQCN.
+        assertTrue(isDomainFrameworkExternal(
+                "tools.jackson.databind.JsonNode"));
+        assertTrue(isDomainFrameworkExternal(
+                "com.fasterxml.jackson.annotation.JsonInclude"));
+        assertTrue(isDomainFrameworkExternal(
+                "org.springframework.stereotype.Component"));
+        assertTrue(isDomainFrameworkExternal("jakarta.persistence.Entity"));
+        assertFalse(isDomainFrameworkExternal("java.util.List"));
+        Extraction domainFqcn = references(
+                "class X { org.springframework.stereotype.Component c; }",
+                "form", "domain");
+        assertTrue(domainFqcn.externalReferences().contains(
+                "org.springframework.stereotype.Component"),
+                "domain framework FQCN inline seen");
     }
 
     private static Extraction references(String source, String module, String layer) {
@@ -910,7 +1350,8 @@ class ArchitectureRatchetTest {
     }
 
     private record Baseline(Map<String, Integer> metrics, Set<String> pairs,
-                            Map<String, Integer> edges, Map<String, Integer> internal) {
+                            Map<String, Integer> edges, Map<String, Integer> internal,
+                            Map<String, Integer> nonApi, Map<String, Integer> tier) {
 
         int metric(String name) {
             Integer value = metrics.get(name);
@@ -927,6 +1368,8 @@ class ArchitectureRatchetTest {
             Set<String> pairs = new HashSet<>();
             Map<String, Integer> edges = new HashMap<>();
             Map<String, Integer> internal = new HashMap<>();
+            Map<String, Integer> nonApi = new HashMap<>();
+            Map<String, Integer> tier = new HashMap<>();
             try (InputStream in = ArchitectureRatchetTest.class
                     .getResourceAsStream("/architecture-baseline.txt")) {
                 if (in == null) {
@@ -951,10 +1394,16 @@ class ArchitectureRatchetTest {
                     } else if (line.startsWith("internal.")) {
                         String[] kv = line.substring(9).split("=", 2);
                         internal.put(kv[0], Integer.parseInt(kv[1]));
+                    } else if (line.startsWith("nonapi.")) {
+                        String[] kv = line.substring(7).split("=", 2);
+                        nonApi.put(kv[0], Integer.parseInt(kv[1]));
+                    } else if (line.startsWith("tier.")) {
+                        String[] kv = line.substring(5).split("=", 2);
+                        tier.put(kv[0], Integer.parseInt(kv[1]));
                     }
                 }
             }
-            return new Baseline(metrics, pairs, edges, internal);
+            return new Baseline(metrics, pairs, edges, internal, nonApi, tier);
         }
     }
 }

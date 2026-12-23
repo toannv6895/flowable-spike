@@ -10,15 +10,13 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.assignment.application.AssignmentTargetService;
-import com.example.spike.content.application.ContentService;
-import com.example.spike.content.application.LegacyContentMigrationService;
-import com.example.spike.content.domain.ContentCaller;
-import com.example.spike.content.domain.ContentConstants;
-import com.example.spike.content.domain.ContentException;
-import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
+import com.example.spike.content.api.ContentCaller;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentException;
+import com.example.spike.content.api.ContentFileService;
 import com.example.spike.design.application.SecurityPolicyService;
 import com.example.spike.security.abac.AbacResourceService;
-import com.example.spike.form.application.FormTaskService;
+import com.example.spike.form.api.FormTasks;
 import com.example.spike.identity.domain.IdentityDefaults;
 import com.example.spike.platform.audit.AuditDefaults;
 import com.example.spike.platform.audit.UnifiedAuditService;
@@ -114,7 +112,7 @@ public class WorkTaskService {
 
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
-    private final FormTaskService formTaskService;
+    private final FormTasks formTaskService;
     /** SLA reads only through the sla/api contract (AG-2). */
     private final SlaWorkQuery slaWorkQuery;
     private final CanonicalMembershipService membership;
@@ -123,8 +121,7 @@ public class WorkTaskService {
     private final AbacResourceService abacResources;
     private final RuntimeService runtimeService;
     private final CmmnRuntimeService cmmnRuntimeService;
-    private final ContentService contentService;
-    private final LegacyContentMigrationService migrationService;
+    private final ContentFileService contentService;
     private final SearchIndexingService searchIndexing;
     private final HistoryService historyService;
     private final WorkTaskHistoryRepository taskHistory;
@@ -134,7 +131,7 @@ public class WorkTaskService {
     private jakarta.persistence.EntityManager entityManager;
 
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
-                           FormTaskService formTaskService,
+                           FormTasks formTaskService,
                            SlaWorkQuery slaWorkQuery,
                            CanonicalMembershipService membership,
                            AssignmentTargetService assignmentTargets,
@@ -142,8 +139,7 @@ public class WorkTaskService {
                            AbacResourceService abacResources,
                            RuntimeService runtimeService,
                            CmmnRuntimeService cmmnRuntimeService,
-                           ContentService contentService,
-                           LegacyContentMigrationService migrationService,
+                           ContentFileService contentService,
                            SearchIndexingService searchIndexing,
                            HistoryService historyService,
                            WorkTaskHistoryRepository taskHistory,
@@ -159,7 +155,6 @@ public class WorkTaskService {
         this.runtimeService = runtimeService;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.contentService = contentService;
-        this.migrationService = migrationService;
         this.searchIndexing = searchIndexing;
         this.historyService = historyService;
         this.taskHistory = taskHistory;
@@ -1529,7 +1524,7 @@ public class WorkTaskService {
                 "task.document.view");
         requireInvolved(tenantId, userId, userGroups, resolved, true);
         ContentCaller caller = contentCaller(tenantId, userId, userGroups);
-        migrationService.migrateTaskAttachments(caller, taskId);
+        contentService.migrateTaskAttachments(caller, taskId);
         List<Map<String, Object>> items = contentService
                 .listTaskDocuments(caller.effectiveTenant(), taskId).stream()
                 .map(item -> documentView(caller, item))
@@ -1569,10 +1564,10 @@ public class WorkTaskService {
             }
         }
         try {
-            ContentItemEntity folder = contentService.uploadFolderForScope(caller,
+            String folderId = contentService.uploadFolderForScope(caller,
                     ContentConstants.SCOPE_TASK, taskId);
-            ContentItemEntity item = contentService.createLegacyFile(caller,
-                    new ContentService.LegacyFileCommand(folder.getId(),
+            ContentFileService.ItemView item = contentService.createFile(caller,
+                    new ContentFileService.LegacyFileCommand(folderId,
                             name.trim(), bytes, url, contentType,
                             ContentConstants.ORIGIN_TASK, description));
             searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
@@ -1653,16 +1648,16 @@ public class WorkTaskService {
     }
 
     private Map<String, Object> documentView(ContentCaller caller,
-                                             ContentItemEntity item) {
+                                             ContentFileService.ItemView item) {
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put("id", item.getId());
-        view.put("name", item.getName());
-        view.put("description", item.getDescription());
-        view.put("type", item.getMimeType());
-        view.put("url", item.getUrl());
-        view.put("userId", item.getCreatedBy());
-        view.put("time", iso(item.getCreatedAt()));
-        view.put("content", contentService.itemViewFor(caller, item));
+        view.put("id", item.id());
+        view.put("name", item.name());
+        view.put("description", item.description());
+        view.put("type", item.mimeType());
+        view.put("url", item.url());
+        view.put("userId", item.createdBy());
+        view.put("time", iso(item.createdAt()));
+        view.put("content", contentService.itemViewFor(caller, item.id()));
         return view;
     }
 
@@ -2794,7 +2789,7 @@ public class WorkTaskService {
                 "task.document.view");
         requireInvolved(tenantId, userId, userGroups, resolved, true);
         ContentCaller caller = contentCaller(tenantId, userId, userGroups);
-        migrationService.migrateTaskAttachments(caller, taskId);
+        contentService.migrateTaskAttachments(caller, taskId);
         try {
             return contentService.taskDocumentBytes(
                     caller.effectiveTenant(), taskId, documentId);

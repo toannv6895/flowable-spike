@@ -8,7 +8,7 @@ import com.example.spike.decisionservice.domain.DecisionServiceConstants;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.design.infrastructure.persistence.DesignSecurityPolicyRepository;
 import com.example.spike.form.application.FormDefinitionService;
-import com.example.spike.form.domain.FormDefaults;
+import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
 import com.example.spike.modeling.domain.ModelingDefaults;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;

@@ -211,11 +211,11 @@ public class ScopedAuditTrailController {
                                                          String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         boolean workAccess = identity.groups().contains(
-                com.example.spike.form.domain.FormDefaults
+                com.example.spike.form.api.FormDefaults
                         .PERMISSION_ACCESS_FORMS);
         if (!workAccess && !access.isAdmin(identity)) {
             throw new ScopedAuditAccess.ScopeForbiddenException(
-                    com.example.spike.form.domain.FormDefaults
+                    com.example.spike.form.api.FormDefaults
                             .FORBIDDEN_MESSAGE);
         }
         return identity;

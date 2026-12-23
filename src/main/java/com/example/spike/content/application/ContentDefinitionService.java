@@ -12,13 +12,13 @@ import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
-import com.example.spike.content.domain.ContentConstants;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentException;
 import com.example.spike.content.infrastructure.persistence.ContentDefinitionEntity;
 import com.example.spike.content.infrastructure.persistence.ContentDefinitionRepository;
 import com.example.spike.content.infrastructure.persistence.AtomicSeedInserter;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
-import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
+import com.example.spike.content.api.MetadataFormPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,17 +43,17 @@ public class ContentDefinitionService {
 
     private final ContentDefinitionRepository repository;
     private final ContentItemRepository items;
-    private final FormDefinitionRepository forms;
+    private final MetadataFormPort metadataForms;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final AtomicSeedInserter seedInserter;
 
     public ContentDefinitionService(ContentDefinitionRepository repository,
                                     ContentItemRepository items,
-                                    FormDefinitionRepository forms,
+                                    MetadataFormPort metadataForms,
                                     AtomicSeedInserter seedInserter) {
         this.repository = repository;
         this.items = items;
-        this.forms = forms;
+        this.metadataForms = metadataForms;
         this.seedInserter = seedInserter;
     }
 
@@ -316,9 +316,7 @@ public class ContentDefinitionService {
         if (formKey == null) {
             return;
         }
-        boolean exists = !forms
-                .findByTenantIdAndFormKeyOrderByVersionDesc(tenant, formKey)
-                .isEmpty();
+        boolean exists = metadataForms.exists(tenant, formKey);
         if (!exists) {
             throw ContentException.invalid(
                     ContentConstants.PROBLEM_FORM_NOT_FOUND,

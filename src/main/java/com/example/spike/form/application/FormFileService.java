@@ -11,18 +11,16 @@ import java.util.Set;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
-import com.example.spike.content.application.ContentDefinitionService;
-import com.example.spike.content.application.ContentService;
-import com.example.spike.content.application.LegacyContentMigrationService;
-import com.example.spike.content.application.ScopeResolver;
-import com.example.spike.content.domain.ContentCaller;
-import com.example.spike.content.domain.ContentConstants;
-import com.example.spike.content.domain.ContentException;
-import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
+import com.example.spike.content.api.ContentCaller;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentDefinitions;
+import com.example.spike.content.api.ContentException;
+import com.example.spike.content.api.ContentFileService;
+import com.example.spike.content.api.ContentScopeService;
 import com.example.spike.form.domain.AttachmentFields;
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.form.domain.FormException;
+import com.example.spike.form.api.FormDefaults;
+import com.example.spike.form.api.FormException;
 import com.example.spike.form.domain.ProblemIds;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -84,20 +82,17 @@ public class FormFileService {
     public record DownloadedFile(String name, String contentType, long size, InputStream content) {
     }
 
-    private final ContentService contentService;
-    private final LegacyContentMigrationService migrationService;
-    private final ContentDefinitionService definitionService;
+    private final ContentFileService contentService;
+    private final ContentDefinitions definitionService;
     private final AttachmentComponentResolver componentResolver;
-    private final ScopeResolver scopeResolver;
+    private final ContentScopeService scopeResolver;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public FormFileService(ContentService contentService,
-                           LegacyContentMigrationService migrationService,
-                           ContentDefinitionService definitionService,
+    public FormFileService(ContentFileService contentService,
+                           ContentDefinitions definitionService,
                            AttachmentComponentResolver componentResolver,
-                           ScopeResolver scopeResolver) {
+                           ContentScopeService scopeResolver) {
         this.contentService = contentService;
-        this.migrationService = migrationService;
         this.definitionService = definitionService;
         this.componentResolver = componentResolver;
         this.scopeResolver = scopeResolver;
@@ -153,8 +148,7 @@ public class FormFileService {
                     : AttachmentConfig.parse(component);
             String definitionId = resolveDefinitionId(tenant, options);
             String definitionKey = definitionId == null ? null
-                    : definitionService.required(tenant, definitionId)
-                            .getDefinitionKey();
+                    : definitionService.required(tenant, definitionId).key();
             if (config != null) {
                 enforceUploadConfig(config, file.getOriginalFilename(),
                         bytes.length, definitionKey);
@@ -164,20 +158,20 @@ public class FormFileService {
             if (options.scopeType() != null && options.scopeId() != null
                     && !options.scopeId().isBlank()) {
                 parentFolderId = contentService.uploadFolderForScope(caller,
-                        options.scopeType(), options.scopeId()).getId();
+                        options.scopeType(), options.scopeId());
             } else {
                 parentFolderId = system ? null
-                        : contentService.ensurePersonalFolder(caller).getId();
+                        : contentService.ensurePersonalFolder(caller);
             }
-            ContentItemEntity item = contentService.createLegacyFile(caller,
-                    new ContentService.LegacyFileCommand(parentFolderId,
+            ContentFileService.ItemView item = contentService.createFile(caller,
+                    new ContentFileService.LegacyFileCommand(parentFolderId,
                             file.getOriginalFilename(), bytes, null,
                             file.getContentType(), ContentConstants.ORIGIN_FORM,
                             null, definitionId, metadataJson));
-            return new StoredFile(item.getId(), item.getName(), item.getSize(),
-                    item.getMimeType(), item.getDefinitionId(), definitionKey,
-                    metadataView(item), item.getScopeType(),
-                    item.getScopeId());
+            return new StoredFile(item.id(), item.name(), item.size(),
+                    item.mimeType(), item.definitionId(), definitionKey,
+                    metadataView(item), item.scopeType(),
+                    item.scopeId());
         } catch (ContentException e) {
             throw map(e);
         }
@@ -191,7 +185,7 @@ public class FormFileService {
             return null;
         }
         String fromKey = byKey == null ? null
-                : definitionService.requiredByKey(tenant, byKey).getId();
+                : definitionService.requiredByKey(tenant, byKey).id();
         if (byId != null) {
             definitionService.required(tenant, byId);
             if (fromKey != null && !fromKey.equals(byId)) {
@@ -276,12 +270,12 @@ public class FormFileService {
     }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Object> metadataView(ContentItemEntity item) {
-        if (item.getMetadataJson() == null) {
+    private Map<String, Object> metadataView(ContentFileService.ItemView item) {
+        if (item.metadataJson() == null) {
             return Map.of();
         }
         try {
-            return objectMapper.readValue(item.getMetadataJson(), Map.class);
+            return objectMapper.readValue(item.metadataJson(), Map.class);
         } catch (RuntimeException e) {
             return Map.of();
         }
@@ -300,11 +294,11 @@ public class FormFileService {
     public Map<String, Object> list(String tenantId, String actor,
                                     boolean system) {
         String tenant = effectiveTenant(tenantId);
-        migrationService.migrateFormFiles(tenant);
+        contentService.migrateFormFiles(tenant);
         List<Map<String, Object>> items = contentService.listFormFiles(tenant)
                 .stream()
                 .filter(item -> system
-                        || (actor != null && actor.equals(item.getCreatedBy())))
+                        || (actor != null && actor.equals(item.createdBy())))
                 .map(this::toView).toList();
         return Map.of("items", items);
     }
@@ -329,7 +323,7 @@ public class FormFileService {
     public void delete(String tenantId, String fileId, String actor,
                        boolean system, String formKey, String componentId) {
         String tenant = effectiveTenant(tenantId);
-        migrationService.migrateFormFile(tenant, fileId);
+        contentService.migrateFormFile(tenant, fileId);
         JsonNode component = componentResolver.resolve(tenant, formKey,
                 componentId);
         String policy = component == null
@@ -337,7 +331,7 @@ public class FormFileService {
                 : AttachmentConfig.deletePolicy(component);
         try {
             contentService.deleteFormFile(caller(tenant, actor, system),
-                    fileId, policy);
+                    fileId, deletePolicy(policy));
         } catch (ContentException e) {
             throw map(e);
         }
@@ -356,7 +350,7 @@ public class FormFileService {
                                        String nameLike, String mimeType,
                                        int maxRows) {
         String tenant = effectiveTenant(tenantId);
-        migrationService.migrateFormFiles(tenant);
+        contentService.migrateFormFiles(tenant);
         ContentCaller caller = new ContentCaller(tenant, actor,
                 groups == null ? java.util.Set.of() : groups, system);
         return contentService.queryGallery(caller, scopeType, scopeId,
@@ -366,7 +360,7 @@ public class FormFileService {
     /**
      * Download bytes (adv-9): creator, system, or a user related to
      * the file's work scope (task assignee/candidate, case/process
-     * starter via {@link ScopeResolver}). Anyone else in the tenant
+     * starter via the content scope service). Anyone else in the tenant
      * gets the same 404 as an unknown file.
      */
     @Transactional
@@ -374,51 +368,66 @@ public class FormFileService {
                                    String actor, boolean system,
                                    Set<String> groups) {
         String tenant = effectiveTenant(tenantId);
-        migrationService.migrateFormFile(tenant, fileId);
+        contentService.migrateFormFile(tenant, fileId);
         try {
-            ContentItemEntity item = contentService.requiredFormFile(tenant, fileId);
+            ContentFileService.ItemView item = contentService.requiredFormFile(tenant, fileId);
             if (!canDownload(tenant, item, actor, system, groups)) {
                 throw new FormException(ErrorCodes.FILE_NOT_FOUND, 404,
                         ProblemIds.FILE_NOT_FOUND,
                         "File " + fileId + " not found");
             }
             byte[] bytes = contentService.formFileBytes(tenant, fileId);
-            return new DownloadedFile(item.getName(), item.getMimeType(),
-                    item.getSize(), new ByteArrayInputStream(bytes));
+            return new DownloadedFile(item.name(), item.mimeType(),
+                    item.size(), new ByteArrayInputStream(bytes));
         } catch (ContentException e) {
             throw map(e);
         }
     }
 
-    private boolean canDownload(String tenant, ContentItemEntity item,
+    private boolean canDownload(String tenant, ContentFileService.ItemView item,
                                 String actor, boolean system,
                                 Set<String> groups) {
-        if (system || (actor != null && actor.equals(item.getCreatedBy()))) {
+        if (system || (actor != null && actor.equals(item.createdBy()))) {
             return true;
         }
-        if (actor == null || item.getScopeType() == null
-                || !ContentConstants.ENGINE_SCOPES.contains(item.getScopeType())) {
+        if (actor == null || item.scopeType() == null
+                || !ContentConstants.ENGINE_SCOPES.contains(item.scopeType())) {
             return false;
         }
-        return scopeResolver.isRelated(tenant, item.getScopeType(),
-                item.getScopeId(), actor,
+        return scopeResolver.isRelated(tenant, item.scopeType(),
+                item.scopeId(), actor,
                 groups == null ? Set.of() : groups);
     }
 
-    private Map<String, Object> toView(ContentItemEntity item) {
+    private Map<String, Object> toView(ContentFileService.ItemView item) {
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put("fileId", item.getId());
-        view.put("name", item.getName());
-        view.put("size", item.getSize());
-        view.put("contentType", item.getMimeType());
-        view.put("actor", item.getCreatedBy());
-        view.put("tenantId", item.getTenantId());
-        view.put("createdAt", item.getCreatedAt().toString());
-        view.put("definitionId", item.getDefinitionId());
-        view.put("scopeType", item.getScopeType());
-        view.put("scopeId", item.getScopeId());
-        view.put("submitted", item.getSubmittedAt() != null);
+        view.put("fileId", item.id());
+        view.put("name", item.name());
+        view.put("size", item.size());
+        view.put("contentType", item.mimeType());
+        view.put("actor", item.createdBy());
+        view.put("tenantId", item.tenantId());
+        view.put("createdAt", item.createdAt().toString());
+        view.put("definitionId", item.definitionId());
+        view.put("scopeType", item.scopeType());
+        view.put("scopeId", item.scopeId());
+        view.put("submitted", item.submittedAt() != null);
         return view;
+    }
+
+    /**
+     * Schema delete-policy string to the content enum; an unknown
+     * value maps to ALL, exactly as the string comparison it replaces
+     * (only none/newOnly blocked).
+     */
+    private ContentFileService.DeletePolicy deletePolicy(String policy) {
+        if (AttachmentFields.DELETE_NONE.equals(policy)) {
+            return ContentFileService.DeletePolicy.NONE;
+        }
+        if (AttachmentFields.DELETE_NEW_ONLY.equals(policy)) {
+            return ContentFileService.DeletePolicy.NEW_ONLY;
+        }
+        return ContentFileService.DeletePolicy.ALL;
     }
 
     private ContentCaller caller(String tenantId, String actor, boolean system) {

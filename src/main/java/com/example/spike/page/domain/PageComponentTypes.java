@@ -3,7 +3,7 @@ package com.example.spike.page.domain;
 import java.util.HashSet;
 import java.util.Set;
 
-import com.example.spike.form.domain.ComponentTypes;
+import com.example.spike.form.api.ComponentTypes;
 
 /**
  * Component types supported by the unified Page/Form schema: every Form

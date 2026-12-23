@@ -13,7 +13,8 @@ import com.example.spike.page.domain.ProblemIds;
 import com.example.spike.page.domain.ValidationProblem;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
 import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
-import com.example.spike.design.application.DesignRegistryService;
+import com.example.spike.page.api.ModelRegistryPort;
+import com.example.spike.page.api.PageDefinitions;
 import com.example.spike.platform.audit.AuditDefaults;
 import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.platform.seed.SeedDefinitionSync;
@@ -32,12 +33,12 @@ import org.springframework.transaction.annotation.Transactional;
  * in the default tenant.
  */
 @Service
-public class PageDefinitionService {
+public class PageDefinitionService implements PageDefinitions {
 
     private final PageDefinitionRepository repository;
     private final PageDefinitionValidator validator;
     private final UnifiedAuditService unifiedAudit;
-    private final DesignRegistryService designRegistry;
+    private final ModelRegistryPort designRegistry;
     private final PageDefinitionConverter converter = new PageDefinitionConverter();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -50,7 +51,7 @@ public class PageDefinitionService {
     public PageDefinitionService(PageDefinitionRepository repository,
                                  PageDefinitionValidator validator,
                                  UnifiedAuditService unifiedAudit,
-                                 DesignRegistryService designRegistry) {
+                                 ModelRegistryPort designRegistry) {
         this.repository = repository;
         this.validator = validator;
         this.unifiedAudit = unifiedAudit;
@@ -111,7 +112,7 @@ public class PageDefinitionService {
         // đăng ký vào app mặc định để deep-link #/design/page/<key>
         // mở đúng editor (finding form-page-qa-ui-5).
         if (designRegistry != null) {
-            designRegistry.ensureModel(tenant, "page", key,
+            designRegistry.ensureModel(tenant, ModelRegistryPort.TYPE_PAGE, key,
                     displayName(content), actor);
         }
         return stored;
@@ -193,6 +194,14 @@ public class PageDefinitionService {
         return deploy(tenantId, content, actor, requireExpectedVersion);
     }
 
+    @Override
+    public boolean exists(String tenantId, String key) {
+        return repository
+                .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenantId, key)
+                .isPresent();
+    }
+
+    @Override
     public JsonNode getRequired(String tenantId, String key, Integer version) {
         String tenant = effectiveTenant(tenantId);
         var entity = version != null
@@ -266,7 +275,7 @@ public class PageDefinitionService {
         }
         repository.deleteByTenantIdAndPageKey(tenant, key);
         if (designRegistry != null) {
-            designRegistry.removeModel(tenant, "page", key);
+            designRegistry.removeModel(tenant, ModelRegistryPort.TYPE_PAGE, key);
         }
         audit(tenant, actor, "page.delete", key,
                 "version=" + existing.get().getVersion());

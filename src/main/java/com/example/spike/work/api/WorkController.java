@@ -4,8 +4,8 @@ import java.util.Map;
 
 import com.example.spike.assignment.application.AssignmentTargetService;
 import com.example.spike.identity.domain.IdentityDefaults;
-import com.example.spike.form.application.FormAccessControl;
-import com.example.spike.form.domain.FormDefaults;
+import com.example.spike.form.api.FormAccessService;
+import com.example.spike.form.api.FormDefaults;
 import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.work.application.SampleCaseService;
 import com.example.spike.work.application.WorkCreationService;
@@ -81,14 +81,14 @@ public class WorkController {
     private final SampleProcessService sampleProcessService;
     private final SampleCaseService sampleCaseService;
     private final WorkCreationService creationService;
-    private final FormAccessControl accessControl;
+    private final FormAccessService accessControl;
     private final AssignmentTargetService assignmentTargets;
 
     public WorkController(WorkTaskService taskService, WorkInstanceService instanceService,
                           SampleProcessService sampleProcessService,
                           SampleCaseService sampleCaseService,
                           WorkCreationService creationService,
-                          FormAccessControl accessControl,
+                          FormAccessService accessControl,
                           AssignmentTargetService assignmentTargets) {
         this.taskService = taskService;
         this.instanceService = instanceService;
@@ -431,7 +431,7 @@ public class WorkController {
                 identity.userId());
     }
 
-    private FormAccessControl.Identity requireAccess(String user, String tenant, String groups) {
+    private FormAccessService.Identity requireAccess(String user, String tenant, String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         if (identity.userId() == null || identity.userId().isBlank()) {
             throw new WorkException(ErrorCodes.FORBIDDEN, 401,

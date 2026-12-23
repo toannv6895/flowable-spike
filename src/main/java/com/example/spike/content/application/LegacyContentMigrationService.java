@@ -6,13 +6,12 @@ import java.io.InputStream;
 import java.time.Instant;
 import java.util.UUID;
 
-import com.example.spike.content.domain.ContentCaller;
-import com.example.spike.content.domain.ContentConstants;
+import com.example.spike.content.api.ContentCaller;
+import com.example.spike.content.api.ContentConstants;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
-import com.example.spike.form.application.FormFileStorage;
-import com.example.spike.form.infrastructure.persistence.FormFileEntity;
-import com.example.spike.form.infrastructure.persistence.FormFileRepository;
+import com.example.spike.content.infrastructure.storage.ContentFileStorage;
+import com.example.spike.content.api.LegacyFormFilePort;
 import org.flowable.engine.TaskService;
 import org.flowable.engine.task.Attachment;
 import org.springframework.stereotype.Service;
@@ -38,20 +37,20 @@ import org.springframework.transaction.annotation.Transactional;
 public class LegacyContentMigrationService {
 
     private final ContentItemRepository repository;
-    private final FormFileRepository formFileRepository;
-    private final FormFileStorage storage;
+    private final LegacyFormFilePort legacyFormFiles;
+    private final ContentFileStorage storage;
     private final FileTypeDetector fileTypeDetector;
     private final ContentService contentService;
     private final TaskService taskService;
 
     public LegacyContentMigrationService(ContentItemRepository repository,
-                                         FormFileRepository formFileRepository,
-                                         FormFileStorage storage,
+                                         LegacyFormFilePort legacyFormFiles,
+                                         ContentFileStorage storage,
                                          FileTypeDetector fileTypeDetector,
                                          ContentService contentService,
                                          TaskService taskService) {
         this.repository = repository;
-        this.formFileRepository = formFileRepository;
+        this.legacyFormFiles = legacyFormFiles;
         this.storage = storage;
         this.fileTypeDetector = fileTypeDetector;
         this.contentService = contentService;
@@ -60,9 +59,9 @@ public class LegacyContentMigrationService {
 
     @Transactional
     public void migrateFormFiles(String tenant) {
-        for (FormFileEntity legacy : formFileRepository
-                .findByTenantIdOrderByCreatedAtDescFileIdDesc(tenant)) {
-            migrateFormFile(tenant, legacy.getFileId());
+        for (LegacyFormFilePort.LegacyFile legacy
+                : legacyFormFiles.listByTenant(tenant)) {
+            migrateFormFile(tenant, legacy.fileId());
         }
     }
 
@@ -71,16 +70,16 @@ public class LegacyContentMigrationService {
         if (repository.findByIdAndTenantId(fileId, tenant).isPresent()) {
             return;
         }
-        formFileRepository.findByFileIdAndTenantId(fileId, tenant)
+        legacyFormFiles.find(tenant, fileId)
                 .ifPresent(legacy -> {
                     ContentItemEntity item = new ContentItemEntity();
-                    item.setId(legacy.getFileId());
+                    item.setId(legacy.fileId());
                     item.setTenantId(tenant);
-                    item.setName(legacy.getName());
+                    item.setName(legacy.name());
                     item.setMimeType(fileTypeDetector.mimeForExtension(
-                            fileTypeDetector.extensionOf(legacy.getName()),
-                            legacy.getContentType()));
-                    item.setSize(legacy.getSize());
+                            fileTypeDetector.extensionOf(legacy.name()),
+                            legacy.contentType()));
+                    item.setSize(legacy.size());
                     item.setParentFolderId(null);
                     item.setFolder(false);
                     item.setSpecial(false);
@@ -88,14 +87,14 @@ public class LegacyContentMigrationService {
                     item.setScopeId(null);
                     item.setMetadataJson("{}");
                     item.setVersion(1);
-                    item.setVersionParentId(legacy.getFileId());
-                    item.setStorageName(legacy.getStorageName());
+                    item.setVersionParentId(legacy.fileId());
+                    item.setStorageName(legacy.storageName());
                     item.setOrigin(ContentConstants.ORIGIN_FORM);
-                    item.setLegacyId(legacy.getFileId());
-                    item.setCreatedBy(legacy.getActor());
-                    item.setCreatedAt(legacy.getCreatedAt());
-                    item.setLastModifiedBy(legacy.getActor());
-                    item.setLastModifiedAt(legacy.getCreatedAt());
+                    item.setLegacyId(legacy.fileId());
+                    item.setCreatedBy(legacy.actor());
+                    item.setCreatedAt(legacy.createdAt());
+                    item.setLastModifiedBy(legacy.actor());
+                    item.setLastModifiedAt(legacy.createdAt());
                     repository.save(item);
                 });
     }

@@ -15,7 +15,7 @@ import tools.jackson.databind.JsonNode;
 import com.example.spike.content.application.DocumentRenderService.Block;
 import com.example.spike.content.application.TemplateService.TemplateModel;
 import com.example.spike.content.application.TemplateService.Variation;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentException;
 import com.example.spike.content.domain.TemplateConstants;
 import org.springframework.stereotype.Service;
 

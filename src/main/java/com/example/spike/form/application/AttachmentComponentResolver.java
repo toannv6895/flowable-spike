@@ -3,12 +3,12 @@ package com.example.spike.form.application;
 import java.util.List;
 
 import tools.jackson.databind.JsonNode;
-import com.example.spike.form.domain.ComponentTypes;
+import com.example.spike.form.api.ComponentTypes;
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.FormException;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ProblemIds;
-import com.example.spike.page.application.PageDefinitionService;
+import com.example.spike.form.api.PageDefinitionPort;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,10 +28,10 @@ public class AttachmentComponentResolver {
             FormFields.TABS, FormFields.STEPS, FormFields.SECTIONS);
 
     private final FormDefinitionService formDefinitions;
-    private final PageDefinitionService pageDefinitions;
+    private final PageDefinitionPort pageDefinitions;
 
     public AttachmentComponentResolver(FormDefinitionService formDefinitions,
-                                       PageDefinitionService pageDefinitions) {
+                                       PageDefinitionPort pageDefinitions) {
         this.formDefinitions = formDefinitions;
         this.pageDefinitions = pageDefinitions;
     }
@@ -59,7 +59,7 @@ public class AttachmentComponentResolver {
             definition = formDefinitions.getRequired(tenantId, formKey, null);
         } catch (FormException formNotFound) {
             try {
-                definition = pageDefinitions.getRequired(tenantId, formKey, null);
+                definition = pageDefinitions.getRequired(tenantId, formKey);
             } catch (RuntimeException pageNotFound) {
                 throw formNotFound;
             }

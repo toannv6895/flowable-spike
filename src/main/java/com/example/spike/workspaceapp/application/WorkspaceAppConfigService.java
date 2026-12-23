@@ -19,7 +19,7 @@ import com.example.spike.workspaceapp.domain.WorkspaceAppFields;
 import com.example.spike.workspaceapp.domain.WorkspaceAppPageMount;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigEntity;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigRepository;
-import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
+import com.example.spike.page.api.PageDefinitions;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,12 +37,12 @@ public class WorkspaceAppConfigService {
     private final WorkspaceAppConfigRepository configs;
     private final DesignAppRepository apps;
     private final DesignModelRepository models;
-    private final PageDefinitionRepository pageDefinitions;
+    private final PageDefinitions pageDefinitions;
     private final WorkspaceAppConfigCodec codec;
 
     public WorkspaceAppConfigService(WorkspaceAppConfigRepository configs, DesignAppRepository apps,
                                 DesignModelRepository models,
-                                PageDefinitionRepository pageDefinitions,
+                                PageDefinitions pageDefinitions,
                                 WorkspaceAppConfigCodec codec) {
         this.configs = configs;
         this.apps = apps;
@@ -179,8 +179,7 @@ public class WorkspaceAppConfigService {
     }
 
     private void requirePageExists(String tenant, String pageKey) {
-        boolean definition = pageDefinitions
-                .findFirstByTenantIdAndPageKeyOrderByVersionDesc(tenant, pageKey).isPresent();
+        boolean definition = pageDefinitions.exists(tenant, pageKey);
         boolean model = models.findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
                 tenant, ModelTypes.PAGE, pageKey).isPresent();
         if (!definition && !model) {

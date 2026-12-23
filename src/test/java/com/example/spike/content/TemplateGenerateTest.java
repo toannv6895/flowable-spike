@@ -16,7 +16,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.example.spike.content.application.DocumentRenderService;
 import com.example.spike.content.application.GenerateDocumentService;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentException;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;

@@ -6,12 +6,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.form.application.FormDatasourceService;
-import com.example.spike.form.application.FormQueryTableService;
-import com.example.spike.work.application.WorkInstanceService;
-import com.example.spike.work.application.WorkTaskService;
-import com.example.spike.form.domain.DatasourceTypes;
-import com.example.spike.form.domain.FormException;
+import com.example.spike.form.api.FormDatasources;
+import com.example.spike.page.api.WorkDatasourcePort;
+import com.example.spike.form.api.DatasourceTypes;
+import com.example.spike.form.api.FormException;
 import com.example.spike.masterdata.api.MasterDataService;
 import com.example.spike.masterdata.api.MasterDataCollection;
 import com.example.spike.masterdata.api.MasterDataException;
@@ -55,31 +53,25 @@ public class PageDataService {
     private final PageDefinitionService definitionService;
     private final MasterDataService masterDataService;
     private final SlaDefinitionService slaDefinitionService;
-    private final FormDatasourceService formDatasourceService;
+    private final FormDatasources formDatasourceService;
     private final PageRowQuery rowQuery;
-    private final FormQueryTableService queryTableService;
-    private final WorkTaskService workTaskService;
-    private final WorkInstanceService workInstanceService;
+    private final WorkDatasourcePort workDatasource;
     private final QueryExecutionService queryExecution;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PageDataService(PageDefinitionService definitionService,
                            MasterDataService masterDataService,
                            SlaDefinitionService slaDefinitionService,
-                           FormDatasourceService formDatasourceService,
+                           FormDatasources formDatasourceService,
                            PageRowQuery rowQuery,
-                           FormQueryTableService queryTableService,
-                           WorkTaskService workTaskService,
-                           WorkInstanceService workInstanceService,
+                           WorkDatasourcePort workDatasource,
                            QueryExecutionService queryExecution) {
         this.definitionService = definitionService;
         this.masterDataService = masterDataService;
         this.slaDefinitionService = slaDefinitionService;
         this.formDatasourceService = formDatasourceService;
         this.rowQuery = rowQuery;
-        this.queryTableService = queryTableService;
-        this.workTaskService = workTaskService;
-        this.workInstanceService = workInstanceService;
+        this.workDatasource = workDatasource;
         this.queryExecution = queryExecution;
     }
 
@@ -585,11 +577,11 @@ public class PageDataService {
             case DatasourceTypes.QUERY -> queryRows(userId, tenantId, groups, datasource);
             case DatasourceTypes.QUERY_MODEL -> queryModelRows(userId,
                     tenantId, groups, datasource);
-            case DatasourceTypes.TASKS -> itemsRows(workTaskService.tasks(
-                    tenantId, null, false, userId, groups));
-            case DatasourceTypes.CASES -> itemsRows(workInstanceService.caseInstances(tenantId));
+            case DatasourceTypes.TASKS -> itemsRows(workDatasource.tasks(
+                    tenantId, userId, groups));
+            case DatasourceTypes.CASES -> itemsRows(workDatasource.caseInstances(tenantId));
             case DatasourceTypes.PROCESSES -> itemsRows(
-                    workInstanceService.processInstances(tenantId));
+                    workDatasource.processInstances(tenantId));
             default -> throw new PageException(ErrorCodes.DATASOURCE_INVALID, 400,
                     ProblemIds.INVALID_DATASOURCE, "Unsupported datasource type " + type);
         };
@@ -804,7 +796,7 @@ public class PageDataService {
     private ArrayNode queryRows(String userId, String tenantId, Set<String> groups,
                                 JsonNode datasource) {
         try {
-            Map<String, Object> result = queryTableService.query(
+            Map<String, Object> result = formDatasourceService.queryTable(
                     userId, tenantId, groups, datasource.get(PageFields.QUERY));
             JsonNode items = objectMapper.valueToTree(result.get(PageFields.ITEMS));
             ArrayNode rows = objectMapper.createArrayNode();

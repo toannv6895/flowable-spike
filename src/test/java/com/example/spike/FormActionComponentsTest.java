@@ -14,7 +14,7 @@ import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 
-import com.example.spike.form.domain.ComponentTypes;
+import com.example.spike.form.api.ComponentTypes;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.cmmn.api.CmmnRepositoryService;

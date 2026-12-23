@@ -5,14 +5,14 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.example.spike.form.domain.ComponentStyling;
-import com.example.spike.form.domain.ComponentTypes;
+import com.example.spike.form.api.ComponentStyling;
+import com.example.spike.form.api.ComponentTypes;
 import com.example.spike.form.domain.ConditionTypes;
-import com.example.spike.form.domain.DatasourceTypes;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.DatasourceTypes;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.QueryTypes;
-import com.example.spike.form.domain.ValidationProblem;
+import com.example.spike.form.api.ValidationProblem;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 

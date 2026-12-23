@@ -21,14 +21,14 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import tools.jackson.databind.JsonNode;
-import com.example.spike.content.domain.ContentCaller;
-import com.example.spike.content.domain.ContentConstants;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentCaller;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentException;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
-import com.example.spike.form.application.FormFileStorage;
-import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.form.infrastructure.persistence.FormFileRepository;
+import com.example.spike.content.infrastructure.storage.ContentFileStorage;
+import com.example.spike.content.api.ContentFileService;
+import com.example.spike.content.api.LegacyFormFilePort;
 import com.example.spike.platform.audit.AuditDefaults;
 import com.example.spike.platform.audit.UnifiedAuditService;
 import org.flowable.engine.TaskService;
@@ -41,7 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
  * version chains, metadata/content type, ZIP download-all, and the
  * legacy adapters' write path (form files, task documents).
  *
- * <p>Bytes go through the shared {@link FormFileStorage} (filesystem/S3);
+ * <p>Bytes go through the shared {@link ContentFileStorage} (filesystem/S3);
  * metadata lives in {@code content_item}. Tenant isolation is absolute:
  * another tenant's item is 404 on every endpoint, including download,
  * ZIP and versions. Upload size cap is the existing
@@ -57,24 +57,6 @@ public class ContentService {
     public record ZipDownload(String name, byte[] bytes) {
     }
 
-    /**
-     * Legacy adapter write (form file / task document). DOC-06 adds the
-     * optional content type + metadata attached at upload time;
-     * {@code definitionId} is validated against the caller's tenant.
-     */
-    public record LegacyFileCommand(String parentFolderId, String name, byte[] bytes,
-                                    String url, String contentTypeHint, String origin,
-                                    String description, String definitionId,
-                                    String metadataJson) {
-
-        public LegacyFileCommand(String parentFolderId, String name, byte[] bytes,
-                                 String url, String contentTypeHint, String origin,
-                                 String description) {
-            this(parentFolderId, name, bytes, url, contentTypeHint, origin,
-                    description, null, null);
-        }
-    }
-
     private record ScopeFields(String scopeType, String scopeId, String taskId,
                                String processInstanceId) {
     }
@@ -87,10 +69,10 @@ public class ContentService {
     private final ContentPermissionService permissionService;
     private final ContentViewMapper viewMapper;
     private final FileTypeDetector fileTypeDetector;
-    private final FormFileStorage storage;
+    private final ContentFileStorage storage;
     private final ScopeResolver scopeResolver;
     private final UnifiedAuditService auditService;
-    private final FormFileRepository formFileRepository;
+    private final LegacyFormFilePort legacyFormFiles;
     private final TaskService taskService;
     private final DocumentScopePolicy documentScopePolicy;
     private final RenditionService renditionService;
@@ -102,18 +84,18 @@ public class ContentService {
                           ContentPermissionService permissionService,
                           ContentViewMapper viewMapper,
                           FileTypeDetector fileTypeDetector,
-                          FormFileStorage storage,
+                          ContentFileStorage storage,
                           ScopeResolver scopeResolver,
                           UnifiedAuditService auditService,
-                          FormFileRepository formFileRepository,
+                          LegacyFormFilePort legacyFormFiles,
                           TaskService taskService,
                           DocumentScopePolicy documentScopePolicy,
                           RenditionService renditionService,
-                          @Value("${" + FormDefaults.FILE_MAX_SIZE_PROPERTY + ":"
-                                  + FormDefaults.DEFAULT_FILE_MAX_SIZE_BYTES + "}")
+                          @Value("${" + ContentConstants.FILE_MAX_SIZE_PROPERTY + ":"
+                                  + ContentConstants.DEFAULT_FILE_MAX_SIZE_BYTES + "}")
                           long maxSizeBytes,
-                          @Value("${" + FormDefaults.FILE_ALLOWED_EXTENSIONS_PROPERTY
-                                  + ":" + FormDefaults.DEFAULT_FILE_ALLOWED_EXTENSIONS + "}")
+                          @Value("${" + ContentConstants.FILE_ALLOWED_EXTENSIONS_PROPERTY
+                                  + ":" + ContentConstants.DEFAULT_FILE_ALLOWED_EXTENSIONS + "}")
                           String legacyAllowedExtensions) {
         this.repository = repository;
         this.definitionService = definitionService;
@@ -123,7 +105,7 @@ public class ContentService {
         this.storage = storage;
         this.scopeResolver = scopeResolver;
         this.auditService = auditService;
-        this.formFileRepository = formFileRepository;
+        this.legacyFormFiles = legacyFormFiles;
         this.taskService = taskService;
         this.documentScopePolicy = documentScopePolicy;
         this.renditionService = renditionService;
@@ -354,7 +336,7 @@ public class ContentService {
      */
     @Transactional
     public ContentItemEntity createLegacyFile(ContentCaller caller,
-                                              LegacyFileCommand command) {
+                                              ContentFileService.LegacyFileCommand command) {
         String tenant = caller.effectiveTenant();
         String cleanName = requiredName(command.name());
         ContentItemEntity parent = command.parentFolderId() == null ? null
@@ -657,8 +639,10 @@ public class ContentService {
                 storageNames.add(row.getStorageName());
             }
             if (row.getLegacyId() != null) {
-                formFileRepository.findById(row.getLegacyId())
-                        .ifPresent(formFileRepository::delete);
+                // Legacy row delete by PK via the driven port, in the
+                // same position as before (renditions, legacy row,
+                // engine attachment, rows, bytes).
+                legacyFormFiles.deleteById(row.getLegacyId());
                 if (ContentConstants.ORIGIN_LEGACY.equals(row.getOrigin())) {
                     try {
                         taskService.deleteAttachment(row.getLegacyId());
@@ -1002,8 +986,7 @@ public class ContentService {
     @Transactional
     public void deleteFormFile(ContentCaller caller, String fileId) {
         deleteFormFile(caller, fileId,
-                com.example.spike.form.domain.AttachmentFields
-                        .DEFAULT_DELETE_POLICY);
+                ContentFileService.DeletePolicy.NEW_ONLY);
     }
 
     /**
@@ -1015,7 +998,7 @@ public class ContentService {
      */
     @Transactional
     public void deleteFormFile(ContentCaller caller, String fileId,
-                               String allowDelete) {
+                               ContentFileService.DeletePolicy allowDelete) {
         String tenant = caller.effectiveTenant();
         ContentItemEntity item = requiredFormFile(tenant, fileId);
         if (!caller.system()
@@ -1024,13 +1007,11 @@ public class ContentService {
                     "Only the user who uploaded this file can delete it");
         }
         if (!caller.system()) {
-            if (com.example.spike.form.domain.AttachmentFields.DELETE_NONE
-                    .equals(allowDelete)) {
+            if (allowDelete == ContentFileService.DeletePolicy.NONE) {
                 throw ContentException.forbidden(
                         "Deleting files is not allowed for this field");
             }
-            if (com.example.spike.form.domain.AttachmentFields
-                    .DELETE_NEW_ONLY.equals(allowDelete)
+            if (allowDelete == ContentFileService.DeletePolicy.NEW_ONLY
                     && item.getSubmittedAt() != null) {
                 throw ContentException.forbidden(
                         "Only newly uploaded files can be deleted");
@@ -1092,6 +1073,12 @@ public class ContentService {
                                            ContentItemEntity item) {
         var ctx = permissionService.context(caller);
         return view(ctx, caller, item);
+    }
+
+    /** Item view by id in the caller's tenant (step 4 api contract). */
+    public Map<String, Object> itemViewFor(ContentCaller caller, String itemId) {
+        return itemViewFor(caller,
+                requiredItem(caller.effectiveTenant(), itemId));
     }
 
     // --- Internals -----------------------------------------------------------

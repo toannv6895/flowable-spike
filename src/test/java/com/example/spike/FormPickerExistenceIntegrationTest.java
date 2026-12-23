@@ -9,7 +9,7 @@ import java.util.Set;
 
 import com.example.spike.form.application.FormDefinitionService;
 import com.example.spike.form.application.FormSubmissionService;
-import com.example.spike.form.domain.FormException;
+import com.example.spike.form.api.FormException;
 import com.example.spike.masterdata.api.MasterDataService;
 import com.example.spike.masterdata.api.MasterDataCollection;
 import tools.jackson.databind.ObjectMapper;

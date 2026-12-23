@@ -11,11 +11,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
-import com.example.spike.content.domain.ContentConstants;
+import com.example.spike.content.api.ContentConstants;
 import com.example.spike.form.domain.AttachmentFields;
 import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.ScopeTypes;
-import com.example.spike.form.domain.ValidationProblem;
+import com.example.spike.form.api.ValidationProblem;
 import org.springframework.stereotype.Component;
 
 /**

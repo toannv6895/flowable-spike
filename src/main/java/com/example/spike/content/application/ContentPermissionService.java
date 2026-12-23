@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.assignment.application.AssignmentTargetService;
-import com.example.spike.content.domain.ContentCaller;
-import com.example.spike.content.domain.ContentConstants;
+import com.example.spike.content.api.ContentCaller;
+import com.example.spike.content.api.ContentConstants;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import org.springframework.stereotype.Component;

@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.design.domain.DesignException;
-import com.example.spike.form.domain.FormException;
+import com.example.spike.form.api.FormException;
 import com.example.spike.modeling.domain.ModelingException;
 import com.example.spike.notification.domain.NotificationException;
 import org.springframework.http.HttpStatus;

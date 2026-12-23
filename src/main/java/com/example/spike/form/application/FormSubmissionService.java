@@ -5,11 +5,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.form.domain.ComponentTypes;
+import com.example.spike.form.api.ComponentTypes;
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.form.domain.FormException;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.FormDefaults;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ScopeTypes;
 import com.example.spike.form.infrastructure.persistence.FormSubmissionEntity;
 import com.example.spike.form.infrastructure.persistence.FormSubmissionRepository;

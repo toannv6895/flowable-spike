@@ -16,17 +16,16 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
-import com.example.spike.content.domain.ContentConstants;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentException;
 import com.example.spike.content.domain.TemplateConstants;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.content.infrastructure.persistence.AtomicSeedInserter;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import com.example.spike.content.infrastructure.persistence.TemplateDefinitionEntity;
 import com.example.spike.content.infrastructure.persistence.TemplateDefinitionRepository;
-import com.example.spike.design.infrastructure.persistence.DesignModelEntity;
-import com.example.spike.design.infrastructure.persistence.DesignModelRepository;
-import com.example.spike.form.application.FormFileStorage;
+import com.example.spike.content.api.TemplateUsagePort;
+import com.example.spike.content.infrastructure.storage.ContentFileStorage;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,21 +50,21 @@ public class TemplateService {
 
     private final TemplateDefinitionRepository repository;
     private final ContentItemRepository items;
-    private final DesignModelRepository designModels;
-    private final FormFileStorage storage;
+    private final TemplateUsagePort templateUsage;
+    private final ContentFileStorage storage;
     private final DocumentRenderService renderer;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final AtomicSeedInserter seedInserter;
 
     public TemplateService(TemplateDefinitionRepository repository,
                            ContentItemRepository items,
-                           DesignModelRepository designModels,
-                           FormFileStorage storage,
+                           TemplateUsagePort templateUsage,
+                           ContentFileStorage storage,
                            DocumentRenderService renderer,
                            AtomicSeedInserter seedInserter) {
         this.repository = repository;
         this.items = items;
-        this.designModels = designModels;
+        this.templateUsage = templateUsage;
         this.storage = storage;
         this.renderer = renderer;
         this.seedInserter = seedInserter;
@@ -368,16 +367,10 @@ public class TemplateService {
     }
 
     private long usageCount(String tenant, String key) {
-        long usage = 0;
-        for (DesignModelEntity model
-                : designModels.findByTenantIdOrderByModelTypeAscModelKeyAscVersionDesc(
-                        tenant)) {
-            String content = model.getContent();
-            if (content != null && content.contains(key)) {
-                usage++;
-                break;
-            }
-        }
+        // Design-side contribution is 0/1 via the driven port; the
+        // generated-document side below adds its own 0/1 (total <= 2).
+        long usage = templateUsage.anyDesignModelReferences(tenant, key)
+                ? 1 : 0;
         for (ContentItemEntity item : items
                 .findByTenantIdAndOriginOrderByCreatedAtDescIdDesc(
                         tenant, TemplateConstants.ORIGIN_GENERATED)) {

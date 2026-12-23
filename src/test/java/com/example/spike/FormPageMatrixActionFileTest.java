@@ -15,7 +15,7 @@ import java.util.Set;
 
 import com.example.spike.form.application.ComponentPermissionService;
 import com.example.spike.form.application.FormDefinitionService;
-import com.example.spike.form.domain.FormException;
+import com.example.spike.form.api.FormException;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import tools.jackson.databind.ObjectMapper;

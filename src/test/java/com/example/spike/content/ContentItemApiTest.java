@@ -29,7 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
-import com.example.spike.form.application.FormFileStorage;
+import com.example.spike.content.infrastructure.storage.ContentFileStorage;
 import com.example.spike.form.infrastructure.persistence.FormFileEntity;
 import com.example.spike.form.infrastructure.persistence.FormFileRepository;
 import org.flowable.engine.TaskService;
@@ -56,7 +56,7 @@ class ContentItemApiTest {
     @Autowired
     private FormFileRepository formFileRepository;
     @Autowired
-    private FormFileStorage formFileStorage;
+    private ContentFileStorage formFileStorage;
     @Autowired
     private TaskService taskService;
     private final ObjectMapper mapper = new ObjectMapper();

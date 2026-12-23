@@ -3,10 +3,10 @@ package com.example.spike.work.application;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.form.application.FormDefinitionService;
-import com.example.spike.form.domain.FormException;
-import com.example.spike.form.domain.FormFields;
-import com.example.spike.form.engine.FormReference;
+import com.example.spike.form.api.FormDefinitions;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
+import com.example.spike.form.api.FormReference;
 import com.example.spike.sla.application.SlaDefinitionService;
 import com.example.spike.sla.domain.SlaException;
 import com.example.spike.work.domain.WorkDefaults;
@@ -100,12 +100,12 @@ public class SampleProcessService implements ApplicationRunner {
             """;
 
     private final RepositoryService repositoryService;
-    private final FormDefinitionService formDefinitionService;
+    private final FormDefinitions formDefinitionService;
     private final SlaDefinitionService slaDefinitionService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public SampleProcessService(RepositoryService repositoryService,
-                                FormDefinitionService formDefinitionService,
+                                FormDefinitions formDefinitionService,
                                 SlaDefinitionService slaDefinitionService) {
         this.repositoryService = repositoryService;
         this.formDefinitionService = formDefinitionService;

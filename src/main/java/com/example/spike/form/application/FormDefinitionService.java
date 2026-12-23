@@ -7,14 +7,15 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.form.domain.FormException;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.FormDefaults;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.form.domain.ProblemIds;
-import com.example.spike.form.domain.ValidationProblem;
+import com.example.spike.form.api.ValidationProblem;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionEntity;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
-import com.example.spike.design.application.DesignRegistryService;
+import com.example.spike.form.api.FormDefinitions;
+import com.example.spike.form.api.ModelRegistryPort;
 import com.example.spike.platform.audit.AuditDefaults;
 import com.example.spike.platform.audit.UnifiedAuditService;
 import com.example.spike.platform.seed.SeedDefinitionSync;
@@ -44,7 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Sample*Service copy behaviour.
  */
 @Service
-public class FormDefinitionService {
+public class FormDefinitionService implements FormDefinitions {
 
     /** Serialises first-access seeding per tenant in this JVM (the
      *  same JVM-local limitation TenantDeployLock documents); without
@@ -56,7 +57,7 @@ public class FormDefinitionService {
     private final FormDefinitionRepository repository;
     private final FormDefinitionValidator validator;
     private final UnifiedAuditService unifiedAudit;
-    private final DesignRegistryService designRegistry;
+    private final ModelRegistryPort designRegistry;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** Self proxy so seeding runs in its own write transaction even
@@ -73,7 +74,7 @@ public class FormDefinitionService {
     public FormDefinitionService(FormDefinitionRepository repository,
                                  FormDefinitionValidator validator,
                                  UnifiedAuditService unifiedAudit,
-                                 DesignRegistryService designRegistry) {
+                                 ModelRegistryPort designRegistry) {
         this.repository = repository;
         this.validator = validator;
         this.unifiedAudit = unifiedAudit;
@@ -217,7 +218,7 @@ public class FormDefinitionService {
             if (component == null || !component.isObject()) {
                 continue;
             }
-            if (com.example.spike.form.domain.ComponentTypes.SUBFORM
+            if (com.example.spike.form.api.ComponentTypes.SUBFORM
                     .equals(text(component, FormFields.TYPE))) {
                 String ref = text(component, FormFields.FORM_KEY);
                 if (ref != null && !ref.isBlank()
@@ -249,6 +250,7 @@ public class FormDefinitionService {
         return value != null && value.isString() ? value.asString() : null;
     }
 
+    @Override
     @Transactional
     public JsonNode deploy(String tenantId, JsonNode content) {
         return deploy(tenantId, content, null, true);
@@ -301,7 +303,7 @@ public class FormDefinitionService {
         // đăng ký vào app mặc định để deep-link #/design/form/<key>
         // mở đúng editor (finding form-page-qa-ui-5).
         if (designRegistry != null) {
-            designRegistry.ensureModel(tenant, "form", key,
+            designRegistry.ensureModel(tenant, ModelRegistryPort.TYPE_FORM, key,
                     displayName(content), actor);
         }
         return stored;
@@ -383,6 +385,7 @@ public class FormDefinitionService {
         return deploy(tenantId, content, actor, requireExpectedVersion);
     }
 
+    @Override
     public JsonNode getRequired(String tenantId, String key, Integer version) {
         String tenant = effectiveTenant(tenantId);
         ensureSeedIfRequested(tenant, key);
@@ -460,7 +463,7 @@ public class FormDefinitionService {
         }
         repository.deleteByTenantIdAndFormKey(tenant, key);
         if (designRegistry != null) {
-            designRegistry.removeModel(tenant, "form", key);
+            designRegistry.removeModel(tenant, ModelRegistryPort.TYPE_FORM, key);
         }
         audit(tenant, actor, "form.delete", key,
                 "version=" + existing.get().getVersion());

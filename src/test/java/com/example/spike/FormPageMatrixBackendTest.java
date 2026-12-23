@@ -10,7 +10,7 @@ import com.example.spike.form.application.FlwExpressionEvaluator;
 import com.example.spike.form.application.FormDefinitionValidator;
 import com.example.spike.form.application.FormSubmissionValidator;
 import com.example.spike.form.application.RichTextSanitizer;
-import com.example.spike.form.domain.ValidationProblem;
+import com.example.spike.form.api.ValidationProblem;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;

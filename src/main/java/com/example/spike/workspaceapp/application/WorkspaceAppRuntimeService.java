@@ -17,7 +17,7 @@ import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppCon
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppConfigRepository;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppUserPrefEntity;
 import com.example.spike.workspaceapp.infrastructure.persistence.WorkspaceAppUserPrefRepository;
-import com.example.spike.page.application.PageDefinitionService;
+import com.example.spike.page.api.PageDefinitions;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -41,14 +41,14 @@ public class WorkspaceAppRuntimeService {
     private final WorkspaceAppConfigRepository configs;
     private final WorkspaceAppUserPrefRepository prefs;
     private final DesignAppRepository apps;
-    private final PageDefinitionService pageDefinitions;
+    private final PageDefinitions pageDefinitions;
     private final WorkspaceAppConfigCodec codec;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public WorkspaceAppRuntimeService(WorkspaceAppConfigRepository configs,
                                  WorkspaceAppUserPrefRepository prefs,
                                  DesignAppRepository apps,
-                                 PageDefinitionService pageDefinitions,
+                                 PageDefinitions pageDefinitions,
                                  WorkspaceAppConfigCodec codec) {
         this.configs = configs;
         this.prefs = prefs;

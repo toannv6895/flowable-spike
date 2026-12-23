@@ -5,12 +5,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.example.spike.form.application.AttachmentSchemaValidator;
-import com.example.spike.form.application.ComponentContractValidator;
-import com.example.spike.form.application.FormDefinitionValidator;
-import com.example.spike.form.application.SafeExpressionEvaluator;
-import com.example.spike.form.domain.ComponentStyling;
-import com.example.spike.form.domain.DatasourceTypes;
+import com.example.spike.form.api.FormValidationService;
+import com.example.spike.form.api.DatasourceTypes;
 import com.example.spike.page.domain.PageComponentTypes;
 import com.example.spike.page.domain.PageFields;
 import com.example.spike.page.domain.ProblemIds;
@@ -33,14 +29,13 @@ import org.springframework.stereotype.Component;
 public class PageDefinitionValidator {
 
     // Validation/event contract fields are the unified Form schema, so the
-    // same contract validator (and condition-tree checker) runs here.
-    private final FormDefinitionValidator formValidator = new FormDefinitionValidator();
-    private final ComponentContractValidator contractValidator =
-            new ComponentContractValidator(new SafeExpressionEvaluator(),
-                    condition -> formValidator.validateConditionNode(condition).stream()
-                            .map(problem -> new ComponentContractValidator.ContractProblem(
-                                    problem.problemId(), problem.description()))
-                            .toList());
+    // same contract validator (and condition-tree checker) runs here,
+    // behind the form validation contract (step 4).
+    private final FormValidationService formValidator;
+
+    public PageDefinitionValidator(FormValidationService formValidator) {
+        this.formValidator = formValidator;
+    }
 
     public List<ValidationProblem> validate(JsonNode content) {
         List<ValidationProblem> problems = new ArrayList<>();
@@ -53,12 +48,12 @@ public class PageDefinitionValidator {
         if (isBlank(key)) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_KEY,
                     "Page definition key is required and must be a non-blank string"));
-        } else if (key.length() > FormDefinitionValidator.MAX_KEY_LENGTH) {
+        } else if (key.length() > FormValidationService.MAX_KEY_LENGTH) {
             problems.add(ValidationProblem.of(ProblemIds.KEY_TOO_LONG,
                     "Page definition key must be at most "
-                            + FormDefinitionValidator.MAX_KEY_LENGTH
+                            + FormValidationService.MAX_KEY_LENGTH
                             + " characters"));
-        } else if (!key.matches(FormDefinitionValidator.KEY_GRAMMAR)) {
+        } else if (!key.matches(FormValidationService.KEY_GRAMMAR)) {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_KEY,
                     "Page definition key must match [A-Za-z0-9][A-Za-z0-9_-]*"));
         }
@@ -66,12 +61,12 @@ public class PageDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.MISSING_NAME,
                     "Page definition name is required and must be a non-blank string "
                             + "or a LocalizedText object {vi, en}"));
-        } else if (FormDefinitionValidator.localizedTextTooLong(
+        } else if (formValidator.localizedTextTooLong(
                 content.get(PageFields.NAME),
-                FormDefinitionValidator.MAX_NAME_LENGTH)) {
+                FormValidationService.MAX_NAME_LENGTH)) {
             problems.add(ValidationProblem.of(ProblemIds.NAME_TOO_LONG,
                     "Page definition name must be at most "
-                            + FormDefinitionValidator.MAX_NAME_LENGTH
+                            + FormValidationService.MAX_NAME_LENGTH
                             + " characters per locale"));
         }
         JsonNode components = content.get(PageFields.COMPONENTS);
@@ -82,9 +77,8 @@ public class PageDefinitionValidator {
             validateComponents(components, problems, new HashSet<>(), 0);
             // Same condition reference graph as forms: a dangling/cyclic
             // visibleWhen on a page silently hides the block at runtime.
-            List<com.example.spike.form.domain.ValidationProblem> graph =
-                    new ArrayList<>();
-            formValidator.validateConditionGraph(content, components, graph);
+            List<com.example.spike.form.api.ValidationProblem> graph =
+                    formValidator.validateConditionGraph(content, components);
             graph.forEach(problem -> problems.add(ValidationProblem.of(
                     problem.problemId(), problem.description())));
         }
@@ -145,14 +139,14 @@ public class PageDefinitionValidator {
                                 ValidationProblem.of(
                                         ProblemIds.INVALID_COMPONENT, message)));
             }
-            ComponentStyling.problems(component, type).forEach(message ->
+            formValidator.stylingProblems(component, type).forEach(message ->
                     problems.add(ValidationProblem.of(
                             ProblemIds.INVALID_COMPONENT, message)));
-            contractValidator.validateComponent(component).forEach(problem ->
+            formValidator.contractProblems(component).forEach(problem ->
                     problems.add(ValidationProblem.of(
                             problem.problemId(), problem.description())));
             // DOC-06 attachment/gallery config, same contract as forms.
-            AttachmentSchemaValidator.problems(component, type)
+            formValidator.attachmentProblems(component, type)
                     .forEach(problem -> problems.add(ValidationProblem.of(
                             problem.problemId(), problem.description())));
             validateBlockOptions(component, type, problems);

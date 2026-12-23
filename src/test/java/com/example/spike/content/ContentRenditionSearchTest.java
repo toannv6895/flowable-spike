@@ -26,7 +26,7 @@ import tools.jackson.databind.ObjectMapper;
 import com.example.spike.content.application.DocumentRenderService;
 import com.example.spike.content.infrastructure.persistence.ContentRenditionEntity;
 import com.example.spike.content.infrastructure.persistence.ContentRenditionRepository;
-import com.example.spike.form.application.FormFileStorage;
+import com.example.spike.content.infrastructure.storage.ContentFileStorage;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -59,7 +59,7 @@ class ContentRenditionSearchTest {
     @Autowired
     private ContentRenditionRepository renditionRepository;
     @Autowired
-    private FormFileStorage storage;
+    private ContentFileStorage storage;
     @Autowired
     private DocumentRenderService renderService;
     private final ObjectMapper mapper = new ObjectMapper();

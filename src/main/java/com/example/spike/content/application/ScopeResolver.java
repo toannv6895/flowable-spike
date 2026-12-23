@@ -2,7 +2,8 @@ package com.example.spike.content.application;
 
 import java.util.Set;
 
-import com.example.spike.content.domain.ContentConstants;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentScopeService;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
@@ -24,7 +25,7 @@ import org.springframework.stereotype.Component;
  * default tenant, matching the Work/Form modules.
  */
 @Component
-public class ScopeResolver {
+public class ScopeResolver implements ContentScopeService {
 
     public record ScopeInfo(String scopeType, String scopeId, String name,
                             String processInstanceId, String taskId) {
@@ -73,6 +74,7 @@ public class ScopeResolver {
         }
     }
 
+    @Override
     public boolean isRelated(String tenant, String scopeType, String scopeId,
                              String userId, Set<String> groups) {
         if (userId == null || scopeType == null || scopeId == null) {

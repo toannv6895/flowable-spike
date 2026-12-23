@@ -15,14 +15,14 @@ import java.util.UUID;
 
 import javax.imageio.ImageIO;
 
-import com.example.spike.content.domain.ContentCaller;
-import com.example.spike.content.domain.ContentConstants;
-import com.example.spike.content.domain.ContentException;
+import com.example.spike.content.api.ContentCaller;
+import com.example.spike.content.api.ContentConstants;
+import com.example.spike.content.api.ContentException;
 import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import com.example.spike.content.infrastructure.persistence.ContentRenditionEntity;
 import com.example.spike.content.infrastructure.persistence.ContentRenditionRepository;
-import com.example.spike.form.application.FormFileStorage;
+import com.example.spike.content.infrastructure.storage.ContentFileStorage;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -52,7 +52,7 @@ import org.springframework.transaction.annotation.Transactional;
  * and never blocks downloading the original.
  *
  * <p>Cache: one {@code content_rendition} row per item + kind, bytes in
- * the shared {@link FormFileStorage}. Every version is its own content
+ * the shared {@link ContentFileStorage}. Every version is its own content
  * item row, so a new version has no cache row and regenerates; deleting
  * an item (or its whole version chain / folder subtree) deletes the
  * rendition rows and bytes via {@link #deleteForItems}.
@@ -70,13 +70,13 @@ public class RenditionService {
     private final ContentRenditionRepository renditionRepository;
     private final ContentPermissionService permissionService;
     private final DocumentRenderService documentRenderService;
-    private final FormFileStorage storage;
+    private final ContentFileStorage storage;
 
     public RenditionService(ContentItemRepository itemRepository,
                             ContentRenditionRepository renditionRepository,
                             ContentPermissionService permissionService,
                             DocumentRenderService documentRenderService,
-                            FormFileStorage storage) {
+                            ContentFileStorage storage) {
         this.itemRepository = itemRepository;
         this.renditionRepository = renditionRepository;
         this.permissionService = permissionService;

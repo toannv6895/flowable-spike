@@ -3,8 +3,9 @@ package com.example.spike.form.application;
 import java.util.Set;
 
 import com.example.spike.form.domain.ErrorCodes;
-import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.form.domain.FormException;
+import com.example.spike.form.api.FormAccessService;
+import com.example.spike.form.api.FormDefaults;
+import com.example.spike.form.api.FormException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,28 +18,33 @@ import org.springframework.stereotype.Component;
  * through these headers.
  */
 @Component
-public class FormAccessControl {
+public class FormAccessControl implements FormAccessService {
 
-    public record Identity(String userId, String tenantId, Set<String> groups) {
+    public record Identity(String userId, String tenantId, Set<String> groups)
+            implements FormAccessService.Identity {
         /**
          * Header-derived identities are never system: absent headers mean
          * unauthenticated, not privileged. Kept so callers that pass a
          * "system" flag into services stay fail-closed.
          */
+        @Override
         public boolean isSystem() {
             return false;
         }
 
+        @Override
         public boolean isUnauthenticated() {
             return userId == null && tenantId == null
                     && (groups == null || groups.isEmpty());
         }
 
+        @Override
         public String effectiveTenant() {
             return tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
         }
     }
 
+    @Override
     public Identity identity(String user, String tenant, String groupsHeader) {
         Set<String> groups = groupsHeader == null || groupsHeader.isBlank()
                 ? Set.of()
@@ -55,7 +61,8 @@ public class FormAccessControl {
      * so the Work gate must not be the one place it is refused
      * (dmn-qa-adversarial-3).
      */
-    public boolean hasAccessForms(Identity identity) {
+    @Override
+    public boolean hasAccessForms(FormAccessService.Identity identity) {
         return identity.groups() != null
                 && (identity.groups().contains(
                         FormDefaults.PERMISSION_ACCESS_FORMS)
@@ -63,7 +70,8 @@ public class FormAccessControl {
                                 FormDefaults.PERMISSION_ADMIN));
     }
 
-    public void requireAccessForms(Identity identity) {
+    @Override
+    public void requireAccessForms(FormAccessService.Identity identity) {
         if (hasAccessForms(identity)) {
             return;
         }

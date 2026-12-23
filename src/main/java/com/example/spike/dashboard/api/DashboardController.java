@@ -3,7 +3,7 @@ package com.example.spike.dashboard.api;
 import java.util.*;
 import com.example.spike.dashboard.application.DashboardService;
 import com.example.spike.form.application.FormAccessControl;
-import com.example.spike.form.domain.FormDefaults;
+import com.example.spike.form.api.FormDefaults;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.example.spike.page.domain.PageDataQuery;

@@ -9,10 +9,10 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.assignment.application.AssignmentTargetService;
-import com.example.spike.form.domain.DatasourceTypes;
-import com.example.spike.form.domain.FormDefaults;
-import com.example.spike.form.domain.FormException;
-import com.example.spike.form.domain.FormFields;
+import com.example.spike.form.api.DatasourceTypes;
+import com.example.spike.form.api.FormDefaults;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.identity.application.IdentityService;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
 import tools.jackson.databind.JsonNode;
