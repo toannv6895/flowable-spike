@@ -185,7 +185,8 @@ class P0GateFamilyBTest {
                 mock(GovApprovalRepository.class),
                 mock(GovApprovalCommentRepository.class),
                 roles, assignments, mock(AuditTrail.class),
-                "/tmp/flowable-governance-p0-test-git", "");
+                "/tmp/flowable-governance-p0-test-git", "",
+                "group:admin");
     }
 
     @Test
@@ -220,10 +221,12 @@ class P0GateFamilyBTest {
     }
 
     @Test
-    void governanceBootstrapAssignmentsEmptyStaysFullPerDlP012() {
-        // DL-P0-12 pin: assignments-empty = full permissions is kept in
-        // P0 (carry-over P0-1). This test documents the residual
-        // fail-open so it cannot change silently in either direction.
+    void governanceAssignmentsEmptyGrantsNothingFailClosed() {
+        // DL-P0-12 superseded 2026-12-23 (governance fail-open
+        // closure): assignments-empty no longer grants full
+        // permissions. Ownership comes from explicit bootstrap at
+        // app create/import or the legacy reconciler seed; this pin
+        // keeps the fail-closed rule from regressing silently.
         GovAssignmentRepository assignments =
                 mock(GovAssignmentRepository.class);
         when(assignments.findByTenantIdAndWorkspaceKeyAndAppKey(
@@ -235,8 +238,7 @@ class P0GateFamilyBTest {
         var declared = new EngineAccess.Identity(
                 "alice", "tenant-a", Set.of("access-design"));
         assertThat(service.appPermissions(declared, "ws1", "app1"))
-                .containsExactlyInAnyOrderElementsOf(
-                        GovernanceConstants.PERMISSIONS);
+                .isEmpty();
     }
 
     // --- NotificationAccessControl / controller ---

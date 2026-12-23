@@ -38,5 +38,13 @@ public final class GovernanceConstants {
     public static final String ERR_INVALID = "GOVERNANCE_INVALID";
     public static final String ERR_NOT_FOUND = "GOVERNANCE_NOT_FOUND";
     public static final String ERR_CONFLICT = "GOVERNANCE_CONFLICT";
+    /** Owner role created by explicit bootstrap / legacy seed. */
+    public static final String ROLE_APP_ADMIN = "appAdmin";
+    public static final String ROLE_APP_ADMIN_NAME = "App Admin";
+    /** Audit actions for explicit owner bootstrap (2026-12-23). */
+    public static final String AUDIT_BOOTSTRAP_OWNER =
+            "app.bootstrap.owner";
+    public static final String AUDIT_LEGACY_SEED =
+            "app.bootstrap.legacy-seed";
     private GovernanceConstants() {}
 }

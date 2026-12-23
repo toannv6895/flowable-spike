@@ -27,7 +27,11 @@ import tools.jackson.databind.ObjectMapper;
  * Wave-2 round-1 regression tests for the voted form-page findings
  * form-page-qa-adversarial-1..7 and form-page-qa-ui-5 (deep-link registry).
  */
-@SpringBootTest
+// Governance fail-closed fixture: explicit designer-group legacy
+// owner opt-in + isolated DB (shipped default is group:admin).
+@SpringBootTest(properties = {
+        "spike.governance.legacy-app-owner=group:access-modeling-write",
+        "spring.datasource.url=jdbc:h2:mem:govfix-formround1;DB_CLOSE_DELAY=-1"})
 class FormPageWave2Round1Test {
 
     private static final String GROUPS =

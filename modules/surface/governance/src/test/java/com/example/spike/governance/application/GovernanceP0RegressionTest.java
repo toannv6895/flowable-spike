@@ -42,6 +42,11 @@ import tools.jackson.databind.node.ObjectNode;
  * drift-check, git restore/pull deploy gate, git remote/branch
  * validation. Unit level with fakes; HTTP flow stays in
  * GovernanceTest (app module).
+ *
+ * <p>2026-12-23 governance fail-open closure: fixtures no longer
+ * rely on "no assignment = all permissions". setUp bootstraps
+ * alice as owner-admin explicitly and assigns bob an approver
+ * role — the same shape production apps now have from creation.
  */
 class GovernanceP0RegressionTest {
 
@@ -105,13 +110,62 @@ class GovernanceP0RegressionTest {
                 repo(GovRoleRepository.class, Map.of(
                         "findByTenantIdAndWorkspaceKeyAndAppKey"
                                 + "OrderByRoleKeyAsc",
-                        args -> roles)),
+                        args -> new ArrayList<>(roles),
+                        "findFirstByTenantIdAndWorkspaceKeyAndAppKey"
+                                + "AndRoleKey",
+                        args -> roles.stream()
+                                .filter(r -> r.getRoleKey()
+                                        .equals(args[3]))
+                                .findFirst(),
+                        "save", args -> {
+                            GovRoleEntity role =
+                                    (GovRoleEntity) args[0];
+                            if (!roles.contains(role)) {
+                                roles.add(role);
+                            }
+                            return role;
+                        },
+                        "delete", args -> {
+                            roles.remove(args[0]);
+                            return null;
+                        })),
                 repo(GovAssignmentRepository.class, Map.of(
                         "findByTenantIdAndWorkspaceKeyAndAppKey",
-                        args -> assignments)),
-                audit, gitDir.toString(), allowed.toString());
+                        args -> new ArrayList<>(assignments),
+                        "save", args -> {
+                            GovAssignmentEntity a =
+                                    (GovAssignmentEntity) args[0];
+                            if (!assignments.contains(a)) {
+                                assignments.add(a);
+                            }
+                            return a;
+                        },
+                        "saveAndFlush", args -> {
+                            GovAssignmentEntity a =
+                                    (GovAssignmentEntity) args[0];
+                            if (!assignments.contains(a)) {
+                                assignments.add(a);
+                            }
+                            return a;
+                        },
+                        "delete", args -> {
+                            assignments.remove(args[0]);
+                            return null;
+                        })),
+                audit, gitDir.toString(), allowed.toString(),
+                "group:admin");
         git = new GitAppService(packages, governance, audit,
                 gitDir.toString());
+        // Explicit owner bootstrap (alice) + approver assignment
+        // (bob): no test may rely on unassigned = all permissions.
+        governance.bootstrapOwner(ALICE, "ws", "appOne",
+                "app-create");
+        governance.saveRole(ALICE, "ws", "appOne", mapper.readTree(
+                "{\"key\":\"approver\",\"name\":\"Approver\","
+                + "\"permissions\":[\"view\",\"approve\"]}"));
+        governance.assignRole(ALICE, "ws", "appOne", mapper.readTree(
+                "{\"roleKey\":\"approver\",\"subjectType\":\"user\","
+                + "\"subjectKey\":\"bob\"}"));
     }
 
     @Test
@@ -191,10 +245,16 @@ class GovernanceP0RegressionTest {
         // Approval off but edit-only app role: DEPLOY is required.
         policy.setApprovalRequired(false);
         GovRoleEntity editor = new GovRoleEntity();
+        editor.setTenantId("tenant-a");
+        editor.setWorkspaceKey("ws");
+        editor.setAppKey("appOne");
         editor.setRoleKey("editor");
         editor.setPermissions("view,edit");
         roles.add(editor);
         GovAssignmentEntity assignment = new GovAssignmentEntity();
+        assignment.setTenantId("tenant-a");
+        assignment.setWorkspaceKey("ws");
+        assignment.setAppKey("appOne");
         assignment.setRoleKey("editor");
         assignment.setSubjectType("user");
         assignment.setSubjectKey("carol");
@@ -399,7 +459,7 @@ class GovernanceP0RegressionTest {
                 repo(GovAssignmentRepository.class, Map.of()),
                 audit, tmp.resolve("git").toString(),
                 tmp.resolve("remotes").toString(), allowedHosts,
-                production, false, resolver);
+                production, false, resolver, "group:admin");
     }
 
     @Test
@@ -566,6 +626,272 @@ class GovernanceP0RegressionTest {
         assertThat(process.waitFor()).as(out).isEqualTo(0);
     }
 
+    // --- 2026-12-23 governance fail-open closure ---
+
+    private void clearAssignments() {
+        assignments.clear();
+        roles.clear();
+        audit.actions.clear();
+        audit.outcomes.clear();
+        audit.details.clear();
+    }
+
+    @Test
+    void unassignedAppGrantsNothingExceptGlobalAdmin() {
+        clearAssignments();
+        var write = new EngineAccess.Identity("dave", "tenant-a",
+                Set.of("access-modeling-write"));
+        var read = new EngineAccess.Identity("erin", "tenant-a",
+                Set.of("access-design"));
+        var emptyGroups = new EngineAccess.Identity("frank",
+                "tenant-a", Set.of());
+        var nullGroups = new EngineAccess.Identity("gina",
+                "tenant-a", null);
+        var globalAdmin = new EngineAccess.Identity("root",
+                "tenant-a", Set.of("admin"));
+        for (var actor : List.of(write, read, emptyGroups,
+                nullGroups)) {
+            assertThat(governance.appPermissions(actor, "ws",
+                    "appOne")).as(actor.userId()).isEmpty();
+            assertThat(governance.hasAppPermission(actor, "ws",
+                    "appOne", GovernanceConstants.VIEW)).isFalse();
+        }
+        assertThat(governance.appPermissions(globalAdmin, "ws",
+                "appOne"))
+                .containsExactlyInAnyOrderElementsOf(
+                        GovernanceConstants.PERMISSIONS);
+        // Direct access: 403 + audited DENY. List probe: no audit.
+        int auditsBefore = audit.actions.size();
+        assertThat(governance.hasAppPermission(write, "ws", "appOne",
+                GovernanceConstants.VIEW)).isFalse();
+        assertThat(audit.actions).hasSize(auditsBefore);
+        assertThatThrownBy(() -> governance.requireAppPermission(
+                write, "ws", "appOne", GovernanceConstants.VIEW))
+                .isInstanceOfSatisfying(DesignException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(403);
+                    assertThat(e.getErrorCode()).isEqualTo(
+                            GovernanceConstants.ERR_FORBIDDEN);
+                });
+        assertThat(audit.actions)
+                .contains("app-permission.denied");
+        assertThat(audit.outcomes).anyMatch(o -> o.endsWith(":DENY"));
+    }
+
+    @Test
+    void bootstrapOwnerIsExplicitIdempotentAndRaceSafe()
+            throws Exception {
+        clearAssignments();
+        assertThat(governance.bootstrapOwner(ALICE, "ws", "appOne",
+                "app-create")).isTrue();
+        assertThat(governance.bootstrapOwner(ALICE, "ws", "appOne",
+                "app-create")).isFalse();
+        assertThat(governance.bootstrapOwner(BOB, "ws", "appOne",
+                "app-create")).isFalse();
+        assertThat(assignments).hasSize(1);
+        assertThat(assignments.get(0).getSubjectKey())
+                .isEqualTo("alice");
+        assertThat(governance.appPermissions(ALICE, "ws", "appOne"))
+                .containsExactlyInAnyOrderElementsOf(
+                        GovernanceConstants.PERMISSIONS);
+        assertThat(governance.appPermissions(BOB, "ws", "appOne"))
+                .isEmpty();
+        assertThat(audit.actions.stream()
+                .filter(GovernanceConstants.AUDIT_BOOTSTRAP_OWNER
+                        ::equals).count()).isEqualTo(1);
+
+        // Race: concurrent first-creates -> exactly one owner.
+        clearAssignments();
+        int threads = 8;
+        var pool = java.util.concurrent.Executors
+                .newFixedThreadPool(threads);
+        var latch = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<Boolean>> futures =
+                new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            String user = "racer" + i;
+            futures.add(pool.submit(() -> {
+                latch.await();
+                return governance.bootstrapOwner(
+                        new EngineAccess.Identity(user, "tenant-a",
+                                Set.of("access-modeling-write")),
+                        "ws", "appOne", "app-create");
+            }));
+        }
+        latch.countDown();
+        int winners = 0;
+        for (var future : futures) {
+            if (future.get()) {
+                winners++;
+            }
+        }
+        pool.shutdown();
+        assertThat(winners).isEqualTo(1);
+        assertThat(assignments).hasSize(1);
+        assertThat(audit.actions.stream()
+                .filter(GovernanceConstants.AUDIT_BOOTSTRAP_OWNER
+                        ::equals).count()).isEqualTo(1);
+    }
+
+    @Test
+    void assignRoleNoLongerSelfGrantsAdmin() throws Exception {
+        // alice is owner from setUp; assigning viewer to carol must
+        // not add any other assignment (old implicit bootstrap).
+        governance.saveRole(ALICE, "ws", "appOne", mapper.readTree(
+                "{\"key\":\"viewer\",\"permissions\":[\"view\"]}"));
+        governance.assignRole(ALICE, "ws", "appOne", mapper.readTree(
+                "{\"roleKey\":\"viewer\",\"subjectType\":\"user\","
+                + "\"subjectKey\":\"carol\"}"));
+        assertThat(assignments.stream()
+                .map(a -> a.getSubjectType() + ":"
+                        + a.getSubjectKey() + "@" + a.getRoleKey()))
+                .containsExactlyInAnyOrder("user:alice@appAdmin",
+                        "user:bob@approver", "user:carol@viewer");
+        // Global admin assigning does not self-assign either.
+        var root = new EngineAccess.Identity("root", "tenant-a",
+                Set.of("admin"));
+        governance.assignRole(root, "ws", "appOne", mapper.readTree(
+                "{\"roleKey\":\"viewer\",\"subjectType\":\"user\","
+                + "\"subjectKey\":\"dave\"}"));
+        assertThat(assignments.stream()
+                .map(GovAssignmentEntity::getSubjectKey))
+                .doesNotContain("root");
+        // Unassigned write user cannot assign (no first-touch win).
+        var mallory = new EngineAccess.Identity("mallory",
+                "tenant-a", Set.of("access-modeling-write"));
+        assertThatThrownBy(() -> governance.assignRole(mallory, "ws",
+                "appOne", mapper.readTree(
+                        "{\"roleKey\":\"viewer\","
+                        + "\"subjectType\":\"user\","
+                        + "\"subjectKey\":\"mallory\"}")))
+                .isInstanceOfSatisfying(DesignException.class, e ->
+                        assertThat(e.getStatus()).isEqualTo(403));
+    }
+
+    @Test
+    void lastAdminCannotBeDeletedOrDowngraded() throws Exception {
+        var root = new EngineAccess.Identity("root", "tenant-a",
+                Set.of("admin"));
+        // alice holds the only admin assignment (appAdmin).
+        assertThatThrownBy(() -> governance.deleteRole(ALICE, "ws",
+                "appOne", "appAdmin"))
+                .isInstanceOfSatisfying(DesignException.class, e -> {
+                    assertThat(e.getStatus()).isEqualTo(409);
+                    assertThat(e.getErrorCode()).isEqualTo(
+                            GovernanceConstants.ERR_CONFLICT);
+                });
+        // Global admin is bound by the same guard.
+        assertThatThrownBy(() -> governance.deleteRole(root, "ws",
+                "appOne", "appAdmin"))
+                .isInstanceOfSatisfying(DesignException.class, e ->
+                        assertThat(e.getStatus()).isEqualTo(409));
+        // Downgrading the sole admin role is blocked too.
+        assertThatThrownBy(() -> governance.saveRole(ALICE, "ws",
+                "appOne", mapper.readTree(
+                        "{\"key\":\"appAdmin\",\"permissions\":"
+                        + "[\"view\"]}")))
+                .isInstanceOfSatisfying(DesignException.class, e ->
+                        assertThat(e.getStatus()).isEqualTo(409));
+        assertThat(audit.actions).contains("role.delete",
+                "role.save");
+        assertThat(audit.outcomes).anyMatch(o -> o.endsWith(":DENY"));
+        // A second admin source unblocks downgrade/delete of the
+        // first; the new last admin is then protected in turn.
+        governance.saveRole(ALICE, "ws", "appOne", mapper.readTree(
+                "{\"key\":\"owner2\",\"permissions\":[\"admin\"]}"));
+        governance.assignRole(ALICE, "ws", "appOne", mapper.readTree(
+                "{\"roleKey\":\"owner2\",\"subjectType\":\"group\","
+                + "\"subjectKey\":\"app-owners\"}"));
+        governance.saveRole(ALICE, "ws", "appOne", mapper.readTree(
+                "{\"key\":\"appAdmin\",\"permissions\":[\"view\"]}"));
+        // alice just downgraded her own role to view-only, so the
+        // last-admin probe runs as global admin (still 409).
+        assertThatThrownBy(() -> governance.deleteRole(root, "ws",
+                "appOne", "owner2"))
+                .isInstanceOfSatisfying(DesignException.class, e ->
+                        assertThat(e.getStatus()).isEqualTo(409));
+        governance.deleteRole(root, "ws", "appOne", "appAdmin");
+        assertThat(roles.stream().map(GovRoleEntity::getRoleKey))
+                .doesNotContain("appAdmin");
+    }
+
+    @Test
+    void legacySeedIsIdempotentAndConfigurable() {
+        clearAssignments();
+        var backfill = new GovernanceLegacyBackfill(governance, true, "group:admin");
+        assertThat(backfill.reconcile()).isEqualTo(1);
+        assertThat(assignments).hasSize(1);
+        assertThat(assignments.get(0).getSubjectType())
+                .isEqualTo("group");
+        assertThat(assignments.get(0).getSubjectKey())
+                .isEqualTo("admin");
+        assertThat(assignments.get(0).getRoleKey())
+                .isEqualTo(GovernanceConstants.ROLE_APP_ADMIN);
+        assertThat(audit.actions.stream()
+                .filter(GovernanceConstants.AUDIT_LEGACY_SEED
+                        ::equals).count()).isEqualTo(1);
+        // Second run: no duplicate, no extra audit.
+        assertThat(backfill.reconcile()).isEqualTo(0);
+        assertThat(assignments).hasSize(1);
+        assertThat(audit.actions.stream()
+                .filter(GovernanceConstants.AUDIT_LEGACY_SEED
+                        ::equals).count()).isEqualTo(1);
+
+        // Configured user owner.
+        clearAssignments();
+        assertThat(new GovernanceLegacyBackfill(governance,
+                true, "user:alice").reconcile()).isEqualTo(1);
+        assertThat(assignments.get(0).getSubjectType())
+                .isEqualTo("user");
+        assertThat(assignments.get(0).getSubjectKey())
+                .isEqualTo("alice");
+
+        // Dangerous / invalid owners seed nothing (fail-closed).
+        for (String bad : List.of("user:system",
+                "group:__oidc_no_groups__", "group:*", "alice",
+                "user:", "role:admin")) {
+            clearAssignments();
+            assertThat(new GovernanceLegacyBackfill(governance,
+                    true, bad).reconcile())
+                    .as(bad).isEqualTo(0);
+            assertThat(assignments).as(bad).isEmpty();
+        }
+        // Disabled: nothing seeded.
+        clearAssignments();
+        assertThat(new GovernanceLegacyBackfill(governance,
+                false, "group:admin").reconcile()).isEqualTo(0);
+        assertThat(assignments).isEmpty();
+    }
+
+    @Test
+    void bootstrapConfiguredOwnerSeedsAdminNotFirstActor() {
+        // QA security fix 2026-12-23: default-app materialisation
+        // must not make the first actor owner. Configured owner
+        // (group:admin by default) is seeded instead, audited
+        // source=default-app; the touching actor gains nothing.
+        clearAssignments();
+        assertThat(governance.bootstrapConfiguredOwner("tenant-a",
+                "ws", "appOne", "default-app")).isTrue();
+        assertThat(assignments).hasSize(1);
+        assertThat(assignments.get(0).getSubjectType())
+                .isEqualTo("group");
+        assertThat(assignments.get(0).getSubjectKey())
+                .isEqualTo("admin");
+        assertThat(assignments.get(0).getRoleKey())
+                .isEqualTo(GovernanceConstants.ROLE_APP_ADMIN);
+        assertThat(governance.appPermissions(ALICE, "ws", "appOne"))
+                .isEmpty();
+        assertThat(audit.actions).containsExactly(
+                GovernanceConstants.AUDIT_BOOTSTRAP_OWNER);
+        assertThat(audit.details.get(0))
+                .contains("source=default-app")
+                .contains("owner=group:admin");
+        // Idempotent: second touch seeds nothing, audits nothing.
+        assertThat(governance.bootstrapConfiguredOwner("tenant-a",
+                "ws", "appOne", "default-app")).isFalse();
+        assertThat(assignments).hasSize(1);
+        assertThat(audit.actions).hasSize(1);
+    }
+
     private static void setId(Object entity, long id) {
         try {
             Field field = entity.getClass().getDeclaredField("id");
@@ -659,14 +985,21 @@ class GovernanceP0RegressionTest {
 
         @Override
         public Map<String, JsonNode> deployedSnapshots(
-                String tenantId, String appKey, String workspaceKey) {
+                String tenantId, String appKey,
+                String workspaceKey) {
             return Map.of();
+        }
+
+        @Override
+        public List<AppRef> listAppRefs() {
+            return List.of(new AppRef("tenant-a", "ws", "appOne"));
         }
     }
 
     private static final class FakeAudit implements AuditTrail {
         private final List<String> actions = new ArrayList<>();
         private final List<String> outcomes = new ArrayList<>();
+        private final List<String> details = new ArrayList<>();
 
         @Override
         public Long record(AuditEvent event) {
@@ -681,6 +1014,7 @@ class GovernanceP0RegressionTest {
                            String outcome, String detail) {
             actions.add(action);
             outcomes.add(action + ":" + outcome);
+            details.add(detail);
             return 1L;
         }
 

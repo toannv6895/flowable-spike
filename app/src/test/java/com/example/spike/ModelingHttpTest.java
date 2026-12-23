@@ -1634,9 +1634,25 @@ class ModelingHttpTest {
                         .header(GROUPS, "access-modeling-write,access-design")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());
+        // Fail-closed (2026-12-23, QA security fix): the model sits
+        // in the default app, whose owner is the configured
+        // legacy-app-owner (group:admin in every profile) — the
+        // first actor registering a model does NOT become owner,
+        // so olivia (modeling-write only) cannot list it, while a
+        // global admin sees the registry entry.
+        String asOlivia = mockMvc.perform(
+                        get("/api/design/models?type=cmmn&q=" + key)
+                        .header(USER, "olivia").header(TENANT, "default")
+                        .header(GROUPS,
+                                "access-modeling-write,access-design"))
+                .andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(asOlivia)
+                .doesNotContain(key);
         mockMvc.perform(get("/api/design/models?type=cmmn&q=" + key)
-                        .header(TENANT, "default")
-                        .header(GROUPS, "access-design"))
+                        .header(USER, "root").header(TENANT, "default")
+                        .header(GROUPS,
+                                "access-modeling-write,access-design,admin"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].key").value(key))
                 .andExpect(jsonPath("$[0].name").value("Army Orphan Case"));

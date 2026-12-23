@@ -2,6 +2,7 @@ package com.example.spike;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -27,6 +28,12 @@ import org.springframework.web.context.WebApplicationContext;
  * Governance: unified revision diff, deployment approval with
  * self-approval blocked, app git (local bare), custom app roles,
  * tenant isolation and permission 403.
+ *
+ * <p>2026-12-23 fail-open closure: the fixture creator (alice) is
+ * owner-admin by explicit bootstrap at app creation; every other
+ * actor (bob approver, carol viewer/approver) is assigned
+ * explicitly. No assertion may rely on "no assignment = all
+ * permissions" any more.
  */
 @SpringBootTest(properties = {
         "spike.governance.git-dir=/tmp/flowable-governance-test-git",
@@ -81,6 +88,41 @@ class GovernanceTest {
         return tenant;
     }
 
+    /** Owner (alice) creates a role and assigns it. */
+    private void grantRole(String tenant, String roleKey,
+                           String permissionsJson,
+                           String subjectType, String subjectKey)
+            throws Exception {
+        String gov = "/api/design/governance/apps/appOne";
+        mockMvc.perform(as(post(gov + "/roles"), "alice", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"" + roleKey
+                                + "\",\"permissions\":"
+                                + permissionsJson + "}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(post(gov + "/roles/assignments"),
+                        "alice", tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roleKey\":\"" + roleKey
+                                + "\",\"subjectType\":\""
+                                + subjectType
+                                + "\",\"subjectKey\":\""
+                                + subjectKey + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    private long auditCount(String tenant, String action)
+            throws Exception {
+        String body = mockMvc.perform(as(get("/api/audit")
+                        .param("category", "GOVERNANCE")
+                        .param("action", action)
+                        .param("limit", "500"),
+                        "root", tenant, "admin"))
+                .andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        return json(body).path("items").size();
+    }
+
     private JsonNode json(String content) throws Exception {
         return mapper.readTree(content);
     }
@@ -112,6 +154,45 @@ class GovernanceTest {
     void revisionDiffApprovalGitAndRoles() throws Exception {
         String tenant = fixture();
         String gov = "/api/design/governance/apps/appOne";
+
+        // Explicit bootstrap: creator alice is owner-admin, audited
+        // exactly once even when the create is repeated (upsert).
+        mockMvc.perform(as(get(gov + "/roles"), "alice", tenant,
+                        READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.myPermissions.length()")
+                        .value(5))
+                .andExpect(jsonPath("$.assignments.length()")
+                        .value(1))
+                .andExpect(jsonPath("$.assignments[0].subjectKey")
+                        .value("alice"))
+                .andExpect(jsonPath("$.assignments[0].roleKey")
+                        .value("appAdmin"));
+        mockMvc.perform(as(post("/api/design/apps"), "alice", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"appOne\","
+                                + "\"name\":\"App One\","
+                                + "\"workspaceKey\":\"ws\"}"))
+                .andExpect(status().isOk());
+        assertThat(auditCount(tenant, "app.bootstrap.owner"))
+                .isEqualTo(1);
+        // Fail-closed from the start: unassigned write user dave
+        // gets nothing (previously all permissions).
+        mockMvc.perform(as(get(gov + "/policy"), "dave", tenant,
+                        WRITE))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(as(put(gov + "/policy"), "dave", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approvalRequired\":false}"))
+                .andExpect(status().isForbidden());
+        String daveApps = mockMvc.perform(as(get("/api/design/apps"),
+                        "dave", tenant, WRITE))
+                .andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(daveApps).doesNotContain("appOne");
+        // Bob approves below: assign the approver role explicitly.
+        grantRole(tenant, "approver", "[\"view\",\"approve\"]",
+                "user", "bob");
 
         // Revision capture v1, change definition, capture v2, diff.
         mockMvc.perform(as(post(gov + "/models/sequence/caseSeq/revisions"),
@@ -282,7 +363,7 @@ class GovernanceTest {
         mockMvc.perform(as(get(gov + "/roles"), "carol", tenant, READ))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.myPermissions[0]").value("view"));
-        // Dave has no assignment: view blocked once assignments exist.
+        // Dave has no assignment: view blocked (fail-closed).
         mockMvc.perform(as(get("/api/design/models?appKey=appOne"),
                         "dave", tenant, READ))
                 .andExpect(status().isForbidden());
@@ -301,6 +382,21 @@ class GovernanceTest {
         mockMvc.perform(as(delete(gov + "/roles/viewer"), "alice",
                         tenant, WRITE))
                 .andExpect(status().isOk());
+        // Last app admin cannot be deleted/downgraded, not even by
+        // a global admin (assign another admin first).
+        mockMvc.perform(as(delete(gov + "/roles/appAdmin"), "alice",
+                        tenant, WRITE))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value(
+                        "GOVERNANCE_CONFLICT"));
+        mockMvc.perform(as(delete(gov + "/roles/appAdmin"), "root",
+                        tenant, "admin"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(as(post(gov + "/roles"), "alice", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"key\":\"appAdmin\","
+                                + "\"permissions\":[\"view\"]}"))
+                .andExpect(status().isConflict());
     }
 
     @Test
@@ -317,6 +413,12 @@ class GovernanceTest {
     void commentsApproversScopeOverviewBranchAndPull() throws Exception {
         String tenant = fixture();
         String gov = "/api/design/governance/apps/appOne";
+        // Bob comments/approves and carol probes the approver list:
+        // both need the app approve permission explicitly now.
+        grantRole(tenant, "approver", "[\"view\",\"approve\"]",
+                "user", "bob");
+        grantRole(tenant, "approver", "[\"view\",\"approve\"]",
+                "user", "carol");
 
         // Approver config: only bob (user) or release-managers (group).
         mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)
@@ -507,6 +609,154 @@ class GovernanceTest {
                         WRITE))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("BLOCKED"));
+    }
+
+    /**
+     * Fail-closed actor matrix (2026-12-23): owner / assigned /
+     * write-unassigned / read-unassigned / empty-groups /
+     * global-admin / other-tenant, plus list-filter audit spam.
+     */
+    @Test
+    void failClosedActorMatrixAndListAudit() throws Exception {
+        String tenant = fixture();
+        String gov = "/api/design/governance/apps/appOne";
+        grantRole(tenant, "viewer", "[\"view\"]", "user", "carol");
+
+        // Assigned viewer: view yes, admin verbs no.
+        mockMvc.perform(as(get(gov + "/policy"), "carol", tenant,
+                        READ))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(put(gov + "/policy"), "carol", tenant,
+                        WRITE).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approvalRequired\":true}"))
+                .andExpect(status().isForbidden());
+
+        // Write-unassigned: nothing, app hidden from list.
+        mockMvc.perform(as(get(gov + "/policy"), "dave", tenant,
+                        WRITE))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value(
+                        "GOVERNANCE_FORBIDDEN"));
+        mockMvc.perform(as(get(gov + "/roles"), "dave", tenant,
+                        WRITE))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(as(post(
+                        "/api/design/apps/appOne/package/deploy"),
+                        "dave", tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"workspaceKey\":\"ws\"}"))
+                .andExpect(status().isForbidden());
+        String daveList = mockMvc.perform(as(get("/api/design/apps"),
+                        "dave", tenant, WRITE))
+                .andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(daveList).doesNotContain("appOne");
+        mockMvc.perform(as(get("/api/design/apps/appOne"), "dave",
+                        tenant, WRITE))
+                .andExpect(status().isForbidden());
+
+        // Read-unassigned: same, through the read gate.
+        String erinList = mockMvc.perform(as(get("/api/design/apps"),
+                        "erin", tenant, READ))
+                .andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(erinList).doesNotContain("appOne");
+        mockMvc.perform(as(get("/api/design/apps/appOne"), "erin",
+                        tenant, READ))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(as(get("/api/design/models?appKey=appOne"),
+                        "erin", tenant, READ))
+                .andExpect(status().isForbidden());
+
+        // Empty groups: global gate 403, no dev-mode bypass.
+        mockMvc.perform(get(gov + "/policy")
+                        .header("X-User", "frank")
+                        .header("X-Tenant", tenant))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/design/apps")
+                        .header("X-User", "frank")
+                        .header("X-Tenant", tenant)
+                        .header("X-Groups", ""))
+                .andExpect(status().isForbidden());
+
+        // Global admin: full access without assignment.
+        mockMvc.perform(as(get(gov + "/policy"), "root", tenant,
+                        "admin"))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(get(gov + "/roles"), "root", tenant,
+                        "admin"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.myPermissions.length()")
+                        .value(5));
+
+        // Other tenant: 404, app not listed.
+        mockMvc.perform(as(get(gov + "/policy"), "alice",
+                        tenant + "-other", READ))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(as(get("/api/design/apps/appOne"), "alice",
+                        tenant + "-other", READ))
+                .andExpect(status().isNotFound());
+        String otherList = mockMvc.perform(as(get("/api/design/apps"),
+                        "alice", tenant + "-other", READ))
+                .andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(otherList).doesNotContain("appOne");
+
+        // List filtering writes no DENY audit rows; direct access
+        // writes exactly the audited denial.
+        long deniedBefore = auditCount(tenant,
+                "app-permission.denied");
+        mockMvc.perform(as(get("/api/design/apps"), "dave", tenant,
+                        WRITE))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(get("/api/design/models"), "dave", tenant,
+                        WRITE))
+                .andExpect(status().isOk());
+        assertThat(auditCount(tenant, "app-permission.denied"))
+                .isEqualTo(deniedBefore);
+        mockMvc.perform(as(get(gov + "/policy"), "dave", tenant,
+                        WRITE))
+                .andExpect(status().isForbidden());
+        assertThat(auditCount(tenant, "app-permission.denied"))
+                .isEqualTo(deniedBefore + 1);
+    }
+
+    /** Importing a brand-new app makes the importer owner. */
+    @Test
+    void importNewAppBootstrapsImporterAsOwner() throws Exception {
+        String source = fixture();
+        byte[] zip = mockMvc.perform(as(
+                        get("/api/design/apps/appOne/package/export"),
+                        "alice", source, WRITE))
+                .andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsByteArray();
+        String target = "gov-imp-" + UUID.randomUUID().toString()
+                .substring(0, 8);
+        mockMvc.perform(as(multipart(
+                        "/api/design/apps/package/import")
+                        .file(new org.springframework.mock.web
+                                .MockMultipartFile("file", "appOne.zip",
+                                        "application/zip", zip))
+                        .param("overwrite", "false"),
+                        "bob", target, WRITE))
+                .andExpect(status().isOk());
+        mockMvc.perform(as(get(
+                        "/api/design/governance/apps/appOne/roles"),
+                        "bob", target, READ))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.myPermissions.length()")
+                        .value(5))
+                .andExpect(jsonPath("$.assignments[0].subjectKey")
+                        .value("bob"))
+                .andExpect(jsonPath("$.assignments[0].roleKey")
+                        .value("appAdmin"));
+        // Another write user in the target tenant gets nothing.
+        mockMvc.perform(as(get(
+                        "/api/design/governance/apps/appOne/policy"),
+                        "alice", target, WRITE))
+                .andExpect(status().isForbidden());
+        assertThat(auditCount(target, "app.bootstrap.owner"))
+                .isEqualTo(1);
     }
 
     private void git(java.nio.file.Path dir, String... args)

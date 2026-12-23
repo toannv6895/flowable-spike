@@ -31,7 +31,11 @@ import tools.jackson.databind.ObjectMapper;
  * responseStatus), test run over real DMN/CMMN/form with
  * passed/failed/skipped and instance cleanup, app-package order.
  */
-@SpringBootTest(properties = "spike.form.files.directory=target/test-content-files")
+// Governance fail-closed fixture: explicit designer-group legacy
+// owner opt-in + isolated DB (shipped default is group:admin).
+@SpringBootTest(properties = {"spike.form.files.directory=target/test-content-files",
+        "spike.governance.legacy-app-owner=group:access-modeling-write",
+        "spring.datasource.url=jdbc:h2:mem:govfix-modeltypes3;DB_CLOSE_DELAY=-1"})
 class ModelTypesBatch3Test {
 
     private static final String DESIGNER =

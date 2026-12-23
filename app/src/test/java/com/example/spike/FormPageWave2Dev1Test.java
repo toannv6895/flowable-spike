@@ -24,7 +24,11 @@ import org.springframework.web.context.WebApplicationContext;
  * runtime-1/2, adversarial-1/3 (condition graph, delete ghost, long
  * name/key, workspace-app config fail-closed).
  */
-@SpringBootTest
+// Governance fail-closed fixture: explicit designer-group legacy
+// owner opt-in + isolated DB (shipped default is group:admin).
+@SpringBootTest(properties = {
+        "spike.governance.legacy-app-owner=group:access-modeling-write",
+        "spring.datasource.url=jdbc:h2:mem:govfix-formdev1;DB_CLOSE_DELAY=-1"})
 class FormPageWave2Dev1Test {
 
     private static final String GROUPS =

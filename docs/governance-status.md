@@ -61,10 +61,22 @@ không sao chép code/text/asset proprietary.
 
 ### 4. Custom role + app-level permission
 - Role tuỳ biến per app: view/edit/deploy/approve/admin (admin gồm
-  mọi quyền), gán user/group. Chưa có assignment nào → hành vi cũ;
-  đã có assignment → chỉ người được gán có quyền, global admin và
-  dev/system caller giữ nguyên. Assignment đầu tiên tự cấp
-  `appAdmin` cho người tạo (tránh tự khoá).
+  mọi quyền), gán user/group. **Fail-closed (2026-12-23)**: quyền app
+  chỉ đến từ assignment hoặc global admin — app chưa có assignment
+  thì không ai khác có quyền gì (không còn hành vi cũ toàn quyền,
+  không bypass groups-rỗng/dev-mode). Người tạo/import app thành
+  owner-admin tường minh ngay lúc tạo (`appAdmin`, audit
+  `app.bootstrap.owner`, idempotent/chống race); app cũ chưa
+  assignment được reconciler lúc khởi động seed owner cấu hình
+  `spike.governance.legacy-app-owner` (mặc định `group:admin` ở mọi
+  profile kể cả dev — dev là profile mặc định nên không có ngoại lệ
+  designer-group; muốn tiện ở local phải opt-in tường minh qua env
+  `GOVERNANCE_LEGACY_APP_OWNER`, audit `app.bootstrap.legacy-seed`).
+  App mặc định materialise qua đăng ký model cũng bootstrap về owner
+  cấu hình đó (audit `app.bootstrap.owner` `source=default-app`),
+  không bao giờ cho actor đầu tiên chạm vào. Gán role không còn tự phong admin cho
+  người gán đầu tiên; xoá/hạ quyền admin cuối cùng bị chặn 409 kể cả
+  global admin. List app lọc theo view không ghi audit DENY.
 - Enforce API: governance endpoints, listModels theo app (view),
   saveModel (edit), package deploy (deploy), decide (approve),
   role/policy (admin). UI ẩn/disable theo `myPermissions`.
@@ -90,7 +102,10 @@ không sao chép code/text/asset proprietary.
   change/model.
 - App permission enforce ở bề mặt Design/governance; các API owning
   module riêng (form/service/...) chưa check app role (chỉ gate
-  toàn cục như cũ).
+  toàn cục như cũ). **Carry-over F-01 (2026-12-23)**: đóng fail-open
+  đợt này không khoá các API trực tiếp ngoài governance/design
+  (engine deploy, owning-module) — chưa tuyên bố app-lock/SoD hoàn
+  chỉnh cho các đường đó.
 - Git work clone nằm cạnh bare repo trên đĩa local; ECS ephemeral —
   redeploy/mất task là mất repo local nếu chưa push remote (cần EFS
   hoặc remote thật khi lên production).

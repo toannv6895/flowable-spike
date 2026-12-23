@@ -353,6 +353,20 @@ public class AppPackageService implements AppPackages {
                 .getWorkspaceKey();
     }
 
+    @Override
+    public List<AppRef> listAppRefs() {
+        Map<String, DesignAppEntity> latest = new LinkedHashMap<>();
+        for (DesignAppEntity app : apps.findAll()) {
+            String key = app.getTenantId() + "|" + app.getAppKey();
+            latest.merge(key, app, (a, b) ->
+                    a.getVersion() >= b.getVersion() ? a : b);
+        }
+        return latest.values().stream()
+                .map(app -> new AppRef(app.getTenantId(),
+                        app.getWorkspaceKey(), app.getAppKey()))
+                .toList();
+    }
+
     /** Current owning-module snapshot of one model, any of 24 types. */
     public JsonNode snapshotModel(String tenantId, String type,
                                   String refKey) {

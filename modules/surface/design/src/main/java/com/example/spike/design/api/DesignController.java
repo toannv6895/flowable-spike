@@ -135,7 +135,20 @@ public class DesignController {
                 }
             }
         }
-        return registry.saveApp(identity.effectiveTenant(), body);
+        Map<String, Object> saved = registry.saveApp(
+                identity.effectiveTenant(), body);
+        if (governance != null) {
+            // Explicit owner bootstrap (2026-12-23): a brand-new
+            // app's creator becomes owner-admin; an existing app
+            // (caller already passed EDIT above) is a no-op when it
+            // already has assignments. Workspace comes from the
+            // saved app, never from the request body.
+            governance.bootstrapOwner(identity.effectiveTenant(),
+                    identity.userId(), identity.groups(),
+                    String.valueOf(saved.get("workspaceKey")),
+                    String.valueOf(saved.get("key")), "app-create");
+        }
+        return saved;
     }
 
     @GetMapping(ApiPaths.APP)
@@ -433,7 +446,8 @@ public class DesignController {
             stepUp.require(identity.effectiveTenant(), "deploy", request);
         }
         byte[] zipBytes = file.getBytes();
-        return packages.importArchive(identity.effectiveTenant(),
+        Map<String, Object> imported = packages.importArchive(
+                identity.effectiveTenant(),
                 zipBytes, workspaceKey, overwrite,
                 identity.effectiveUser(), target -> {
                     if (governance != null && target.appExists()) {
@@ -459,6 +473,18 @@ public class DesignController {
                         }
                     }
                 });
+        if (governance != null) {
+            // Explicit owner bootstrap: importing a brand-new app
+            // makes the importer owner-admin; overwriting an
+            // existing app (EDIT+DEPLOY+approval gate above) is a
+            // no-op when assignments already exist.
+            governance.bootstrapOwner(identity.effectiveTenant(),
+                    identity.userId(), identity.groups(),
+                    String.valueOf(imported.get("workspaceKey")),
+                    String.valueOf(imported.get("appKey")),
+                    "app-import");
+        }
+        return imported;
     }
 
     /**
@@ -674,10 +700,13 @@ public class DesignController {
     private boolean canViewApp(EngineAccess.Identity identity,
                                String workspaceKey, String appKey) {
         try {
-            governance.requireAppPermission(identity.effectiveTenant(),
-                        identity.userId(), identity.groups(), workspaceKey, appKey,
+            // List filtering is not a denied access: probe without
+            // writing a DENY audit row per hidden app. Unknown app
+            // keeps the historical 404 -> visible semantics.
+            return governance.hasAppPermission(
+                    identity.effectiveTenant(), identity.userId(),
+                    identity.groups(), workspaceKey, appKey,
                     com.example.spike.design.api.AppPermissionPort.VIEW);
-            return true;
         } catch (com.example.spike.design.api.DesignException e) {
             return e.getStatus() == 404;
         }

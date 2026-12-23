@@ -41,7 +41,11 @@ import tools.jackson.databind.ObjectMapper;
  * failure compensates from the baseline package -> ROLLED_BACK, or
  * FAILED with NO_PREVIOUS_SNAPSHOT on a first deploy).
  */
-@SpringBootTest
+// Governance fail-closed fixture: explicit designer-group legacy
+// owner opt-in + isolated DB (shipped default is group:admin).
+@SpringBootTest(properties = {
+        "spike.governance.legacy-app-owner=group:access-modeling-write",
+        "spring.datasource.url=jdbc:h2:mem:govfix-designmust;DB_CLOSE_DELAY=-1"})
 class DesignMustBatchTest {
 
     private static final String USER = "X-User";

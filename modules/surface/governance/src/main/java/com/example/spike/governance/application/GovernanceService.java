@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.design.api.AppPackages;
 import com.example.spike.design.api.DesignException;
@@ -44,6 +45,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -74,6 +76,13 @@ public class GovernanceService implements GovernanceAccess {
     private final GovAssignmentRepository assignments;
     private final AuditTrail audit;
     private final ObjectMapper mapper = new ObjectMapper();
+    /**
+     * Per-app bootstrap locks: two concurrent first-creates/imports
+     * of the same app must produce exactly one owner assignment
+     * (the unique constraint is the cross-node backstop).
+     */
+    private static final ConcurrentHashMap<String, Object>
+            BOOTSTRAP_LOCKS = new ConcurrentHashMap<>();
     /** Governance bare-repo root; never a valid local git remote. */
     private final Path gitBaseDir;
     /**
@@ -96,6 +105,8 @@ public class GovernanceService implements GovernanceAccess {
     interface GitHostResolver {
         InetAddress[] resolve(String host) throws UnknownHostException;
     }
+    /** Owner subject for apps nobody explicitly created. */
+    private final String configuredLegacyOwner;
 
     /** A git remote that passed save/execute validation. */
     record ValidatedRemote(String remote, boolean https, String host,
@@ -126,12 +137,16 @@ public class GovernanceService implements GovernanceAccess {
                              @Value("${spike.governance"
                                      + ".git-local-remote-allow-prod"
                                      + ":false}")
-                             boolean gitLocalRemoteAllowProd) {
+                             boolean gitLocalRemoteAllowProd,
+                             @Value("${spike.governance"
+                                     + ".legacy-app-owner:group:admin}")
+                             String configuredLegacyOwner) {
         this(packages, differ, revisions, policies, approvals,
                 comments, roles, assignments, audit, gitDir,
                 gitRemoteAllowedDir, gitRemoteAllowedHosts,
                 isProductionProfile(environment),
-                gitLocalRemoteAllowProd, InetAddress::getAllByName);
+                gitLocalRemoteAllowProd, InetAddress::getAllByName,
+                configuredLegacyOwner);
     }
 
     /** Test/legacy constructor: dev profile, no https allowlist. */
@@ -148,7 +163,25 @@ public class GovernanceService implements GovernanceAccess {
         this(packages, differ, revisions, policies, approvals,
                 comments, roles, assignments, audit, gitDir,
                 gitRemoteAllowedDir, "", false, false,
-                InetAddress::getAllByName);
+                InetAddress::getAllByName, "group:admin");
+    }
+
+    /** Test constructor with explicit legacy owner. */
+    public GovernanceService(AppPackages packages,
+                      StructuralDiff differ,
+                      GovRevisionRepository revisions,
+                      GovPolicyRepository policies,
+                      GovApprovalRepository approvals,
+                      GovApprovalCommentRepository comments,
+                      GovRoleRepository roles,
+                      GovAssignmentRepository assignments,
+                      AuditTrail audit, String gitDir,
+                      String gitRemoteAllowedDir,
+                      String configuredLegacyOwner) {
+        this(packages, differ, revisions, policies, approvals,
+                comments, roles, assignments, audit, gitDir,
+                gitRemoteAllowedDir, "", false, false,
+                InetAddress::getAllByName, configuredLegacyOwner);
     }
 
     GovernanceService(AppPackages packages,
@@ -164,7 +197,8 @@ public class GovernanceService implements GovernanceAccess {
                       String gitRemoteAllowedHosts,
                       boolean productionProfile,
                       boolean gitLocalRemoteAllowProd,
-                      GitHostResolver hostResolver) {
+                      GitHostResolver hostResolver,
+                      String configuredLegacyOwner) {
         this.packages = packages;
         this.differ = differ;
         this.revisions = revisions;
@@ -186,6 +220,7 @@ public class GovernanceService implements GovernanceAccess {
         this.productionProfile = productionProfile;
         this.gitLocalRemoteAllowProd = gitLocalRemoteAllowProd;
         this.hostResolver = hostResolver;
+        this.configuredLegacyOwner = configuredLegacyOwner;
     }
 
     /**
@@ -270,14 +305,14 @@ public class GovernanceService implements GovernanceAccess {
     // --- app-level permission ---
 
     /**
-     * Effective app permissions. Global admin keeps full access; an
-     * empty identity is never dev/system (P0 DL-P0-03). When no
-     * assignment exists for the app, legacy bootstrap behavior applies
-     * (all permissions, gated by the global design permissions
-     * upstream) — kept deliberately in P0 (DL-P0-12, carry-over P0-1:
-     * removing it needs a creator/owner design so the app creator is
-     * not locked out). Once assignments exist, only assigned
-     * users/groups hold their role permissions; admin implies all.
+     * Effective app permissions (2026-12-23, fail-closed): app
+     * permission comes only from an assignment or the global admin
+     * group. An app with no assignment grants nothing to anyone
+     * else — no legacy all-permissions default and no empty-groups
+     * (dev-mode) bypass; the creator becomes owner through the
+     * explicit {@link #bootstrapOwner} at create/import time, and
+     * pre-existing unassigned apps are seeded by the legacy
+     * reconciler. Admin in a role implies all five permissions.
      */
     public Set<String> appPermissions(
             EngineAccess.Identity identity,
@@ -291,9 +326,6 @@ public class GovernanceService implements GovernanceAccess {
         List<GovAssignmentEntity> appAssignments = assignments
                 .findByTenantIdAndWorkspaceKeyAndAppKey(tenant, workspace,
                         appKey);
-        if (appAssignments.isEmpty()) {
-            return new LinkedHashSet<>(GovernanceConstants.PERMISSIONS);
-        }
         Map<String, GovRoleEntity> byKey = new LinkedHashMap<>();
         roles.findByTenantIdAndWorkspaceKeyAndAppKeyOrderByRoleKeyAsc(
                 tenant, workspace, appKey)
@@ -328,6 +360,210 @@ public class GovernanceService implements GovernanceAccess {
             throw new DesignException(GovernanceConstants.ERR_FORBIDDEN,
                     403, "App permission '" + permission
                     + "' is required for app '" + appKey + "'");
+        }
+    }
+
+    /**
+     * Non-auditing permission probe for list filtering: filtering
+     * an app out of a list is not a denied access and must not
+     * flood the audit trail with DENY rows. Direct access keeps
+     * using {@link #requireAppPermission} (audited DENY).
+     */
+    public boolean hasAppPermission(
+            EngineAccess.Identity identity,
+            String workspaceKey, String appKey, String permission) {
+        return appPermissions(identity, workspaceKey, appKey)
+                .contains(permission);
+    }
+
+    /**
+     * Explicit owner bootstrap at app create/import: if the app
+     * has no assignment yet, the creator/importer becomes owner
+     * (appAdmin role, all permissions) with an audit event.
+     * Idempotent — an app that already has any assignment is left
+     * untouched (no audit), so retries and overwrite-imports by a
+     * permitted caller never escalate or reassign ownership.
+     * Returns true when this call created the owner assignment.
+     */
+    @Transactional
+    public boolean bootstrapOwner(
+            EngineAccess.Identity identity,
+            String workspaceKey, String appKey, String source) {
+        String tenant = identity.effectiveTenant();
+        String workspace = packages.appWorkspace(tenant, appKey,
+                workspaceKey);
+        return ensureOwnerAssignment(tenant, workspace, appKey,
+                "user", identity.effectiveUser(),
+                identity.effectiveUser(),
+                GovernanceConstants.AUDIT_BOOTSTRAP_OWNER,
+                "source=" + source + " owner=user:"
+                        + identity.effectiveUser());
+    }
+
+    /**
+     * Legacy seed for a pre-existing app with no assignment
+     * (reconciler): assigns the configured owner subject the
+     * appAdmin role, audited as system. Idempotent like
+     * {@link #bootstrapOwner}.
+     */
+    @Transactional
+    public boolean seedLegacyOwner(String tenant, String workspaceKey,
+                                   String appKey, String subjectType,
+                                   String subjectKey) {
+        String workspace = packages.appWorkspace(tenant, appKey,
+                workspaceKey);
+        return ensureOwnerAssignment(tenant, workspace, appKey,
+                subjectType, subjectKey, "system",
+                GovernanceConstants.AUDIT_LEGACY_SEED,
+                "owner=" + subjectType + ":" + subjectKey
+                        + " reason=no-assignment");
+    }
+
+    /**
+     * Bootstrap for an app nobody explicitly created (default-app
+     * materialisation, QA security fix 2026-12-23): owner is the
+     * configured legacy-app-owner subject (default group:admin),
+     * audited as system with the caller's source — never the
+     * first actor to register a model, which would hand ownership
+     * of every unassigned app to whoever touches it first.
+     * Misconfigured owner seeds nothing (fail-closed); the legacy
+     * reconciler logs the misconfiguration at startup.
+     */
+    @Transactional
+    public boolean bootstrapConfiguredOwner(String tenant,
+                                            String workspaceKey,
+                                            String appKey,
+                                            String source) {
+        String[] owner = GovernanceLegacyBackfill
+                .parseOwner(configuredLegacyOwner);
+        if (owner == null) {
+            return false;
+        }
+        String workspace = packages.appWorkspace(tenant, appKey,
+                workspaceKey);
+        return ensureOwnerAssignment(tenant, workspace, appKey,
+                owner[0], owner[1], "system",
+                GovernanceConstants.AUDIT_BOOTSTRAP_OWNER,
+                "source=" + source + " owner=" + owner[0] + ":"
+                        + owner[1]);
+    }
+
+    /** All apps (latest version) for the legacy reconciler. */
+    public List<AppPackages.AppRef> appRefs() {
+        return packages.listAppRefs();
+    }
+
+    /** True when the app already has at least one assignment. */
+    public boolean hasAnyAssignment(String tenant, String workspaceKey,
+                                    String appKey) {
+        String workspace = packages.appWorkspace(tenant, appKey,
+                workspaceKey);
+        return !assignments.findByTenantIdAndWorkspaceKeyAndAppKey(
+                tenant, workspace, appKey).isEmpty();
+    }
+
+    private boolean ensureOwnerAssignment(
+            String tenant, String workspace, String appKey,
+            String subjectType, String subjectKey, String actor,
+            String auditAction, String detailPrefix) {
+        Object lock = BOOTSTRAP_LOCKS.computeIfAbsent(
+                tenant + "|" + workspace + "|" + appKey,
+                k -> new Object());
+        synchronized (lock) {
+            if (!assignments.findByTenantIdAndWorkspaceKeyAndAppKey(
+                    tenant, workspace, appKey).isEmpty()) {
+                return false;
+            }
+            GovRoleEntity admin = roles
+                    .findFirstByTenantIdAndWorkspaceKeyAndAppKeyAndRoleKey(
+                            tenant, workspace, appKey,
+                            GovernanceConstants.ROLE_APP_ADMIN)
+                    .orElseGet(GovRoleEntity::new);
+            admin.setTenantId(tenant);
+            admin.setWorkspaceKey(workspace);
+            admin.setAppKey(appKey);
+            admin.setRoleKey(GovernanceConstants.ROLE_APP_ADMIN);
+            admin.setName(GovernanceConstants.ROLE_APP_ADMIN_NAME);
+            admin.setPermissions(String.join(",",
+                    GovernanceConstants.PERMISSIONS));
+            if (admin.getCreatedAt() == null) {
+                admin.setCreatedAt(Instant.now());
+            }
+            roles.save(admin);
+            GovAssignmentEntity owner = new GovAssignmentEntity();
+            owner.setTenantId(tenant);
+            owner.setWorkspaceKey(workspace);
+            owner.setAppKey(appKey);
+            owner.setRoleKey(GovernanceConstants.ROLE_APP_ADMIN);
+            owner.setSubjectType(subjectType);
+            owner.setSubjectKey(subjectKey);
+            owner.setCreatedAt(Instant.now());
+            try {
+                assignments.saveAndFlush(owner);
+            } catch (DataIntegrityViolationException duplicate) {
+                // Another node seeded the same app first (unique
+                // constraint uq_gov_assignment): owner exists, this
+                // call is a no-op, not an error.
+                return false;
+            }
+            audit.record(tenant, AuditDefaults.GOVERNANCE, auditAction,
+                    actor, "app", appKey, AuditDefaults.SUCCESS,
+                    detailPrefix + " role="
+                            + GovernanceConstants.ROLE_APP_ADMIN
+                            + " workspace=" + workspace);
+            return true;
+        }
+    }
+
+    /**
+     * Last-admin guard: deleting a role, or saving it without the
+     * admin permission, must not remove the app's last admin
+     * assignment (the app would fall back to unassigned and only
+     * the legacy reconciler / a global admin could rescue it).
+     * Applies to global admins too — assign another admin first.
+     * Any future unassign endpoint must use this same guard.
+     * {@code newPermissions} is null for delete.
+     */
+    private void requireNotLastAdmin(
+            EngineAccess.Identity identity, String tenant,
+            String workspace, String appKey, String roleKey,
+            List<String> newPermissions, String auditAction) {
+        if (newPermissions != null && newPermissions.contains(
+                GovernanceConstants.ADMIN)) {
+            return;
+        }
+        Map<String, GovRoleEntity> byKey = new LinkedHashMap<>();
+        roles.findByTenantIdAndWorkspaceKeyAndAppKeyOrderByRoleKeyAsc(
+                tenant, workspace, appKey)
+                .forEach(r -> byKey.put(r.getRoleKey(), r));
+        boolean adminViaThisRole = false;
+        boolean adminViaOtherRole = false;
+        for (GovAssignmentEntity a : assignments
+                .findByTenantIdAndWorkspaceKeyAndAppKey(tenant,
+                        workspace, appKey)) {
+            GovRoleEntity role = byKey.get(a.getRoleKey());
+            boolean grantsAdmin = role != null && splitCsv(
+                    role.getPermissions()).contains(
+                    GovernanceConstants.ADMIN);
+            if (!grantsAdmin) {
+                continue;
+            }
+            if (roleKey.equals(a.getRoleKey())) {
+                adminViaThisRole = true;
+            } else {
+                adminViaOtherRole = true;
+            }
+        }
+        if (adminViaThisRole && !adminViaOtherRole) {
+            audit.record(tenant, AuditDefaults.GOVERNANCE, auditAction,
+                    identity.effectiveUser(), "app", appKey,
+                    AuditDefaults.DENY,
+                    "role=" + roleKey + " reason=last-admin");
+            throw new DesignException(
+                    GovernanceConstants.ERR_CONFLICT, 409,
+                    "Role '" + roleKey + "' holds the last app admin"
+                    + " assignment for app '" + appKey
+                    + "'; assign another admin before removing it");
         }
     }
 
@@ -1589,10 +1825,14 @@ public class GovernanceService implements GovernanceAccess {
         if (permissions.isEmpty()) {
             throw invalid("Role needs at least one permission");
         }
-        GovRoleEntity row = roles
+        var existingRole = roles
                 .findFirstByTenantIdAndWorkspaceKeyAndAppKeyAndRoleKey(
-                        tenant, workspace, appKey, roleKey)
-                .orElseGet(GovRoleEntity::new);
+                        tenant, workspace, appKey, roleKey);
+        if (existingRole.isPresent()) {
+            requireNotLastAdmin(identity, tenant, workspace, appKey,
+                    roleKey, permissions, "role.save");
+        }
+        GovRoleEntity row = existingRole.orElseGet(GovRoleEntity::new);
         row.setTenantId(tenant);
         row.setWorkspaceKey(workspace);
         row.setAppKey(appKey);
@@ -1636,36 +1876,10 @@ public class GovernanceService implements GovernanceAccess {
             throw invalid("subjectType must be user|group and "
                     + "subjectKey is required");
         }
-        // Bootstrap: the first assignment would otherwise lock the
-        // creator out of app admin; grant them an appAdmin role.
-        if (assignments.findByTenantIdAndWorkspaceKeyAndAppKey(tenant,
-                workspace, appKey).isEmpty()
-                && !identity.isAdmin()) {
-            GovRoleEntity admin = roles
-                    .findFirstByTenantIdAndWorkspaceKeyAndAppKeyAndRoleKey(
-                            tenant, workspace, appKey, "appAdmin")
-                    .orElseGet(GovRoleEntity::new);
-            admin.setTenantId(tenant);
-            admin.setWorkspaceKey(workspace);
-            admin.setAppKey(appKey);
-            admin.setRoleKey("appAdmin");
-            admin.setName("App Admin");
-            admin.setPermissions(String.join(",",
-                    GovernanceConstants.PERMISSIONS));
-            if (admin.getCreatedAt() == null) {
-                admin.setCreatedAt(Instant.now());
-            }
-            roles.save(admin);
-            GovAssignmentEntity mine = new GovAssignmentEntity();
-            mine.setTenantId(tenant);
-            mine.setWorkspaceKey(workspace);
-            mine.setAppKey(appKey);
-            mine.setRoleKey("appAdmin");
-            mine.setSubjectType("user");
-            mine.setSubjectKey(identity.effectiveUser());
-            mine.setCreatedAt(Instant.now());
-            assignments.save(mine);
-        }
+        // No implicit bootstrap here (2026-12-23): ownership is
+        // assigned explicitly at app create/import (bootstrapOwner)
+        // or by the legacy reconciler. The first assigner no longer
+        // self-grants appAdmin; ADMIN above is the only gate.
         boolean exists = assignments
                 .findByTenantIdAndWorkspaceKeyAndAppKey(tenant, workspace,
                         appKey).stream()
@@ -1700,9 +1914,14 @@ public class GovernanceService implements GovernanceAccess {
         String tenant = identity.effectiveTenant();
         String workspace = packages.appWorkspace(tenant, appKey,
                 workspaceKey);
-        roles.findFirstByTenantIdAndWorkspaceKeyAndAppKeyAndRoleKey(
-                tenant, workspace, appKey, roleKey)
-                .ifPresent(roles::delete);
+        var existingRole = roles
+                .findFirstByTenantIdAndWorkspaceKeyAndAppKeyAndRoleKey(
+                        tenant, workspace, appKey, roleKey);
+        if (existingRole.isPresent()) {
+            requireNotLastAdmin(identity, tenant, workspace, appKey,
+                    roleKey, null, "role.delete");
+            roles.delete(existingRole.get());
+        }
         assignments.findByTenantIdAndWorkspaceKeyAndAppKey(tenant,
                         workspace, appKey).stream()
                 .filter(a -> a.getRoleKey().equals(roleKey))

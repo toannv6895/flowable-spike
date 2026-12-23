@@ -15,7 +15,12 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /** HTTP tests for the design registry: seed, versioning, filters, tenant isolation. */
-@SpringBootTest
+// Explicit opt-in (QA security fix 2026-12-23): this suite exercises
+// the seed app as a designer, so it opts into a designer-group
+// legacy owner in test config only. The shipped default is
+// group:admin in every profile, dev included.
+@SpringBootTest(properties =
+        "spike.governance.legacy-app-owner=group:access-modeling-write")
 class DesignHttpTest {
 
     private static final String TENANT = "X-Tenant";

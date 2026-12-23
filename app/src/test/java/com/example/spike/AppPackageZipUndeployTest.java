@@ -384,6 +384,18 @@ class AppPackageZipUndeployTest {
                 post("/api/design/apps/appOne/package/undeploy"),
                 "admin", other, ADMIN, "{\"workspaceKey\":\"ws\"}"))
                 .isEqualTo(404);
+        // Fail-closed (2026-12-23): an unassigned reader may not
+        // even export; the owner grants VIEW explicitly, and only
+        // then export works while import/undeploy stay 403.
+        assertThat(statusOf(
+                get("/api/design/apps/appOne/package/export"),
+                "reader", tenant, READER, null)).isEqualTo(403);
+        ok(post("/api/design/governance/apps/appOne/roles"), tenant,
+                "{\"key\":\"viewer\",\"permissions\":[\"view\"]}");
+        ok(post("/api/design/governance/apps/appOne/roles/assignments"),
+                tenant,
+                "{\"roleKey\":\"viewer\",\"subjectType\":\"user\","
+                + "\"subjectKey\":\"reader\"}");
         // Reader may export (VIEW) but not import or undeploy.
         assertThat(statusOf(
                 get("/api/design/apps/appOne/package/export"),

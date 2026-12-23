@@ -33,6 +33,17 @@ public interface AppPackages {
                                             String appKey,
                                             String workspaceKey);
 
+    /**
+     * Latest-version reference of every app in every tenant, for
+     * the governance legacy-owner reconciler (apps created before
+     * explicit owner bootstrap existed).
+     */
+    List<AppRef> listAppRefs();
+
+    record AppRef(String tenantId, String workspaceKey,
+                  String appKey) {
+    }
+
     record ModelRef(String type, String key, String refKey,
                     String name, int registryVersion,
                     String workspaceKey, String appKey) {

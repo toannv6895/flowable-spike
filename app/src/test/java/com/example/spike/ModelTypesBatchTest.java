@@ -37,7 +37,11 @@ import tools.jackson.databind.ObjectMapper;
  * start/cancel/unsupported + menu availability, query safe-subset
  * execution over real cases, and app-package order/rollback.
  */
-@SpringBootTest(properties = "spike.form.files.directory=target/test-content-files")
+// Governance fail-closed fixture: explicit designer-group legacy
+// owner opt-in + isolated DB (shipped default is group:admin).
+@SpringBootTest(properties = {"spike.form.files.directory=target/test-content-files",
+        "spike.governance.legacy-app-owner=group:access-modeling-write",
+        "spring.datasource.url=jdbc:h2:mem:govfix-modeltypes1;DB_CLOSE_DELAY=-1"})
 class ModelTypesBatchTest {
 
     private static final String DESIGNER =

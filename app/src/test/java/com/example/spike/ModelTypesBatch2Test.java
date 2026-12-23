@@ -33,7 +33,11 @@ import tools.jackson.databind.ObjectMapper;
  * task, decision service orchestration over real DMN (encapsulated ->
  * output, cycle 422) + BPMN/CMMN decision task, app-package order.
  */
-@SpringBootTest(properties = "spike.form.files.directory=target/test-content-files")
+// Governance fail-closed fixture: explicit designer-group legacy
+// owner opt-in + isolated DB (shipped default is group:admin).
+@SpringBootTest(properties = {"spike.form.files.directory=target/test-content-files",
+        "spike.governance.legacy-app-owner=group:access-modeling-write",
+        "spring.datasource.url=jdbc:h2:mem:govfix-modeltypes2;DB_CLOSE_DELAY=-1"})
 class ModelTypesBatch2Test {
 
     private static final String DESIGNER =

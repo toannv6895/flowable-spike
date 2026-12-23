@@ -259,6 +259,15 @@ class EditorDepthApiTest {
                 "/api/design/models/loanForm/lock"),
                 "{\"type\":\"form\",\"locked\":true}")), 200);
         assertThat(locked.path("lockedBy").asText()).isEqualTo("olivia");
+        // Fail-closed (2026-12-23): olivia owns app1 by bootstrap;
+        // bob needs an explicit editor assignment first.
+        call(as(json(post("/api/design/governance/apps/app1/roles"),
+                "{\"key\":\"editor\",\"permissions\":"
+                + "[\"view\",\"edit\"]}")), 200);
+        call(as(json(post(
+                "/api/design/governance/apps/app1/roles/assignments"),
+                "{\"roleKey\":\"editor\",\"subjectType\":\"user\","
+                + "\"subjectKey\":\"bob\"}")), 200);
         // Another non-admin user cannot unlock or steal the lock.
         call(as(json(post("/api/design/models/loanForm/lock"),
                 "{\"type\":\"form\",\"locked\":false}"),

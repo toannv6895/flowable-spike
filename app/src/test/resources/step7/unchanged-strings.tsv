@@ -1,5 +1,6 @@
 # step7a freeze unchanged strings (design s8): string<TAB>occurrences in src/main (exact, ratchet)
 # access-modeling count includes access-modeling-write occurrences (substring); both locked as measured
+# 2026-12-23 governance fail-open closure + QA fix: dev profile carries no legacy-app-owner group reference (default group:admin in every profile)
 modelingHttpTask	4
 modelingCmmnRuntimeService	1
 caseFileEnforcer	1

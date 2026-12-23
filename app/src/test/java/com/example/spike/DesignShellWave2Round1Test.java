@@ -48,6 +48,15 @@ class DesignShellWave2Round1Test {
         call(post("/api/design/apps"), "alice",
                 "{\"key\":\"appOne\",\"name\":\"App One\","
                 + "\"workspaceKey\":\"ws\"}", 200);
+        // Fail-closed (2026-12-23): alice owns appOne by bootstrap;
+        // bob needs an explicit editor assignment to save models.
+        call(post("/api/design/governance/apps/appOne/roles"), "alice",
+                "{\"key\":\"editor\",\"permissions\":"
+                + "[\"view\",\"edit\"]}", 200);
+        call(post("/api/design/governance/apps/appOne/roles/assignments"),
+                "alice",
+                "{\"roleKey\":\"editor\",\"subjectType\":\"user\","
+                + "\"subjectKey\":\"bob\"}", 200);
     }
 
     private <B extends AbstractMockHttpServletRequestBuilder<B>> B as(

@@ -34,7 +34,11 @@ import tools.jackson.databind.ObjectMapper;
  * completionNeutralRule in itemControl and wants caseRoles after the
  * plan model, and the engine ignores applicability rules/case roles.
  */
-@SpringBootTest
+// Governance fail-closed fixture: explicit designer-group legacy
+// owner opt-in + isolated DB (shipped default is group:admin).
+@SpringBootTest(properties = {
+        "spike.governance.legacy-app-owner=group:access-modeling-write",
+        "spring.datasource.url=jdbc:h2:mem:govfix-modelingbatch;DB_CLOSE_DELAY=-1"})
 class ModelingBatchHttpTest {
 
     private static final String USER = "X-User";
