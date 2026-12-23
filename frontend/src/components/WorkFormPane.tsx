@@ -172,7 +172,8 @@ export function WorkFormPane({ identity, locale, target, handlers,
   }
   if (noForm || !schema) {
     return (
-      <div className="work-empty-state work-no-form" role="status">
+      <div className="work-empty-state work-no-form" role="status"
+        data-region="work.form">
         <p><strong>{tr('work.noFormAttached')}</strong></p>
         <p className="muted">{noFormHint ?? tr('work.noFormHint')}</p>
         {summary && summary.length > 0 && (
@@ -188,7 +189,7 @@ export function WorkFormPane({ identity, locale, target, handlers,
     );
   }
   return (
-    <div className="work-form-pane">
+    <div className="work-form-pane" data-region="work.form">
       <fieldset disabled={readOnly} className="work-form-fieldset">
       <AntdFormView
         key={`${targetKey}-${locale}-${identity.tenant}-${identity.user}-${identity.groups}`}

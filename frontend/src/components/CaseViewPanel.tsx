@@ -26,6 +26,7 @@ import {
 } from './caseViewLogic';
 import { cueTabBar, EditorLoading, IconBtn, InlineError, tabsMoreProps, toastApiError, toastError, toastSuccess } from './ui';
 import { WorkActions } from './modeltypes/WorkActions';
+import { CanonicalIcon } from '../icons';
 import { AuditTrailPanel } from './audittrail/AuditTrailPanel';
 import { HistoryPanel } from './audittrail/HistoryPanel';
 import type { AuditTarget } from './audittrail/logic';
@@ -699,7 +700,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
               {documents.length === 0 && <p className="muted">{tr('work.noDocumentsYet')}</p>}
               {tasks.length > 0 && (
                 <label className="btn">
-                  <PlusOutlined /> {tr('form.upload')}
+                  <CanonicalIcon action="upload" /> {tr('form.upload')}
                   <input type="file" hidden aria-label={tr('work.uploadDocument')}
                     onChange={(e) => {
                       const file = e.target.files?.[0];

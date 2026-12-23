@@ -7,7 +7,7 @@ import {
   InboxOutlined, PlusOutlined, RocketOutlined,
   SearchOutlined, UserOutlined,
 } from '@ant-design/icons';
-import { Input, Tabs } from 'antd';
+import { Tabs } from 'antd';
 import { Identity } from '../api/types';
 import {
   modelingApi, readLatestStartedCase, rememberLatestStartedCase,
@@ -37,7 +37,11 @@ import {
   SLA_FILTER_OPTIONS, SlaStatusFilter,
 } from './sla/slaIndicator';
 import { TaskDetailPanel } from './TaskDetailPanel';
-import { cueTabBar, EditorLoading, IconBtn, InlineError, Pager, RefreshBtn, ScrollCue, TabScrollCue, tabsMoreProps, toastError, toastSuccess, toastWarning } from './ui';
+import { cueTabBar, EditorLoading, InlineError, Pager, ScrollCue, TabScrollCue, tabsMoreProps, toastError, toastSuccess, toastWarning } from './ui';
+import {
+  Btn, Chip, IconBtn as DsIconBtn, SelectField, TextField,
+} from '../ui';
+import { CanonicalIcon } from '../icons';
 import { AuditTrailPanel } from './audittrail/AuditTrailPanel';
 import { HistoryPanel } from './audittrail/HistoryPanel';
 import type { AuditTarget } from './audittrail/logic';
@@ -830,30 +834,30 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       route={pageRoute}
       onNavigate={navigateHash}
     >
-    <div className="work-shell">
+    <div className="work-shell" data-region="work.shell">
       {/* Sidebar: desktop cột dọc, mobile một hàng cuộn ngang —
           TabScrollCue cho cue bóng mép CÓ ĐIỀU KIỆN theo scroll thật
           ở mobile (CSS round4 tắt cue + trả cuộn dọc ở desktop). */}
       <TabScrollCue className="work-sidebar" label={tr('common.work')}>
-        <button type="button" className="btn work-create"
+        <Btn variant="primary" className="work-create"
           onClick={() => setCreateOpen(true)}>
           <PlusOutlined aria-hidden /> {tr('work.createNew')}
-        </button>
+        </Btn>
         <div className="work-sidebar-searchrow">
-          <button type="button" className="work-nav"
+          <Btn variant="ghost" className="work-nav"
             onClick={() => setSearchOpen(true)}>
             <SearchOutlined aria-hidden /> {tr('form.search')}
             <kbd className="work-nav-kbd">{tr('common.ctrlK')}</kbd>
-          </button>
+          </Btn>
           <WorkActions identity={identity} locale={locale} labeled
             excludeKeys={['createLoanCaseAction']}
             onExecuted={() => { void refreshInstances(); void refreshTasks(); }} />
         </div>
-        <button type="button"
+        <Btn variant="ghost"
           className={`work-nav${section === 'home' ? ' active' : ''}`}
           onClick={() => { setPinnedKey(null); setSection('home'); }}>
           <HomeOutlined aria-hidden /> {tr('common.home')}
-        </button>
+        </Btn>
         {apps.length > 0 && (
           <>
             <div className="work-nav-group">
@@ -861,8 +865,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             </div>
             {apps.length > 8 && (
             <div className="work-app-search">
-              <Input allowClear size="small"
-                prefix={<SearchOutlined aria-hidden />}
+              <TextField type="search" size="sm"
                 placeholder={tr('work.appsSearch')}
                 aria-label={tr('work.appsSearch')} value={appSearch}
                 onChange={(e) => setAppSearch(e.target.value)} />
@@ -877,7 +880,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                   .filter((a) => a.appName.toLowerCase()
                     .includes(appSearch.toLowerCase()))
                   .map((app) => (
-                    <button key={app.appKey} type="button"
+                    <Btn variant="ghost" key={app.appKey}
                       className="work-nav" title={app.appName}
                       onClick={() => {
                         const pg = app.pages[0];
@@ -886,7 +889,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       }}>
                       <AppstoreOutlined aria-hidden />
                       <span>{app.appName}</span>
-                    </button>
+                    </Btn>
                   ))}
                 {apps.every((a) => !a.appName.toLowerCase()
                   .includes(appSearch.toLowerCase())) && (
@@ -905,11 +908,11 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
            ['dashboards', <DashboardOutlined aria-hidden />, tr('dashboards.dashboards')],
            ['documents', <FolderOutlined aria-hidden />, tr('common.documents')]] as const)
           .map(([key, icon, label]) => (
-            <button key={key} type="button"
+            <Btn variant="ghost" key={key}
               className={`work-nav${section === key ? ' active' : ''}`}
               onClick={() => { setPinnedKey(null); setSection(key); }}>
               {icon} {label}
-            </button>
+            </Btn>
           ))}
       </TabScrollCue>
       <div className="work-main">
@@ -947,37 +950,37 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           <section className="card" style={{ marginBottom: 16 }}>
             <h2>{tr('common.home')}</h2>
             <div className="work-report-grid">
-              <button type="button" className="work-report-card"
+              <Btn variant="ghost" className="work-report-card"
                 onClick={() => setSection('tasks')}>
                 <CheckSquareOutlined aria-hidden /><span>{tr('work.taskLabel')}</span>
                 <strong>{(taskTotalCounts ?? taskCounts)?.open ?? tasks.length}</strong>
-              </button>
-              <button type="button" className="work-report-card"
+              </Btn>
+              <Btn variant="ghost" className="work-report-card"
                 onClick={() => {
                   setTaskFilter('mine');
                   setSection('tasks');
                 }}>
                 <UserOutlined aria-hidden /><span>{tr('common.forMe')}</span>
                 <strong>{(taskTotalCounts ?? taskCounts)?.mine ?? '…'}</strong>
-              </button>
-              <button type="button" className="work-report-card"
+              </Btn>
+              <Btn variant="ghost" className="work-report-card"
                 onClick={() => setSection('work')}>
                 <ApartmentOutlined aria-hidden /><span>{tr('common.case')}</span>
                 <strong>{instanceCounts?.case ?? '…'}</strong>
-              </button>
-              <button type="button" className="work-report-card"
+              </Btn>
+              <Btn variant="ghost" className="work-report-card"
                 onClick={() => setSection('work')}>
                 <RocketOutlined aria-hidden /><span>{tr('common.process')}</span>
                 <strong>{instanceCounts?.process ?? '…'}</strong>
-              </button>
+              </Btn>
             </div>
           </section>
         )}
         {(section === 'work' || section === 'tasks') && (
         <div className="work-columns">
-          <div className="work-listcol">
+          <div className="work-listcol" data-region="work.list">
             <div className="work-list-search">
-              <Input allowClear prefix={<SearchOutlined aria-hidden />}
+              <TextField type="search"
                 placeholder={tr(section === 'tasks'
                   ? 'work.searchTasks' : 'work.searchWork')}
                 aria-label={tr(section === 'tasks'
@@ -992,62 +995,68 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                  ['completed', tr('common.completed')],
                  ['all', tr('common.all')]] as const).map(
                 ([value, label]) => (
-                <button key={value} type="button"
-                  className={`work-chip${workFilter === value ? ' active' : ''}`}
-                  aria-pressed={workFilter === value}
+                <Chip key={value}
+                 
+                  active={workFilter === value}
                   onClick={() => setWorkFilter(value)}>
                   {/* Cùng pattern chip+count như Tasks (wave1b ui-3). */}
                   {label}{instanceFilterCounts
                     ? <span className="work-chip-count">
                         ({instanceFilterCounts[value]})</span> : ''}
-                </button>
+                </Chip>
               ))}
             </TabScrollCue>
             )}
             {section === 'tasks' && (
             <TabScrollCue className="work-list-filters">
               {TASK_FILTERS.map((filter) => (
-                <button key={filter.value} type="button"
-                  className={`work-chip${taskFilter === filter.value ? ' active' : ''}`}
-                  aria-pressed={taskFilter === filter.value}
+                <Chip key={filter.value}
+                 
+                  active={taskFilter === filter.value}
                   onClick={() => changeTaskFilter(filter.value)}>
                   {filter.label}{(taskTotalCounts ?? taskCounts)
                     ? <span className="work-chip-count">
                         ({(taskTotalCounts ?? taskCounts)?.[filter.value] ?? 0})
                       </span> : ''}
-                </button>
+                </Chip>
               ))}
             </TabScrollCue>
             )}
             <div className="work-list-sortrow">
-              <select value={listSort}
+              <SelectField value={listSort}
                 onChange={(e) => setListSort(e.target.value)}
-                className="work-list-sort" aria-label={tr('common.sort')} title={tr('common.sort')}>
+                className="work-sort-field"
+                controlClassName="work-list-sort"
+                aria-label={tr('common.sort')} title={tr('common.sort')}>
                 <option value="default">{tr('work.sortByDefault')}</option>
                 <option value="newest">{tr('work.sortByNewest')}</option>
                 <option value="oldest">{tr('work.sortByOldest')}</option>
                 <option value="name">{tr('work.sortByName')}</option>
                 <option value="slaDue">{tr('work.sortBySLADue')}</option>
                 <option value="urgency">{tr('work.sortByUrgency')}</option>
-              </select>
+              </SelectField>
               {section === 'tasks' && (
-                <button type="button" className="btn work-get-next"
+                <Btn variant="primary" className="work-get-next"
                   disabled={gettingNext} aria-label={tr('work.getNext')}
                   title={tr('work.getNext')}
                   onClick={() => void getNextWork()}>
                   <span>{tr('work.getNextShort')}</span>
                   <ArrowRightOutlined aria-hidden />
-                </button>
+                </Btn>
               )}
-              <select value={slaFilter}
+              <SelectField value={slaFilter}
                 onChange={(e) => setSlaFilter(e.target.value as SlaStatusFilter)}
-                className="work-list-sort work-sla-filter" aria-label={tr('work.filterSLA')} title={tr('work.filterSLA')}>
+                className="work-sla-field"
+                controlClassName="work-list-sort work-sla-filter"
+                aria-label={tr('work.filterSLA')} title={tr('work.filterSLA')}>
                 {SLA_FILTER_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
-              </select>
-              <RefreshBtn className="work-refresh"
-                loading={loadingTasks || loadingInstances}
+              </SelectField>
+              <DsIconBtn label={tr('common.refresh')}
+                icon={<CanonicalIcon action="refresh"
+                  spin={loadingTasks || loadingInstances} />}
+                dataIcon="refresh" className="work-refresh"
                 onClick={() => { void refreshTasks(); void refreshInstances(); }} />
             </div>
             {taskError && section === 'tasks' && (
@@ -1072,7 +1081,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
               {listLoading && listEmpty && <EditorLoading centered />}
               {section === 'tasks'
                 ? visibleTasks.map((t, cardIndex) => (
-                    <button key={t.taskId} type="button"
+                    <Btn variant="ghost" key={t.taskId} data-row="work.task"
                       data-task-id={t.taskId}
                       tabIndex={detailTask?.taskId === t.taskId
                         || (!detailTask && cardIndex === 0) ? 0 : -1}
@@ -1121,9 +1130,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                           )}
                         </span>
                       )}
-                    </button>))
+                    </Btn>))
                 : pagedWorkItems.map((i, cardIndex) => (
-                    <button key={`${i.kind}-${i.id}`} type="button"
+                    <Btn variant="ghost" key={`${i.kind}-${i.id}`}
+                      data-row="work.instance"
                       data-work-key={`${i.kind}-${i.id}`}
                       tabIndex={selectedWorkKey === `${i.kind}-${i.id}`
                         || (!selectedWorkKey && cardIndex === 0) ? 0 : -1}
@@ -1149,7 +1159,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                         </span>
                       </span>
                       {i.sla && <span><SlaChip sla={i.sla} /></span>}
-                    </button>))}
+                    </Btn>))}
               {/* Trống không tìm kiếm: panel chi tiết là nơi duy nhất
                   hiện câu hướng dẫn + hành động tiếp theo; cột list
                   chỉ giữ khung + số đếm (0) trên chip, không lặp câu.
@@ -1176,22 +1186,22 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     {tr('work.noResultsFor', [listSearch])}
                   </p>
                     <>
-                    <button type="button" className="btn"
+                    <Btn variant="secondary"
                       onClick={() => setListSearch('')}>
                       {tr('work.clearSearch')}
-                    </button>
+                    </Btn>
                     {section === 'tasks' && taskCounts
                       && (taskCounts[taskFilter] ?? 0) === 0
                       && TASK_FILTERS.filter((f) =>
                         f.value !== taskFilter
                         && (taskCounts[f.value] ?? 0) > 0)
                         .slice(0, 1).map((f) => (
-                        <button key={f.value} type="button"
-                          className="btn secondary"
+                        <Btn variant="secondary" key={f.value}
+                         
                           onClick={() => changeTaskFilter(f.value)}>
                           {tr('work.resultsInFilter',
                             [f.label, taskCounts[f.value]])}
-                        </button>
+                        </Btn>
                       ))}
                     </>
                 </div>
@@ -1220,18 +1230,18 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     {`1–${Math.min(taskTotal, tasks.length)}/${taskTotal}`}
                   </span>)}
                   {tasks.length < taskTotal && (
-                    <button type="button" className="btn secondary"
+                    <Btn variant="secondary"
                       disabled={loadingTasks}
                       onClick={() => void refreshTasks(tasks.length, true)}>
                       {tr('work.loadMore')} ({tasks.length}/{taskTotal})
-                    </button>
+                    </Btn>
                   )}
                 </>
               )}
             </div>
             )}
           </div>
-          <div className="work-detailcol">
+          <div className="work-detailcol" data-region="work.detail">
             <FileDownloadLinks identity={identity} files={uploadedFiles} />
             {section === 'work' && !selectedCaseView && !selectedProcess && (
               <section className="card work-empty-detail">
@@ -1250,10 +1260,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       <InboxOutlined aria-hidden
                         className="work-empty-icon" />
                       <p><strong>{tr('work.loadFailedHint')}</strong></p>
-                      <button type="button" className="btn"
+                      <Btn variant="secondary"
                         onClick={() => void refreshInstances()}>
                         {tr('common.retry')}
-                      </button>
+                      </Btn>
                     </div>
                   ) : (
                     <div className="work-empty-state" role="status">
@@ -1268,8 +1278,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       {listEmpty && apps.length > 0 && (
                         <div className="work-empty-apps">
                           {apps.slice(0, 6).map((app) => (
-                            <button key={app.appKey} type="button"
-                              className="btn secondary builder-mini"
+                            <Btn variant="secondary" size="sm" key={app.appKey}
+                             
                               title={app.appName}
                               onClick={() => {
                                 const pg = app.pages[0];
@@ -1277,21 +1287,21 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                                   pageHash(app.urlSegment, pg.urlSegment));
                               }}>
                               <AppstoreOutlined aria-hidden /> {app.appName}
-                            </button>
+                            </Btn>
                           ))}
                         </div>
                       )}
                       {listSearch ? (
-                        <button type="button" className="btn secondary"
+                        <Btn variant="secondary"
                           onClick={() => setListSearch('')}>
                           {tr('work.clearSearch')}
-                        </button>
+                        </Btn>
                       ) : listEmpty ? null : (
-                        <button type="button" className="btn secondary"
+                        <Btn variant="secondary"
                           onClick={() => visibleWorkItems[0]
                             && selectWorkItem(visibleWorkItems[0])}>
                           {tr('work.selectFirst')}
-                        </button>
+                        </Btn>
                       )}
                     </div>
                   )}
@@ -1314,10 +1324,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       <InboxOutlined aria-hidden
                         className="work-empty-icon" />
                       <p><strong>{tr('work.loadFailedHint')}</strong></p>
-                      <button type="button" className="btn"
+                      <Btn variant="secondary"
                         onClick={() => void refreshTasks()}>
                         {tr('common.retry')}
-                      </button>
+                      </Btn>
                     </div>
                   ) : (
                     <div className="work-empty-state" role="status">
@@ -1335,20 +1345,20 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                           trong empty detail (wave1 adversarial-1). */}
                       {listEmpty && !listSearch
                         && !canCreateFromTaskEmpty(taskFilter) && (
-                        <button type="button" className="btn"
+                        <Btn variant="secondary"
                           onClick={() => changeTaskFilter(
                             taskFilter === 'completed' ? 'open' : 'mine')}>
                           {taskFilter === 'completed'
                             ? tr('work.viewOpenTasks')
                             : tr('work.viewMyTasks')}
-                        </button>
+                        </Btn>
                       )}
                       {listEmpty && canCreateFromTaskEmpty(taskFilter)
                         && apps.length > 0 && (
                         <div className="work-empty-apps">
                           {apps.slice(0, 6).map((app) => (
-                            <button key={app.appKey} type="button"
-                              className="btn secondary builder-mini"
+                            <Btn variant="secondary" size="sm" key={app.appKey}
+                             
                               title={app.appName}
                               onClick={() => {
                                 const pg = app.pages[0];
@@ -1356,21 +1366,21 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                                   pageHash(app.urlSegment, pg.urlSegment));
                               }}>
                               <AppstoreOutlined aria-hidden /> {app.appName}
-                            </button>
+                            </Btn>
                           ))}
                         </div>
                       )}
                       {listSearch ? (
-                        <button type="button" className="btn secondary"
+                        <Btn variant="secondary"
                           onClick={() => setListSearch('')}>
                           {tr('work.clearSearch')}
-                        </button>
+                        </Btn>
                       ) : listEmpty ? null : (
-                        <button type="button" className="btn secondary"
+                        <Btn variant="secondary"
                           onClick={() => visibleTasks[0]
                             && selectTask(visibleTasks[0])}>
                           {tr('work.selectFirst')}
-                        </button>
+                        </Btn>
                       )}
                     </div>
                   )}
@@ -1552,9 +1562,9 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       void refreshInstances();
                       void refreshTasks();
                     }} />
-                  <IconBtn label={tr('common.close')} onClick={closeWorkDetail}>
-                    <CloseOutlined />
-                  </IconBtn>
+                  <DsIconBtn label={tr('common.close')}
+                    icon={<CloseOutlined aria-hidden />} dataIcon="close"
+                    onClick={closeWorkDetail} />
                 </div>
                 <div className="work-detail-meta">
                   <span className="badge">

@@ -1,14 +1,16 @@
 import { t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Drawer, Input, Modal, Select, Space, Tooltip } from 'antd';
+import { Drawer, Input, Modal, Select, Space } from 'antd';
 import {
-  BarChartOutlined, CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined,
-  ReloadOutlined, StarFilled, StarOutlined,
+  BarChartOutlined, CopyOutlined, DeleteOutlined, EditOutlined,
+  StarFilled, StarOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
 import { identityHeaders } from '../formspike/api';
 import { csrfHeaders } from '../api/identitySession';
-import { IconBtn, Pager, toastApiError } from './ui';
+import { Pager, toastApiError } from './ui';
+import { Btn, IconBtn as DsIconBtn } from '../ui';
+import { CanonicalIcon } from '../icons';
 import { SlaOverviewPanel } from './sla-phase1/SlaOverviewPanel';
 import { SlaMultilevelPanel } from './sla-multilevel/SlaMultilevelPanel';
 
@@ -50,6 +52,16 @@ const TYPES = [
   { value: 'datatable', get label() { return tr('common.table'); } }, { value: 'list', get label() { return tr('dashboards.list'); } },
   { value: 'component', get label() { return tr('common.component'); } },
 ];
+const FIELD_LABEL_KEYS: Record<string, string> = {
+  name: 'common.name60f6', definitionKey: 'sla.definitionKey',
+  status: 'common.status', assignee: 'common.assignee',
+  key: 'common.key', type: 'common.type',
+};
+const fieldLabel = (field: string): string => {
+  const key = FIELD_LABEL_KEYS[field];
+  return key ? tr(key as Parameters<typeof tr>[0]) : field;
+};
+
 const FIELDS: Record<string, string[]> = {
   cases: ['name', 'definitionKey', 'status', 'assignee', 'startDay', 'startMonth'],
   processes: ['name', 'definitionKey', 'status', 'assignee', 'startDay', 'startMonth'],
@@ -93,21 +105,32 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
 
   const items: any[] = data?.items ?? [];
   const allCols = widget.columns?.length ? widget.columns
-    : Object.keys(items[0] ?? {}).slice(0, 6).map((f) => ({ field: f, label: f }));
+    : Object.keys(items[0] ?? {}).slice(0, 6)
+      .map((f) => ({ field: f, label: fieldLabel(f) }));
   const cols = visibleCols ? allCols.filter((c) => visibleCols.includes(c.field)) : allCols;
   const points: { label: string; value: number }[] = data?.points ?? [];
   const max = Math.max(1, ...points.map((p) => p.value));
 
   return (
-    <div className="card" style={{ gridColumn: narrow ? '1 / -1' : `span ${widget.span}`, minWidth: 0, overflow: 'hidden', padding: 14 }}>
+    <div className="card" data-region="dashboard.widget"
+      data-row="dashboard.widget"
+      style={{ gridColumn: narrow ? '1 / -1' : `span ${widget.span}`, minWidth: 0, overflow: 'hidden', padding: 14 }}>
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
-        <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <strong title={widget.title}
+          style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {widget.title}</strong>
         <span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
-          <IconBtn label={tr('common.favorite')} onClick={onToggleFavorite}>
-            {widget.favorite ? <StarFilled /> : <StarOutlined />}</IconBtn>
-          <IconBtn label={tr('common.refresh')} onClick={() => void load()}><ReloadOutlined /></IconBtn>
-          {editing && <IconBtn label={tr('dashboards.deleteWidget')} danger onClick={onRemove}><DeleteOutlined /></IconBtn>}
+          <DsIconBtn label={tr('common.favorite')}
+            icon={widget.favorite
+              ? <StarFilled aria-hidden /> : <StarOutlined aria-hidden />}
+            dataIcon="star" active={widget.favorite}
+            onClick={onToggleFavorite} />
+          <DsIconBtn label={tr('common.refresh')}
+            icon={<CanonicalIcon action="refresh" />} dataIcon="refresh"
+            onClick={() => void load()} />
+          {editing && <DsIconBtn label={tr('dashboards.deleteWidget')}
+            icon={<DeleteOutlined aria-hidden />} dataIcon="trash" danger
+            onClick={onRemove} />}
         </span>
       </div>
       {(widget.updateAvailable || data?.updateAvailable) && (
@@ -136,7 +159,7 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
         <div key={p.label} className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
           <span style={{ flex: '0 1 110px', minWidth: 56, overflow: 'hidden',
             textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{statusText(p.label)}</span>
-          <span style={{ height: 14, background: 'var(--ds-primary, #0e7490)',
+          <span style={{ height: 14, background: 'var(--ds-chart-1)',
             width: `${Math.max(2, (p.value / max) * 55)}%` }} />
           <span>{p.value}</span>
         </div>)))}
@@ -151,8 +174,12 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
             <Select size="small" placeholder={tr('common.sort')}
               style={{ flex: '1 1 130px', minWidth: 0, maxWidth: 220 }} allowClear
               options={allCols.flatMap((c) => [
-                { value: `${c.field}:asc`, label: `${c.label} ↑` },
-                { value: `${c.field}:desc`, label: `${c.label} ↓` }])}
+                { value: `${c.field}:asc`,
+                  label: <>{c.label} <CanonicalIcon action="sortAsc"
+                    context="inline" /></> },
+                { value: `${c.field}:desc`,
+                  label: <>{c.label} <CanonicalIcon action="sortDesc"
+                    context="inline" /></> }])}
               onChange={setSort} />
             {widget.type === 'datatable' && (
               <Select size="small" mode="multiple" placeholder={tr('form.columns')} style={{ minWidth: 130 }}
@@ -164,7 +191,7 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
               <div key={i} style={{
                 padding: '5px 0', display: 'flex', gap: 12,
                 alignItems: 'baseline',
-                borderBottom: '1px solid var(--border, #eee)',
+                borderBottom: '1px solid var(--ds-border-subtle)',
               }}>
                 <span style={{
                   flex: '1 1 auto', minWidth: 0, overflow: 'hidden',
@@ -172,9 +199,7 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
                 }}>{String(row.name ?? row.key ?? row.id ?? '')}</span>
                 <span className="muted" style={{
                   flex: '0 0 auto', whiteSpace: 'nowrap', fontSize: 12.5,
-                }}>{row.status
-                  ? statusText(row.status)
-                  : String(row.definitionKey ?? '')}</span>
+                }}>{row.status ? statusText(row.status) : ''}</span>
               </div>)) : (
               <table className="ds-table"><thead><tr>{cols.map((c) => <th key={c.field}>{c.label}</th>)}</tr></thead>
                 <tbody>{items.map((row, i) => (
@@ -195,16 +220,37 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
   );
 }
 
-// Series bắt đầu từ teal chính, không xanh dương primary cũ (S9-D4).
-const PIE_COLORS = ['#0e7490', '#d97706', '#65a30d', '#7c3aed',
-  '#dc2626', '#0891b2', '#db2777', '#52616c'];
+// Màu pie cố định theo trạng thái (không theo thứ tự dữ liệu):
+// hoàn thành xanh lá, chờ/tạm dừng hổ phách, lỗi đỏ, đang chạy teal;
+// nhãn còn lại lấy chart token theo thứ tự nhãn đã sắp xếp nên đổi
+// thứ tự dữ liệu không đổi màu của cùng một nhãn.
+const PIE_STATUS_COLORS: [RegExp, string][] = [
+  [/^(completed|complete|done|finished|success|hoàn thành|đã xong)$/i,
+    'var(--ds-success-fill)'],
+  [/^(waiting|pending|suspended|paused|chờ|tạm dừng|đang chờ)$/i,
+    'var(--ds-warning-fill)'],
+  [/^(failed|failure|error|terminated|deleted|rejected|lỗi|thất bại|đã huỷ|đã hủy)$/i,
+    'var(--ds-danger-fill)'],
+  [/^(running|active|open|đang chạy|đang mở|đang xử lý)$/i,
+    'var(--ds-chart-1)'],
+];
+export const pieColor = (label: string, fallbackIndex: number): string => {
+  const status = PIE_STATUS_COLORS.find(([pattern]) =>
+    pattern.test(label.trim()));
+  return status ? status[1]
+    : `var(--ds-chart-${(fallbackIndex % 8) + 1})`;
+};
 
 function PiePoints({ points }: {
   points: { label: string; value: number }[];
 }) {
   const total = Math.max(1, points.reduce((sum, p) => sum + p.value, 0));
+  const fallbackOrder = [...new Set(points.map((p) => p.label))]
+    .filter((label) => !PIE_STATUS_COLORS.some(([pattern]) =>
+      pattern.test(label.trim())))
+    .sort((a, b) => a.localeCompare(b));
   let angle = -90;
-  const slices = points.map((p, i) => {
+  const slices = points.map((p) => {
     const sweep = (p.value / total) * 360;
     const start = angle;
     angle += sweep;
@@ -214,14 +260,15 @@ function PiePoints({ points }: {
     const x2 = 50 + 48 * Math.cos(rad(angle));
     const y2 = 50 + 48 * Math.sin(rad(angle));
     return {
-      ...p, color: PIE_COLORS[i % PIE_COLORS.length],
+      ...p, color: pieColor(p.label, fallbackOrder.indexOf(p.label)),
       path: sweep >= 359.9
         ? 'M50,2 A48,48 0 1,1 49.9,2 Z'
         : `M50,50 L${x1},${y1} A48,48 0 ${sweep > 180 ? 1 : 0},1 ${x2},${y2} Z`,
     };
   });
   return (
-    <div className="row" style={{ gap: 12, flexWrap: 'nowrap' }}>
+    <div className="row" data-chart="pie"
+      style={{ gap: 12, flexWrap: 'wrap' }}>
       <svg viewBox="0 0 100 100" width={110} height={110} role="img"
         aria-label={tr('dashboards.pieChart')}>
         {slices.map((slice) => (
@@ -231,7 +278,7 @@ function PiePoints({ points }: {
         {slices.map((slice) => (
           <div key={slice.label} className="row" style={{ gap: 6 }}>
             <span style={{ width: 10, height: 10, borderRadius: 2, flex: '0 0 auto', background: slice.color }} />
-            <span>{slice.label}</span><strong>{slice.value}</strong>
+            <span>{statusText(slice.label)}</span><strong>{slice.value}</strong>
           </div>))}
       </div>
     </div>
@@ -248,10 +295,10 @@ function LinePoints({ points }: {
     return `${x},${y}`;
   }).join(' ');
   return (
-    <div>
+    <div data-chart="line">
       <svg viewBox="0 0 100 60" width="100%" height={110}
         preserveAspectRatio="none" role="img" aria-label={tr('dashboards.lineChart')}>
-        <polyline points={coords} fill="none" stroke="#0e7490"
+        <polyline points={coords} fill="none" stroke="var(--ds-chart-1)"
           strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -310,7 +357,8 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
 
   return (
     <>
-    <section className="card" style={{ marginBottom: 16 }}>
+    <section className="card" data-region="dashboard.overview"
+      style={{ marginBottom: 16 }}>
       <div className="row" style={{
         justifyContent: 'space-between', flexWrap: 'wrap', gap: 8,
       }}>
@@ -322,34 +370,46 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
           display: 'flex', flexWrap: 'nowrap', flex: '1 1 300px',
           justifyContent: 'flex-end', minWidth: 0,
         }}>
-          <Select showSearch optionFilterProp="label"
+          <Select showSearch optionFilterProp="searchText"
             aria-label={tr('dashboards.selectADashboard')}
             style={{ flex: '1 1 140px', minWidth: 0, maxWidth: 260 }}
             value={selectedKey} placeholder={tr('dashboards.selectADashboard')}
             options={dashboards.map((d) => ({
-              value: d.key, label: `${d.favorite ? '★ ' : ''}${d.name}` }))}
+              value: d.key, searchText: d.name,
+              label: d.favorite
+                ? <><CanonicalIcon action="star" context="inline" /> {d.name}</>
+                : d.name }))}
             onChange={setSelectedKey} />
-          <Tooltip title={tr('dashboards.newDashboard')}><Button icon={<PlusOutlined />}
-            onClick={() => setCreateOpen(true)} /></Tooltip>
+          <DsIconBtn label={tr('dashboards.newDashboard')}
+            icon={<CanonicalIcon action="plus" />} dataIcon="plus"
+            onClick={() => setCreateOpen(true)} />
           {selected && <>
-            <Tooltip title={tr('common.favorite')}><Button
-              icon={selected.favorite ? <StarFilled /> : <StarOutlined />}
-              onClick={() => void save({ ...selected, favorite: !selected.favorite })} /></Tooltip>
-            <Tooltip title={tr('common.duplicate')}><Button icon={<CopyOutlined />} onClick={async () => {
-              const copy = await api(identity, `/api/dashboards/${selected.key}/duplicate`,
-                { method: 'POST' });
-              await load(); setSelectedKey(copy.key);
-            }} /></Tooltip>
-            <Tooltip title={tr('common.refresh')}><Button icon={<ReloadOutlined />}
-              onClick={() => setRefreshKey((k) => k + 1)} /></Tooltip>
-            {selected.mine && <Tooltip title={tr('common.edit')}><Button icon={<EditOutlined />}
-              type={editing ? 'primary' : 'default'}
-              onClick={() => setEditing(!editing)} /></Tooltip>}
-            {selected.mine && editing && <Tooltip title={tr('dashboards.deleteDashboard')}><Button danger
-              icon={<DeleteOutlined />} onClick={async () => {
+            <DsIconBtn label={tr('common.favorite')}
+              icon={selected.favorite
+                ? <StarFilled aria-hidden /> : <StarOutlined aria-hidden />}
+              dataIcon="star" active={selected.favorite}
+              onClick={() => void save({ ...selected, favorite: !selected.favorite })} />
+            <DsIconBtn label={tr('common.duplicate')}
+              icon={<CopyOutlined aria-hidden />} dataIcon="copy"
+              onClick={async () => {
+                const copy = await api(identity, `/api/dashboards/${selected.key}/duplicate`,
+                  { method: 'POST' });
+                await load(); setSelectedKey(copy.key);
+              }} />
+            <DsIconBtn label={tr('common.refresh')}
+              icon={<CanonicalIcon action="refresh" />} dataIcon="refresh"
+              onClick={() => setRefreshKey((k) => k + 1)} />
+            {selected.mine && <DsIconBtn label={tr('common.edit')}
+              icon={<EditOutlined aria-hidden />} dataIcon="edit"
+              active={editing}
+              onClick={() => setEditing(!editing)} />}
+            {selected.mine && editing && <DsIconBtn
+              label={tr('dashboards.deleteDashboard')}
+              icon={<DeleteOutlined aria-hidden />} dataIcon="trash" danger
+              onClick={async () => {
                 await api(identity, `/api/dashboards/${selected.key}`, { method: 'DELETE' });
                 setEditing(false); await load();
-              }} /></Tooltip>}
+              }} />}
           </>}
         </Space>
         )}
@@ -361,10 +421,11 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
           <span className="muted">
             {tr('common.noData')}
           </span>
-          <Button type="primary" icon={<PlusOutlined aria-hidden />}
+          <Btn variant="primary"
+            icon={<CanonicalIcon action="plus" />} dataIcon="plus"
             onClick={() => setCreateOpen(true)}>
             {tr('dashboards.newDashboard')}
-          </Button>
+          </Btn>
         </div>
       )}
       {selected && (
@@ -386,17 +447,20 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
               <BarChartOutlined aria-hidden />
               <span className="muted">{tr('common.noData')}</span>
               {selected.mine && (
-                <Button type="primary" icon={<PlusOutlined aria-hidden />}
+                <Btn variant="primary"
+                  icon={<CanonicalIcon action="plus" />} dataIcon="plus"
                   onClick={() => { setEditing(true); setWidgetOpen(true); }}>
                   {tr('dashboards.widget')}
-                </Button>
+                </Btn>
               )}
             </div>
           )}
           {editing && selected.mine && (
-            <Button type="dashed" icon={<PlusOutlined />}
+            <Btn variant="secondary" className="dashboard-add-widget"
               style={{ gridColumn: narrow ? '1 / -1' : 'span 4', minHeight: 90 }}
-              onClick={() => setWidgetOpen(true)}>{tr('dashboards.widget')}</Button>)}
+              onClick={() => setWidgetOpen(true)}>
+              <CanonicalIcon action="plus" /> {tr('dashboards.widget')}
+            </Btn>)}
         </div>)}
 
       <Modal title={tr('dashboards.newDashboard')} open={createOpen} onCancel={() => setCreateOpen(false)}
@@ -441,7 +505,8 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
               onChange={(source) => setDraft({ ...draft, source })} />
           )}
           <Select style={{ width: '100%' }} placeholder={tr('common.groupBy')} allowClear
-            options={(FIELDS[draft.source ?? 'cases']).map((f) => ({ value: f, label: f }))}
+            options={(FIELDS[draft.source ?? 'cases'])
+              .map((f) => ({ value: f, label: fieldLabel(f) }))}
             onChange={(labelField) => setDraft({ ...draft, labelField })} />
           <Select style={{ width: '100%' }} placeholder={tr('dashboards.width')} value={draft.span}
             options={[3, 4, 6, 8, 12].map((s) => ({ value: s, label: `${s}/12` }))}
@@ -450,7 +515,8 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
             onChange={(e) => setDraft({ ...draft, filterField: e.target.value })} />
           <Input placeholder={tr('common.filterValue')}
             onChange={(e) => setDraft({ ...draft, filterValue: e.target.value })} />
-          <Button type="primary" block onClick={async () => {
+          <Btn variant="primary" style={{ width: '100%' }}
+            onClick={async () => {
             if (!selected) return;
             const widget: DashboardWidget = draft.type === 'component'
               ? {
@@ -467,11 +533,11 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
                 filterField: draft.filterField || undefined,
                 filterValue: draft.filterValue || undefined,
                 columns: (FIELDS[draft.source ?? 'cases']).slice(0, 5)
-                  .map((f) => ({ field: f, label: f })),
+                  .map((f) => ({ field: f, label: fieldLabel(f) })),
               };
             await save({ ...selected, widgets: [...selected.widgets, widget] });
             setWidgetOpen(false);
-          }}>{tr('common.add9b1c')}</Button>
+          }}>{tr('common.add9b1c')}</Btn>
         </Space>
       </Drawer>
     </section>

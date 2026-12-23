@@ -107,7 +107,7 @@ export function SlaOverviewPanel({ identity }: { identity: Identity }) {
 
   if (!overview) {
     return (
-      <section className="card sla9o" style={{ marginBottom: 16 }}
+      <section data-region="sla.overview" className="card sla9o" style={{ marginBottom: 16 }}
         aria-label={tr('sla.sLADashboard')} aria-busy={loading}>
         <style>{LOCAL_CSS}</style>
         {header}
@@ -132,7 +132,7 @@ export function SlaOverviewPanel({ identity }: { identity: Identity }) {
   const inbox = sortInbox(overview.urgencyInbox).slice(0, 8);
 
   return (
-    <section className="card sla9o" style={{ marginBottom: 16 }}
+    <section data-region="sla.overview" className="card sla9o" style={{ marginBottom: 16 }}
       aria-label={tr('sla.sLADashboard')} aria-busy={loading}>
       <style>{LOCAL_CSS}</style>
       {header}

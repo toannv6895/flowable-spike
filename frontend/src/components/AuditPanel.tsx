@@ -12,7 +12,7 @@ import { Input, Select } from 'antd';
 import type { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
 import { IconBtn, toastError } from './ui';
-
+import { Btn } from '../ui';
 interface AuditItem {
   id: number; category: string; action: string; actorType: string;
   actor?: string | null; resourceType?: string | null;
@@ -117,7 +117,7 @@ export function AuditPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="audit-panel" aria-label={tr('common.audit')}>
+    <section data-region="audit.panel" className="audit-panel" aria-label={tr('common.audit')}>
       <div style={{
         display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
         marginBottom: 8,
@@ -131,16 +131,16 @@ export function AuditPanel({ identity }: { identity: Identity }) {
         <IconBtn label={tr('audit.reloadAudit')} onClick={() => void load()}>
           <ReloadOutlined spin={loading} aria-hidden />
         </IconBtn>
-        <button type="button" className="btn secondary small"
+        <Btn variant="secondary" size="sm" type="button"
           aria-label={tr('audit.exportAuditCSV')}
           onClick={() => void exportAs('csv')}>
           <DownloadOutlined aria-hidden /> CSV
-        </button>
-        <button type="button" className="btn secondary small"
+        </Btn>
+        <Btn variant="secondary" size="sm" type="button"
           aria-label={tr('audit.exportAuditJSON')}
           onClick={() => void exportAs('json')}>
           <DownloadOutlined aria-hidden /> JSON
-        </button>
+        </Btn>
       </div>
       <div className="assignment-row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
         <Select<string>

@@ -9,6 +9,7 @@ import { describeError } from '../../formspike/api';
 import {
   IconBtn, toastError, toastSuccess, toastWarning, RefreshBtn } from '../ui';
 import { HubJob, hubApi } from './api';
+import { CanonicalIcon } from '../../icons';
 import {
   JOB_KINDS, JOB_KIND_LABELS, JobKind, bulkToastKind, formatDateTime,
   jobActions, jobTitle, jobsEmptyTextKey,
@@ -17,7 +18,7 @@ import {
   ACTION_ICONS, ACTION_LABELS, DueDateInput, HubEmpty, HubError, HubPager,
   MetaRow, confirmWithReason,
 } from './shared';
-
+import { Btn } from '../../ui';
 const PER_PAGE = 20;
 
 export function JobsPanel({ identity }: { identity: Identity }) {
@@ -73,7 +74,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
     dueDate?: string; reason?: string;
   }) => {
     await hubApi.jobAction(identity, job.engine, job.kind, job.id, body);
-    toastSuccess(`${ACTION_LABELS[body.action] ?? body.action} ✓`);
+    toastSuccess(`${ACTION_LABELS[body.action] ?? body.action}`);
     setDetail(null);
     setNonce((n) => n + 1);
   };
@@ -171,7 +172,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="hub-panel" aria-label={tr('hub.jobs')}>
+    <section data-region="hub.jobs" className="hub-panel" aria-label={tr('hub.jobs')}>
       <div className="hub-filters">
         <Segmented value={kind}
           options={JOB_KINDS.map((value) => ({
@@ -238,14 +239,14 @@ export function JobsPanel({ identity }: { identity: Identity }) {
                 else next.delete(jobKey(job));
                 return next;
               })} />
-            <button type="button" className="hub-row-main"
+            <Btn variant="ghost" type="button" className="hub-row-main"
               onClick={() => { void openDetail(job); }}>
               <strong>{jobTitle(job)}</strong>
               <span className="muted">
                 {job.engine.toUpperCase()} · {job.handlerType ?? '—'}
                 {job.exceptionMessage ? ` · ${job.exceptionMessage}` : ''}
               </span>
-            </button>
+            </Btn>
             <span className="hub-row-meta muted">
               {job.dueDate ? formatDateTime(job.dueDate)
                 : formatDateTime(job.createTime)}
@@ -253,7 +254,10 @@ export function JobsPanel({ identity }: { identity: Identity }) {
             <Tag color={job.kind === 'deadletter' ? 'red' : 'default'}>
               {JOB_KIND_LABELS[job.kind] ?? job.kind}
             </Tag>
-            <span className="muted">↻{job.retries ?? 0}</span>
+            <span className="muted">
+              <CanonicalIcon action="retry" context="inline" />
+              {job.retries ?? 0}
+            </span>
             <span className="hub-row-actions">
               {jobActions(job.kind).map((action) => (
                 <IconBtn key={action} label={ACTION_LABELS[action]}

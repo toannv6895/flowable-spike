@@ -112,3 +112,123 @@ export function drawCanvasIcon(
   svgAppend(parent, g);
   return g;
 }
+
+/** Hành động context pad diagram-js (ngoài React, html entry). */
+export type ContextPadIconKind =
+  | 'connect' | 'delete' | 'appendTask' | 'appendGateway'
+  | 'appendMilestone' | 'appendEnd' | 'duplicate';
+
+/**
+ * Path 24x24 cho context pad, dùng lại path canvas khi nghĩa trùng
+ * (task/gateway thoi/milestone cờ/duplicate hai khung/xoá dấu x);
+ * connect là mũi tên phải, appendEnd là vòng tròn tâm đặc — đúng
+ * hình node kết thúc. Không glyph text ::before (F3 BLOCKED hunk).
+ */
+export const CONTEXT_PAD_ICON_PATHS: Record<ContextPadIconKind, string[]> = {
+  connect: ['M4 12 H18', 'M13 6 L19 12 L13 18'],
+  delete: CANVAS_ICON_PATHS.variable,
+  appendTask: CANVAS_ICON_PATHS.task,
+  appendGateway: CANVAS_ICON_PATHS.discretionary,
+  appendMilestone: CANVAS_ICON_PATHS.flag,
+  appendEnd: [
+    'M5 12 A7 7 0 1 0 19 12 A7 7 0 1 0 5 12',
+    'M9.5 12 A2.5 2.5 0 1 0 14.5 12 A2.5 2.5 0 1 0 9.5 12',
+  ],
+  duplicate: CANVAS_ICON_PATHS.callActivity,
+};
+
+/** SVG inline 14px cho html entry context pad; nhãn chữ vẫn ở span. */
+export function contextPadIconSvg(kind: ContextPadIconKind): string {
+  const paths = CONTEXT_PAD_ICON_PATHS[kind]
+    .map((d) => `<path d="${d}"/>`).join('');
+  const filled = kind === 'appendEnd'
+    ? '<circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>'
+    : '';
+  return `<svg class="bpmn-pad-icon" data-icon="context-pad:${kind}"`
+    + ' width="14" height="14" viewBox="0 0 24 24" fill="none"'
+    + ' stroke="currentColor" stroke-width="1.8" stroke-linecap="round"'
+    + ` stroke-linejoin="round" aria-hidden="true">${paths}${filled}</svg>`;
+}
+
+/** Snapshot scene tối thiểu cho linter (LINTER-DOM-TRANSFER mục 5). */
+export interface SceneSnapshot {
+  nodes: {
+    id: string; type: string; label: string;
+    x: number; y: number; w: number; h: number;
+    parentId: string | null; hidden: boolean;
+    boundaryHostId: string | null;
+    labelScrollW: number; labelClientW: number;
+  }[];
+  edges: {
+    id: string; type: string; sourceId: string; targetId: string;
+    waypoints: { x: number; y: number }[]; label: string;
+  }[];
+  viewport: { x: number; y: number; w: number; h: number; scale: number };
+  bounds: { x: number; y: number; w: number; h: number };
+  container: { w: number; h: number };
+}
+
+interface SceneElementLike {
+  id: string; type?: string; name?: string;
+  x?: number; y?: number; width?: number; height?: number;
+  waypoints?: { x: number; y: number }[];
+  source?: { id: string }; target?: { id: string };
+  parent?: { id: string } | null; host?: { id: string } | null;
+  hidden?: boolean; diffGhost?: boolean;
+}
+
+/**
+ * Dựng snapshot thuần từ elementRegistry + viewbox; chỉ đọc, không
+ * sửa graph/XML. `labelWidth` đo SVG text thật ở nơi gọi (diagram.ts)
+ * để labelScrollW không phải ước lượng ký tự.
+ */
+export function buildSceneSnapshot(
+  elements: SceneElementLike[],
+  viewbox: { x: number; y: number; width: number; height: number;
+    scale?: number; outer?: { width: number; height: number } },
+  container: { w: number; h: number },
+  labelWidth?: (el: SceneElementLike) => number,
+): SceneSnapshot {
+  const nodes: SceneSnapshot['nodes'] = [];
+  const edges: SceneSnapshot['edges'] = [];
+  for (const el of elements) {
+    if (!el.type || el.diffGhost) continue;
+    if (el.waypoints) {
+      edges.push({
+        id: el.id, type: el.type,
+        sourceId: el.source?.id ?? '', targetId: el.target?.id ?? '',
+        waypoints: el.waypoints.map((p) => ({ x: p.x, y: p.y })),
+        label: el.name || '',
+      });
+    } else if (typeof el.x === 'number' && typeof el.y === 'number') {
+      const w = el.width || 0;
+      nodes.push({
+        id: el.id, type: el.type, label: el.name || '',
+        x: el.x, y: el.y, w, h: el.height || 0,
+        parentId: el.parent?.id ?? null,
+        hidden: Boolean(el.hidden),
+        boundaryHostId: el.host?.id ?? null,
+        labelScrollW: labelWidth ? labelWidth(el) : 0,
+        labelClientW: Math.max(0, w - 16),
+      });
+    }
+  }
+  const visible = nodes.filter((n) => !n.hidden);
+  const bounds = visible.length ? {
+    x: Math.min(...visible.map((n) => n.x)),
+    y: Math.min(...visible.map((n) => n.y)),
+    w: Math.max(...visible.map((n) => n.x + n.w))
+      - Math.min(...visible.map((n) => n.x)),
+    h: Math.max(...visible.map((n) => n.y + n.h))
+      - Math.min(...visible.map((n) => n.y)),
+  } : { x: 0, y: 0, w: 0, h: 0 };
+  return {
+    nodes, edges, bounds, container,
+    viewport: {
+      x: viewbox.x, y: viewbox.y, w: viewbox.width, h: viewbox.height,
+      scale: viewbox.scale
+        ?? (viewbox.outer && viewbox.width
+          ? viewbox.outer.width / viewbox.width : 1),
+    },
+  };
+}

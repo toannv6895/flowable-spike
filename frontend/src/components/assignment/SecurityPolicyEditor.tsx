@@ -12,7 +12,7 @@ import {
   AssignmentTarget, SECURITY_POLICY_ACTIONS, SECURITY_POLICY_RELATIONS,
   SecurityPolicyRule, normalizeSecurityPolicyRules,
 } from './assignmentTarget';
-
+import { Btn } from '../../ui';
 export { SECURITY_POLICY_ACTIONS };
 
 export function parseSecurityPolicyRules(
@@ -47,16 +47,16 @@ export function SecurityPolicyEditor({ identity, value, onChange, caseRoles }: {
     update(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
 
   return (
-    <div className="security-policy-editor" aria-label={tr('assignment.securityPolicyRules')}>
+    <div data-region="assignment.security-policy" className="security-policy-editor" aria-label={tr('assignment.securityPolicyRules')}>
       <div className="security-policy-head">
         <SafetyCertificateOutlined aria-hidden /> {tr('assignment.policy')}
-        <button type="button" className="assignment-add-fallback"
+        <Btn variant="ghost" type="button" className="assignment-add-fallback"
           aria-label={tr('assignment.addSecurityPolicyRule')}
           onClick={() => update([
             ...rules, { action: 'view', relation: 'candidate' },
           ])}>
           <PlusOutlined aria-hidden />
-        </button>
+        </Btn>
       </div>
       {rules.map((rule, index) => (
         <div key={index} className="security-policy-rule">
@@ -80,12 +80,12 @@ export function SecurityPolicyEditor({ identity, value, onChange, caseRoles }: {
                 { value: 'deny', label: 'deny' },
               ]}
             />
-            <button type="button" className="assignment-clear"
+            <Btn variant="ghost" type="button" className="assignment-clear"
               aria-label={`Remove security policy rule ${index + 1}`}
               title={tr('assignment.removeRule')}
               onClick={() => update(rules.filter((_, i) => i !== index))}>
               <DeleteOutlined aria-hidden />
-            </button>
+            </Btn>
           </div>
           <div className="assignment-row">
             <Select<string>

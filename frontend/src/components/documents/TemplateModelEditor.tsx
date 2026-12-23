@@ -15,7 +15,7 @@ import { DOC_LABELS, TEMPLATE_UPLOAD_ACCEPT } from '../../formspike/constants';
 import { IconBtn, InlineError, toastError, toastSuccess } from '../ui';
 import { usePublishEditorVersion } from '../editorVersion';
 import { useSaveAllRegistration } from '../saveAll';
-
+import { Btn, IconBtn as DsIconBtn } from '../../ui';
 // DOC-09 template model editor (Design): name + templateType + variations
 // (file theo country/language; trống cả hai = variation mặc định).
 
@@ -404,11 +404,11 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
           <strong>{tr('editorDepth.variables')}</strong>
           {(inspectResult?.variables ?? []).map((variable) => (
             <div key={variable.name} className="template-variable-row">
-              <button type="button" className="btn"
+              <Btn variant="primary" type="button"
                 aria-label={`${tr('editorDepth.insertVariable')} ${variable.name}`}
                 onClick={() => insertVariable(variable.name)}>
                 {'${'}{variable.name}{'}'}
-              </button>
+              </Btn>
               <Input
                 aria-label={`${tr('editorDepth.mockValue')} ${variable.name}`}
                 placeholder={tr('editorDepth.mockValue')}
@@ -465,7 +465,7 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
 
 
   return (
-    <section className="card" aria-label={DOC_LABELS.templateModel}>
+    <section data-region="documents.template-editor" className="card" aria-label={DOC_LABELS.templateModel}>
       {/* Tên/key/version ở shell header; ở đây chỉ usage + action. */}
       <div className="editor-action-row">
         <span className="editor-action-meta">
@@ -540,17 +540,19 @@ export function TemplateModelEditor({ identity, modelKey, modelName,
                 onChange={(event) => patchVariation(row.draftId, {
                   fileName: event.target.value,
                 })} />
-              <label className="icon-btn" title={DOC_LABELS.uploadFile}
-                aria-label={DOC_LABELS.uploadFile}>
-                <UploadOutlined aria-hidden />
-                <input type="file" accept={TEMPLATE_UPLOAD_ACCEPT} hidden
-                  aria-label={DOC_LABELS.uploadFile}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    if (file) void uploadVariation(row.draftId, file);
-                  }} />
-              </label>
+              <DsIconBtn label={DOC_LABELS.uploadFile} dataIcon="upload"
+                icon={<UploadOutlined aria-hidden />}
+                onClick={(event) => {
+                  const input = event.currentTarget.nextElementSibling;
+                  if (input instanceof HTMLInputElement) input.click();
+                }} />
+              <input type="file" accept={TEMPLATE_UPLOAD_ACCEPT} hidden
+                aria-label={DOC_LABELS.uploadFile}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void uploadVariation(row.draftId, file);
+                }} />
             </span>
           </label>
           <label>

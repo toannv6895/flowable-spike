@@ -30,7 +30,10 @@ import {
   isBoundary, isContainer, isFlowContainer, nextBpmnId,
 } from './model';
 import { layoutBpmnGraph } from './layout';
-import { CanvasIconKind, drawCanvasIcon } from '../canvasIcons';
+import {
+  CanvasIconKind, SceneSnapshot, buildSceneSnapshot, contextPadIconSvg,
+  drawCanvasIcon,
+} from '../canvasIcons';
 
 /** Activity gắn được boundary event. */
 const BOUNDARY_HOST_TYPES: BpmnNodeType[] = [
@@ -554,7 +557,13 @@ class Renderer extends BaseRenderer {
                             : 'service';
           drawCanvasIcon(g, icon, 16, 16, 18);
         }
-        wrappedText(g, label, w / 2, h / 2 + 4, Math.max(40, w - 16), 12, 3);
+        // Marker đáy (loop/multi/compensation) giữ hàng riêng:
+        // nhãn dịch lên + tối đa 2 dòng khi có marker, không bị đè.
+        const hasBottomMarker = props.loopType === 'standard'
+          || (props.multiInstance && props.multiInstance !== 'none')
+          || props.compensation;
+        wrappedText(g, label, w / 2, h / 2 + (hasBottomMarker ? -4 : 4),
+          Math.max(40, w - 16), 12, hasBottomMarker ? 2 : 3);
         // No reference key under the label: canvas stays minimal,
         // form/service/SLA detail lives in the properties panel.
         if (props.loopType === 'standard') {
@@ -831,6 +840,8 @@ export interface BpmnCanvasEditor {
   autoLayout: () => void;
   startLasso: () => void;
   getViewport: () => BpmnViewport;
+  /** Snapshot scene chỉ-đọc cho linter (mục 5), không sửa graph. */
+  getSceneSnapshot: () => SceneSnapshot;
   /** Pan canvas để điểm (x, y) (toạ độ canvas) nằm giữa viewport, giữ scale. */
   setViewportCenter: (x: number, y: number) => void;
   toCanvasPoint: (clientX: number, clientY: number) => { x: number; y: number };
@@ -867,7 +878,7 @@ export function createBpmnEditor(
       const entries: any = {
         connect: {
           group: 'connect', className: 'bpmn-pad bpmn-pad-connect',
-          html: `<div class="entry bpmn-pad bpmn-pad-connect" draggable="true"><span>${tr('bpmn.contextConnect')}</span></div>`,
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-connect" draggable="true">${contextPadIconSvg('connect')}<span>${tr('bpmn.contextConnect')}</span></button>`,
           title: tr('bpmn.connectFlowDrag'),
           action: {
             dragstart: (event: Event) => connect.start(event, element),
@@ -876,25 +887,25 @@ export function createBpmnEditor(
         },
         appendTask: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-task',
-          html: `<div class="entry bpmn-pad bpmn-pad-append-task" draggable="true"><span>${tr('bpmn.contextTask')}</span></div>`,
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-task" draggable="true">${contextPadIconSvg('appendTask')}<span>${tr('bpmn.contextTask')}</span></button>`,
           title: tr('bpmn.addSequentialUserTask'),
           action: { click: () => append(element, 'userTask') },
         },
         appendGateway: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-gateway',
-          html: `<div class="entry bpmn-pad bpmn-pad-append-gateway" draggable="true"><span>${tr('bpmn.contextGateway')}</span></div>`,
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-gateway" draggable="true">${contextPadIconSvg('appendGateway')}<span>${tr('bpmn.contextGateway')}</span></button>`,
           title: tr('bpmn.addSequentialGateway'),
           action: { click: () => append(element, 'exclusiveGateway') },
         },
         appendEnd: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-end',
-          html: `<div class="entry bpmn-pad bpmn-pad-append-end" draggable="true"><span>${tr('bpmn.contextEnd')}</span></div>`,
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-end" draggable="true">${contextPadIconSvg('appendEnd')}<span>${tr('bpmn.contextEnd')}</span></button>`,
           title: tr('bpmn.addSequentialEnd'),
           action: { click: () => append(element, 'endEvent') },
         },
         duplicate: {
           group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate',
-          html: `<div class="entry bpmn-pad bpmn-pad-duplicate" draggable="true"><span>${tr('common.duplicate')}</span></div>`, title: tr('common.duplicate'),
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-duplicate" draggable="true">${contextPadIconSvg('duplicate')}<span>${tr('common.duplicate')}</span></button>`, title: tr('common.duplicate'),
           action: {
             click: () => {
               const copy = elementFactory.createShape({
@@ -912,7 +923,7 @@ export function createBpmnEditor(
         },
         delete: {
           group: 'edit', className: 'bpmn-pad bpmn-pad-delete',
-          html: `<div class="entry bpmn-pad bpmn-pad-delete" draggable="true"><span>${tr('common.deletec58b')}</span></div>`, title: tr('common.deletec58b'),
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-delete" draggable="true">${contextPadIconSvg('delete')}<span>${tr('common.deletec58b')}</span></button>`, title: tr('common.deletec58b'),
           action: { click: () => modeling.removeElements([element]) },
         },
       };
@@ -1216,6 +1227,10 @@ export function createBpmnEditor(
         (height - pad * 2) / Math.max(1, maxY - minY),
         1.15,
       );
+      // Cờ fit-to-view: scale < 0.55 thì nhãn 12px còn <7px, không
+      // đọc được — gắn data/class để linter/QA flag, không giấu.
+      container.dataset.fitScale = scale.toFixed(3);
+      container.classList.toggle('scene-labels-small', scale < 0.55);
       const viewWidth = width / scale;
       const viewHeight = height / scale;
       canvas.viewbox({
@@ -1476,6 +1491,22 @@ export function createBpmnEditor(
         width: viewbox.width,
         height: viewbox.height,
       });
+    },
+    getSceneSnapshot() {
+      const elements: any[] = [];
+      elementRegistry.forEach((el: any) => elements.push(el));
+      return buildSceneSnapshot(elements, canvas.viewbox(),
+        { w: container.clientWidth, h: container.clientHeight },
+        (el) => {
+          try {
+            const gfx = canvas.getGraphics(el);
+            let max = 0;
+            gfx?.querySelectorAll('text').forEach((t: SVGTextElement) => {
+              max = Math.max(max, t.getComputedTextLength());
+            });
+            return max;
+          } catch { return 0; }
+        });
     },
     destroy: () => diagram.destroy(),
   };

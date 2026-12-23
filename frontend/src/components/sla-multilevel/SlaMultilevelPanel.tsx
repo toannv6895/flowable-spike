@@ -627,7 +627,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
     <>
       <style>{LOCAL_CSS}</style>
       {variant === 'overview' ? (
-        <section className="card" style={{ marginBottom: 16 }}
+        <section data-region="sla.multilevel" className="card" style={{ marginBottom: 16 }}
           aria-label={tr('sla.mlTitle')}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0 }}>{tr('sla.mlTitle')}</h2>

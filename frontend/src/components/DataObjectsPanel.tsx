@@ -11,7 +11,7 @@ import {
 import { CloseOutlined, DeleteOutlined, EditOutlined, LeftOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { IconBtn, InlineError, useToastNotice } from './ui';
 import { useSaveAllRegistration } from './saveAll';
-
+import { Btn, TextAreaField, TextField } from '../ui';
 const PAGE_SIZE = 10;
 
 export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
@@ -141,7 +141,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
   };
 
   return (
-    <div className="layout">
+    <div data-region="data-objects.panel" className="layout">
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2>{tr('dataObject.dataObjects')}</h2>
@@ -151,7 +151,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
         </div>
         {definitions.length === 0 && <p className="muted">{tr('dataObject.noDataObjectsYet')}</p>}
         {definitions.map((definition) => (
-          <button
+          <Btn variant="ghost"
             key={definition.key}
             className={`def-item${definition.key === selected?.key ? ' selected' : ''}`}
             onClick={() => { setSelected(definition); setPageIndex(0); setEditing(null); }}
@@ -164,12 +164,12 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
               {definition.dictionaryKey && <span>{definition.dictionaryKey}/{definition.typeName}</span>}
               {definition.serviceKey && <span title={tr('common.service')}>{definition.serviceKey}</span>}
             </span>
-          </button>
+          </Btn>
         ))}
         <h3>{tr('common.editorJSON')}</h3>
-        <textarea rows={14} aria-label={tr('dataObject.definitionJSON')} value={definitionEditor} onChange={(e) => setDefinitionEditor(e.target.value)} />
+        <TextAreaField mono rows={14} aria-label={tr('dataObject.definitionJSON')} value={definitionEditor} onChange={(e) => setDefinitionEditor(e.target.value)} />
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn" onClick={() => void deployDefinition()}>{tr('common.deploy')}</button>
+          <Btn variant="primary" onClick={() => void deployDefinition()}>{tr('common.deploy')}</Btn>
         </div>
       </section>
 
@@ -182,7 +182,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
           <h2>{tr('common.instances')}{selected ? ` · ${selected.key}` : ''}</h2>
           <div className="row">
             <div style={{ flex: 1 }}>
-              <input placeholder={tr('common.search7bed')} aria-label={tr('dataObject.searchInstances')} value={query}
+              <TextField placeholder={tr('common.search7bed')} aria-label={tr('dataObject.searchInstances')} value={query}
                 onChange={(e) => { setQuery(e.target.value); setPageIndex(0); }} />
             </div>
             <IconBtn label={tr('common.search')} onClick={() => void loadInstances()}><SearchOutlined /></IconBtn>
@@ -227,21 +227,21 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
 
         <section className="card" style={{ marginTop: 18 }}>
           <h2>{editing ? tr('dataObject.edit', [editing.id]) : tr('dataObject.createInstance')}</h2>
-          <textarea rows={8} aria-label={tr('dataObject.instanceJSON')} value={editor} onChange={(e) => setEditor(e.target.value)} />
+          <TextAreaField mono rows={8} aria-label={tr('dataObject.instanceJSON')} value={editor} onChange={(e) => setEditor(e.target.value)} />
           <div className="row" style={{ marginTop: 12 }}>
-            <button className="btn" onClick={() => void saveInstance()} disabled={!selected}>
+            <Btn variant="primary" onClick={() => void saveInstance()} disabled={!selected}>
               {editing ? tr('common.save') : tr('common.create')}
-            </button>
+            </Btn>
             {editing && <IconBtn label={tr('dataObject.cancelEditing')} onClick={() => setEditing(null)}><CloseOutlined /></IconBtn>}
           </div>
           <h3>{tr('dataObject.lookup')}</h3>
           <div className="row">
             <div style={{ flex: 1 }}>
-              <input placeholder={tr('dataObject.extID')} aria-label={tr('dataObject.externalID')} value={lookupId} onChange={(e) => setLookupId(e.target.value)} />
+              <TextField placeholder={tr('dataObject.extID')} aria-label={tr('dataObject.externalID')} value={lookupId} onChange={(e) => setLookupId(e.target.value)} />
             </div>
-            <button className="btn secondary" onClick={() => void lookup()} disabled={!selected || !lookupId}>
+            <Btn variant="secondary" onClick={() => void lookup()} disabled={!selected || !lookupId}>
               {tr('dataObject.lookup')}
-            </button>
+            </Btn>
           </div>
           {lookupResult && <pre style={{ marginTop: 12 }}>{lookupResult}</pre>}
         </section>

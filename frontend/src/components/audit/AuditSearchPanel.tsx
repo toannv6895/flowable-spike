@@ -22,7 +22,7 @@ import {
 } from './auditSearchLogic';
 import { HubEmpty } from '../hub/shared';
 import { hasHubPermission } from '../hub/logic';
-
+import { Btn, Chip } from '../../ui';
 const OUTCOME_KEYS: Record<string, MessageKey> = {
   SUCCESS: 'audit.outcomeSuccess',
   FAILURE: 'audit.outcomeFailure',
@@ -170,7 +170,7 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
     setFilters((prev) => ({ ...prev, ...part }));
 
   return (
-    <section className="hub-panel audit-search"
+    <section data-region="audit.search" className="hub-panel audit-search"
       aria-label={tr('hub.sectionAudit')}>
       <div className="hub-filters">
         <strong className="audit-title">
@@ -267,26 +267,25 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
                 {(showAllActions
                   ? topBuckets(aggs.byAction, aggs.byAction.length)
                   : topBuckets(aggs.byAction, 5)).map((bucket) => (
-                  <button key={bucket.key} type="button"
-                    className={`hub-chip${filters.action === bucket.key
-                      ? ' selected' : ''}`}
-                    aria-pressed={filters.action === bucket.key}
+                  <Chip key={bucket.key}
+                    className="hub-chip"
+                    active={filters.action === bucket.key}
                     onClick={() => patch({
                       action: toggleChipValue(
                         filters.action || undefined, bucket.key) ?? '',
                     })}>
                     {actionLabel(bucket.key)} {bucket.count}
-                  </button>
+                  </Chip>
                 ))}
                 {aggs.byAction.length > 5 && (
-                  <button type="button" className="hub-chip"
+                  <Btn variant="ghost" className="hub-chip"
                     aria-expanded={showAllActions}
                     onClick={() => setShowAllActions((v) => !v)}>
                     {showAllActions
                       ? tr('audit.showLess')
                       : tr('audit.moreActions',
                         [aggs.byAction.length - 5])}
-                  </button>
+                  </Btn>
                 )}
               </span>
             </div>
@@ -296,16 +295,15 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
               <span className="muted">{tr('audit.byOutcome')}</span>
               <span className="hub-chips">
                 {aggs.byOutcome.map((bucket) => (
-                  <button key={bucket.key} type="button"
-                    className={`hub-chip${filters.outcome === bucket.key
-                      ? ' selected' : ''}`}
-                    aria-pressed={filters.outcome === bucket.key}
+                  <Chip key={bucket.key}
+                    className="hub-chip"
+                    active={filters.outcome === bucket.key}
                     onClick={() => patch({
                       outcome: toggleChipValue(
                         filters.outcome, bucket.key),
                     })}>
                     {outcomeLabel(bucket.key)} {bucket.count}
-                  </button>
+                  </Chip>
                 ))}
               </span>
             </div>
@@ -325,7 +323,7 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
           {items.map((item, index) => (
             <div key={`${item.eventId ?? item.auditId ?? index}`}
               className={`hub-row${selected === item ? ' selected' : ''}`}>
-              <button type="button" className="hub-row-main"
+              <Btn variant="ghost" type="button" className="hub-row-main"
                 onClick={() => setSelected(item)}>
                 <strong>{actionLabel(item.action)}</strong>
                 <span className="muted">
@@ -333,7 +331,7 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
                   {item.scopeId && scopeLabel(item) !== resourceLabel(item)
                     ? ` · ${scopeLabel(item)}` : ''}
                 </span>
-              </button>
+              </Btn>
               <span className="hub-row-meta muted">
                 {shortTime(item.occurredAt)}
               </span>

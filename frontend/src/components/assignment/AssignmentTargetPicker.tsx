@@ -18,7 +18,7 @@ import {
   AssignmentTarget, AssignmentTargetType, AuthorityConfig,
   KEY_TARGET_TYPES, localAssignmentPreview, normalizeAssignmentTarget,
 } from './assignmentTarget';
-
+import { Btn } from '../../ui';
 export const ASSIGNMENT_TYPE_META: Record<AssignmentTargetType, {
   label: string; icon: React.ReactNode;
 }> = {
@@ -172,7 +172,7 @@ export function AssignmentTargetPicker({
   const selectedOption = options.find((o) => o.key === target.key);
 
   return (
-    <div className="assignment-picker" aria-label={ariaLabel}>
+    <div data-region="assignment.picker" className="assignment-picker" aria-label={ariaLabel}>
       <div className="assignment-row">
         <Select<AssignmentTargetType>
           aria-label={tr('assignment.targetType')}
@@ -216,11 +216,11 @@ export function AssignmentTargetPicker({
           </Tooltip>
         )}
         {allowClear && value && depth === 0 && (
-          <button type="button" className="assignment-clear"
+          <Btn variant="ghost" type="button" className="assignment-clear"
             aria-label={tr('assignment.clearAssignmentTarget')} title={tr('form.clear')}
             onClick={() => onChange(null)}>
             <CloseOutlined aria-hidden />
-          </button>
+          </Btn>
         )}
       </div>
 
@@ -259,14 +259,14 @@ export function AssignmentTargetPicker({
           <div className="assignment-fallback">
             <span className="assignment-fallback-label">
               {tr('assignment.ifEmptyAssignTo')}
-              <button type="button" className="assignment-clear"
+              <Btn variant="ghost" type="button" className="assignment-clear"
                 aria-label={tr('assignment.dropFallback')} title={tr('assignment.dropFallback')}
                 onClick={() => {
                   setShowFallback(false);
                   patch({ fallback: undefined });
                 }}>
                 <CloseOutlined aria-hidden />
-              </button>
+              </Btn>
             </span>
             <AssignmentTargetPicker
               identity={identity}
@@ -283,10 +283,10 @@ export function AssignmentTargetPicker({
             />
           </div>
         ) : (
-          <button type="button" className="assignment-add-fallback"
+          <Btn variant="ghost" type="button" className="assignment-add-fallback"
             onClick={() => setShowFallback(true)}>
             <PlusOutlined aria-hidden /> {tr('assignment.ifEmpty')}
-          </button>
+          </Btn>
         )
       )}
 

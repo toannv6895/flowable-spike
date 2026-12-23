@@ -30,7 +30,10 @@ import {
 import { fitContainerBoxes, layoutCmmnGraph } from './layout';
 import type { CmmnDiffItem } from './xml';
 import type { CmmnSimStatus } from './simulation';
-import { CanvasIconKind, drawCanvasIcon } from '../canvasIcons';
+import {
+  CanvasIconKind, SceneSnapshot, buildSceneSnapshot, contextPadIconSvg,
+  drawCanvasIcon,
+} from '../canvasIcons';
 
 const STROKE = '#333', FILL = '#fff';
 
@@ -238,7 +241,8 @@ class Renderer extends BaseRenderer {
                   : 'userEvent';
           drawCanvasIcon(g, icon, 26, h / 2, 16);
         }
-        labelText(g, label, 52, h / 2 + 4, w - 54, 'start', 3);
+        labelText(g, label, 52, h / 2 + 4, w - 54, 'start',
+          markers.length ? 2 : 3);
 
         drawMarkers(w - 8, h - 13);
         break;
@@ -264,9 +268,15 @@ class Renderer extends BaseRenderer {
         }
         planningBadge();
         drawMarkers(w - 10, h - 13);
-        labelText(g, label, w / 2, h / 2 + 4, w - 16);
+        // Hàng đáy dành cho marker + assignee: nhãn dịch lên khi có
+        // hàng đáy, assignee cắt theo bề rộng còn lại (trừ marker).
         const sub = props.assignee;
-        if (sub) text(g, sub, w / 2, h - 8, 10);
+        labelText(g, label, w / 2,
+          h / 2 + (sub || markers.length ? -4 : 4), w - 16);
+        if (sub) {
+          labelText(g, sub, (w - markers.length * 15) / 2, h - 8,
+            w - 16 - markers.length * 15, 'middle', 1);
+        }
       }
     }
     return g;
@@ -474,6 +484,8 @@ export interface CmmnCanvasEditor {
     firedEdges: string[]) => void;
   startLasso: () => void;
   getViewport: () => CmmnViewport;
+  /** Snapshot scene chỉ-đọc cho linter (mục 5), không sửa graph. */
+  getSceneSnapshot: () => SceneSnapshot;
   setViewportCenter: (x: number, y: number) => void;
   toCanvasPoint: (clientX: number, clientY: number) => Pt;
   destroy: () => void;
@@ -515,6 +527,7 @@ export function createCmmnEditor(
         return {
           toggleKind: {
             group: 'edit', className: 'bpmn-pad bpmn-pad-connect',
+            html: `<button type="button" class="entry bpmn-pad bpmn-pad-connect" draggable="true" aria-label="${element.kind === 'exit' ? tr('cmmn.convertToEntrySentry') : tr('cmmn.convertToExitSentry')}">${contextPadIconSvg('connect')}</button>`,
             title: element.kind === 'exit'
               ? tr('cmmn.convertToEntrySentry') : tr('cmmn.convertToExitSentry'),
             action: {
@@ -525,7 +538,7 @@ export function createCmmnEditor(
           },
           delete: {
             group: 'edit', className: 'bpmn-pad bpmn-pad-delete',
-            html: `<button type="button" class="entry bpmn-pad bpmn-pad-delete" draggable="true"><span>${tr('common.delete')}</span></button>`,
+            html: `<button type="button" class="entry bpmn-pad bpmn-pad-delete" draggable="true">${contextPadIconSvg('delete')}<span>${tr('common.delete')}</span></button>`,
             title: tr('common.deletec58b'),
             action: { click: () => modeling.removeElements([element]) },
           },
@@ -534,7 +547,7 @@ export function createCmmnEditor(
       return {
         connect: {
           group: 'connect', className: 'bpmn-pad bpmn-pad-connect',
-          html: `<button type="button" class="entry bpmn-pad bpmn-pad-connect" draggable="true"><span>${tr('cmmn.contextConnect')}</span></button>`,
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-connect" draggable="true">${contextPadIconSvg('connect')}<span>${tr('cmmn.contextConnect')}</span></button>`,
           title: tr('cmmn.connectSentryDrag'),
           action: {
             dragstart: (event: Event) => connect.start(event, element),
@@ -543,19 +556,19 @@ export function createCmmnEditor(
         },
         appendTask: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-task',
-          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-task" draggable="true"><span>${tr('cmmn.contextAppendStep')}</span></button>`,
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-task" draggable="true">${contextPadIconSvg('appendTask')}<span>${tr('cmmn.contextAppendStep')}</span></button>`,
           title: tr('cmmn.addHumanTaskEntrySentry'),
           action: { click: () => append(element, 'humanTask') },
         },
         appendMilestone: {
           group: 'append', className: 'bpmn-pad bpmn-pad-append-gateway',
-          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-gateway" draggable="true"><span>${tr('cmmn.milestone')}</span></button>`,
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-append-gateway" draggable="true">${contextPadIconSvg('appendMilestone')}<span>${tr('cmmn.milestone')}</span></button>`,
           title: tr('cmmn.addMilestoneEntrySentry'),
           action: { click: () => append(element, 'milestone') },
         },
         duplicate: {
           group: 'edit', className: 'bpmn-pad bpmn-pad-duplicate',
-          html: `<button type="button" class="entry bpmn-pad bpmn-pad-duplicate" draggable="true"><span>${tr('common.duplicate')}</span></button>`,
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-duplicate" draggable="true">${contextPadIconSvg('duplicate')}<span>${tr('common.duplicate')}</span></button>`,
           title: tr('common.duplicate'),
           action: {
             click: () => {
@@ -574,7 +587,7 @@ export function createCmmnEditor(
         },
         delete: {
           group: 'edit', className: 'bpmn-pad bpmn-pad-delete',
-          html: `<button type="button" class="entry bpmn-pad bpmn-pad-delete" draggable="true"><span>${tr('common.delete')}</span></button>`,
+          html: `<button type="button" class="entry bpmn-pad bpmn-pad-delete" draggable="true">${contextPadIconSvg('delete')}<span>${tr('common.delete')}</span></button>`,
           title: tr('common.deletec58b'),
           action: { click: () => modeling.removeElements([element]) },
         },
@@ -830,6 +843,9 @@ export function createCmmnEditor(
       // a cut-off stage hides plan items entirely, zooming in is
       // one pinch away (wave1b ui-4).
       const height = width / aspect;
+      const fitScale = view.outer.width / width;
+      container.dataset.fitScale = fitScale.toFixed(3);
+      container.classList.toggle('scene-labels-small', fitScale < 0.55);
       canvas.viewbox({
         x: (minX + maxX) / 2 - width / 2,
         y: (minY + maxY) / 2 - height / 2,
@@ -1141,6 +1157,22 @@ export function createCmmnEditor(
         width: viewbox.width,
         height: viewbox.height,
       });
+    },
+    getSceneSnapshot() {
+      const elements: any[] = [];
+      elementRegistry.forEach((el: any) => elements.push(el));
+      return buildSceneSnapshot(elements, canvas.viewbox(),
+        { w: container.clientWidth, h: container.clientHeight },
+        (el) => {
+          try {
+            const gfx = canvas.getGraphics(el);
+            let max = 0;
+            gfx?.querySelectorAll('text').forEach((t: SVGTextElement) => {
+              max = Math.max(max, t.getComputedTextLength());
+            });
+            return max;
+          } catch { return 0; }
+        });
     },
     toCanvasPoint(clientX, clientY) {
       const rect = container.getBoundingClientRect();

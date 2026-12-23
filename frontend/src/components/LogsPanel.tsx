@@ -28,7 +28,7 @@ export function LogsPanel({ identity }: { identity: Identity }) {
   useEffect(() => { void load(); }, [load]);
 
   return (
-    <section className="card">
+    <section data-region="logs.panel" className="card">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2>{tr('common.logs')}</h2>
         <IconBtn label={tr('common.refresh')} onClick={load} disabled={loading}>

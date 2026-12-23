@@ -13,7 +13,7 @@ import { formatDateTime } from './logic';
 import {
   HubEmpty, HubError, HubPager, MetaRow, confirmWithReason,
 } from './shared';
-
+import { Btn } from '../../ui';
 const PER_PAGE = 20;
 
 function deploymentTitle(deployment: HubDeployment): string {
@@ -106,7 +106,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
   const definitionAction = async (definitionId: string, action: string) => {
     try {
       await hubApi.definitionAction(identity, definitionId, action);
-      toastSuccess(`${action} ✓`);
+      toastSuccess(`${action}`);
       if (detail) await openDetail(detail);
       setNonce((n) => n + 1);
     } catch (actionError) {
@@ -115,7 +115,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="hub-panel" aria-label={tr('hub.deployments')}>
+    <section data-region="hub.deployments" className="hub-panel" aria-label={tr('hub.deployments')}>
       <div className="hub-filters">
         <Select className="hub-filter" value={engine} aria-label={tr('common.engine')}
           options={[
@@ -133,14 +133,14 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
       <div className="hub-list" aria-busy={loading}>
         {items.map((deployment) => (
           <div key={`${deployment.engine}-${deployment.id}`} className="hub-row">
-            <button type="button" className="hub-row-main"
+            <Btn variant="ghost" type="button" className="hub-row-main"
               onClick={() => { void openDetail(deployment); }}>
               <strong>{deploymentTitle(deployment)}</strong>
               <span className="muted">
                 {(deployment.definitions ?? [])
                   .map((d) => `${d.key} v${d.version}`).join(' · ') || '—'}
               </span>
-            </button>
+            </Btn>
             <span className="hub-row-meta muted">
               {formatDateTime(deployment.deploymentTime)}
             </span>
@@ -217,10 +217,10 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
                 <h4>{tr('hub.resources')}</h4>
                 <div className="hub-chips">
                   {detail.resources!.map((name) => (
-                    <button key={name} type="button" className="hub-chip"
+                    <Btn variant="ghost" key={name} className="hub-chip"
                       onClick={() => { void openResource(detail, name); }}>
                       {name}
-                    </button>
+                    </Btn>
                   ))}
                 </div>
               </>

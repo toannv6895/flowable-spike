@@ -8,7 +8,8 @@ import {
 import { Identity } from '../api/types';
 import { csrfHeaders } from '../api/identitySession';
 import { IconBtn, toastError, toastSuccess } from './ui';
-
+import { CanonicalIcon } from '../icons';
+import { Btn, CheckboxField, SelectField, TextAreaField, TextField } from '../ui';
 // Batch4 access admin: app group/role + permission, department->OrgUnit,
 // availability/OOO (Organization) and deprovision/step-up/sync-schedule/
 // SAML metadata (Identity admin). Icon-led, short labels only.
@@ -108,7 +109,8 @@ export function AccessPanel({ identity, mode }:
               <span className="org-count">{g.kind}</span>
               <strong>{g.key}</strong>
               <span className="muted">{g.displayName}</span>
-              <span className="muted">{(g.members ?? []).length}👤</span>
+              <span className="muted">{(g.members ?? []).length}{' '}
+                <CanonicalIcon action="user" context="inline" /></span>
               {g.permissions && g.permissions.length > 0 && (
                 <span className="muted" title={join(g.permissions)}>
                   <KeyOutlined aria-hidden /> {g.permissions.length}
@@ -125,23 +127,23 @@ export function AccessPanel({ identity, mode }:
             </p>
           ))}
           <div className="access-form">
-            <select aria-label={tr('common.kind')} value={form.kind ?? 'GROUP'}
+            <SelectField aria-label={tr('common.kind')} value={form.kind ?? 'GROUP'}
               onChange={(e) => set('kind', e.target.value)}>
               <option value="GROUP">GROUP</option>
               <option value="ROLE">ROLE</option>
-            </select>
-            <input aria-label={tr('common.key')} placeholder="key" value={form.key ?? ''}
+            </SelectField>
+            <TextField aria-label={tr('common.key')} placeholder="key" value={form.key ?? ''}
               onChange={(e) => set('key', e.target.value)} />
-            <input aria-label={tr('common.name60f6')} placeholder={tr('common.name60f6')}
+            <TextField aria-label={tr('common.name60f6')} placeholder={tr('common.name60f6')}
               value={form.displayName ?? ''}
               onChange={(e) => set('displayName', e.target.value)} />
-            <input aria-label={tr('common.members')} placeholder={tr('identity.membersU1U2')}
+            <TextField aria-label={tr('common.members')} placeholder={tr('identity.membersU1U2')}
               value={form.members ?? ''}
               onChange={(e) => set('members', e.target.value)} />
-            <input aria-label={tr('identity.permissions')} placeholder={tr('identity.permissionsROLE')}
+            <TextField aria-label={tr('identity.permissions')} placeholder={tr('identity.permissionsROLE')}
               title={knownPerms.join(', ')} value={form.permissions ?? ''}
               onChange={(e) => set('permissions', e.target.value)} />
-            <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
+            <Btn variant="secondary" type="button" onClick={() => void run(tr('common.saved'), async () => {
               await call(identity, '/groups', {
                 method: 'PUT',
                 body: JSON.stringify({
@@ -151,7 +153,7 @@ export function AccessPanel({ identity, mode }:
                   permissions: csv(form.permissions ?? ''),
                 }),
               });
-            })}><PlusOutlined aria-hidden /> {tr('common.save')}</button>
+            })}><PlusOutlined aria-hidden /> {tr('common.save')}</Btn>
           </div>
         </div>
 
@@ -176,13 +178,13 @@ export function AccessPanel({ identity, mode }:
             </p>
           ))}
           <div className="access-form">
-            <input aria-label={tr('identity.department')} placeholder={tr('identity.department')}
+            <TextField aria-label={tr('identity.department')} placeholder={tr('identity.department')}
               value={form.department ?? ''}
               onChange={(e) => set('department', e.target.value)} />
-            <input aria-label={tr('identity.orgUnitCode')} placeholder={tr('identity.unitCode')}
+            <TextField aria-label={tr('identity.orgUnitCode')} placeholder={tr('identity.unitCode')}
               value={form.orgUnitCode ?? ''}
               onChange={(e) => set('orgUnitCode', e.target.value)} />
-            <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
+            <Btn variant="secondary" type="button" onClick={() => void run(tr('common.saved'), async () => {
               await call(identity, '/department-mappings', {
                 method: 'PUT',
                 body: JSON.stringify({
@@ -190,7 +192,7 @@ export function AccessPanel({ identity, mode }:
                   orgUnitCode: form.orgUnitCode, enabled: true,
                 }),
               });
-            })}><SaveOutlined aria-hidden /> {tr('common.save')}</button>
+            })}><SaveOutlined aria-hidden /> {tr('common.save')}</Btn>
           </div>
         </div>
 
@@ -217,19 +219,19 @@ export function AccessPanel({ identity, mode }:
             </p>
           ))}
           <div className="access-form">
-            <input aria-label={tr('common.user')} placeholder="user"
+            <TextField aria-label={tr('common.user')} placeholder="user"
               value={form.oooUser ?? ''}
               onChange={(e) => set('oooUser', e.target.value)} />
-            <input aria-label={tr('common.delegate')} placeholder="delegate"
+            <TextField aria-label={tr('common.delegate')} placeholder="delegate"
               value={form.oooDelegate ?? ''}
               onChange={(e) => set('oooDelegate', e.target.value)} />
-            <input aria-label={tr('common.from')} type="datetime-local"
+            <TextField aria-label={tr('common.from')} type="datetime-local"
               value={form.oooFrom ?? ''}
               onChange={(e) => set('oooFrom', e.target.value)} />
-            <input aria-label={tr('common.to')} type="datetime-local"
+            <TextField aria-label={tr('common.to')} type="datetime-local"
               value={form.oooTo ?? ''}
               onChange={(e) => set('oooTo', e.target.value)} />
-            <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
+            <Btn variant="secondary" type="button" onClick={() => void run(tr('common.saved'), async () => {
               await call(identity, '/availability', {
                 method: 'PUT',
                 body: JSON.stringify({
@@ -239,7 +241,7 @@ export function AccessPanel({ identity, mode }:
                   autoDelegate: true, active: true,
                 }),
               });
-            })}><PlusOutlined aria-hidden /> {tr('common.save')}</button>
+            })}><PlusOutlined aria-hidden /> {tr('common.save')}</Btn>
           </div>
         </div>
       </div>
@@ -247,7 +249,7 @@ export function AccessPanel({ identity, mode }:
   }
 
   return (
-    <div className="access-grid">
+    <div data-region="access.panel" className="access-grid">
       <div className="card" aria-label={tr('identity.deprovisionPolicy')}>
         <h3><SafetyCertificateOutlined aria-hidden /> {tr('identity.deprovision')}</h3>
         {policies.map((p, i) => (
@@ -260,26 +262,27 @@ export function AccessPanel({ identity, mode }:
         ))}
         {incidents.slice(0, 5).map((p, i) => (
           <p key={`inc-${i}`} className="access-row muted">
-            ⚠ {String(p.userId)} · {String(p.taskId ?? '')} · {String(p.status)}
+            <CanonicalIcon action="warning" context="inline" />{' '}
+            {String(p.userId)} · {String(p.taskId ?? '')} · {String(p.status)}
           </p>
         ))}
         <div className="access-form">
-          <input aria-label={tr('common.app')} placeholder={tr('identity.appBlankTenant')}
+          <TextField aria-label={tr('common.app')} placeholder={tr('identity.appBlankTenant')}
             value={form.appKey ?? ''} onChange={(e) => set('appKey', e.target.value)} />
-          <select aria-label={tr('identity.strategy')} value={form.strategy ?? 'POOL'}
+          <SelectField aria-label={tr('identity.strategy')} value={form.strategy ?? 'POOL'}
             onChange={(e) => set('strategy', e.target.value)}>
             <option>POOL</option><option>MANAGER</option><option>INCIDENT</option>
-          </select>
-          <select aria-label={tr('identity.fallback')} value={form.fallbackType ?? 'MANAGER'}
+          </SelectField>
+          <SelectField aria-label={tr('identity.fallback')} value={form.fallbackType ?? 'MANAGER'}
             onChange={(e) => set('fallbackType', e.target.value)}>
             <option>MANAGER</option><option>DELEGATE</option><option>POSITION</option>
-          </select>
-          <input aria-label={tr('identity.fallbackRef')} placeholder={tr('identity.userPosition')}
+          </SelectField>
+          <TextField aria-label={tr('identity.fallbackRef')} placeholder={tr('identity.userPosition')}
             value={form.fallbackRef ?? ''}
             onChange={(e) => set('fallbackRef', e.target.value)} />
-          <input aria-label={tr('identity.notify')} placeholder={tr('identity.notifyEmailUser')}
+          <TextField aria-label={tr('identity.notify')} placeholder={tr('identity.notifyEmailUser')}
             value={form.notify ?? ''} onChange={(e) => set('notify', e.target.value)} />
-          <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
+          <Btn variant="secondary" type="button" onClick={() => void run(tr('common.saved'), async () => {
             await call(identity, '/deprovision-policies', {
               method: 'PUT',
               body: JSON.stringify({
@@ -291,33 +294,31 @@ export function AccessPanel({ identity, mode }:
                 notifyEnabled: csv(form.notify ?? '').length > 0,
               }),
             });
-          })}><SaveOutlined aria-hidden /> {tr('common.save')}</button>
+          })}><SaveOutlined aria-hidden /> {tr('common.save')}</Btn>
         </div>
       </div>
 
       <div className="card" aria-label={tr('identity.mFAStepUp')}>
         <h3><KeyOutlined aria-hidden /> {tr('identity.mFAStepUp')}</h3>
         <div className="access-form">
-          <label className="access-check">
-            <input type="checkbox" aria-label={tr('identity.enableStepUp')}
-              checked={form.stepUpEnabled != null
-                ? form.stepUpEnabled === '1' : Boolean(stepUp.enabled)}
-              onChange={(e) => set('stepUpEnabled', e.target.checked ? '1' : '0')} />
-            {tr('common.on')}
-          </label>
-          <input aria-label="ACR" placeholder={tr('identity.acrUrnMfa')}
+          <CheckboxField label={tr('common.on')}
+            aria-label={tr('identity.enableStepUp')}
+            checked={form.stepUpEnabled != null
+              ? form.stepUpEnabled === '1' : Boolean(stepUp.enabled)}
+            onChange={(e) => set('stepUpEnabled', e.target.checked ? '1' : '0')} />
+          <TextField aria-label="ACR" placeholder={tr('identity.acrUrnMfa')}
             value={form.acr ?? join(stepUp.requiredAcr as string[])}
             onChange={(e) => set('acr', e.target.value)} />
-          <input aria-label="AMR" placeholder={tr('identity.amrMfa')}
+          <TextField aria-label="AMR" placeholder={tr('identity.amrMfa')}
             value={form.amr ?? join(stepUp.requiredAmr as string[])}
             onChange={(e) => set('amr', e.target.value)} />
-          <input aria-label={tr('identity.maxAuthAge')} type="number" placeholder={tr('identity.maxAgeS')}
+          <TextField aria-label={tr('identity.maxAuthAge')} type="number" placeholder={tr('identity.maxAgeS')}
             value={form.maxAge ?? String(stepUp.maxAuthAgeSeconds ?? 900)}
             onChange={(e) => set('maxAge', e.target.value)} />
-          <input aria-label={tr('common.actions')} placeholder={tr('identity.deployIdentityConfig')}
+          <TextField aria-label={tr('common.actions')} placeholder={tr('identity.deployIdentityConfig')}
             value={form.actions ?? join(stepUp.actions as string[])}
             onChange={(e) => set('actions', e.target.value)} />
-          <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
+          <Btn variant="secondary" type="button" onClick={() => void run(tr('common.saved'), async () => {
             await call(identity, '/step-up-policy', {
               method: 'PUT',
               body: JSON.stringify({
@@ -330,35 +331,33 @@ export function AccessPanel({ identity, mode }:
                 actions: csv(form.actions ?? join(stepUp.actions as string[])),
               }),
             });
-          })}><SaveOutlined aria-hidden /> {tr('common.save')}</button>
+          })}><SaveOutlined aria-hidden /> {tr('common.save')}</Btn>
         </div>
       </div>
 
       <div className="card" aria-label={tr('identity.syncSchedule')}>
         <h3><SyncOutlined aria-hidden /> {tr('identity.syncSchedule70d6')}</h3>
         <div className="access-form">
-          <label className="access-check">
-            <input type="checkbox" aria-label={tr('identity.enableSyncSchedule')}
-              checked={form.schedEnabled != null
-                ? form.schedEnabled === '1' : Boolean(schedule.enabled)}
-              onChange={(e) => set('schedEnabled', e.target.checked ? '1' : '0')} />
-            {tr('common.on')}
-          </label>
-          <input aria-label={tr('identity.intervalMinutes')} type="number" placeholder={tr('identity.minutes')}
+          <CheckboxField label={tr('common.on')}
+            aria-label={tr('identity.enableSyncSchedule')}
+            checked={form.schedEnabled != null
+              ? form.schedEnabled === '1' : Boolean(schedule.enabled)}
+            onChange={(e) => set('schedEnabled', e.target.checked ? '1' : '0')} />
+          <TextField aria-label={tr('identity.intervalMinutes')} type="number" placeholder={tr('identity.minutes')}
             value={form.interval ?? String(schedule.intervalMinutes ?? 15)}
             onChange={(e) => set('interval', e.target.value)} />
-          <select aria-label={tr('common.mode')} value={form.schedMode
+          <SelectField aria-label={tr('common.mode')} value={form.schedMode
             ?? String(schedule.mode ?? 'incremental')}
             onChange={(e) => set('schedMode', e.target.value)}>
             <option value="incremental">incremental</option>
             <option value="full">full</option>
-          </select>
+          </SelectField>
           <span className="muted" title={String(schedule.nextRunAt ?? '')}>
             {schedule.nextRunAt
               ? formatDateTime(String(schedule.nextRunAt))
               : '—'}
           </span>
-          <button type="button" className="btn secondary" onClick={() => void run(tr('common.saved'), async () => {
+          <Btn variant="secondary" type="button" onClick={() => void run(tr('common.saved'), async () => {
             await call(identity, '/sync-schedule', {
               method: 'PUT',
               body: JSON.stringify({
@@ -369,7 +368,7 @@ export function AccessPanel({ identity, mode }:
                 mode: form.schedMode ?? schedule.mode ?? 'incremental',
               }),
             });
-          })}><SaveOutlined aria-hidden /> {tr('common.save')}</button>
+          })}><SaveOutlined aria-hidden /> {tr('common.save')}</Btn>
         </div>
       </div>
 
@@ -384,15 +383,15 @@ export function AccessPanel({ identity, mode }:
           {String(saml.configuredCertCount ?? 0)}
         </p>
         <div className="access-form">
-          <select aria-label={tr('identity.sAMLPreset')} value={form.samlPreset ?? 'generic'}
+          <SelectField aria-label={tr('identity.sAMLPreset')} value={form.samlPreset ?? 'generic'}
             onChange={(e) => set('samlPreset', e.target.value)}>
             {['generic', 'adfs', 'okta', 'wso2', 'entra', 'keycloak']
               .map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-          <textarea aria-label={tr('identity.idPMetadataXML')} placeholder={tr('identity.idPMetadataXML')}
+          </SelectField>
+          <TextAreaField mono aria-label={tr('identity.idPMetadataXML')} placeholder={tr('identity.idPMetadataXML')}
             rows={4} value={form.samlMetadata ?? ''}
             onChange={(e) => set('samlMetadata', e.target.value)} />
-          <button type="button" className="btn secondary" onClick={() => void run(tr('identity.imported'), async () => {
+          <Btn variant="secondary" type="button" onClick={() => void run(tr('identity.imported'), async () => {
             const result = await call<Record<string, unknown>>(
               identity, '/saml/metadata/import', {
                 method: 'POST',
@@ -403,7 +402,7 @@ export function AccessPanel({ identity, mode }:
               });
             toastSuccess(`${String(result.entityId ?? '')} · cert ×${
               String(result.certificateCount ?? 0)}`);
-          })}><SaveOutlined aria-hidden /> {tr('common.import')}</button>
+          })}><SaveOutlined aria-hidden /> {tr('common.import')}</Btn>
         </div>
       </div>
     </div>

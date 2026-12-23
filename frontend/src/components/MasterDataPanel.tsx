@@ -5,7 +5,7 @@ import { ApiError, Identity, MasterDataCollection, MasterDataItem } from '../api
 import { ReloadOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { Hint, IconBtn, InlineError, useToastNotice } from './ui';
 import { useSaveAllRegistration } from './saveAll';
-
+import { Btn, SelectField, TextAreaField, TextField } from '../ui';
 const SAMPLE_IMPORT = JSON.stringify(
   {
     key: 'loanTerms',
@@ -106,7 +106,7 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
   };
 
   return (
-    <div className="layout">
+    <div data-region="master-data.panel" className="layout">
       <section className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2>{tr('common.masterData')}</h2>
@@ -116,7 +116,7 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
         </div>
         {collections.length === 0 && <p className="muted">{tr('masterData.noCollectionsYet')}</p>}
         {collections.map((collection) => (
-          <button
+          <Btn variant="ghost"
             key={collection.key}
             className={`def-item${collection.key === selected?.key ? ' selected' : ''}`}
             onClick={() => setSelected(collection)}
@@ -126,19 +126,19 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
               <span>{collection.name ?? '—'}</span>
               <span>{collection.items.length} item</span>
             </span>
-          </button>
+          </Btn>
         ))}
         <h3>{tr('masterData.importJSON')}</h3>
         <div className="field">
           <label>{tr('common.mode')}<Hint text={tr('masterData.replaceReplaceAllMergeMergeById')} /></label>
-          <select value={mode} onChange={(e) => setMode(e.target.value)}>
+          <SelectField aria-label={tr('common.mode')} value={mode} onChange={(e) => setMode(e.target.value)}>
             <option value="replace">{tr('masterData.replace')}</option>
             <option value="merge">{tr('masterData.merge')}</option>
-          </select>
+          </SelectField>
         </div>
-        <textarea rows={14} aria-label={tr('masterData.collectionJSON')} value={editor} onChange={(e) => setEditor(e.target.value)} />
+        <TextAreaField mono rows={14} aria-label={tr('masterData.collectionJSON')} value={editor} onChange={(e) => setEditor(e.target.value)} />
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn" onClick={() => void importCollection()}>{tr('common.import')}</button>
+          <Btn variant="primary" onClick={() => void importCollection()}>{tr('common.import')}</Btn>
         </div>
       </section>
 
@@ -176,7 +176,7 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
         <section className="card" style={{ marginTop: 18 }}>
           <h2>{tr('masterData.autocomplete')}<Hint text={tr('masterData.simulateAFormSelect')} /></h2>
           <div className="field">
-            <input placeholder={tr('common.search7bed')} aria-label={tr('masterData.searchSuggestions')} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <TextField placeholder={tr('common.search7bed')} aria-label={tr('masterData.searchSuggestions')} value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           {suggestions.length === 0 ? (
             <p className="muted">{tr('masterData.noSuggestions')}</p>

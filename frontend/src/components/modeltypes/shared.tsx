@@ -144,7 +144,7 @@ export function EditorShell<T extends { key: string; name: string }>({
   children: ReactNode; extra?: ReactNode;
 }) {
   return (
-    <section className="card" aria-label={state.content.name}>
+    <section data-region="modeltype.editor" className="card" aria-label={state.content.name}>
       <div className="editor-action-row">
         <span className="editor-action-meta">
           {state.loading && <Spin size="small" aria-label={tr('common.loading')} />}

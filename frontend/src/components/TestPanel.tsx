@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import { ApiError, Identity, ServiceDefinition } from '../api/types';
 import { PlayCircleOutlined } from '@ant-design/icons';
 import { InlineError } from './ui';
-
+import { Btn, SelectField, TextField } from '../ui';
 interface Props {
   identity: Identity;
   definition: ServiceDefinition;
@@ -54,13 +54,13 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
   };
 
   return (
-    <section className="card">
+    <section data-region="test.panel" className="card">
       <h2>{tr('common.test')}</h2>
       <div className="field">
         <label>{tr('common.operation')}</label>
-        <select value={operationKey} onChange={(e) => setOperationKey(e.target.value)}>
+        <SelectField aria-label={tr('common.operation')} value={operationKey} onChange={(e) => setOperationKey(e.target.value)}>
           {operationKeys.map((key) => <option key={key}>{key}</option>)}
-        </select>
+        </SelectField>
       </div>
       {(operation?.inputParameters ?? []).map((param) => (
         <div className="field" key={param.name}>
@@ -68,13 +68,13 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
             {param.name} ({param.type}){param.required ? ' *' : ''}
           </label>
           {param.type === 'boolean' ? (
-            <select value={values[param.name] ?? ''} onChange={(e) => setValues({ ...values, [param.name]: e.target.value })}>
+            <SelectField aria-label={param.name} value={values[param.name] ?? ''} onChange={(e) => setValues({ ...values, [param.name]: e.target.value })}>
               <option value="">—</option>
               <option value="true">true</option>
               <option value="false">false</option>
-            </select>
+            </SelectField>
           ) : (
-            <input
+            <TextField aria-label={param.name}
               value={values[param.name] ?? ''}
               onChange={(e) => setValues({ ...values, [param.name]: e.target.value })}
               placeholder={param.type === 'object' || param.type === 'array' ? 'JSON' : param.name}
@@ -83,9 +83,9 @@ export function TestPanel({ identity, definition, initialOperation }: Props) {
         </div>
       ))}
       {(operation?.inputParameters ?? []).length === 0 && <p className="muted">{tr('serviceRegistry.noInputs')}</p>}
-      <button className="btn" onClick={run} disabled={running}>
+      <Btn variant="primary" onClick={run} disabled={running}>
         <><PlayCircleOutlined /> {running ? 'Run…' : 'Run'}</>
-      </button>
+      </Btn>
       {error && (
         <InlineError error={error} onRetry={() => void run()}
           onDismiss={() => setError(null)} />

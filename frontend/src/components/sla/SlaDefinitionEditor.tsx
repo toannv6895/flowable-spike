@@ -481,7 +481,7 @@ export function SlaDefinitionEditor({ identity, doc, onChange, holidayCalendars 
   ];
 
   return (
-    <div className="sla9-editor">
+    <div data-region="sla.definition-editor" className="sla9-editor">
       <style>{LOCAL_CSS}</style>
       <Tabs className="sla-editor-tabs" activeKey={activeTab} items={items}
       onChange={(key) => {

@@ -99,7 +99,7 @@ export function EventRegistryPanel({ identity, initialTab = 'events',
   const shared = { identity, refresh, setError, setNotice };
 
   return (
-    <div>
+    <div data-region="event-registry.panel">
       <Row justify="space-between" align="middle" style={{ marginBottom: 8 }}>
         <h2 style={{ margin: 0 }}>
           <ThunderboltOutlined aria-hidden /> {tr('eventRegistry.eventAmpChannel')}

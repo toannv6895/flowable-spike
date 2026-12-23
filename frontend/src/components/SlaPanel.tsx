@@ -32,7 +32,7 @@ import {
   holidaysToImportContent, invalidHolidayRows, isRecurringHoliday,
   newHoliday, scopeLabel, withHolidayDate, withHolidayRecurring,
 } from './sla/slaDisplayLogic';
-
+import { Btn, Chip } from '../ui';
 /* Score-9 vòng 2: cue cuộn tab panel, cột số bảng căn phải tabular,
    meta lượt chạy nhãn:giá trị không gãy mobile. Component-local. */
 const LOCAL_CSS = `
@@ -348,8 +348,8 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
         </div>
       )}
       <div className="sla-action-row">
-        <button className="btn secondary" onClick={() => void validate()}>{tr('common.validate')}</button>
-        <button className="btn" onClick={() => void deploy()}>{tr('common.deploy')}</button>
+        <Btn variant="secondary" onClick={() => void validate()}>{tr('common.validate')}</Btn>
+        <Btn variant="primary" onClick={() => void deploy()}>{tr('common.deploy')}</Btn>
       </div>
     </div>
   );
@@ -431,13 +431,12 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
       {calendars.length > 0 && (
         <div className="sla-calendar-chips" role="group" aria-label={tr('sla.holidayCalendar')}>
           {calendars.map((c) => (
-            <button key={c.key} type="button"
-              className={`sla-calendar-chip${c.key === holidayKey ? ' active' : ''}`}
-              aria-pressed={c.key === holidayKey}
+            <Chip key={c.key} className="sla-calendar-chip"
+              active={c.key === holidayKey}
               onClick={() => selectCalendar(c)}>
               {holidayCalendarLabel(c.key, c.name)}
               <span className="muted">v{c.version} · {c.holidays.length} {tr('sla.days')}</span>
-            </button>
+            </Chip>
           ))}
         </div>
       )}
@@ -525,10 +524,10 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
           {tr('sla.holiday')}
         </Button>
         <span className="sla-action-spacer" />
-        <button className="btn" disabled={savingHolidays || !holidayDirty}
+        <Btn variant="primary" disabled={savingHolidays || !holidayDirty}
           onClick={() => void saveHolidays()}>
           {savingHolidays ? tr('sla.saving') : tr('common.save')}
-        </button>
+        </Btn>
       </div>
     </div>
   );
@@ -585,7 +584,7 @@ export function SlaPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
     );
 
   return (
-    <div className="panel sla-panel sla9-panel">
+    <div data-region="sla.panel" className="panel sla-panel sla9-panel">
       <style>{LOCAL_CSS}</style>
       {loadError && (
         <InlineError error={loadError} onRetry={() => void load()}

@@ -1,9 +1,10 @@
 import { t as tr } from '../../i18n';
+import { Btn } from '../../ui';
 import { useRef, useState } from 'react';
 import { Input, Select } from 'antd';
 import {
   ApartmentOutlined, BookOutlined, DeleteOutlined, ImportOutlined,
-  LinkOutlined, PlusOutlined, TableOutlined,
+  LinkOutlined, TableOutlined,
 } from '@ant-design/icons';
 import { Hint, IconBtn } from '../ui';
 import {
@@ -109,18 +110,18 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
   return (
     <div>
       <div className="row" style={{ gap: 4, alignItems: 'center', marginBottom: 8 }}>
-        <button type="button" className="btn secondary builder-mini"
+        <Btn variant="secondary" size="sm" className="builder-mini"
           onClick={onAddDecision}>
-          <PlusOutlined aria-hidden /> Decision
-        </button>
-        <button type="button" className="btn secondary builder-mini"
+          Decision
+        </Btn>
+        <Btn variant="secondary" size="sm" className="builder-mini"
           onClick={() => addNode('inputData')}>
-          <PlusOutlined aria-hidden /> {tr('dmn.inputData')}
-        </button>
-        <button type="button" className="btn secondary builder-mini"
+          {tr('dmn.inputData')}
+        </Btn>
+        <Btn variant="secondary" size="sm" className="builder-mini"
           onClick={() => addNode('knowledgeSource')}>
-          <PlusOutlined aria-hidden /> {tr('dmn.knowledgeSource')}
-        </button>
+          {tr('dmn.knowledgeSource')}
+        </Btn>
         <span style={{ width: 8 }} />
         <IconBtn label={tr('dmn.connectRequirementClickSourceTarget')}
           active={connectKind !== null}
@@ -140,7 +141,7 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
         <span className="modeling-toolbar-spacer" />
         <ApartmentOutlined aria-hidden style={{ color: 'var(--muted)' }} />
       </div>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+      <div className="dmn-drd-layout" data-region="dmn.drd" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
         <div
           role="application" aria-label={tr('dmn.dRDCanvas')}
           className="dmn-drd-canvas"
@@ -284,7 +285,7 @@ export function DrdCanvas({ model, onChange, onOpenDecision, onAddDecision }: {
             })}
           </div>
         </div>
-        <div className="dmn-drd-panel" style={{ width: 230, flexShrink: 0 }}>
+        <div className="dmn-drd-panel" data-region="dmn.drdProps" style={{ flexShrink: 0 }}>
           {selected && (
             <div>
               <div className="field">

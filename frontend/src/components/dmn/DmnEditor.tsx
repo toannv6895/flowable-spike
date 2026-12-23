@@ -1,10 +1,11 @@
 import { t as tr } from '../../i18n';
+import { Btn } from '../../ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Popconfirm, Popover, Select, Tooltip } from 'antd';
 import {
-  ApartmentOutlined, CheckCircleOutlined, CodeOutlined, CopyOutlined,
-  DeleteOutlined, DownloadOutlined, PlayCircleOutlined, PlusOutlined,
-  RocketOutlined, SaveOutlined, SettingOutlined, TableOutlined,
+  ApartmentOutlined, CodeOutlined, CopyOutlined,
+  DeleteOutlined, DownloadOutlined, PlusOutlined,
+  SaveOutlined, SettingOutlined, TableOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
@@ -13,6 +14,7 @@ import {
   isNotFound, modelingApi, ModelingProblem, parseContent,
 } from '../../api/modeling';
 import { Hint, IconBtn, StatusDot, toastWarning, useToastNotice } from '../ui';
+import { CanonicalIcon } from '../../icons';
 import { usePublishEditorVersion } from '../editorVersion';
 import { registerSaveHandler } from '../saveAll';
 import {
@@ -547,12 +549,12 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         ['xml', 'XML', <CodeOutlined key="x" aria-hidden />],
       ] as [DmnView, string, React.ReactNode][]).map(([value, label, icon]) => (
         <Tooltip key={value} title={label}>
-          <button type="button" aria-label={label}
+          <Btn variant="ghost" size="sm" aria-label={label}
             aria-pressed={view === value}
             className={view === value ? 'active' : ''}
             onClick={() => switchView(value)}>
             {icon} {label}
-          </button>
+          </Btn>
         </Tooltip>
       ))}
     </span>
@@ -560,7 +562,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
 
   return (
     <section className="card modeling-editor dmn-editor">
-      <div className="modeling-toolbar">
+      <div className="modeling-toolbar" data-region="dmn.toolbar" data-row>
         {viewToggle}
         {dmnModel.decisions.length > 1 && (
           <Select<string> disabled={view === 'xml'} value={content.id}
@@ -572,10 +574,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
             }))}
             onChange={(id) => { setSelectedId(id); setView('table'); }} />
         )}
-        <button type="button" className="btn secondary builder-mini"
+        <Btn variant="secondary" size="sm" className="builder-mini"
           disabled={view === 'xml'} aria-label={tr('dmn.addDecision')}
           onClick={() => onAddDecision(true)}>
-          <PlusOutlined aria-hidden /> Decision</button>
+          Decision</Btn>
         <ToolbarSeparator />
         {view === 'table' && (
           <>
@@ -631,8 +633,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         <ModelingLockButton lock={modelingLock.lock}
           me={identity.user || 'anonymous'} disabled={busy || loading}
           onToggle={() => void modelingLock.toggle()} />
-        <IconBtn label={tr('common.saveDefinition')} disabled={busy || loading}
-          onClick={() => void onSave()}><SaveOutlined /></IconBtn>
+        <Btn variant="primary" size="sm" className="builder-mini editor-save-btn"
+          icon={<SaveOutlined aria-hidden />} dataIcon="save"
+          aria-label={tr('common.saveDefinition')} disabled={busy || loading}
+          onClick={() => void onSave()}>{tr('common.save')}</Btn>
         <input ref={fileRef} type="file" accept=".dmn,.xml" hidden
           aria-label={tr('dmn.importDMNXML')}
           onChange={(e) => {
@@ -640,24 +644,24 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
             if (file) void onImport(file);
             e.target.value = '';
           }} />
-        <button type="button" className="btn secondary builder-mini"
+        <Btn variant="secondary" size="sm" className="builder-mini"
           disabled={busy || loading} aria-label={tr('common.validate')}
           onClick={() => void onValidate()}>
-          <CheckCircleOutlined aria-hidden /> {tr('common.validate')}
+          {tr('common.validate')}
           {displayProblems.length > 0 && (
             <span className="problem-badge">{displayProblems.length}</span>
-          )}</button>
-        <button type="button" className="btn builder-mini"
+          )}</Btn>
+        <Btn variant="secondary" size="sm" className="builder-mini"
           disabled={busy || loading} aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
-          <RocketOutlined aria-hidden /> {tr('common.deploy')}</button>
-        <button type="button"
-          className={`btn secondary builder-mini toolbar-run-btn dmn-evaluate-btn${showEvaluate ? ' active' : ''}`}
+          {tr('common.deploy')}</Btn>
+        <Btn variant="secondary" size="sm"
+          className={`builder-mini toolbar-run-btn dmn-evaluate-btn${showEvaluate ? ' active' : ''}`}
           aria-label={tr('dmn.evaluateDecisionService')}
           aria-pressed={showEvaluate}
           onClick={() => setShowEvaluate((v) => !v)}>
-          <PlayCircleOutlined aria-hidden /> {tr('dmn.evaluateService')}
-        </button>
+          {tr('dmn.evaluateService')}
+        </Btn>
         <ToolbarOverflowMenu label={tr('work.moreActions')} items={[
           { key: 'export', label: tr('dmn.exportDMNXMLAllDecisionsDRDDI'),
             icon: <DownloadOutlined aria-hidden />,
@@ -697,7 +701,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
             setView('table');
           }} />
       )}
-      <div className="dmn-table-wrap"
+      <div className="dmn-table-wrap" data-region="dmn.table"
         style={view !== 'table' ? { display: 'none' } : undefined}>
         <table className="dmn-table">
           <thead>
@@ -736,10 +740,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 </th>
               ))}
               <th className="dmn-add-col">
-                <button type="button" className="btn secondary builder-mini"
+                <Btn variant="secondary" size="sm" className="builder-mini"
                   style={{ minWidth: 'max-content' }}
                   aria-label={tr('dmn.addInput')} onClick={addInput}>
-                  <PlusOutlined aria-hidden /> Input</button>
+                  Input</Btn>
               </th>
               {content.outputs.map((output, outputIndex) => (
                 <th key={output.id} className="dmn-output-col">
@@ -789,10 +793,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 </th>
               ))}
               <th className="dmn-add-col">
-                <button type="button" className="btn secondary builder-mini"
+                <Btn variant="secondary" size="sm" className="builder-mini"
                   style={{ minWidth: 'max-content' }}
                   aria-label={tr('dmn.addOutput')} onClick={addOutput}>
-                  <PlusOutlined aria-hidden /> Output</button>
+                  Output</Btn>
               </th>
               <th aria-label={tr('dmn.ruleActions')} />
             </tr>
@@ -846,10 +850,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         </table>
       </div>
       {view === 'table' && (
-        <button type="button" className="btn secondary builder-mini"
+        <Btn variant="secondary" size="sm" className="builder-mini"
           onClick={() => addRule()}>
-          <PlusOutlined aria-hidden /> {tr('common.addRule')}
-        </button>
+          {tr('common.addRule')}
+        </Btn>
       )}
 
       {showEvaluate && (
@@ -912,7 +916,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                           ? { ...m, targetVariable: e.target.value } : m)),
                     },
                   })} />
-                <span aria-hidden>←</span>
+                <CanonicalIcon action="arrowLeft" context="inline" />
                 <Input size="small" style={{ width: 140 }}
                   aria-label={tr('dmn.mappingSourceVariable')} placeholder={tr('dmn.sourceVariable')}
                   value={mapping.sourceVariable}
@@ -986,10 +990,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
             ))}
           </div>
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
-            <button type="button" className="btn" disabled={busy}
+            <Btn variant="primary" size="sm" disabled={busy}
               onClick={() => void onEvaluate()}>
-              <PlayCircleOutlined aria-hidden /> {tr('dmn.evaluateService')}
-            </button>
+              {tr('dmn.evaluateService')}
+            </Btn>
           </div>
           {evalResult && (
             <div className="dmn-eval-result" aria-live="polite">
@@ -1015,7 +1019,10 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                                 ? Object.values(item).join(' · ')
                                 : String(item))).join(', ')
                               : typeof value === 'boolean'
-                                ? (value ? '✓' : '—')
+                                ? (value
+                                  ? <CanonicalIcon action="check"
+                                      context="status" />
+                                  : '—')
                                 : String(value ?? '—')}</td>
                           </tr>
                         );

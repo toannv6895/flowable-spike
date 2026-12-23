@@ -4,7 +4,7 @@ import { Identity } from '../api/types';
 import { describeError, downloadFile } from '../formspike/api';
 import { FileRef } from '../formspike/normalize';
 import { InlineError } from './ui';
-
+import { Btn } from '../ui';
 // Link download cho file đã upload (GET /api/forms/files/{fileId} qua
 // fetch để gắn identity header). Lỗi tải hiển thị tại chỗ.
 
@@ -43,16 +43,16 @@ export function FileDownloadLinks({
   return (
     <div className="work-uploaded-files">
       {files.map((file) => (
-        <button
+        <Btn variant="secondary"
           key={file.fileId}
           type="button"
-          className="btn secondary"
+         
           disabled={busyId === file.fileId}
           onClick={() => void download(file)}
         >
           <DownloadOutlined aria-hidden /> {file.name ?? 'File'}
           {sizeLabel(file.size)}
-        </button>
+        </Btn>
       ))}
       {error && (
         <InlineError error={error} onDismiss={() => setError(null)} />

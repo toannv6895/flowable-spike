@@ -4,7 +4,7 @@ import {
   templatesApi, type DocumentOutputFormat, type TemplateModel,
 } from '../../formspike/api';
 import { DOC_LABELS } from '../../formspike/constants';
-
+import { SelectField, TextField } from '../../ui';
 // DOC-09 generate-document config dùng chung CMMN (Diagram/Lifecycle)
 // và BPMN serviceTask: template picker + output format/variable/name.
 
@@ -62,7 +62,7 @@ export function GenerateDocumentFields({ identity, value, onChange }: {
       <div className="field">
         <label>{DOC_LABELS.template}</label>
         {selectOptions ? (
-          <select aria-label={DOC_LABELS.template} value={current}
+          <SelectField aria-label={DOC_LABELS.template} value={current}
             onChange={(event) => onChange({
               documentTemplateKey: event.target.value || undefined,
             })}>
@@ -72,9 +72,9 @@ export function GenerateDocumentFields({ identity, value, onChange }: {
                 {option.label}
               </option>
             ))}
-          </select>
+          </SelectField>
         ) : (
-          <input aria-label={DOC_LABELS.template} value={current}
+          <TextField aria-label={DOC_LABELS.template} value={current}
             placeholder="acceptanceLetter"
             onChange={(event) => onChange({
               documentTemplateKey: event.target.value || undefined,
@@ -83,7 +83,7 @@ export function GenerateDocumentFields({ identity, value, onChange }: {
       </div>
       <div className="field">
         <label>{DOC_LABELS.outputFormat}</label>
-        <select aria-label={DOC_LABELS.outputFormat}
+        <SelectField aria-label={DOC_LABELS.outputFormat}
           value={value.documentOutputFormat ?? ''}
           onChange={(event) => onChange({
             documentOutputFormat: (event.target.value
@@ -93,11 +93,11 @@ export function GenerateDocumentFields({ identity, value, onChange }: {
           <option value="word">{DOC_LABELS.word}</option>
           <option value="pdf">{DOC_LABELS.pdf}</option>
           <option value="text">{DOC_LABELS.text}</option>
-        </select>
+        </SelectField>
       </div>
       <div className="field">
         <label>{DOC_LABELS.outputVariable}</label>
-        <input aria-label={DOC_LABELS.outputVariable}
+        <TextField aria-label={DOC_LABELS.outputVariable}
           value={value.documentOutputVariable ?? ''}
           placeholder="documentId"
           onChange={(event) => onChange({
@@ -106,7 +106,7 @@ export function GenerateDocumentFields({ identity, value, onChange }: {
       </div>
       <div className="field">
         <label>{DOC_LABELS.documentName}</label>
-        <input aria-label={DOC_LABELS.documentName}
+        <TextField aria-label={DOC_LABELS.documentName}
           value={value.documentName ?? ''}
           placeholder={'${customerName}'}
           onChange={(event) => onChange({

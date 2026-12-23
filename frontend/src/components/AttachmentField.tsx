@@ -29,7 +29,7 @@ import {
   metadataFormKey, normalizeDefinitions, previewSource, rowsToProperties,
   thumbnailSource, valuesToProperties, type MetadataRow,
 } from './documents/logic';
-
+import { Btn } from '../ui';
 // DOC-06 runtime attachment field: multi drag-drop/select/paste,
 // per-file progress, preview by previewType, delete by allowDelete +
 // submitted state, content type + metadata form at upload, and
@@ -461,7 +461,7 @@ export function AttachmentField(props: AttachmentFieldProps) {
         }}>
           {refs.map((ref) => (
             <div key={ref.localId ?? ref.fileId} className="flw-attach-card">
-              <button type="button" className="flw-attach-thumb"
+              <Btn variant="ghost" type="button" className="flw-attach-thumb"
                 aria-label={ref.name ?? ref.fileId}
                 disabled={ref.pending || !ref.fileId}
                 onClick={() => setOpenRef(ref)}>
@@ -469,7 +469,7 @@ export function AttachmentField(props: AttachmentFieldProps) {
                   ? <KindIcon ref={ref} size={32} />
                   : <BlobPreview identity={identity} fileRef={ref}
                       height={gallery ? 96 : 72} />}
-              </button>
+              </Btn>
               <Typography.Text ellipsis
                 title={ref.name ?? ref.fileId}
                 style={{ display: 'block', fontSize: 12 }}>

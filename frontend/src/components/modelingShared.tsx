@@ -253,9 +253,13 @@ export function filterPaletteGroups(
  * search lọc item; khi đang search mọi nhóm có kết quả đều mở.
  * Tile label ellipsis một dòng, title giữ tên đầy đủ.
  */
-export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd,
-  searchHints }: {
+export function ModelingPalette({ ariaLabel, region, groups, dragMime, hint,
+  onAdd, searchHints }: {
   ariaLabel: string;
+  /** Hook đo lường data-region (integrator F4, một chỗ cho BPMN/CMMN):
+   * nơi gọi khai 'bpmn.palette' / 'cmmn.palette'. DMN không có palette
+   * dùng chung này nên không có hook tương ứng. */
+  region: string;
   groups: PaletteGroup[];
   dragMime: string;
   hint?: string;
@@ -280,7 +284,8 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd,
     return next;
   });
   return (
-    <div className="bpmn-palette" aria-label={ariaLabel}>
+    <div className="bpmn-palette" aria-label={ariaLabel}
+      data-region={region}>
       <div className="bpmn-palette-search">
         <SearchOutlined aria-hidden />
         <input type="search" aria-label={tr('modeling.searchInPalette')}
@@ -302,7 +307,7 @@ export function ModelingPalette({ ariaLabel, groups, dragMime, hint, onAdd,
               <span className="bpmn-palette-count">{group.items.length}</span>
             </button>
             {expanded && group.items.map((item) => (
-              <button key={item.type} type="button" draggable
+              <button key={item.type} type="button" draggable data-align-item
                 className="bpmn-palette-item"
                 title={tr('modeling.dragIntoTheCanvasOrClick', [item.label])}
                 aria-label={tr('common.add7904', [item.label])}

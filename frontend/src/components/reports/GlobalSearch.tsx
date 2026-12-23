@@ -8,7 +8,7 @@ import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { SearchItem, searchReportsApi } from './api';
 import { itemSubtitle, itemTitle, statusLabel, typeLabel } from './logic';
-
+import { Btn } from '../../ui';
 // Global Work search: modal Ctrl+K trong Work, gọi /api/search/work,
 // kết quả theo type, chọn mở detail task/case/process hiện có.
 
@@ -89,7 +89,7 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
       {error && <div className="alert error" style={{ marginTop: 10 }}>{error}</div>}
       <div className="gsearch-results" role="listbox" aria-label={tr('common.result')}>
         {items.map((item) => (
-          <button key={`${item.type}-${item.id}`} type="button" role="option"
+          <Btn variant="ghost" key={`${item.type}-${item.id}`} type="button" role="option"
             aria-selected={false} className="reports-item"
             onClick={() => pick(item)}>
             <span className="gsearch-icon">{TYPE_ICONS[item.type]}</span>
@@ -101,7 +101,7 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
               {statusLabel(item.status)}
               {formatDate(item.startTime) && ` · ${formatDate(item.startTime)}`}
             </span>
-          </button>
+          </Btn>
         ))}
         {!loading && !error && items.length === 0 && (
           <div className="empty-state" role="status"><p className="muted">{tr('common.noData')}</p></div>

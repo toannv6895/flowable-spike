@@ -28,7 +28,7 @@ import {
   ACTION_ICONS, ACTION_LABELS, HubEmpty, HubError, HubPager, MetaRow,
   StatusTag, confirmWithReason,
 } from './shared';
-
+import { Btn } from '../../ui';
 const PER_PAGE = 20;
 
 export function InstancesPanel({ identity }: { identity: Identity }) {
@@ -185,7 +185,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
         identity, detail.type, detail.id,
         { action: 'delete', name,
           expectedVersion: expectedVersionOf(name) }));
-      toastSuccess(`${tr('hub.variableDelete')} ✓`);
+      toastSuccess(`${tr('hub.variableDelete')}`);
     } catch (removeError) {
       toastError(describeError(removeError));
       if ((removeError as { errorCode?: string })?.errorCode
@@ -263,7 +263,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
         try {
           await hubApi.instanceAction(identity, item.type, item.id, action,
             reason || undefined);
-          toastSuccess(`${ACTION_LABELS[action]} ✓`);
+          toastSuccess(`${ACTION_LABELS[action]}`);
           setNonce((n) => n + 1);
         } catch (actionError) {
           toastError(describeError(actionError));
@@ -276,7 +276,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
   };
 
   return (
-    <section className="hub-panel" aria-label={tr('common.instances')}>
+    <section data-region="hub.instances" className="hub-panel" aria-label={tr('common.instances')}>
       <div className="hub-filters">
         <Segmented value={type}
           options={INSTANCE_TYPE_FILTERS.map((o) => ({ ...o }))}
@@ -361,14 +361,14 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
                   return next;
                 })} />
             )}
-            <button type="button" className="hub-row-main"
+            <Btn variant="ghost" type="button" className="hub-row-main"
               style={{ flex: narrow ? '1 1 auto' : '1 1 170px', minWidth: 0 }}
               onClick={() => { void openDetail(item); }}>
               <strong>{instanceTitle(item)}</strong>
               <span className="muted">{narrow
                 ? `${formatDateTime(item.startTime).slice(0, 11)} · ${instanceSubtitle(item)}`
                 : instanceSubtitle(item)}</span>
-            </button>
+            </Btn>
             <span className="hub-row-meta muted" aria-hidden={narrow} style={{
               flex: '0 0 auto', marginLeft: 'auto', whiteSpace: 'nowrap',
               display: narrow ? 'none' : undefined,

@@ -1,6 +1,6 @@
 import { t as tr } from './i18n';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { App as AntdApp, Button, ConfigProvider, Spin } from 'antd';
+import { App as AntdApp, ConfigProvider, Spin } from 'antd';
 import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import { setLocale, useLocale } from './i18n';
@@ -17,7 +17,7 @@ import {
 import {
   ApartmentOutlined, AppstoreOutlined, CheckOutlined, DownOutlined,
   ExclamationCircleOutlined,
-  ImportOutlined, InboxOutlined, PartitionOutlined,
+  InboxOutlined, PartitionOutlined,
   BugOutlined, SafetyCertificateOutlined, ToolOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
@@ -28,6 +28,8 @@ import { isBadTaskLink, parseTaskHash } from './components/taskLogic';
 import { parseInspectHash } from './components/inspect/logic';
 import { EditorLoading, LocaleSelect, ToastHost } from './components/ui';
 import { DS_ANTD_THEME } from './designSystem';
+import { CanonicalIcon } from './icons';
+import { Btn } from './ui';
 import type { DocumentItem } from './formspike/api';
 
 const WorkPanel = lazy(() =>
@@ -257,19 +259,19 @@ export default function App() {
           </p>
           {failed ? (
             <>
-              <Button type="primary" block size="large"
-                style={{ minHeight: 44, marginTop: 12 }}
+              <Btn variant="primary" size="lg"
+                style={{ width: '100%', minHeight: 44, marginTop: 12 }}
                 onClick={() => startLogin('/')}>
                 {tr('app.signInAgain')}
-              </Button>
+              </Btn>
               {session?.samlLogin && (
-                <Button block size="large"
-                  icon={<ApartmentOutlined aria-hidden />}
+                <Btn variant="secondary" size="lg"
                   aria-label={tr('identity.organizationSignIn')}
-                  style={{ minHeight: 44 }}
+                  style={{ width: '100%', minHeight: 44 }}
                   onClick={() => startSamlLogin('/')}>
+                  <ApartmentOutlined aria-hidden />
                   {tr('identity.organizationSignIn')}
-                </Button>
+                </Btn>
               )}
             </>
           ) : (
@@ -299,20 +301,21 @@ export default function App() {
         notification={{ top: 72, maxCount: 3 }}>
     <ToastHost />
     <div className="app">
-      <header className="topbar">
+      <header className="topbar" data-region="shell.topbar">
         <div className="brand">
           <h1><PartitionOutlined aria-hidden /> {tr('app.orchestrateStudio')}</h1>
         </div>
-        <nav className="tabs topbar-nav" aria-label={tr('app.mainArea')}>
+        <nav className="tabs topbar-nav" data-region="shell.nav"
+          aria-label={tr('app.mainArea')}>
           <div className="design-menu-wrap" ref={designMenuRef}>
-            <button type="button" className={`tab${area === 'design' ? ' active' : ''}`}
+            <Btn variant="ghost" className={`tab${area === 'design' ? ' active' : ''}`}
               aria-haspopup="menu" aria-expanded={designMenuOpen}
               onClick={() => {
                 if (area !== 'design') setArea('design');
                 setDesignMenuOpen((open) => !open);
               }}>
               <AppstoreOutlined aria-hidden /> {tr('common.design')} <DownOutlined aria-hidden />
-            </button>
+            </Btn>
             {designMenuOpen && (
               <div className="design-menu" role="menu" aria-label={tr('app.menuDesign')}>
                 {([
@@ -320,9 +323,9 @@ export default function App() {
                   ['org', tr('common.organization'), <ApartmentOutlined key="o" aria-hidden />, undefined],
                   ['identity', tr('common.identity'), <SafetyCertificateOutlined key="i" aria-hidden />, undefined],
                   ['logs', tr('common.logs'), <UnorderedListOutlined key="l" aria-hidden />, undefined],
-                  ['import', tr('design.importOpenAPI'), <ImportOutlined key="p" aria-hidden />, tr('common.createServiceFromOpenAPI')],
+                  ['import', tr('design.importOpenAPI'), <CanonicalIcon key="p" action="import" />, tr('common.createServiceFromOpenAPI')],
                 ] as const).map(([view, label, icon, hint]) => (
-                  <button key={view} type="button" role="menuitem" title={hint}
+                  <Btn variant="ghost" key={view} role="menuitem" title={hint}
                     className={designView === view ? 'active' : ''}
                     aria-current={designView === view ? 'page' : undefined}
                     onClick={() => {
@@ -332,20 +335,20 @@ export default function App() {
                     }}>
                     {icon} <span className="design-menu-label">{label}</span>
                     {designView === view && <CheckOutlined className="design-menu-check" aria-hidden />}
-                  </button>
+                  </Btn>
                 ))}
               </div>
             )}
           </div>
-          <button type="button" className={`tab${area === 'work' ? ' active' : ''}`}
+          <Btn variant="ghost" className={`tab${area === 'work' ? ' active' : ''}`}
             onClick={() => setArea('work')}>
             <InboxOutlined aria-hidden /> {tr('common.work')}
-          </button>
-          <button type="button" className={`tab${area === 'hub' ? ' active' : ''}`}
+          </Btn>
+          <Btn variant="ghost" className={`tab${area === 'hub' ? ' active' : ''}`}
             onClick={() => setArea('hub')}>
             <ToolOutlined aria-hidden /> {tr('common.hub')}
-          </button>
-          <button type="button" className={`tab${area === 'inspect' ? ' active' : ''}`}
+          </Btn>
+          <Btn variant="ghost" className={`tab${area === 'inspect' ? ' active' : ''}`}
             onClick={() => {
               setArea('inspect');
               if (!parseInspectHash(window.location.hash)) {
@@ -353,7 +356,7 @@ export default function App() {
               }
             }}>
             <BugOutlined aria-hidden /> {tr('common.inspect')}
-          </button>
+          </Btn>
         </nav>
         <div className="row topbar-actions">
           <LocaleSelect value={locale} onChange={setLocale} />

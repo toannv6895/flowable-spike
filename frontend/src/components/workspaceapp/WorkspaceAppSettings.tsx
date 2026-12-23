@@ -12,7 +12,7 @@ import {
   workspaceAppApi, WorkspaceAppConfig, WorkspaceAppPageMount,
 } from './api';
 import { slugify, sortPages, WORKSPACE_THEMES, workspaceTheme } from './logic';
-
+import { SelectField, TextField } from '../../ui';
 // Design-side Workspace App settings for one app: enable, url, icon,
 // theme, order, app access, and the mounted pages (add from page
 // models, edit url/label/order/groups, reorder, remove). Short labels,
@@ -145,7 +145,7 @@ export function WorkspaceAppSettings(props: {
     >
       {!config && <EditorLoading centered />}
       {config && (
-        <div className="workspace-app-settings">
+        <div data-region="workspace-app.settings" className="workspace-app-settings">
           <div className="field row" style={{ gap: 10, alignItems: 'center' }}>
             <Switch
               aria-label={tr('workspaceApp.enableWorkspaceApp')}
@@ -157,42 +157,42 @@ export function WorkspaceAppSettings(props: {
           <div className="props-grid">
             <div className="field">
               <label htmlFor="wa-url">URL</label>
-              <input id="wa-url" value={config.urlSegment}
+              <TextField id="wa-url" value={config.urlSegment}
                 onChange={(e) => patch({ urlSegment: e.target.value })} />
             </div>
             <div className="field">
               <label htmlFor="wa-icon">{tr('common.icon')}</label>
-              <select id="wa-icon" value={config.icon}
+              <SelectField id="wa-icon" value={config.icon}
                 onChange={(e) => patch({ icon: e.target.value })}>
                 {ICONS.map((icon) => <option key={icon} value={icon}>{icon}</option>)}
-              </select>
+              </SelectField>
             </div>
             <div className="field">
               <label htmlFor="wa-theme">{tr('workspaceApp.theme')}</label>
               <span className="row">
-                <select id="wa-theme" value={workspaceTheme(config.theme).name}
+                <SelectField id="wa-theme" value={workspaceTheme(config.theme).name}
                   onChange={(e) => patch({ theme: e.target.value })}>
                   {WORKSPACE_THEMES.map((theme) => (
                     <option key={theme.name} value={theme.name}>{theme.name}</option>
                   ))}
-                </select>
+                </SelectField>
                 <span className="wa-theme-swatch" aria-hidden
                   style={{ background: workspaceTheme(config.theme).accent }} />
               </span>
             </div>
             <div className="field">
               <label htmlFor="wa-order">{tr('workspaceApp.order')}</label>
-              <input id="wa-order" type="number" value={config.order}
+              <TextField id="wa-order" type="number" value={config.order}
                 onChange={(e) => patch({ order: Number(e.target.value) || 0 })} />
             </div>
             <div className="field">
               <label htmlFor="wa-users">{tr('common.users')}</label>
-              <input id="wa-users" value={usersAccess} placeholder={tr('workspaceApp.user1User2')}
+              <TextField id="wa-users" value={usersAccess} placeholder={tr('workspaceApp.user1User2')}
                 onChange={(e) => setUsersAccess(e.target.value)} />
             </div>
             <div className="field">
               <label htmlFor="wa-groups">{tr('common.groups')}</label>
-              <input id="wa-groups" value={groupsAccess} placeholder={tr('workspaceApp.managersApprovers')}
+              <TextField id="wa-groups" value={groupsAccess} placeholder={tr('workspaceApp.managersApprovers')}
                 onChange={(e) => setGroupsAccess(e.target.value)} />
             </div>
           </div>
@@ -201,9 +201,9 @@ export function WorkspaceAppSettings(props: {
           {config.pages.map((page, index) => (
             <div key={page.pageKey} className="workspace-app-page-row">
               <code title={page.pageKey}>{page.pageKey}</code>
-              <input aria-label={`URL ${page.pageKey}`} title="URL" value={page.urlSegment}
+              <TextField aria-label={`URL ${page.pageKey}`} title="URL" value={page.urlSegment}
                 onChange={(e) => patchPage(index, { urlSegment: e.target.value })} />
-              <input aria-label={`Label VI ${page.pageKey}`} title={tr('common.labelVI')}
+              <TextField aria-label={`Label VI ${page.pageKey}`} title={tr('common.labelVI')}
                 value={typeof page.label === 'string' ? page.label : page.label.vi ?? ''}
                 onChange={(e) => patchPage(index, {
                   label: {
@@ -211,7 +211,7 @@ export function WorkspaceAppSettings(props: {
                     en: typeof page.label === 'string' ? page.label : page.label.en ?? '',
                   },
                 })} />
-              <input aria-label={`Label EN ${page.pageKey}`} title={tr('common.labelEN')}
+              <TextField aria-label={`Label EN ${page.pageKey}`} title={tr('common.labelEN')}
                 value={typeof page.label === 'string' ? page.label : page.label.en ?? ''}
                 onChange={(e) => patchPage(index, {
                   label: {
@@ -219,10 +219,10 @@ export function WorkspaceAppSettings(props: {
                     en: e.target.value,
                   },
                 })} />
-              <input aria-label={`Order ${page.pageKey}`} title={tr('workspaceApp.order')} type="number"
+              <TextField aria-label={`Order ${page.pageKey}`} title={tr('workspaceApp.order')} type="number"
                 value={page.order}
                 onChange={(e) => patchPage(index, { order: Number(e.target.value) || 0 })} />
-              <input aria-label={`Groups ${page.pageKey}`} title={tr('common.groups')}
+              <TextField aria-label={`Groups ${page.pageKey}`} title={tr('common.groups')}
                 value={csv(page.accessPermissions)} placeholder="groups"
                 onChange={(e) => patchPage(index, {
                   accessPermissions: parseCsv(e.target.value),
@@ -241,7 +241,7 @@ export function WorkspaceAppSettings(props: {
           ))}
           {available.length > 0 && (
             <div className="row" style={{ marginTop: 10 }}>
-              <select aria-label={tr('common.page')} title={tr('common.page')} value={addKey}
+              <SelectField aria-label={tr('common.page')} title={tr('common.page')} value={addKey}
                 onChange={(e) => setAddKey(e.target.value)}>
                 <option value="">{resolveLabel(
                   { vi: 'Chọn trang mẫu', en: 'Select page' }, 'vi')}</option>
@@ -250,7 +250,7 @@ export function WorkspaceAppSettings(props: {
                     {model.name} ({model.refKey || model.key})
                   </option>
                 ))}
-              </select>
+              </SelectField>
               <IconBtn label={tr('workspaceApp.addPage')} onClick={addPage}><PlusOutlined /></IconBtn>
             </div>
           )}
