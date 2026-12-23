@@ -4,6 +4,7 @@ import com.example.spike.notification.application.EmailSender;
 import com.example.spike.notification.application.NotificationProperties;
 import com.example.spike.notification.domain.EmailMessage;
 import com.example.spike.notification.domain.EmailSendResult;
+import com.example.spike.secrets.api.SecretContext;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -75,8 +76,15 @@ public class SmtpEmailSender implements EmailSender {
         String username = null;
         String password = null;
         try {
-            username = secretResolver.resolve(mail.getUsernameSecret());
-            password = secretResolver.resolve(mail.getPasswordSecret());
+            SecretContext context = SecretContext.operator(
+                    SecretContext.Purpose.OPERATOR,
+                    SecretContext.Destination.of(
+                            mail.isSsl() ? "smtps" : "smtp",
+                            mail.getHost(), mail.getPort()));
+            username = secretResolver.resolve(context,
+                    mail.getUsernameSecret());
+            password = secretResolver.resolve(context,
+                    mail.getPasswordSecret());
             JavaMailSender sender = mailSender(username, password);
             MimeMessage mime = sender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mime, false,

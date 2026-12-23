@@ -211,3 +211,38 @@ Không push, không redeploy AWS trong batch này.
   feature/evidence + nút pull, mobile overflow 0; **pageerror
   0**. Ảnh `docs/evidence-governance/` 01–06 (xem
   `bao-cao-test-browser.md` từng ảnh).
+
+## P0 residual 2026-12-23 — git governance fail-closed (cụm E)
+
+- Remote chỉ còn hai transport: `https://` và local-path dưới
+  `<spike.governance.git-remote-allowed-dir>/<tenantId>/` khi
+  operator bật tường minh (mặc định rỗng = tắt; production cần thêm
+  `spike.governance.git-local-remote-allow-prod=true`).
+  `http/git/ssh/scp-like`, `scheme::` (`ext::`, `fd::`),
+  `file://`, userinfo/query/fragment trong URL, host bắt đầu
+  `-` bị chối lúc save (400) và policy cũ chứa chúng bị
+  BLOCKED + audit DENY lúc push/pull, không spawn git.
+- Https egress kiểm lúc push/pull (resolve-all + phân loại địa
+  chỉ): metadata/link-local luôn chặn kể cả allowlist; địa chỉ
+  non-public cần host trong
+  `spike.governance.git-remote-allowed-hosts` (exact host[:port],
+  host-only = cổng 443); production (`prod` hoặc `postgres`
+  không `dev`) mọi host https phải có trong allowlist. Git
+  subprocess tự resolve lại nên rebinding trên host đã allowlist
+  là residual có tên; credential injection https vẫn chưa wired
+  (push/pull cần auth = BLOCKED).
+- Tiến trình git: một runner duy nhất, argv không shell,
+  `protocol.allow=never` (+https, file chỉ khi local đã
+  validate/origin nội bộ, ext/fd/ssh/git/http never), credential
+  helper/hooks/fsmonitor/pager/ssh-command/proxy bị vô hiệu,
+  hook repo đích local không chạy
+  (`--receive-pack/--upload-pack` hooksPath rỗng), env scrub
+  `GIT_*`, HOME riêng, không system/global config, config repo
+  chứa `insteadOf`/include/gitProxy bị chặn, timeout thật +
+  output cap 64 KiB, stdin đóng.
+- Branch validate mọi điểm lưu/đọc (kể cả `HEAD`/`refs/`);
+  refspec luôn `HEAD:refs/heads/<branch>`. `gitSecretRef` chỉ
+  `secret://<name>` (không `env/`/path store). API view redact
+  userinfo/query của remote legacy.
+- Verify: `GovernanceP0RegressionTest` 11/11, app
+  `GovernanceTest` 4/4 trên EC2 (nền main `b6b6c9f`).

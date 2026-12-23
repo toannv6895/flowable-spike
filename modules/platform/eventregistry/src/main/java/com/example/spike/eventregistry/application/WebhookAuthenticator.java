@@ -9,6 +9,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 import com.example.spike.eventregistry.domain.ChannelDefinition;
 import com.example.spike.eventregistry.domain.ChannelTypes;
+import com.example.spike.secrets.api.SecretContext;
 import org.springframework.stereotype.Component;
 
 /**
@@ -36,13 +37,19 @@ public class WebhookAuthenticator {
         if (providedValue == null || providedValue.isBlank()) {
             return new AuthResult(false, "missing authentication header");
         }
-        String secret = secretResolver.resolve(channel.authSecretRef());
+        String secret = secretResolver.resolve(
+                SecretContext.tenant(channel.effectiveTenant(),
+                        SecretContext.Purpose.CHANNEL_INBOUND, null),
+                channel.authSecretRef());
         if (ChannelTypes.AUTH_API_KEY.equals(mode)) {
             if (secret != null) {
                 return new AuthResult(constantTimeEquals(secret, providedValue),
                         "api key check");
             }
-            String hash = secretResolver.resolveHash(channel.authSecretRef());
+            String hash = secretResolver.resolveHash(
+                    SecretContext.tenant(channel.effectiveTenant(),
+                            SecretContext.Purpose.CHANNEL_INBOUND, null),
+                    channel.authSecretRef());
             if (hash != null) {
                 return new AuthResult(constantTimeEquals(hash, sha256Hex(providedValue)),
                         "api key hash check");
@@ -61,10 +68,20 @@ public class WebhookAuthenticator {
         return new AuthResult(false, "unknown auth mode " + mode);
     }
 
-    /** Signature header value for an outbound webhook, or null when not applicable. */
-    public String outboundAuthValue(ChannelDefinition channel, String rawBody) {
+    /**
+     * Signature header value for an outbound webhook to
+     * {@code destinationUrl}, or null when not applicable. The
+     * secret scope binds to that exact destination.
+     */
+    public String outboundAuthValue(ChannelDefinition channel,
+                                    String rawBody,
+                                    String destinationUrl) {
         String mode = channel.authMode() == null ? ChannelTypes.AUTH_NONE : channel.authMode();
-        String secret = secretResolver.resolve(channel.authSecretRef());
+        String secret = secretResolver.resolve(
+                SecretContext.tenant(channel.effectiveTenant(),
+                        SecretContext.Purpose.CHANNEL_OUTBOUND,
+                        SecretContext.Destination.fromUrl(destinationUrl)),
+                channel.authSecretRef());
         if (secret == null || ChannelTypes.AUTH_NONE.equals(mode)) {
             return null;
         }

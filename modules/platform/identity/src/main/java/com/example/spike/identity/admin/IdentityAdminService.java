@@ -235,7 +235,7 @@ public class IdentityAdminService {
             result.put("checks", List.of(Map.of("name", "mode",
                     "ok", true, "detail", "dev-header")));
         } else {
-            var test = oidcClient.testConfiguration(
+            var test = oidcClient.testConfiguration(tenant,
                     settings.toOidc(envOidcBase));
             result.put("ok", test.ok());
             result.put("checks", test.checks());
@@ -455,9 +455,11 @@ public class IdentityAdminService {
         }
         if (s.clientSecretRef() != null
                 && !s.clientSecretRef().isBlank()
-                && !s.clientSecretRef().trim()
-                        .startsWith("secret://")) {
-            errors.add("clientSecretRef must be secret:// reference");
+                && com.example.spike.secrets.api.SecretRefs
+                        .tenantName(s.clientSecretRef().trim()) == null) {
+            errors.add("clientSecretRef must be secret://<name> "
+                    + "(no env/store path; operator binding decides "
+                    + "the backend)");
         }
         url(errors, "issuerUri", s.issuerUri());
         url(errors, "discoveryUri", s.discoveryUri());

@@ -11,6 +11,7 @@ import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryRole;
 import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
+import com.example.spike.web.api.EgressTarget;
 import com.example.spike.web.api.HttpTransport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -343,8 +344,9 @@ public class KeycloakDirectoryProvider implements IdentityDirectoryProvider {
 
     /** DirectoryHttp only does client credentials, so password grant posts directly. */
     private String passwordGrantToken(DirectoryProperties.Keycloak cfg, String tokenUrl) {
-        // OPERATOR egress guard before resolving password/secret.
-        http.checkOperatorUrl(tokenUrl);
+        // OPERATOR egress guard before resolving password/secret;
+        // pinned target held across secret resolution.
+        EgressTarget target = http.checkOperatorUrl(tokenUrl);
         String clientId = cfg.getClientId() == null || cfg.getClientId().isBlank()
                 ? DEFAULT_PASSWORD_CLIENT : cfg.getClientId();
         StringBuilder form = new StringBuilder("grant_type=password")
@@ -355,7 +357,7 @@ public class KeycloakDirectoryProvider implements IdentityDirectoryProvider {
             form.append("&client_secret=").append(DirectoryHttp.enc(http.secret(cfg.getClientSecretRef())));
         }
         try {
-            HttpTransport.Response response = transport.send("POST", tokenUrl,
+            HttpTransport.Response response = transport.send(target, "POST",
                     Map.of("Content-Type", "application/x-www-form-urlencoded"), form.toString());
             if (response.status() >= 400) {
                 throw new DirectoryException("Keycloak token endpoint returned HTTP " + response.status());

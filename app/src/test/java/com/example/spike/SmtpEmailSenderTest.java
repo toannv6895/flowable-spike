@@ -103,7 +103,8 @@ class SmtpEmailSenderTest {
         EmailSendResult result = sender.send(message());
 
         assertEquals(EmailSendResult.Status.FAILED, result.status());
-        assertTrue(result.detail().contains("secret://missing-secret"));
+        // Raw reference is never echoed (P0 residual no-oracle).
+        assertFalse(result.detail().contains("secret://missing-secret"));
     }
 
     @Test

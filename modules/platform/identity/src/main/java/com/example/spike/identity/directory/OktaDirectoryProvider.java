@@ -12,7 +12,9 @@ import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
 import com.example.spike.web.api.EgressBlockedException;
 import com.example.spike.web.api.EgressGuard;
+import com.example.spike.web.api.EgressTarget;
 import com.example.spike.web.api.HttpTransport;
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -302,13 +304,14 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
     private HttpTransport.Response get(DirectoryProperties.Okta cfg, String url) {
         // OPERATOR guard on every URL, including server-supplied
         // pagination next-links, before the SSWS token is resolved.
+        EgressTarget target;
         try {
-            egressGuard.checkOperator(url);
+            target = egressGuard.checkOperator(url);
         } catch (EgressBlockedException e) {
             throw new DirectoryException(e.getMessage(), e);
         }
         try {
-            HttpTransport.Response response = transport.send("GET", url,
+            HttpTransport.Response response = transport.send(target, "GET",
                     Map.of("Authorization", "SSWS " + apiToken(cfg),
                             "Accept", "application/json"), null);
             if (response.status() >= 400) {
@@ -340,7 +343,9 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
         if (!ref.startsWith("secret://")) {
             throw new DirectoryException("Directory secrets must be secret:// references, not raw values");
         }
-        return secrets.resolve(ref);
+        return secrets.resolve(SecretContext.operator(
+                SecretContext.Purpose.OPERATOR,
+                SecretContext.Destination.fromUrl(base(cfg))), ref);
     }
 
     private String base(DirectoryProperties.Okta cfg) {

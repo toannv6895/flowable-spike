@@ -6,6 +6,7 @@ import java.util.Properties;
 
 import com.example.spike.eventregistry.application.EventSecretResolver;
 import com.example.spike.eventregistry.domain.ChannelDefinition;
+import com.example.spike.secrets.api.SecretContext;
 import jakarta.mail.Flags;
 import jakarta.mail.Folder;
 import jakarta.mail.Message;
@@ -59,7 +60,7 @@ public class JakartaMailEmailTransport implements EmailTransport {
             } else {
                 try (Transport transport = session.getTransport("smtp")) {
                     transport.connect(channel.option("host"), port(channel, 25),
-                            username, password(channel));
+                            username, password(channel, "smtp"));
                     transport.sendMessage(message, message.getAllRecipients());
                 }
             }
@@ -121,7 +122,7 @@ public class JakartaMailEmailTransport implements EmailTransport {
                     transport.connect();
                 } else {
                     transport.connect(channel.option("host"), port(channel, 25),
-                            username, password(channel));
+                            username, password(channel, "smtp"));
                 }
                 return "SMTP connected to " + channel.option("host");
             }
@@ -139,7 +140,7 @@ public class JakartaMailEmailTransport implements EmailTransport {
             store.connect(channel.option("host"), port(channel, 143), null, null);
         } else {
             store.connect(channel.option("host"), port(channel, 143),
-                    username, password(channel));
+                    username, password(channel, "smtp"));
         }
         return store;
     }
@@ -164,16 +165,24 @@ public class JakartaMailEmailTransport implements EmailTransport {
         return Session.getInstance(props);
     }
 
-    private String password(ChannelDefinition channel) {
+    private String password(ChannelDefinition channel, String protocol) {
         String ref = channel.option("passwordSecretRef");
         if (ref == null) {
             return null;
         }
-        String value = secretResolver.resolve(ref);
+        boolean ssl = booleanOption(channel, "ssl", false);
+        String scheme = ssl ? protocol + "s" : protocol;
+        int fallback = "smtp".equals(protocol) ? 25 : 143;
+        String value = secretResolver.resolve(
+                SecretContext.tenant(channel.effectiveTenant(),
+                        SecretContext.Purpose.CHANNEL_EXTERNAL,
+                        SecretContext.Destination.of(scheme,
+                                channel.option("host"),
+                                port(channel, fallback))), ref);
         if (value == null) {
-            throw new IllegalStateException("Email password secret " + ref
-                    + " cannot be resolved (set spike.eventregistry.secrets.<name> "
-                    + "or EVENT_SECRET_<NAME>)");
+            throw new IllegalStateException(
+                    "Email password secret cannot be resolved "
+                            + "for the requested scope");
         }
         return value;
     }

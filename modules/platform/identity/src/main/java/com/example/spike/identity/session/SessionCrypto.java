@@ -12,6 +12,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretLookup;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -77,7 +78,9 @@ public class SessionCrypto {
         String material = null;
         boolean fromEnv = false;
         if (ref != null) {
-            material = secrets.resolveOrNull(ref);
+            material = secrets.resolveOrNull(
+                    SecretContext.platform(
+                            SecretContext.Purpose.PLATFORM), ref);
             if (material == null || material.isBlank()) {
                 throw new IllegalStateException(
                         "Session encryption key reference cannot be resolved");
@@ -107,7 +110,9 @@ public class SessionCrypto {
                 "spike.identity.session.previous-key-ref"));
         String previousMaterial = null;
         if (previousRef != null) {
-            previousMaterial = secrets.resolveOrNull(previousRef);
+            previousMaterial = secrets.resolveOrNull(
+                    SecretContext.platform(
+                            SecretContext.Purpose.PLATFORM), previousRef);
             if (previousMaterial == null || previousMaterial.isBlank()) {
                 throw new IllegalStateException(
                         "Previous session encryption key reference cannot "

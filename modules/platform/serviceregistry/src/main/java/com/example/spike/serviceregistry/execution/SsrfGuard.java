@@ -5,6 +5,7 @@ import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import com.example.spike.serviceregistry.domain.PropertyKeys;
 import com.example.spike.web.api.EgressBlockedException;
 import com.example.spike.web.api.EgressGuard;
+import com.example.spike.web.api.EgressTarget;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -45,12 +46,15 @@ public class SsrfGuard {
 
     /**
      * Refuse a designer-defined URL before any secret is resolved
-     * or socket opened. Error contract unchanged:
+     * or socket opened; returns the pinned target the caller must
+     * hold across secret resolution and pass to the transport
+     * (DNS rebinding pinning). Error contract unchanged:
      * {@code SERVICE_HOST_NOT_ALLOWED} 403.
      */
-    public void check(String url) {
+    public EgressTarget check(String url) {
         try {
-            egressGuard.checkUserDefined(url, legacyAllowedHosts);
+            return egressGuard.checkUserDefined(url,
+                    legacyAllowedHosts);
         } catch (EgressBlockedException e) {
             throw new ServiceRegistryException(
                     ErrorCodes.SERVICE_HOST_NOT_ALLOWED, 403,

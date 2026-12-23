@@ -7,6 +7,7 @@ import java.util.Set;
 import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
+import com.example.spike.secrets.api.SecretRefs;
 import com.example.spike.serviceregistry.api.ServiceTypes;
 import org.springframework.stereotype.Component;
 
@@ -53,6 +54,13 @@ public class DefinitionValidator {
             rejectUrlUserinfo(definition.auth().tokenUrl(), "auth.tokenUrl");
             rejectUrlUserinfo(definition.auth().tokenExchangeUrl(),
                     "auth.tokenExchangeUrl");
+            // Tenant-authored refs are secret://<name> only; the
+            // operator binding decides the backend store path.
+            validateTenantSecretRef(definition.auth().secretRef(),
+                    "auth.secretRef");
+            validateTenantSecretRef(
+                    definition.auth().clientSecretRef(),
+                    "auth.clientSecretRef");
         }
         definition.operations().forEach((opKey, op) -> {
             for (ServiceDefinition.ParameterDef param : op.inputs()) {
@@ -74,6 +82,11 @@ public class DefinitionValidator {
         }
         String trimmed = value.trim();
         if (trimmed.startsWith("secret://")) {
+            if (SecretRefs.tenantName(trimmed) == null) {
+                throw invalid("Header '" + name + "' in operation "
+                        + opKey + " secret reference must be "
+                        + "secret://<name> (no env/store path)");
+            }
             return;
         }
         if (isPureTemplate(trimmed)) {
@@ -104,6 +117,17 @@ public class DefinitionValidator {
         }
         String compact = normalized.replace("-", "").replace("_", "");
         return CREDENTIAL_FRAGMENTS.stream().anyMatch(compact::contains);
+    }
+
+    private void validateTenantSecretRef(String ref, String field) {
+        if (ref == null || ref.isBlank()) {
+            return;
+        }
+        if (SecretRefs.tenantName(ref) == null) {
+            throw invalid(field + " must be secret://<name> "
+                    + "(no env/store path or field; the operator "
+                    + "binding decides the backend)");
+        }
     }
 
     private void rejectUrlUserinfo(String url, String field) {

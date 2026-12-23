@@ -1,10 +1,8 @@
 package com.example.spike.identity.application;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -18,9 +16,13 @@ import java.util.Map;
 import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.session.ClusterSessionStore;
+import com.example.spike.secrets.api.SecretContext;
+import com.example.spike.secrets.api.SecretRefs;
 import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.web.api.EgressBlockedException;
 import com.example.spike.web.api.EgressGuard;
+import com.example.spike.web.api.EgressTarget;
+import com.example.spike.web.api.HttpTransport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -107,9 +109,23 @@ public class OidcClientService {
         record Response(int status, String body) {
         }
 
+        /** Raw seam for test fakes; production refuses this form. */
         Response send(String method, String uri,
                       Map<String, String> headers, String body)
                 throws Exception;
+
+        /**
+         * Pinned send (DNS rebinding): connect only to the
+         * guard-checked addresses. Default delegates to the raw
+         * form for lambda test fakes; production delegates to the
+         * pinned web {@link HttpTransport}.
+         */
+        default Response send(EgressTarget target, String method,
+                              Map<String, String> headers, String body)
+                throws Exception {
+            return send(method, target.uri().toString(), headers,
+                    body);
+        }
     }
 
     private final IdentityProperties properties;
@@ -132,15 +148,18 @@ public class OidcClientService {
                              SecretResolver secretResolver,
                              ClusterSessionStore pendingStore,
                              ObjectProvider<TenantProviderRegistry> registry,
-                             EgressGuard egressGuard) {
-        this(properties, claimMapper, secretResolver, jdkTransport(),
+                             EgressGuard egressGuard,
+                             HttpTransport httpTransport) {
+        this(properties, claimMapper, secretResolver,
+                pinnedTransport(httpTransport),
                 pendingStore, registry, egressGuard);
     }
 
     public OidcClientService(IdentityProperties properties,
                              IdentityClaimMapper claimMapper,
                              SecretResolver secretResolver) {
-        this(properties, claimMapper, secretResolver, jdkTransport(),
+        this(properties, claimMapper, secretResolver,
+                unconfiguredTransport(),
                 new ClusterSessionStore(), null);
     }
 
@@ -195,9 +214,10 @@ public class OidcClientService {
      * allowlisted, metadata/link-local never (P0-07). Mapped to the
      * existing discovery/token error contract, 502.
      */
-    private void checkOperatorUrl(String uri, String errorCode) {
+    private EgressTarget checkOperatorUrl(String uri,
+                                          String errorCode) {
         try {
-            egressGuard.checkOperator(uri);
+            return egressGuard.checkOperator(uri);
         } catch (EgressBlockedException e) {
             throw new IdentityException(errorCode, 502, e.getMessage());
         }
@@ -222,26 +242,46 @@ public class OidcClientService {
                 + oidc.getClientId();
     }
 
-    private static Transport jdkTransport() {
-        HttpClient client = HttpClient.newBuilder()
-                .connectTimeout(HTTP_TIMEOUT)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .version(HttpClient.Version.HTTP_1_1)
-                .build();
-        return (method, uri, headers, body) -> {
-            HttpRequest.Builder request = HttpRequest
-                    .newBuilder(URI.create(uri)).timeout(HTTP_TIMEOUT);
-            headers.forEach(request::header);
-            if ("POST".equals(method)) {
-                request.POST(HttpRequest.BodyPublishers.ofString(
-                        body == null ? "" : body));
-            } else {
-                request.GET();
+    /**
+     * Production transport: the pinned web transport. The guard
+     * target is claimed there (single-use, TTL), so the IdP
+     * connect can only reach the checked addresses, with the
+     * canonical hostname kept for SNI/hostname verification/Host,
+     * no proxy, redirects never followed.
+     */
+    private static Transport pinnedTransport(
+            HttpTransport httpTransport) {
+        return new Transport() {
+            @Override
+            public Response send(String method, String uri,
+                                 Map<String, String> headers,
+                                 String body) throws IOException {
+                throw new IOException("Unpinned OIDC send refused: "
+                        + "the egress guard target is required");
             }
-            HttpResponse<String> response = client.send(request.build(),
-                    HttpResponse.BodyHandlers.ofString());
-            return new Transport.Response(response.statusCode(),
-                    response.body());
+
+            @Override
+            public Response send(EgressTarget target, String method,
+                                 Map<String, String> headers,
+                                 String body) throws Exception {
+                HttpTransport.Response response = httpTransport.send(
+                        target, method, headers, body, HTTP_TIMEOUT,
+                        HTTP_TIMEOUT);
+                return new Response(response.status(),
+                        response.body());
+            }
+        };
+    }
+
+    /**
+     * Manual construction without a transport (tests of URL
+     * derivation / secret-ref validation): any real IdP call
+     * fails closed instead of opening an unpinned socket.
+     */
+    private static Transport unconfiguredTransport() {
+        return (method, uri, headers, body) -> {
+            throw new IOException("OIDC transport is not configured "
+                    + "(pinned HttpTransport required)");
         };
     }
 
@@ -406,7 +446,8 @@ public class OidcClientService {
      * endpoints, issuer match and secret-reference resolvability.
      * The resolved secret value is never returned or logged.
      */
-    public ConfigTest testConfiguration(IdentityProperties.Oidc candidate) {
+    public ConfigTest testConfiguration(String tenantId,
+                                        IdentityProperties.Oidc candidate) {
         java.util.List<ConfigCheck> checks = new java.util.ArrayList<>();
         Endpoints doc = null;
         boolean needsDoc = isBlank(candidate.getAuthorizationUri())
@@ -505,13 +546,20 @@ public class OidcClientService {
                     "must be secret:// reference"));
         } else {
             try {
-                String resolved = secretResolver.resolve(ref.trim());
+                // Candidate config is tenant-authored: the secret
+                // must be bound to this tenant + token endpoint.
+                String resolved = secretResolver.resolve(
+                        SecretContext.tenant(tenantId,
+                                SecretContext.Purpose.IDENTITY_OIDC,
+                                SecretContext.Destination.fromUrl(
+                                        endpoints.tokenUri())),
+                        ref.trim());
                 checks.add(new ConfigCheck("clientSecret",
                         resolved != null && !resolved.isBlank(),
-                        ref.trim()));
+                        "secret reference resolves in scope"));
             } catch (RuntimeException e) {
                 checks.add(new ConfigCheck("clientSecret", false,
-                        e.getMessage()));
+                        "secret reference does not resolve in scope"));
             }
         }
         boolean ok = checks.stream().allMatch(ConfigCheck::ok);
@@ -1036,7 +1084,7 @@ public class OidcClientService {
         headers.put("Content-Type", "application/x-www-form-urlencoded");
         headers.put("Accept", "application/json");
         if (clientAuth) {
-            String secret = clientSecret(oidc);
+            String secret = clientSecret(oidc, uri);
             if (secret != null) {
                 String basic = Base64.getEncoder().encodeToString(
                         (encode(clientId(oidc)) + ":" + encode(secret))
@@ -1063,10 +1111,10 @@ public class OidcClientService {
         // Guard at the point of send as well as at discovery, so
         // configured endpoint overrides are checked too, before
         // client-secret/bearer headers leave the process.
-        checkOperatorUrl(uri, errorCode);
+        EgressTarget target = checkOperatorUrl(uri, errorCode);
         try {
             Transport.Response response =
-                    transport.send(method, uri, headers, body);
+                    transport.send(target, method, headers, body);
             JsonNode node = response.body() == null
                     || response.body().isBlank()
                     ? objectMapper.createObjectNode()
@@ -1103,7 +1151,20 @@ public class OidcClientService {
                     "OIDC BFF login needs spike.identity.mode=oidc, "
                             + "oidc.client-id and oidc.redirect-uri");
         }
-        clientSecret(oidc); // fail fast on a non-secret:// reference
+        // Fail fast on a non-canonical reference only; resolving
+        // needs the real token endpoint as destination scope.
+        String ref = oidc.getClientSecretRef();
+        if (!isBlank(ref) && !ref.trim().startsWith(SECRET_REF_PREFIX)) {
+            throw new IdentityException(ERR_SECRET_REF, 503,
+                    "spike.identity.oidc.client-secret-ref must be a "
+                            + "secret:// reference, not a plain secret");
+        }
+        if (!isBlank(ref)
+                && SecretRefs.tenantName(ref.trim()) == null
+                && oidc != properties.getOidc()) {
+            throw new IdentityException(ERR_SECRET_REF, 503,
+                    "client-secret-ref must be secret://<name>");
+        }
     }
 
     /**
@@ -1111,10 +1172,18 @@ public class OidcClientService {
      * {@code secret://} references are accepted.
      */
     String clientSecret() {
-        return clientSecret(properties.getOidc());
+        return clientSecret(properties.getOidc(),
+                properties.getOidc().getTokenUri());
     }
 
-    String clientSecret(IdentityProperties.Oidc oidc) {
+    /**
+     * Resolved client secret for a call to {@code destinationUri},
+     * or null for a public client. Env/default config is operator
+     * authored; a per-tenant DB config is tenant-authored and its
+     * reference must be bound to that tenant + the token endpoint.
+     */
+    String clientSecret(IdentityProperties.Oidc oidc,
+                        String destinationUri) {
         String ref = oidc.getClientSecretRef();
         if (isBlank(ref)) {
             return null;
@@ -1124,7 +1193,19 @@ public class OidcClientService {
                     "spike.identity.oidc.client-secret-ref must be a "
                             + "secret:// reference, not a plain secret");
         }
-        return secretResolver.resolve(ref.trim());
+        SecretContext context = oidc == properties.getOidc()
+                ? SecretContext.operator(
+                        SecretContext.Purpose.IDENTITY_OIDC,
+                        SecretContext.Destination.fromUrl(destinationUri))
+                : SecretContext.tenant(oidc.getDefaultTenant(),
+                        SecretContext.Purpose.IDENTITY_OIDC,
+                        SecretContext.Destination.fromUrl(destinationUri));
+        try {
+            return secretResolver.resolve(context, ref.trim());
+        } catch (RuntimeException e) {
+            throw new IdentityException(ERR_SECRET_REF, 503,
+                    "OIDC client secret does not resolve in scope");
+        }
     }
 
     private String clientId(IdentityProperties.Oidc oidc) {

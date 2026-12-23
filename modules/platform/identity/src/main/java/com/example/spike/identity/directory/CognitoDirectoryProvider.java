@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
 import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretResolver;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -240,8 +241,8 @@ public class CognitoDirectoryProvider implements IdentityDirectoryProvider {
         }
         if (hasAccessKey) {
             builder.credentialsProvider(StaticCredentialsProvider.create(
-                    AwsBasicCredentials.create(secret(cfg.getAccessKeyRef()),
-                            secret(cfg.getSecretKeyRef()))));
+                    AwsBasicCredentials.create(secret(cfg, cfg.getAccessKeyRef()),
+                            secret(cfg, cfg.getSecretKeyRef()))));
         }
         try {
             return builder.build();
@@ -251,11 +252,18 @@ public class CognitoDirectoryProvider implements IdentityDirectoryProvider {
         }
     }
 
-    private String secret(String ref) {
+    private String secret(DirectoryProperties.Cognito cfg, String ref) {
         if (ref == null || !ref.startsWith("secret://")) {
             throw new DirectoryException("Directory secrets must be secret:// references, not raw values");
         }
-        return secrets.resolve(ref);
+        SecretContext.Destination destination = cfg.getEndpoint() != null
+                && !cfg.getEndpoint().isBlank()
+                ? SecretContext.Destination.fromUrl(cfg.getEndpoint())
+                : SecretContext.Destination.of("https",
+                        "cognito-idp." + cfg.getRegion()
+                                + ".amazonaws.com", 443);
+        return secrets.resolve(SecretContext.operator(
+                SecretContext.Purpose.OPERATOR, destination), ref);
     }
 
     private String userPoolId(DirectoryProperties.Cognito cfg) {
