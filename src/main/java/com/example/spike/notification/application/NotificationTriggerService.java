@@ -1,5 +1,7 @@
 package com.example.spike.notification.application;
 
+import com.example.spike.notification.api.NotificationRuntime;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -139,7 +141,7 @@ public class NotificationTriggerService {
             initiator = startUser(snapshot, cmmn);
         }
         variables.putIfAbsent("event", snapshot.event());
-        var context = NotificationRuntimeService.Context
+        var context = NotificationRuntime.Context
                 .builder(tenant, snapshot.event())
                 .variables(variables)
                 .taskAssignee(snapshot.taskAssignee())

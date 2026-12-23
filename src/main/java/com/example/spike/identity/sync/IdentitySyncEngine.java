@@ -13,8 +13,7 @@ import java.util.UUID;
 
 import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.BffSessionService;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.identity.directory.DirectoryCache;
 import com.example.spike.identity.directory.DirectoryException;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
@@ -24,12 +23,6 @@ import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
 import com.example.spike.identity.directory.DirectoryProperties;
 import com.example.spike.identity.directory.IdentityDirectoryProvider;
 import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
-import com.example.spike.org.infrastructure.persistence.DelegateRuleRepository;
-import com.example.spike.org.infrastructure.persistence.OrgUnit;
-import com.example.spike.org.infrastructure.persistence.OrgUnitRepository;
-import com.example.spike.org.infrastructure.persistence.UserPositionRepository;
-import com.example.spike.org.infrastructure.persistence.UserProfile;
-import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.engine.TaskService;
 import org.slf4j.Logger;
@@ -38,6 +31,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.org.api.OrgProfileSync;
 
 /**
  * Generic one-way IdP -&gt; canonical read-model sync (hybrid):
@@ -71,19 +66,16 @@ public class IdentitySyncEngine {
 
     private final DirectoryProperties properties;
     private final List<IdentityDirectoryProvider> providers;
-    private final UserProfileRepository profiles;
+    private final OrgProfileSync profiles;
     private final CanonicalGroupRepository groupDefs;
     private final GroupMemberRepository members;
     private final IdentitySyncRunRepository runs;
     private final IdentitySyncStateRepository states;
-    private final OrgUnitRepository orgUnits;
-    private final DelegateRuleRepository delegates;
-    private final UserPositionRepository positions;
     private final BffSessionService sessions;
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
     private final DirectoryCache cache;
-    private final UnifiedAuditService unifiedAudit;
+    private final AuditTrail unifiedAudit;
     private final TenantProviderRegistry registry;
     private final TransactionTemplate tx;
     private com.example.spike.identity.access.AppAccessService access;
@@ -95,20 +87,17 @@ public class IdentitySyncEngine {
 
     public IdentitySyncEngine(DirectoryProperties properties,
                               List<IdentityDirectoryProvider> providers,
-                              UserProfileRepository profiles,
+                              OrgProfileSync profiles,
                               CanonicalGroupRepository groupDefs,
                               GroupMemberRepository members,
                               IdentitySyncRunRepository runs,
                               IdentitySyncStateRepository states,
-                              OrgUnitRepository orgUnits,
-                              DelegateRuleRepository delegates,
-                              UserPositionRepository positions,
                               BffSessionService sessions,
                               TaskService taskService,
                               CmmnTaskService cmmnTaskService,
                               DirectoryCache cache,
                               PlatformTransactionManager transactionManager,
-                              UnifiedAuditService unifiedAudit,
+                              AuditTrail unifiedAudit,
                               org.springframework.beans.factory.ObjectProvider<TenantProviderRegistry> registry) {
         this.properties = properties;
         this.providers = providers;
@@ -117,9 +106,6 @@ public class IdentitySyncEngine {
         this.members = members;
         this.runs = runs;
         this.states = states;
-        this.orgUnits = orgUnits;
-        this.delegates = delegates;
-        this.positions = positions;
         this.sessions = sessions;
         this.taskService = taskService;
         this.cmmnTaskService = cmmnTaskService;
@@ -334,7 +320,7 @@ public class IdentitySyncEngine {
             saved.setWarnings(joinWarnings(warnings));
             saved = runs.save(saved);
         }
-        unifiedAudit.record(UnifiedAuditService.AuditEvent.async(
+        unifiedAudit.record(AuditTrail.AuditEvent.async(
                 run.getTenantId(), AuditDefaults.SYNC, "identity.sync",
                 "directory", run.getSource(), AuditDefaults.SUCCESS,
                 "trigger=" + run.getTriggerType() + " mode=" + run.getMode()
@@ -366,11 +352,11 @@ public class IdentitySyncEngine {
             }
         });
         Map<String, Long> orgUnitByName = new HashMap<>();
-        orgUnits.findByTenantIdOrderBySortOrderAscNameAsc(tenant)
+        profiles.unitsOrdered(tenant)
                 .forEach(unit -> {
-                    orgUnitByName.put(unit.getName().toLowerCase(), unit.getId());
-                    if (unit.getCode() != null) {
-                        orgUnitByName.put(unit.getCode().toLowerCase(), unit.getId());
+                    orgUnitByName.put(unit.name().toLowerCase(), unit.id());
+                    if (unit.code() != null) {
+                        orgUnitByName.put(unit.code().toLowerCase(), unit.id());
                     }
                 });
 
@@ -380,34 +366,33 @@ public class IdentitySyncEngine {
         Set<String> seenUserIds = new HashSet<>();
         Set<String> seenExternalIds = new HashSet<>();
         for (DirectoryUser user : snapshot.users()) {
-            UserProfile profile = findProfile(tenant, user);
-            boolean wasActive = profile != null && profile.isActive();
-            if (profile == null) {
-                profile = new UserProfile();
-                profile.setTenantId(tenant);
-                profile.setUserId(user.id());
-            }
+            var found = findProfile(tenant, user);
+            boolean wasActive = found != null && found.active();
             // IdP-owned fields only; org overlay (orgUnit/position/
             // authority/delegate/manager override) is never overwritten.
-            profile.setDisplayName(user.displayName());
-            profile.setEmail(user.email());
+            var profile = (found == null
+                    ? OrgProfileSync.ProfileData.newProfile(tenant, user.id())
+                    : found)
+                    .withDisplayName(user.displayName())
+                    .withEmail(user.email())
+                    .withSource(source)
+                    .withDepartment(user.department())
+                    .withJobTitle(user.jobTitle())
+                    .withActive(user.active())
+                    .withLastSyncAt(now)
+                    .withManagerUserId(user.managerExternalId() == null ? null
+                            : userIdByExternal.getOrDefault(
+                                    user.managerExternalId(),
+                                    existingUserId(tenant,
+                                            user.managerExternalId())));
             if (user.externalId() != null) {
-                profile.setExternalId(user.externalId());
+                profile = profile.withExternalId(user.externalId());
             }
-            profile.setSource(source);
-            profile.setDepartment(user.department());
-            profile.setJobTitle(user.jobTitle());
-            profile.setActive(user.active());
-            profile.setLastSyncAt(now);
-            profile.setManagerUserId(user.managerExternalId() == null ? null
-                    : userIdByExternal.getOrDefault(user.managerExternalId(),
-                            existingUserId(tenant, user.managerExternalId())));
-            if (profile.getOrgUnitId() == null && user.department() != null) {
-                profile.setOrgUnitId(
+            if (profile.orgUnitId() == null && user.department() != null) {
+                profile = profile.withOrgUnitId(
                         orgUnitByName.get(user.department().toLowerCase()));
             }
-            profile.touch();
-            profiles.save(profile);
+            profiles.saveProfile(profile);
             upserted++;
             seenUserIds.add(user.id());
             if (user.externalId() != null) {
@@ -418,20 +403,18 @@ public class IdentitySyncEngine {
             }
         }
         if (snapshot.complete()) {
-            for (UserProfile profile : profiles.findByTenantIdAndSource(tenant, source)) {
-                boolean seen = seenUserIds.contains(profile.getUserId())
-                        || (profile.getExternalId() != null
-                                && seenExternalIds.contains(profile.getExternalId()));
-                if (!seen && profile.isActive()) {
-                    profile.setActive(false);
-                    profile.setLastSyncAt(now);
-                    profile.touch();
-                    profiles.save(profile);
+            for (var profile : profiles.profilesBySource(tenant, source)) {
+                boolean seen = seenUserIds.contains(profile.userId())
+                        || (profile.externalId() != null
+                                && seenExternalIds.contains(profile.externalId()));
+                if (!seen && profile.active()) {
+                    profiles.saveProfile(profile.withActive(false)
+                            .withLastSyncAt(now));
                     tombstoned++;
-                    deprovisioned.add(new DirectoryUser(profile.getUserId(),
-                            profile.getExternalId(), profile.getDisplayName(),
-                            profile.getEmail(), profile.getDepartment(),
-                            profile.getJobTitle(), false, null, List.of(), tenant));
+                    deprovisioned.add(new DirectoryUser(profile.userId(),
+                            profile.externalId(), profile.displayName(),
+                            profile.email(), profile.department(),
+                            profile.jobTitle(), false, null, List.of(), tenant));
                 }
             }
         }
@@ -439,18 +422,16 @@ public class IdentitySyncEngine {
         // Explicit delta deletions (Graph @removed, Okta/Keycloak delete
         // events): tombstone even on partial snapshots.
         for (String externalId : snapshot.deletedUserExternalIds()) {
-            profiles.findByTenantIdAndExternalId(tenant, externalId)
-                    .filter(profile -> source.equals(profile.getSource()))
+            profiles.profileByExternalId(tenant, externalId)
+                    .filter(profile -> source.equals(profile.source()))
                     .ifPresent(profile -> {
-                        if (profile.isActive()) {
-                            profile.setActive(false);
-                            profile.setLastSyncAt(now);
-                            profile.touch();
-                            profiles.save(profile);
+                        if (profile.active()) {
+                            profiles.saveProfile(profile.withActive(false)
+                                    .withLastSyncAt(now));
                             deprovisioned.add(new DirectoryUser(
-                                    profile.getUserId(), externalId,
-                                    profile.getDisplayName(), profile.getEmail(),
-                                    profile.getDepartment(), profile.getJobTitle(),
+                                    profile.userId(), externalId,
+                                    profile.displayName(), profile.email(),
+                                    profile.department(), profile.jobTitle(),
                                     false, null, List.of(), tenant));
                         }
                     });
@@ -726,9 +707,8 @@ public class IdentitySyncEngine {
             warnings.add("deprovision task handling failed for " + user.id()
                     + ": " + e.getMessage());
         }
-        long delegateRefs = delegates.findByTenantIdAndDelegatorUserId(tenant, user.id()).size()
-                + delegates.findByTenantIdAndDelegateUserId(tenant, user.id()).size();
-        long positionRefs = positions.findByTenantIdAndUserId(tenant, user.id()).size();
+        long delegateRefs = profiles.delegateRefCount(tenant, user.id());
+        long positionRefs = profiles.positionRefCount(tenant, user.id());
         int notified = access == null ? 0 : access.notifyDeprovision(
                 tenant, user.id(), policy,
                 "strategy=" + policy.strategy() + " unassigned=" + unassigned
@@ -745,7 +725,7 @@ public class IdentitySyncEngine {
                 + " positionRefs=" + positionRefs);
         log.info("IDENTITY_DEPROVISION tenant={} user={} sessions={} strategy={}",
                 tenant, user.id(), revoked, policy.strategy());
-        unifiedAudit.record(UnifiedAuditService.AuditEvent.async(tenant,
+        unifiedAudit.record(AuditTrail.AuditEvent.async(tenant,
                 AuditDefaults.DEPROVISION, "identity.deprovision", "user",
                 user.id(), AuditDefaults.SUCCESS,
                 "sessionsRevoked=" + revoked + " strategy=" + policy.strategy()
@@ -790,8 +770,8 @@ public class IdentitySyncEngine {
     private boolean anomaly(IdentitySyncRun run, DirectorySnapshot snapshot,
                             List<String> warnings) {
         long existingActive = profiles
-                .findByTenantIdAndSource(run.getTenantId(), run.getSource())
-                .stream().filter(UserProfile::isActive).count();
+                .profilesBySource(run.getTenantId(), run.getSource())
+                .stream().filter(OrgProfileSync.ProfileData::active).count();
         if (existingActive == 0) {
             return false;
         }
@@ -909,20 +889,21 @@ public class IdentitySyncEngine {
         return run;
     }
 
-    private UserProfile findProfile(String tenant, DirectoryUser user) {
+    private OrgProfileSync.ProfileData findProfile(String tenant,
+                                                   DirectoryUser user) {
         if (user.externalId() != null) {
-            var byExternal = profiles.findByTenantIdAndExternalId(tenant,
+            var byExternal = profiles.profileByExternalId(tenant,
                     user.externalId());
             if (byExternal.isPresent()) {
                 return byExternal.get();
             }
         }
-        return profiles.findByTenantIdAndUserId(tenant, user.id()).orElse(null);
+        return profiles.profileByUserId(tenant, user.id()).orElse(null);
     }
 
     private String existingUserId(String tenant, String externalId) {
-        return profiles.findByTenantIdAndExternalId(tenant, externalId)
-                .map(UserProfile::getUserId).orElse(null);
+        return profiles.profileByExternalId(tenant, externalId)
+                .map(OrgProfileSync.ProfileData::userId).orElse(null);
     }
 
     private String effectiveTenant(String tenantId) {

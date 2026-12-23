@@ -6,13 +6,13 @@ import java.util.Map;
 
 import com.example.spike.hub.application.AuditSiloBackfillService;
 import com.example.spike.hub.application.HubAccessControl;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Hub operator action: backfill historical silo audit rows (event
@@ -33,12 +33,12 @@ public class AuditSiloBackfillController {
 
     private final AuditSiloBackfillService backfillService;
     private final HubAccessControl hubAccessControl;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
 
     public AuditSiloBackfillController(
             AuditSiloBackfillService backfillService,
             HubAccessControl hubAccessControl,
-            UnifiedAuditService audit) {
+            AuditTrail audit) {
         this.backfillService = backfillService;
         this.hubAccessControl = hubAccessControl;
         this.audit = audit;

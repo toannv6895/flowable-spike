@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ModelingSeedDefinitions;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionEntity;

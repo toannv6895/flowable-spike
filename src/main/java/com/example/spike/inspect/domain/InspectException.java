@@ -1,15 +1,12 @@
 package com.example.spike.inspect.domain;
 
-/** Inspect exception carrying a stable error code and HTTP status. */
-public class InspectException extends RuntimeException {
+import com.example.spike.kernel.error.ApiException;
 
-    private final String errorCode;
-    private final int status;
+/** Inspect exception carrying a stable error code and HTTP status. */
+public class InspectException extends ApiException {
 
     public InspectException(String errorCode, int status, String message) {
-        super(message);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message);
     }
 
     public static InspectException forbidden() {
@@ -36,11 +33,4 @@ public class InspectException extends RuntimeException {
         return new InspectException(InspectConstants.ERR_UNSUPPORTED, 422, message);
     }
 
-    public String getErrorCode() {
-        return errorCode;
-    }
-
-    public int getStatus() {
-        return status;
-    }
 }

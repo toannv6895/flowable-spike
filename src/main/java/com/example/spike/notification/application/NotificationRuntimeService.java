@@ -1,5 +1,9 @@
 package com.example.spike.notification.application;
 
+import com.example.spike.notification.api.NotificationRuntime;
+import com.example.spike.notification.api.NotificationRuntime.Context;
+import com.example.spike.notification.api.NotificationRuntime.Outcome;
+
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -8,16 +12,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.content.application.DocumentRenderService;
-import com.example.spike.content.application.TemplateService;
-import com.example.spike.content.domain.TemplateConstants;
-import com.example.spike.identity.sync.CanonicalGroup;
-import com.example.spike.identity.sync.GroupMemberRepository;
+import com.example.spike.content.api.ContentTemplates;
+import com.example.spike.identity.api.GroupMembers;
 import com.example.spike.modeling.application.SafeExpressionEvaluator;
 import com.example.spike.notification.application.NotificationDefinitionService.NotificationModel;
-import com.example.spike.notification.domain.NotificationException;
-import com.example.spike.notification.domain.NotificationModelConstants;
-import com.example.spike.org.application.OrgRoutingService;
+import com.example.spike.notification.api.NotificationException;
+import com.example.spike.notification.api.NotificationModelConstants;
+import com.example.spike.org.api.OrgDirectory;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 
@@ -31,142 +32,25 @@ import org.springframework.stereotype.Service;
  * stated reason in preview/trigger results, and test-send fails 400.
  */
 @Service
-public class NotificationRuntimeService {
-
-    /** Runtime facts an entry resolves recipients/variables against. */
-    public record Context(String tenant, String event,
-                          String customEventKey,
-                          Map<String, Object> variables,
-                          String taskAssignee, String taskOwner,
-                          List<String> candidateUsers,
-                          List<String> candidateGroups,
-                          List<String> participants,
-                          List<String> watchers, String initiator,
-                          String instanceOwner, String instanceAssignee,
-                          String linkedUser, String caseInstanceId,
-                          String processInstanceId, String taskId) {
-        public Context {
-            variables = variables == null ? Map.of() : variables;
-            candidateUsers = orEmpty(candidateUsers);
-            candidateGroups = orEmpty(candidateGroups);
-            participants = orEmpty(participants);
-            watchers = orEmpty(watchers);
-        }
-
-        private static List<String> orEmpty(List<String> values) {
-            return values == null ? List.of() : values;
-        }
-
-        public static Builder builder(String tenant, String event) {
-            return new Builder(tenant, event);
-        }
-
-        public static final class Builder {
-            private final String tenant;
-            private final String event;
-            private String customEventKey;
-            private Map<String, Object> variables = Map.of();
-            private String taskAssignee;
-            private String taskOwner;
-            private List<String> candidateUsers;
-            private List<String> candidateGroups;
-            private List<String> participants;
-            private List<String> watchers;
-            private String initiator;
-            private String instanceOwner;
-            private String instanceAssignee;
-            private String linkedUser;
-            private String caseInstanceId;
-            private String processInstanceId;
-            private String taskId;
-
-            private Builder(String tenant, String event) {
-                this.tenant = tenant;
-                this.event = event;
-            }
-
-            public Builder customEventKey(String v) {
-                customEventKey = v; return this;
-            }
-            public Builder variables(Map<String, Object> v) {
-                variables = v; return this;
-            }
-            public Builder taskAssignee(String v) {
-                taskAssignee = v; return this;
-            }
-            public Builder taskOwner(String v) {
-                taskOwner = v; return this;
-            }
-            public Builder candidateUsers(List<String> v) {
-                candidateUsers = v; return this;
-            }
-            public Builder candidateGroups(List<String> v) {
-                candidateGroups = v; return this;
-            }
-            public Builder participants(List<String> v) {
-                participants = v; return this;
-            }
-            public Builder watchers(List<String> v) {
-                watchers = v; return this;
-            }
-            public Builder initiator(String v) {
-                initiator = v; return this;
-            }
-            public Builder instanceOwner(String v) {
-                instanceOwner = v; return this;
-            }
-            public Builder instanceAssignee(String v) {
-                instanceAssignee = v; return this;
-            }
-            public Builder linkedUser(String v) {
-                linkedUser = v; return this;
-            }
-            public Builder caseInstanceId(String v) {
-                caseInstanceId = v; return this;
-            }
-            public Builder processInstanceId(String v) {
-                processInstanceId = v; return this;
-            }
-            public Builder taskId(String v) {
-                taskId = v; return this;
-            }
-
-            public Context build() {
-                return new Context(tenant, event, customEventKey,
-                        variables, taskAssignee, taskOwner,
-                        candidateUsers, candidateGroups, participants,
-                        watchers, initiator, instanceOwner,
-                        instanceAssignee, linkedUser, caseInstanceId,
-                        processInstanceId, taskId);
-            }
-        }
-    }
-
-    /** One rendered entry (preview) or queued mail (send). */
-    public record Outcome(String event, String customEventKey,
-                          List<String> recipients, String title,
-                          String body, String status, Long queueId,
-                          String reason) {
-    }
+public class NotificationRuntimeService
+        implements NotificationRuntime {
 
     private final NotificationDefinitionService definitions;
     private final NotificationService queue;
     private final NotificationTemplateRenderer renderer;
     private final SafeExpressionEvaluator expressions;
-    private final OrgRoutingService orgRouting;
-    private final GroupMemberRepository groupMembers;
-    private final TemplateService templates;
-    private final DocumentRenderService documentRenderer;
+    private final OrgDirectory orgRouting;
+    private final GroupMembers groupMembers;
+    private final ContentTemplates templates;
 
     public NotificationRuntimeService(
             NotificationDefinitionService definitions,
             NotificationService queue,
             NotificationTemplateRenderer renderer,
             SafeExpressionEvaluator expressions,
-            OrgRoutingService orgRouting,
-            GroupMemberRepository groupMembers,
-            TemplateService templates,
-            DocumentRenderService documentRenderer) {
+            OrgDirectory orgRouting,
+            GroupMembers groupMembers,
+            ContentTemplates templates) {
         this.definitions = definitions;
         this.queue = queue;
         this.renderer = renderer;
@@ -174,10 +58,10 @@ public class NotificationRuntimeService {
         this.orgRouting = orgRouting;
         this.groupMembers = groupMembers;
         this.templates = templates;
-        this.documentRenderer = documentRenderer;
     }
 
     /** Renders matching entries; never writes the queue. */
+    @Override
     public List<Outcome> preview(String tenant, String key, Context ctx) {
         return run(tenant, key, ctx, false, false);
     }
@@ -193,6 +77,7 @@ public class NotificationRuntimeService {
      * whose condition is false/unsupported. Teams entries surface as
      * skipped-unsupported here instead of failing the engine event.
      */
+    @Override
     public List<Outcome> trigger(String tenant, String key, Context ctx) {
         return run(tenant, key, ctx, true, false);
     }
@@ -399,10 +284,9 @@ public class NotificationRuntimeService {
 
     private List<String> groupUserIds(String tenant, String group) {
         List<String> users = new ArrayList<>();
-        for (String kind : List.of(CanonicalGroup.KIND_GROUP,
-                CanonicalGroup.KIND_ROLE)) {
-            groupMembers.findByTenantIdAndKindAndGroupKey(tenant, kind,
-                    group).forEach(member -> users.add(member.getUserId()));
+        for (String kind : List.of(GroupMembers.KIND_GROUP,
+                GroupMembers.KIND_ROLE)) {
+            users.addAll(groupMembers.members(tenant, kind, group));
         }
         return users;
     }
@@ -441,6 +325,7 @@ public class NotificationRuntimeService {
     }
 
     /** Renders a text template model (SLA bodyTemplateModel). */
+    @Override
     public String renderTemplateBody(String tenant, String templateKey,
                                      Map<String, Object> variables) {
         return renderTemplate(tenant, templateKey, variables);
@@ -465,24 +350,24 @@ public class NotificationRuntimeService {
 
     private String renderTemplate(String tenant, String templateKey,
                                   Map<String, Object> variables) {
-        TemplateService.TemplateModel template =
+        ContentTemplates.TemplateRef template =
                 templates.findModel(tenant, templateKey);
         if (template == null) {
             throw new NotificationException(
                     NotificationModelConstants.ERR_NOT_FOUND, 404,
                     "Template model " + templateKey + " not found");
         }
-        if (!TemplateConstants.TYPE_TEXT.equals(template.templateType())) {
+        if (!ContentTemplates.TYPE_TEXT.equals(template.templateType())) {
             throw new NotificationException(
                     NotificationModelConstants.ERR_UNSUPPORTED_DELIVERY,
                     422, "Template " + templateKey
                             + " is a document template; notification "
                             + "email needs a text template");
         }
-        var variation = templates.selectVariation(template, null, null);
-        String text = new String(templates.variationBytes(variation),
+        String text = new String(
+                templates.defaultVariationBytes(tenant, templateKey),
                 StandardCharsets.UTF_8);
-        return documentRenderer.renderText(text, variables);
+        return templates.renderText(text, variables);
     }
 
     private void add(Set<String> users, String user) {

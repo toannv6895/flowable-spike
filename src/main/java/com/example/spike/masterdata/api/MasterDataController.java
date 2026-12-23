@@ -2,7 +2,7 @@ package com.example.spike.masterdata.api;
 
 import java.util.List;
 
-import com.example.spike.kernel.access.ManagementAccessControl;
+import com.example.spike.security.api.ManagementAccessControl;
 import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

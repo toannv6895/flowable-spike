@@ -2,7 +2,7 @@ package com.example.spike.org.api;
 
 import java.util.Map;
 
-import com.example.spike.org.domain.OrgException;
+import com.example.spike.org.api.OrgException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;

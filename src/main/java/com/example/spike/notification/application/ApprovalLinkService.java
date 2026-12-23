@@ -11,10 +11,10 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.assignment.application.AuthorityEnforcementService;
+import com.example.spike.assignment.api.AuthorityEnforcement;
 import com.example.spike.notification.domain.ErrorCodes;
 import com.example.spike.notification.domain.NotificationDefaults;
-import com.example.spike.notification.domain.NotificationException;
+import com.example.spike.notification.api.NotificationException;
 import com.example.spike.notification.infrastructure.persistence.ApprovalLinkEntity;
 import com.example.spike.notification.infrastructure.persistence.ApprovalLinkRepository;
 import org.flowable.cmmn.api.CmmnTaskService;
@@ -60,14 +60,14 @@ public class ApprovalLinkService {
     private final NotificationProperties properties;
     private final CmmnTaskService cmmnTaskService;
     private final TaskService taskService;
-    private final AuthorityEnforcementService authorityEnforcement;
+    private final AuthorityEnforcement authorityEnforcement;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public ApprovalLinkService(ApprovalLinkRepository repository,
                                NotificationProperties properties,
                                CmmnTaskService cmmnTaskService,
                                TaskService taskService,
-                               AuthorityEnforcementService authorityEnforcement) {
+                               AuthorityEnforcement authorityEnforcement) {
         this.repository = repository;
         this.properties = properties;
         this.cmmnTaskService = cmmnTaskService;

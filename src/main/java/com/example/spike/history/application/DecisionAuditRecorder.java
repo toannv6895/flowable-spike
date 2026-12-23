@@ -1,11 +1,14 @@
 package com.example.spike.history.application;
 
+import com.example.spike.history.api.DecisionAudit;
+import com.example.spike.history.api.DecisionAudit.Scope;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.example.spike.history.domain.HistoryConstants;
+import com.example.spike.history.api.HistoryConstants;
 import com.example.spike.history.infrastructure.persistence.DecisionAuditEntity;
 import com.example.spike.history.infrastructure.persistence.DecisionAuditRepository;
 import org.slf4j.Logger;
@@ -24,25 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
  * swallowed (own transaction, so it cannot poison the caller's).
  */
 @Service
-public class DecisionAuditRecorder {
+public class DecisionAuditRecorder implements DecisionAudit {
 
     private static final Logger LOG =
             LoggerFactory.getLogger(DecisionAuditRecorder.class);
-
-    /** Scope a decision ran in; all fields optional. */
-    public record Scope(String scopeType, String scopeId,
-                        String processInstanceId, String caseInstanceId,
-                        String taskId, String activityId, String actor) {
-
-        public static final Scope NONE =
-                new Scope(null, null, null, null, null, null, null);
-
-        public Scope withActor(String actorId) {
-            return new Scope(scopeType, scopeId, processInstanceId,
-                    caseInstanceId, taskId, activityId,
-                    actor != null ? actor : actorId);
-        }
-    }
 
     private final DecisionAuditRepository repository;
 
@@ -50,6 +38,7 @@ public class DecisionAuditRecorder {
         this.repository = repository;
     }
 
+    @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(String tenant, String source,
                        String decisionServiceKey, String decisionKey,

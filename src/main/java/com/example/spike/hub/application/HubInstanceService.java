@@ -10,11 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
-import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
-import com.example.spike.form.application.FormAccessControl;
+import com.example.spike.content.api.ContentQuery;
 import com.example.spike.hub.domain.HubConstants;
-import com.example.spike.hub.domain.HubException;
+import com.example.spike.hub.api.HubException;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
@@ -30,6 +28,7 @@ import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.stereotype.Service;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Hub instances: unified case/process/task list, detail (variables,
@@ -49,7 +48,7 @@ public class HubInstanceService {
     private final CmmnRuntimeService cmmnRuntimeService;
     private final CmmnHistoryService cmmnHistoryService;
     private final CmmnTaskService cmmnTaskService;
-    private final ContentItemRepository contentItems;
+    private final ContentQuery contentItems;
 
     public HubInstanceService(HubSupport support,
                               RuntimeService runtimeService,
@@ -58,7 +57,7 @@ public class HubInstanceService {
                               CmmnRuntimeService cmmnRuntimeService,
                               CmmnHistoryService cmmnHistoryService,
                               CmmnTaskService cmmnTaskService,
-                              ContentItemRepository contentItems) {
+                              ContentQuery contentItems) {
         this.support = support;
         this.runtimeService = runtimeService;
         this.historyService = historyService;
@@ -75,7 +74,7 @@ public class HubInstanceService {
                               int page, int perPage) {
     }
 
-    public Map<String, Object> list(FormAccessControl.Identity identity,
+    public Map<String, Object> list(FormAccessService.Identity identity,
                                     ListRequest request) {
         String tenant = support.tenant(identity);
         String type = blank(request.type());
@@ -125,7 +124,7 @@ public class HubInstanceService {
         return support.page(rows, request.page(), request.perPage());
     }
 
-    public Map<String, Object> detail(FormAccessControl.Identity identity,
+    public Map<String, Object> detail(FormAccessService.Identity identity,
                                       String type, String id) {
         String tenant = support.tenant(identity);
         return switch (requireType(type)) {
@@ -135,7 +134,7 @@ public class HubInstanceService {
         };
     }
 
-    public Map<String, Object> action(FormAccessControl.Identity identity,
+    public Map<String, Object> action(FormAccessService.Identity identity,
                                       String type, String id, String action,
                                       String reason) {
         String tenant = support.tenant(identity);
@@ -198,7 +197,7 @@ public class HubInstanceService {
      * sends the token from the detail it rendered.
      */
     public Map<String, Object> variable(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String action, String name, Object value,
             String expectedVersion) {
         String tenant = support.tenant(identity);
@@ -398,7 +397,7 @@ public class HubInstanceService {
      * single-instance audited action; one failure does not stop the
      * rest and is reported per item.
      */
-    public Map<String, Object> bulk(FormAccessControl.Identity identity,
+    public Map<String, Object> bulk(FormAccessService.Identity identity,
                                     String action, String reason,
                                     List<BulkItem> items) {
         String verb = blank(action);
@@ -446,7 +445,7 @@ public class HubInstanceService {
      * masked; a missing variable/instance is 404.
      */
     public Map<String, Object> fullVariable(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String name) {
         String tenant = support.tenant(identity);
         String kind = requireType(type);
@@ -985,40 +984,40 @@ public class HubInstanceService {
     private List<Map<String, Object>> documents(String tenant, String scopeId,
                                                 String processInstanceId,
                                                 List<String> taskIds) {
-        Map<String, ContentItemEntity> byId = new LinkedHashMap<>();
+        Map<String, ContentQuery.Item> byId = new LinkedHashMap<>();
         if (scopeId != null) {
-            contentItems.findByTenantIdAndScopeId(tenant, scopeId)
-                    .forEach(item -> byId.put(item.getId(), item));
+            contentItems.byTenantAndScopeId(tenant, scopeId)
+                    .forEach(item -> byId.put(item.id(), item));
         }
         if (processInstanceId != null) {
-            contentItems.findByTenantIdAndProcessInstanceId(tenant,
+            contentItems.byTenantAndProcessInstanceId(tenant,
                     processInstanceId)
-                    .forEach(item -> byId.put(item.getId(), item));
+                    .forEach(item -> byId.put(item.id(), item));
         }
         if (taskIds != null && !taskIds.isEmpty()) {
-            contentItems.findByTenantIdAndTaskIdIn(tenant, taskIds)
-                    .forEach(item -> byId.put(item.getId(), item));
+            contentItems.byTenantAndTaskIdIn(tenant, taskIds)
+                    .forEach(item -> byId.put(item.id(), item));
         }
         // Latest version per chain, files only.
-        Map<String, ContentItemEntity> latest = new LinkedHashMap<>();
-        for (ContentItemEntity item : byId.values()) {
-            if (item.isFolder()) {
+        Map<String, ContentQuery.Item> latest = new LinkedHashMap<>();
+        for (ContentQuery.Item item : byId.values()) {
+            if (item.folder()) {
                 continue;
             }
-            String chain = item.getVersionParentId() == null
-                    ? item.getId() : item.getVersionParentId();
-            latest.merge(chain, item, (a, b) -> a.getVersion() >= b.getVersion()
+            String chain = item.versionParentId() == null
+                    ? item.id() : item.versionParentId();
+            latest.merge(chain, item, (a, b) -> a.version() >= b.version()
                     ? a : b);
         }
         return latest.values().stream()
-                .sorted(Comparator.comparing(ContentItemEntity::getName,
+                .sorted(Comparator.comparing(ContentQuery.Item::name,
                         String.CASE_INSENSITIVE_ORDER))
-                .map(item -> support.map("id", item.getId(),
-                        "name", item.getName(), "mimeType", item.getMimeType(),
-                        "size", item.getSize(), "version", item.getVersion(),
-                        "scopeType", item.getScopeType(),
-                        "createdBy", item.getCreatedBy(),
-                        "createdAt", support.iso(item.getCreatedAt())))
+                .map(item -> support.map("id", item.id(),
+                        "name", item.name(), "mimeType", item.mimeType(),
+                        "size", item.size(), "version", item.version(),
+                        "scopeType", item.scopeType(),
+                        "createdBy", item.createdBy(),
+                        "createdAt", support.iso(item.createdAt())))
                 .toList();
     }
 

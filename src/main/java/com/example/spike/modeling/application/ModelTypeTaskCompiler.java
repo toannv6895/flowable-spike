@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.modeling.domain.ErrorCodes;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;

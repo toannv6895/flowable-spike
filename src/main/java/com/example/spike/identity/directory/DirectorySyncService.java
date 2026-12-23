@@ -8,8 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
-import com.example.spike.org.infrastructure.persistence.UserProfile;
-import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import com.example.spike.org.api.OrgProfileSync;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -28,12 +27,12 @@ public class DirectorySyncService {
 
     private final DirectoryProperties properties;
     private final List<IdentityDirectoryProvider> providers;
-    private final UserProfileRepository profiles;
+    private final OrgProfileSync profiles;
     private final DirectoryCache cache;
 
     public DirectorySyncService(DirectoryProperties properties,
                                 List<IdentityDirectoryProvider> providers,
-                                UserProfileRepository profiles, DirectoryCache cache) {
+                                OrgProfileSync profiles, DirectoryCache cache) {
         this.properties = properties;
         this.providers = providers;
         this.profiles = profiles;
@@ -83,25 +82,24 @@ public class DirectorySyncService {
         Set<String> seenUserIds = new HashSet<>();
         int upserted = 0;
         for (DirectoryUser user : users) {
-            UserProfile profile = find(tenant, user);
-            if (profile == null) {
-                profile = new UserProfile();
-                profile.setTenantId(tenant);
-                profile.setUserId(user.id());
-            }
-            profile.setDisplayName(user.displayName());
-            profile.setEmail(user.email());
-            profile.setExternalId(user.externalId());
-            profile.setSource(source);
-            profile.setDepartment(user.department());
-            profile.setJobTitle(user.jobTitle());
-            profile.setActive(user.active());
-            profile.setLastSyncAt(now);
-            profile.setManagerUserId(user.managerExternalId() == null ? null
-                    : userIdByExternal.getOrDefault(user.managerExternalId(),
-                            existingUserId(tenant, user.managerExternalId())));
-            profile.touch();
-            profiles.save(profile);
+            var found = find(tenant, user);
+            var profile = (found == null
+                    ? OrgProfileSync.ProfileData.newProfile(tenant, user.id())
+                    : found)
+                    .withDisplayName(user.displayName())
+                    .withEmail(user.email())
+                    .withExternalId(user.externalId())
+                    .withSource(source)
+                    .withDepartment(user.department())
+                    .withJobTitle(user.jobTitle())
+                    .withActive(user.active())
+                    .withLastSyncAt(now)
+                    .withManagerUserId(user.managerExternalId() == null ? null
+                            : userIdByExternal.getOrDefault(
+                                    user.managerExternalId(),
+                                    existingUserId(tenant,
+                                            user.managerExternalId())));
+            profiles.saveProfile(profile);
             upserted++;
             seenUserIds.add(user.id());
             if (user.externalId() != null) {
@@ -109,14 +107,13 @@ public class DirectorySyncService {
             }
         }
         int tombstoned = 0;
-        for (UserProfile profile : profiles.findByTenantIdAndSource(tenant, source)) {
-            boolean seen = seenUserIds.contains(profile.getUserId())
-                    || (profile.getExternalId() != null && seenExternalIds.contains(profile.getExternalId()));
-            if (!seen && profile.isActive()) {
-                profile.setActive(false); // tombstone: keep row/history, block assignment
-                profile.setLastSyncAt(now);
-                profile.touch();
-                profiles.save(profile);
+        for (var profile : profiles.profilesBySource(tenant, source)) {
+            boolean seen = seenUserIds.contains(profile.userId())
+                    || (profile.externalId() != null && seenExternalIds.contains(profile.externalId()));
+            if (!seen && profile.active()) {
+                // tombstone: keep row/history, block assignment
+                profiles.saveProfile(profile.withActive(false)
+                        .withLastSyncAt(now));
                 tombstoned++;
             }
         }
@@ -124,19 +121,19 @@ public class DirectorySyncService {
         return new SyncResult(source, tenant, users.size(), upserted, tombstoned);
     }
 
-    private UserProfile find(String tenant, DirectoryUser user) {
+    private OrgProfileSync.ProfileData find(String tenant, DirectoryUser user) {
         if (user.externalId() != null) {
-            var byExternal = profiles.findByTenantIdAndExternalId(tenant, user.externalId());
+            var byExternal = profiles.profileByExternalId(tenant, user.externalId());
             if (byExternal.isPresent()) {
                 return byExternal.get();
             }
         }
-        return profiles.findByTenantIdAndUserId(tenant, user.id()).orElse(null);
+        return profiles.profileByUserId(tenant, user.id()).orElse(null);
     }
 
     private String existingUserId(String tenant, String managerExternalId) {
-        return profiles.findByTenantIdAndExternalId(tenant, managerExternalId)
-                .map(UserProfile::getUserId).orElse(null);
+        return profiles.profileByExternalId(tenant, managerExternalId)
+                .map(OrgProfileSync.ProfileData::userId).orElse(null);
     }
 
     public IdentityDirectoryProvider providerFor(String type) {

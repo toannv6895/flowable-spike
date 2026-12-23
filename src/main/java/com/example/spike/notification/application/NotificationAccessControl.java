@@ -4,6 +4,7 @@ import java.util.Set;
 
 import com.example.spike.notification.domain.NotificationDefaults;
 import org.springframework.stereotype.Component;
+import com.example.spike.web.api.HeaderIdentity;
 
 /**
  * Identity resolution for the Notification API from the same
@@ -25,13 +26,10 @@ public class NotificationAccessControl {
     }
 
     public Identity identity(String user, String tenant, String groupsHeader) {
-        Set<String> groups = groupsHeader == null || groupsHeader.isBlank()
-                ? Set.of()
-                : Set.of(groupsHeader.split("\\s*,\\s*"));
-        return new Identity(blankToNull(user), blankToNull(tenant), groups);
+        HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
+                groupsHeader, HeaderIdentity.Policy.LEGACY_SET_OF);
+        return new Identity(parsed.userId(), parsed.tenantId(),
+                parsed.groups());
     }
 
-    private String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
-    }
 }

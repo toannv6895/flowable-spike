@@ -5,7 +5,6 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.identity.application.BffSessionService;
 import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
@@ -14,9 +13,8 @@ import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.sync.CanonicalMembershipService;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
-import com.example.spike.identity.domain.IdentityDefaults;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.identity.api.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.infrastructure.security.JwtIdentityBridgeFilter;
 import com.example.spike.kernel.http.ApiHeaders;
@@ -33,6 +31,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Identity API: directory picker (users/groups, tenant-scoped) plus
@@ -54,13 +54,13 @@ public class IdentityController {
             LoggerFactory.getLogger(IdentityController.class);
 
     private final IdentityService identityService;
-    private final FormAccessControl accessControl;
+    private final FormAccessService accessControl;
     private final IdentityProperties properties;
     private final BffSessionService sessions;
     private final OidcClientService oidcClient;
     private final IdentityClaimMapper claimMapper;
     private final CanonicalMembershipService membership;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
     private final TenantProviderRegistry registry;
     private final com.example.spike.identity.access.PickerService picker;
     private final com.example.spike.identity.access.AppAccessService access;
@@ -68,13 +68,13 @@ public class IdentityController {
             com.example.spike.identity.saml.SamlProperties> samlProperties;
 
     public IdentityController(IdentityService identityService,
-                              FormAccessControl accessControl,
+                              FormAccessService accessControl,
                               IdentityProperties properties,
                               BffSessionService sessions,
                               OidcClientService oidcClient,
                               IdentityClaimMapper claimMapper,
                               CanonicalMembershipService membership,
-                              UnifiedAuditService audit,
+                              AuditTrail audit,
                               TenantProviderRegistry registry,
                               com.example.spike.identity.access.PickerService picker,
                               com.example.spike.identity.access.AppAccessService access,
@@ -363,7 +363,7 @@ public class IdentityController {
             @RequestParam(value = "sid", required = false) String sid) {
         int destroyed = sid == null || sid.isBlank() ? 0
                 : sessions.destroyBySidOrSubject(sid, null);
-        audit.record(UnifiedAuditService.AuditEvent.system(null,
+        audit.record(AuditTrail.AuditEvent.system(null,
                 AuditDefaults.LOGOUT, "oidc.front-channel-logout",
                 "session", null, AuditDefaults.SUCCESS,
                 "destroyed=" + destroyed));
@@ -431,7 +431,7 @@ public class IdentityController {
         int destroyed = sessions.destroyBySidOrSubject(sid, sub);
         LOG.info("OIDC back-channel logout: destroyed {} session(s)",
                 destroyed);
-        audit.record(UnifiedAuditService.AuditEvent.system(null,
+        audit.record(AuditTrail.AuditEvent.system(null,
                 AuditDefaults.LOGOUT, "oidc.back-channel-logout", "session",
                 null, AuditDefaults.SUCCESS, "destroyed=" + destroyed));
         return ResponseEntity.ok(Map.of("destroyed", destroyed));
@@ -505,7 +505,7 @@ public class IdentityController {
         return sessions.find(sessionId).orElse(null);
     }
 
-    private FormAccessControl.Identity requireAccess(String user,
+    private FormAccessService.Identity requireAccess(String user,
                                                      String tenant,
                                                      String groups) {
         var identity = accessControl.identity(user, tenant, groups);

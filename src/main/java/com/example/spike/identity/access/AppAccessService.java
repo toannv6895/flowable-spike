@@ -17,12 +17,8 @@ import com.example.spike.identity.sync.CanonicalGroup;
 import com.example.spike.identity.sync.CanonicalGroupRepository;
 import com.example.spike.identity.sync.GroupMember;
 import com.example.spike.identity.sync.GroupMemberRepository;
-import com.example.spike.notification.application.NotificationService;
-import com.example.spike.org.infrastructure.persistence.DelegateRuleRepository;
-import com.example.spike.org.infrastructure.persistence.OrgUnitRepository;
-import com.example.spike.org.infrastructure.persistence.UserPositionRepository;
-import com.example.spike.org.infrastructure.persistence.UserProfile;
-import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import com.example.spike.notification.api.NotificationDelivery;
+import com.example.spike.org.api.OrgProfileSync;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,11 +78,8 @@ public class AppAccessService {
     private final StepUpPolicyRepository stepUpPolicies;
     private final SyncScheduleRepository schedules;
     private final UserAvailabilityRepository availability;
-    private final UserProfileRepository profiles;
-    private final OrgUnitRepository orgUnits;
-    private final UserPositionRepository userPositions;
-    private final DelegateRuleRepository delegates;
-    private final NotificationService notifications;
+    private final OrgProfileSync profiles;
+    private final NotificationDelivery notifications;
 
     public AppAccessService(CanonicalGroupRepository groups,
             GroupMemberRepository members,
@@ -98,19 +91,14 @@ public class AppAccessService {
             StepUpPolicyRepository stepUpPolicies,
             SyncScheduleRepository schedules,
             UserAvailabilityRepository availability,
-            UserProfileRepository profiles,
-            OrgUnitRepository orgUnits,
-            UserPositionRepository userPositions,
-            DelegateRuleRepository delegates,
-            ObjectProvider<NotificationService> notifications) {
+            OrgProfileSync profiles,
+            ObjectProvider<NotificationDelivery> notifications) {
         this.groups = groups; this.members = members;
         this.rolePermissions = rolePermissions;
         this.deptMappings = deptMappings; this.policies = policies;
         this.incidents = incidents; this.denylist = denylist;
         this.stepUpPolicies = stepUpPolicies; this.schedules = schedules;
         this.availability = availability; this.profiles = profiles;
-        this.orgUnits = orgUnits; this.userPositions = userPositions;
-        this.delegates = delegates;
         this.notifications = notifications == null ? null
                 : notifications.getIfAvailable();
     }
@@ -285,7 +273,7 @@ public class AppAccessService {
         String t = tenant(tenant);
         String dept = req(department, "department");
         String code = req(orgUnitCode, "orgUnitCode");
-        orgUnits.findByTenantIdAndCode(t, code).orElseThrow(() ->
+        profiles.unitByCode(t, code).orElseThrow(() ->
                 new IdentityException(ErrorCodes.VALIDATION, 404,
                         "OrgUnit code not found: " + code));
         DepartmentOrgUnitMapping m = deptMappings
@@ -314,15 +302,15 @@ public class AppAccessService {
     }
 
     private int applyDeptMapping(String t, DepartmentOrgUnitMapping m) {
-        var unit = orgUnits.findByTenantIdAndCode(t, m.getOrgUnitCode());
+        var unit = profiles.unitByCode(t, m.getOrgUnitCode());
         if (unit.isEmpty()) return 0;
         int n = 0;
-        for (UserProfile p : profiles.findByTenantIdOrderByUserIdAsc(t)) {
-            if (p.getDepartment() != null
-                    && p.getDepartment().equalsIgnoreCase(m.getDepartment())
-                    && !unit.get().getId().equals(p.getOrgUnitId())) {
-                p.setOrgUnitId(unit.get().getId()); p.touch();
-                profiles.save(p); n++;
+        for (var p : profiles.profilesOrdered(t)) {
+            if (p.department() != null
+                    && p.department().equalsIgnoreCase(m.getDepartment())
+                    && !unit.get().id().equals(p.orgUnitId())) {
+                profiles.saveProfile(p.withOrgUnitId(unit.get().id()));
+                n++;
             }
         }
         return n;
@@ -410,29 +398,29 @@ public class AppAccessService {
         switch (type) {
             case "DELEGATE" -> {
                 if (policy.fallbackRef() != null) candidates.add(policy.fallbackRef());
-                delegates.findByTenantIdAndDelegatorUserId(t, userId).stream()
+                profiles.delegateRulesFor(t, userId).stream()
                         .filter(d -> d.activeAt(Instant.now()))
-                        .forEach(d -> candidates.add(d.getDelegateUserId()));
+                        .forEach(d -> candidates.add(d.delegateUserId()));
                 String ooo = availabilityDelegate(t, userId, Instant.now());
                 if (ooo != null) candidates.add(ooo);
             }
             case "POSITION" -> {
                 String code = policy.fallbackRef();
                 if (code != null) {
-                    userPositions.findByTenantIdAndPositionCode(t, code).stream()
-                            .filter(up -> up.isActive())
-                            .forEach(up -> candidates.add(up.getUserId()));
+                    profiles.userPositionsByPositionCode(t, code).stream()
+                            .filter(up -> up.active())
+                            .forEach(up -> candidates.add(up.userId()));
                 }
             }
             default -> { /* MANAGER below */ }
         }
-        profiles.findByTenantIdAndUserId(t, userId)
-                .map(UserProfile::getManagerUserId)
+        profiles.profileByUserId(t, userId)
+                .map(OrgProfileSync.ProfileData::effectiveManagerUserId)
                 .ifPresent(candidates::add);
         for (String c : candidates) {
             if (c == null || c.isBlank() || c.equals(userId)) continue;
-            var profile = profiles.findByTenantIdAndUserId(t, c.trim());
-            if (profile.isEmpty() || profile.get().isActive()) return c.trim();
+            var profile = profiles.profileByUserId(t, c.trim());
+            if (profile.isEmpty() || profile.get().active()) return c.trim();
         }
         return null;
     }
@@ -469,8 +457,8 @@ public class AppAccessService {
         List<String> emails = new ArrayList<>();
         for (String target : policy.notifyTargets()) {
             if (target.contains("@")) emails.add(target);
-            else profiles.findByTenantIdAndUserId(tenant(tenant), target)
-                    .map(UserProfile::getEmail)
+            else profiles.profileByUserId(tenant(tenant), target)
+                    .map(OrgProfileSync.ProfileData::email)
                     .filter(e -> e != null && e.contains("@"))
                     .ifPresent(emails::add);
         }

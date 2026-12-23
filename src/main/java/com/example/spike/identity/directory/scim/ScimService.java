@@ -21,8 +21,7 @@ import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
 import com.example.spike.identity.directory.ScimManagedDirectoryProvider;
 import com.example.spike.identity.directory.Wso2ScimDirectoryProvider;
 import com.example.spike.identity.sync.IdentitySyncEngine;
-import com.example.spike.org.infrastructure.persistence.UserProfile;
-import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import com.example.spike.org.api.OrgProfileSync;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -65,7 +64,7 @@ public class ScimService {
 
     private final DirectoryProperties properties;
     private final DirectoryHttp http;
-    private final UserProfileRepository profiles;
+    private final OrgProfileSync profiles;
     private final ScimGroupRepository groups;
     private final DirectoryCache cache;
     private final ScimManagedDirectoryProvider readModel;
@@ -76,7 +75,7 @@ public class ScimService {
     private final ThreadLocal<String[]> context = new ThreadLocal<>();
 
     public ScimService(DirectoryProperties properties, DirectoryHttp http,
-                       UserProfileRepository profiles, ScimGroupRepository groups,
+                       OrgProfileSync profiles, ScimGroupRepository groups,
                        DirectoryCache cache,
                        ScimManagedDirectoryProvider readModel,
                        org.springframework.beans.factory.ObjectProvider<IdentitySyncEngine> syncEngine) {
@@ -196,8 +195,8 @@ public class ScimService {
     public Map<String, Object> listUsers(String filter, Integer startIndex,
             Integer count, String sortBy, String sortOrder,
             String attributes, String excludedAttributes) {
-        List<UserProfile> all = profiles.findByTenantIdAndSource(tenant(), DirectoryProperties.TYPE_SCIM);
-        List<UserProfile> filtered = new ArrayList<>(all.stream()
+        var all = profiles.profilesBySource(tenant(), DirectoryProperties.TYPE_SCIM);
+        List<OrgProfileSync.ProfileData> filtered = new ArrayList<>(all.stream()
                 .filter(p -> matches(filter, attr -> userAttrs(p, attr))).toList());
         sortUsers(filtered, sortBy, sortOrder);
         return listResponse(page(filtered, startIndex, count).stream()
@@ -221,23 +220,18 @@ public class ScimService {
             throw new ScimException(400, "invalidValue", "userName is required");
         }
         String externalId = text(body, "externalId");
-        var existing = profiles.findByTenantIdAndUserId(tenant(), userName);
+        var existing = profiles.profileByUserId(tenant(), userName);
         if (existing.isPresent() && externalId != null
-                && existing.get().getExternalId() != null
-                && !externalId.equals(existing.get().getExternalId())) {
+                && existing.get().externalId() != null
+                && !externalId.equals(existing.get().externalId())) {
             throw new ScimException(409, "uniqueness", "userName already exists: " + userName);
         }
-        UserProfile profile = existing.orElseGet(() -> {
-            UserProfile created = new UserProfile();
-            created.setTenantId(tenant());
-            created.setUserId(userName);
-            return created;
-        });
-        applyUser(profile, body);
-        profiles.save(profile);
+        var profile = profiles.saveProfile(applyUser(existing.orElseGet(() ->
+                OrgProfileSync.ProfileData.newProfile(tenant(), userName)),
+                body));
         audit(existing.isPresent() ? "user.update" : "user.create", tenant(), userName, "ok");
         syncCanonical();
-        return userView(profile);
+        return userView(profileAfterSync(profile));
     }
 
     public Map<String, Object> replaceUser(String id, JsonNode body) {
@@ -245,13 +239,12 @@ public class ScimService {
     }
 
     public Map<String, Object> replaceUser(String id, JsonNode body, String ifMatch) {
-        UserProfile profile = requireUser(id);
-        requireIfMatch(ifMatch, etag(userView(profile)));
-        applyUser(profile, body);
-        profiles.save(profile);
-        audit("user.replace", tenant(), profile.getUserId(), "ok");
+        var current = requireUser(id);
+        requireIfMatch(ifMatch, etag(userView(current)));
+        var profile = profiles.saveProfile(applyUser(current, body));
+        audit("user.replace", tenant(), profile.userId(), "ok");
         syncCanonical();
-        return userView(profile);
+        return userView(profileAfterSync(profile));
     }
 
     public Map<String, Object> patchUser(String id, JsonNode body) {
@@ -259,29 +252,49 @@ public class ScimService {
     }
 
     public Map<String, Object> patchUser(String id, JsonNode body, String ifMatch) {
-        UserProfile profile = requireUser(id);
+        var profile = requireUser(id);
         requireIfMatch(ifMatch, etag(userView(profile)));
         for (JsonNode op : operations(body)) {
             String operation = lower(text(op, "op"));
             String path = text(op, "path");
             JsonNode value = op.path("value");
             if (path == null && value.isObject()) {
-                value.properties().forEach(e -> applyUserField(profile, e.getKey(), e.getValue()));
+                for (var e : value.properties()) {
+                    profile = applyUserField(profile, e.getKey(), e.getValue());
+                }
             } else if ("active".equalsIgnoreCase(path)) {
-                profile.setActive(value.asBoolean(profile.isActive()));
+                profile = profile.withActive(value.asBoolean(profile.active()));
             } else if (path != null) {
-                applyUserField(profile, path, value);
+                profile = applyUserField(profile, path, value);
             }
             if ("remove".equals(operation) && path != null && !"active".equalsIgnoreCase(path)) {
-                applyUserField(profile, path, null);
+                profile = applyUserField(profile, path, null);
             }
         }
-        profile.setLastSyncAt(Instant.now());
-        profile.touch();
-        profiles.save(profile);
-        audit("user.patch", tenant(), profile.getUserId(), "active=" + profile.isActive());
+        profile = profiles.saveProfile(profile.withLastSyncAt(Instant.now()));
+        audit("user.patch", tenant(), profile.userId(), "active=" + profile.active());
         syncCanonical();
-        return userView(profile);
+        return userView(profileAfterSync(profile));
+    }
+
+    /**
+     * Post-sync re-read for the create/replace/patch response.
+     * Canonical sync may rewrite the stored row (e.g. it drops a
+     * manager that does not exist yet); the pre-sync ProfileData
+     * snapshot would return a view — and an etag — that no longer
+     * matches stored state, so a following If-Match PUT would 412.
+     * Freeze returned the managed entity after sync mutated it;
+     * re-reading restores that view. Falls back to the snapshot if
+     * the row is somehow gone (sync tombstones, never deletes).
+     */
+    private OrgProfileSync.ProfileData profileAfterSync(
+            OrgProfileSync.ProfileData profile) {
+        if (profile.id() != null) {
+            return profiles.profileById(tenant(), profile.id())
+                    .orElse(profile);
+        }
+        return profiles.profileByUserId(tenant(), profile.userId())
+                .orElse(profile);
     }
 
     /** Deprovision: tombstone, never hard-delete (task history). */
@@ -290,13 +303,11 @@ public class ScimService {
     }
 
     public void deleteUser(String id, String ifMatch) {
-        UserProfile profile = requireUser(id);
-        requireIfMatch(ifMatch, etag(userView(profile)));
-        profile.setActive(false);
-        profile.setLastSyncAt(Instant.now());
-        profile.touch();
-        profiles.save(profile);
-        audit("user.delete.tombstone", tenant(), profile.getUserId(), "ok");
+        var current = requireUser(id);
+        requireIfMatch(ifMatch, etag(userView(current)));
+        var profile = profiles.saveProfile(current.withActive(false)
+                .withLastSyncAt(Instant.now()));
+        audit("user.delete.tombstone", tenant(), profile.userId(), "ok");
         syncCanonical();
     }
 
@@ -428,43 +439,43 @@ public class ScimService {
 
     // ---------------------------------------------------------------- views
 
-    public Map<String, Object> userView(UserProfile profile) {
+    public Map<String, Object> userView(OrgProfileSync.ProfileData profile) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("schemas", List.of(USER_SCHEMA, ENTERPRISE_SCHEMA));
-        view.put("id", String.valueOf(profile.getId()));
-        if (profile.getExternalId() != null) {
-            view.put("externalId", profile.getExternalId());
+        view.put("id", String.valueOf(profile.id()));
+        if (profile.externalId() != null) {
+            view.put("externalId", profile.externalId());
         }
-        view.put("userName", profile.getUserId());
-        view.put("displayName", profile.getDisplayName());
+        view.put("userName", profile.userId());
+        view.put("displayName", profile.displayName());
         Map<String, Object> name = new LinkedHashMap<>();
-        name.put("formatted", profile.getDisplayName());
+        name.put("formatted", profile.displayName());
         view.put("name", name);
-        if (profile.getEmail() != null) {
-            view.put("emails", List.of(Map.of("value", profile.getEmail(), "primary", true)));
+        if (profile.email() != null) {
+            view.put("emails", List.of(Map.of("value", profile.email(), "primary", true)));
         }
-        if (profile.getJobTitle() != null) {
-            view.put("title", profile.getJobTitle());
+        if (profile.jobTitle() != null) {
+            view.put("title", profile.jobTitle());
         }
-        view.put("active", profile.isActive());
+        view.put("active", profile.active());
         Map<String, Object> enterprise = new LinkedHashMap<>();
-        if (profile.getDepartment() != null) {
-            enterprise.put("department", profile.getDepartment());
+        if (profile.department() != null) {
+            enterprise.put("department", profile.department());
         }
-        if (profile.getManagerUserId() != null) {
-            enterprise.put("manager", Map.of("value", profile.getManagerUserId(),
-                    "displayName", profile.getManagerUserId()));
+        if (profile.effectiveManagerUserId() != null) {
+            enterprise.put("manager", Map.of("value", profile.effectiveManagerUserId(),
+                    "displayName", profile.effectiveManagerUserId()));
         }
         view.put(ENTERPRISE_SCHEMA, enterprise);
         List<Map<String, Object>> memberOf = groups.findByTenantIdOrderByDisplayNameAsc(tenant()).stream()
-                .filter(g -> g.getMemberUserIds().contains(profile.getUserId()))
+                .filter(g -> g.getMemberUserIds().contains(profile.userId()))
                 .map(g -> Map.<String, Object>of("value", String.valueOf(g.getId()),
                         "display", g.getDisplayName()))
                 .toList();
         view.put("groups", memberOf);
-        putExtensions(view, profile.getScimExtensionJson());
-        view.put("meta", meta("User", "/scim/v2/Users/" + profile.getId(),
-                profile.getCreatedAt(), profile.getUpdatedAt(), view));
+        putExtensions(view, profile.scimExtensionJson());
+        view.put("meta", meta("User", "/scim/v2/Users/" + profile.id(),
+                profile.createdAt(), profile.updatedAt(), view));
         return view;
     }
 
@@ -563,9 +574,10 @@ public class ScimService {
 
     // ---------------------------------------------------------------- helpers
 
-    private void applyUser(UserProfile profile, JsonNode body) {
+    private OrgProfileSync.ProfileData applyUser(
+            OrgProfileSync.ProfileData profile, JsonNode body) {
         if (text(body, "externalId") != null) {
-            profile.setExternalId(text(body, "externalId"));
+            profile = profile.withExternalId(text(body, "externalId"));
         }
         String display = text(body, "displayName");
         if (display == null) {
@@ -577,20 +589,20 @@ public class ScimService {
                 display = ((given == null ? "" : given) + " " + (family == null ? "" : family)).trim();
             }
         }
-        profile.setDisplayName(display == null ? profile.getUserId() : display);
+        profile = profile.withDisplayName(display == null ? profile.userId() : display);
         String email = emailOf(body);
         if (email != null) {
-            profile.setEmail(email);
+            profile = profile.withEmail(email);
         }
         if (body.has("active")) {
-            profile.setActive(body.path("active").asBoolean(true));
+            profile = profile.withActive(body.path("active").asBoolean(true));
         }
         if (text(body, "title") != null) {
-            profile.setJobTitle(text(body, "title"));
+            profile = profile.withJobTitle(text(body, "title"));
         }
         JsonNode enterprise = body.path(ENTERPRISE_SCHEMA);
         if (text(enterprise, "department") != null) {
-            profile.setDepartment(text(enterprise, "department"));
+            profile = profile.withDepartment(text(enterprise, "department"));
         }
         JsonNode manager = enterprise.path("manager");
         String managerId = text(manager, "displayName");
@@ -598,29 +610,30 @@ public class ScimService {
             managerId = resolveManagerValue(text(manager, "value"));
         }
         if (managerId != null) {
-            profile.setManagerUserId(managerId);
+            profile = profile.withManagerUserId(managerId);
         }
-        profile.setScimExtensionJson(
-                extensionJson(body, profile.getScimExtensionJson()));
-        profile.setSource(DirectoryProperties.TYPE_SCIM);
-        profile.setLastSyncAt(Instant.now());
-        profile.touch();
+        return profile
+                .withScimExtensionJson(
+                        extensionJson(body, profile.scimExtensionJson()))
+                .withSource(DirectoryProperties.TYPE_SCIM)
+                .withLastSyncAt(Instant.now());
     }
 
-    private void applyUserField(UserProfile profile, String path, JsonNode value) {
+    private OrgProfileSync.ProfileData applyUserField(
+            OrgProfileSync.ProfileData profile, String path, JsonNode value) {
         String field = path == null ? "" : path.toLowerCase();
         if (field.endsWith("displayname")) {
-            profile.setDisplayName(value == null ? profile.getUserId() : value.asText(profile.getDisplayName()));
+            profile = profile.withDisplayName(value == null ? profile.userId() : value.asText(profile.displayName()));
         } else if (field.endsWith("title")) {
-            profile.setJobTitle(value == null ? null : value.asText());
+            profile = profile.withJobTitle(value == null ? null : value.asText());
         } else if (field.endsWith("department")) {
-            profile.setDepartment(value == null ? null : value.asText());
+            profile = profile.withDepartment(value == null ? null : value.asText());
         } else if (field.endsWith("externalid")) {
-            profile.setExternalId(value == null ? null : value.asText());
+            profile = profile.withExternalId(value == null ? null : value.asText());
         } else if (field.contains("emails")) {
-            profile.setEmail(value == null ? null : emailOfValue(value));
+            profile = profile.withEmail(value == null ? null : emailOfValue(value));
         }
-        profile.setSource(DirectoryProperties.TYPE_SCIM);
+        return profile.withSource(DirectoryProperties.TYPE_SCIM);
     }
 
     private String resolveManagerValue(String value) {
@@ -629,24 +642,24 @@ public class ScimService {
         }
         // Manager value may be our SCIM id or the manager userName/externalId.
         try {
-            return profiles.findByTenantIdAndId(tenant(), Long.parseLong(value))
-                    .map(UserProfile::getUserId).orElse(value);
+            return profiles.profileById(tenant(), Long.parseLong(value))
+                    .map(OrgProfileSync.ProfileData::userId).orElse(value);
         } catch (NumberFormatException e) {
-            return profiles.findByTenantIdAndExternalId(tenant(), value)
-                    .map(UserProfile::getUserId).orElse(value);
+            return profiles.profileByExternalId(tenant(), value)
+                    .map(OrgProfileSync.ProfileData::userId).orElse(value);
         }
     }
 
-    private UserProfile requireUser(String id) {
-        UserProfile profile = null;
+    private OrgProfileSync.ProfileData requireUser(String id) {
+        OrgProfileSync.ProfileData profile = null;
         try {
-            profile = profiles.findByTenantIdAndId(tenant(), Long.parseLong(id)).orElse(null);
+            profile = profiles.profileById(tenant(), Long.parseLong(id)).orElse(null);
         } catch (NumberFormatException ignored) {
             // fall through to userName/externalId lookup
         }
         if (profile == null) {
-            profile = profiles.findByTenantIdAndUserId(tenant(), id)
-                    .or(() -> profiles.findByTenantIdAndExternalId(tenant(), id)).orElse(null);
+            profile = profiles.profileByUserId(tenant(), id)
+                    .or(() -> profiles.profileByExternalId(tenant(), id)).orElse(null);
         }
         if (profile == null) {
             throw new ScimException(404, null, "User not found: " + id);
@@ -691,11 +704,11 @@ public class ScimService {
             return null;
         }
         try {
-            return profiles.findByTenantIdAndId(tenant(), Long.parseLong(value))
-                    .map(UserProfile::getUserId).orElse(value);
+            return profiles.profileById(tenant(), Long.parseLong(value))
+                    .map(OrgProfileSync.ProfileData::userId).orElse(value);
         } catch (NumberFormatException e) {
-            return profiles.findByTenantIdAndExternalId(tenant(), value)
-                    .map(UserProfile::getUserId).orElse(value);
+            return profiles.profileByExternalId(tenant(), value)
+                    .map(OrgProfileSync.ProfileData::userId).orElse(value);
         }
     }
 
@@ -737,23 +750,23 @@ public class ScimService {
         return ScimFilter.parse(filter).test(attributes);
     }
 
-    private List<String> userAttrs(UserProfile profile, String attr) {
+    private List<String> userAttrs(OrgProfileSync.ProfileData profile, String attr) {
         String value = switch (attr) {
-            case "username" -> profile.getUserId();
-            case "externalid" -> profile.getExternalId();
-            case "displayname", "name.formatted" -> profile.getDisplayName();
-            case "active" -> String.valueOf(profile.isActive());
-            case "id" -> String.valueOf(profile.getId());
-            case "emails", "emails.value" -> profile.getEmail();
-            case "emails.type" -> profile.getEmail() == null ? null : "work";
-            case "title" -> profile.getJobTitle();
+            case "username" -> profile.userId();
+            case "externalid" -> profile.externalId();
+            case "displayname", "name.formatted" -> profile.displayName();
+            case "active" -> String.valueOf(profile.active());
+            case "id" -> String.valueOf(profile.id());
+            case "emails", "emails.value" -> profile.email();
+            case "emails.type" -> profile.email() == null ? null : "work";
+            case "title" -> profile.jobTitle();
             case "groups", "groups.value", "groups.display" -> null;
-            default -> attr.endsWith("department") ? profile.getDepartment()
-                    : extensionAttr(profile.getScimExtensionJson(), attr);
+            default -> attr.endsWith("department") ? profile.department()
+                    : extensionAttr(profile.scimExtensionJson(), attr);
         };
         if (attr.startsWith("groups")) {
             return groups.findByTenantIdOrderByDisplayNameAsc(tenant()).stream()
-                    .filter(g -> g.getMemberUserIds().contains(profile.getUserId()))
+                    .filter(g -> g.getMemberUserIds().contains(profile.userId()))
                     .map(g -> "groups.value".equals(attr)
                             ? String.valueOf(g.getId()) : g.getDisplayName())
                     .toList();
@@ -796,24 +809,29 @@ public class ScimService {
 
     // ------------------------------------------------------------ sort/project
 
-    private void sortUsers(List<UserProfile> users, String sortBy, String sortOrder) {
+    private void sortUsers(List<OrgProfileSync.ProfileData> users,
+                           String sortBy, String sortOrder) {
         if (sortBy == null || sortBy.isBlank()) {
-            users.sort(java.util.Comparator.comparing(UserProfile::getUserId));
+            users.sort(java.util.Comparator.comparing(
+                    OrgProfileSync.ProfileData::userId));
             return;
         }
-        java.util.Comparator<UserProfile> comparator = switch (sortBy.toLowerCase()) {
+        java.util.Comparator<OrgProfileSync.ProfileData> comparator =
+                switch (sortBy.toLowerCase()) {
             case "displayname" -> java.util.Comparator.comparing(
-                    UserProfile::getDisplayName,
+                    OrgProfileSync.ProfileData::displayName,
                     java.util.Comparator.nullsLast(String::compareToIgnoreCase));
             case "externalid" -> java.util.Comparator.comparing(
-                    UserProfile::getExternalId,
+                    OrgProfileSync.ProfileData::externalId,
                     java.util.Comparator.nullsLast(String::compareToIgnoreCase));
-            case "active" -> java.util.Comparator.comparing(UserProfile::isActive);
+            case "active" -> java.util.Comparator.comparing(
+                    OrgProfileSync.ProfileData::active);
             case "meta.created" -> java.util.Comparator.comparing(
-                    UserProfile::getCreatedAt);
+                    OrgProfileSync.ProfileData::createdAt);
             case "meta.lastmodified" -> java.util.Comparator.comparing(
-                    UserProfile::getUpdatedAt);
-            default -> java.util.Comparator.comparing(UserProfile::getUserId,
+                    OrgProfileSync.ProfileData::updatedAt);
+            default -> java.util.Comparator.comparing(
+                    OrgProfileSync.ProfileData::userId,
                     String::compareToIgnoreCase);
         };
         if ("descending".equalsIgnoreCase(sortOrder)) {

@@ -12,7 +12,7 @@ import java.util.Set;
 import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.application.IdentityClaimMapper;
 import com.example.spike.identity.application.IdentityProperties;
-import com.example.spike.identity.domain.IdentityDefaults;
+import com.example.spike.identity.api.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.kernel.http.ApiHeaders;
 import jakarta.servlet.FilterChain;

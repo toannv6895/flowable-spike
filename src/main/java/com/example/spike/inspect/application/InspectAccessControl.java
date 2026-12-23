@@ -1,9 +1,9 @@
 package com.example.spike.inspect.application;
 
-import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.inspect.domain.InspectConstants;
 import com.example.spike.inspect.domain.InspectException;
 import org.springframework.stereotype.Component;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Inspect gate [own-decision]: access-inspect, access-design or
@@ -14,13 +14,13 @@ import org.springframework.stereotype.Component;
 @Component
 public class InspectAccessControl {
 
-    private final FormAccessControl accessControl;
+    private final FormAccessService accessControl;
 
-    public InspectAccessControl(FormAccessControl accessControl) {
+    public InspectAccessControl(FormAccessService accessControl) {
         this.accessControl = accessControl;
     }
 
-    public FormAccessControl.Identity require(String user, String tenant,
+    public FormAccessService.Identity require(String user, String tenant,
                                               String groups) {
         var identity = accessControl.identity(user, tenant, groups);
         boolean allowed = identity.groups().stream()

@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
  * security filter — see identity/infrastructure/security).
  * {@code users[i].*} / {@code groups[i].*} configure the directory
  * stand-in for the picker (see
- * {@link com.example.spike.identity.domain.IdentityDefaults}); empty
+ * {@link com.example.spike.identity.api.IdentityDefaults}); empty
  * configuration falls back to the seed directory. Each entry carries a
  * {@code tenantId} (blank reads as the default tenant); the API only
  * returns the caller's tenant.

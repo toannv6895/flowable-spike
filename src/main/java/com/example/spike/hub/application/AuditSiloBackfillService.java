@@ -3,18 +3,11 @@ package com.example.spike.hub.application;
 import java.util.List;
 import java.util.function.Function;
 
-import com.example.spike.auditmirror.AuditMirror;
+import com.example.spike.audit.api.AuditMirror;
 import com.example.spike.dataobject.api.DataObjectAuditTrail;
-import com.example.spike.eventregistry.application.EventAuditWriter;
-import com.example.spike.eventregistry.infrastructure.persistence.EventAuditEntity;
-import com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository;
-import com.example.spike.platform.audit.UnifiedAuditEntity;
-import com.example.spike.platform.audit.UnifiedAuditRepository;
-import com.example.spike.sla.application.SlaAuditWriter;
-import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaAuditRepository;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.jpa.domain.Specification;
+import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.eventregistry.api.EventAuditTrail;
+import com.example.spike.sla.api.SlaAuditTrail;
 import org.springframework.stereotype.Service;
 
 /**
@@ -53,25 +46,19 @@ public class AuditSiloBackfillService {
         }
     }
 
-    private final EventAuditRepository eventRepository;
-    private final SlaAuditRepository slaRepository;
+    private final EventAuditTrail eventAuditTrail;
+    private final SlaAuditTrail slaAuditTrail;
     private final DataObjectAuditTrail dataObjectAuditTrail;
-    private final EventAuditWriter eventWriter;
-    private final SlaAuditWriter slaWriter;
-    private final UnifiedAuditRepository unifiedRepository;
+    private final AuditTrail auditTrail;
 
-    public AuditSiloBackfillService(EventAuditRepository eventRepository,
-                                    SlaAuditRepository slaRepository,
+    public AuditSiloBackfillService(EventAuditTrail eventAuditTrail,
+                                    SlaAuditTrail slaAuditTrail,
                                     DataObjectAuditTrail dataObjectAuditTrail,
-                                    EventAuditWriter eventWriter,
-                                    SlaAuditWriter slaWriter,
-                                    UnifiedAuditRepository unifiedRepository) {
-        this.eventRepository = eventRepository;
-        this.slaRepository = slaRepository;
+                                    AuditTrail auditTrail) {
+        this.eventAuditTrail = eventAuditTrail;
+        this.slaAuditTrail = slaAuditTrail;
         this.dataObjectAuditTrail = dataObjectAuditTrail;
-        this.eventWriter = eventWriter;
-        this.slaWriter = slaWriter;
-        this.unifiedRepository = unifiedRepository;
+        this.auditTrail = auditTrail;
     }
 
     /**
@@ -88,46 +75,48 @@ public class AuditSiloBackfillService {
                 : Math.min(limitPerSource, MAX_LIMIT);
         return new Result(tenant, List.of(
                 backfillSource(tenant, AuditMirror.SOURCE_EVENT, limit,
-                        (afterId, page) -> eventRepository
-                                .findByTenantIdAndIdGreaterThanOrderByIdAsc(
-                                        tenant, afterId, page),
-                        EventAuditEntity::getId,
-                        row -> eventWriter.mirror(row, true)),
+                        (afterId, pageSize) -> eventAuditTrail
+                                .auditIdsAfter(tenant, afterId,
+                                        pageSize),
+                        id -> eventAuditTrail
+                                .mirrorAuditById(tenant, id, true)),
                 backfillSource(tenant, AuditMirror.SOURCE_SLA, limit,
-                        (afterId, page) -> slaRepository
-                                .findByTenantIdAndIdGreaterThanOrderByIdAsc(
-                                        tenant, afterId, page),
-                        SlaAuditEntity::getId,
-                        row -> slaWriter.mirror(row, true)),
+                        (afterId, pageSize) -> slaAuditTrail
+                                .auditIdsAfter(tenant, afterId,
+                                        pageSize),
+                        id -> slaAuditTrail
+                                .mirrorAuditById(tenant, id, true)),
                 backfillSource(tenant, AuditMirror.SOURCE_DATA_OBJECT,
                         limit,
-                        (afterId, page) -> dataObjectAuditTrail
+                        (afterId, pageSize) -> dataObjectAuditTrail
                                 .auditIdsAfter(tenant, afterId,
-                                        page.getPageSize()),
-                        id -> id,
+                                        pageSize),
                         id -> dataObjectAuditTrail
                                 .mirrorAuditById(tenant, id, true))));
     }
 
-    private <T> SourceResult backfillSource(
+    private SourceResult backfillSource(
             String tenant, String source, int limit,
-            java.util.function.BiFunction<Long, PageRequest, List<T>> page,
-            Function<T, Long> idOf, Function<T, Long> mirror) {
+            java.util.function.BiFunction<Long, Integer, List<Long>>
+                    page,
+            Function<Long, Long> mirror) {
         int scanned = 0;
         int created = 0;
         int skipped = 0;
         boolean exhausted = false;
         long afterId = 0L;
+        java.util.Set<Long> mirrored =
+                auditTrail.mirroredSourceIds(tenant, source);
         while (created < limit && scanned < MAX_SCANNED) {
-            List<T> rows = page.apply(afterId, PageRequest.of(0, PAGE_SIZE));
+            List<Long> rows = page.apply(afterId, PAGE_SIZE);
             if (rows.isEmpty()) {
                 exhausted = true;
                 break;
             }
-            for (T row : rows) {
-                afterId = idOf.apply(row);
+            for (Long row : rows) {
+                afterId = row;
                 scanned++;
-                if (alreadyMirrored(tenant, source, afterId)) {
+                if (mirrored.contains(afterId)) {
                     skipped++;
                     continue;
                 }
@@ -151,12 +140,4 @@ public class AuditSiloBackfillService {
                 exhausted);
     }
 
-    private boolean alreadyMirrored(String tenant, String source,
-                                    Long siloRowId) {
-        String marker = AuditMirror.sourceMarker(source, siloRowId);
-        Specification<UnifiedAuditEntity> spec = (root, query, cb) -> cb.and(
-                cb.equal(root.get("tenantId"), tenant),
-                cb.like(root.get("detail"), "%" + marker + "%"));
-        return unifiedRepository.count(spec) > 0;
-    }
 }

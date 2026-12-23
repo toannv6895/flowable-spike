@@ -10,7 +10,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-import com.example.spike.platform.secrets.PlatformSecretResolver;
+import com.example.spike.secrets.api.SecretLookup;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -32,7 +32,7 @@ public class SessionCrypto {
 
     @Autowired
     public SessionCrypto(Environment environment,
-                         PlatformSecretResolver secrets) {
+                         SecretLookup secrets) {
         String ref = environment.getProperty(
                 "spike.identity.session.encryption-key-ref");
         String material = null;

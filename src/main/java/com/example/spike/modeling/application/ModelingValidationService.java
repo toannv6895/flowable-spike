@@ -4,10 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.example.spike.assignment.application.AssignmentModelScanner;
-import com.example.spike.assignment.application.AssignmentTargetService;
+import com.example.spike.assignment.api.AssignmentTargets;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
@@ -32,14 +32,14 @@ public class ModelingValidationService {
     private final DmnValidator dmnValidator;
     private final CmmnValidator cmmnValidator;
     private final AssignmentModelScanner assignmentScanner;
-    private final AssignmentTargetService assignmentTargets;
+    private final AssignmentTargets assignmentTargets;
 
     public ModelingValidationService(ModelingDefinitionService definitionService,
                                      BpmnValidator bpmnValidator,
                                      DmnValidator dmnValidator,
                                      CmmnValidator cmmnValidator,
                                      AssignmentModelScanner assignmentScanner,
-                                     AssignmentTargetService assignmentTargets) {
+                                     AssignmentTargets assignmentTargets) {
         this.definitionService = definitionService;
         this.bpmnValidator = bpmnValidator;
         this.dmnValidator = dmnValidator;

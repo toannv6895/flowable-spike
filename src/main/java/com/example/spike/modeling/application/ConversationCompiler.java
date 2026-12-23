@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 import com.example.spike.modeling.domain.ErrorCodes;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ProblemIds;
 import tools.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;

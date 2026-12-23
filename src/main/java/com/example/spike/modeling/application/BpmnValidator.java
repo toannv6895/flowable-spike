@@ -14,7 +14,7 @@ import com.example.spike.modeling.domain.ProblemIds;
 import com.example.spike.modeling.domain.ValidationProblem;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
-import com.example.spike.decisionservice.domain.DecisionServiceConstants;
+import com.example.spike.decisionservice.api.DecisionServiceConstants;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;

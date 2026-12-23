@@ -13,7 +13,7 @@ import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
 import com.example.spike.modeling.domain.ErrorCodes;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ProblemIds;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;

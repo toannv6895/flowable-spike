@@ -3,8 +3,8 @@ package com.example.spike.modeling.api;
 import java.util.List;
 
 import com.example.spike.design.application.DesignRegistryService;
-import com.example.spike.history.application.DecisionAuditRecorder;
-import com.example.spike.history.domain.HistoryConstants;
+import com.example.spike.history.api.DecisionAudit;
+import com.example.spike.history.api.HistoryConstants;
 import com.example.spike.modeling.application.BpmnRuntimeService;
 import com.example.spike.modeling.application.CmmnRuntimeService;
 import com.example.spike.modeling.application.DmnRuntimeService;
@@ -15,7 +15,7 @@ import com.example.spike.modeling.application.ModelingLockService;
 import com.example.spike.modeling.application.ModelingValidationService;
 import com.example.spike.modeling.application.SimulationService;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ModelingLock;
 import com.example.spike.kernel.http.ApiHeaders;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -52,7 +52,7 @@ public class ModelingController {
     private final ModelingAccessControl accessControl;
     private final ModelingJsonCodec codec;
     private final SimulationService simulationService;
-    private final DecisionAuditRecorder decisionAudit;
+    private final DecisionAudit decisionAudit;
     private final DesignRegistryService designRegistry;
 
     public ModelingController(ModelingDefinitionService definitionService,
@@ -64,7 +64,7 @@ public class ModelingController {
                               ModelingAccessControl accessControl,
                               ModelingJsonCodec codec,
                               SimulationService simulationService,
-                              DecisionAuditRecorder decisionAudit,
+                              DecisionAudit decisionAudit,
                               DesignRegistryService designRegistry) {
         this.definitionService = definitionService;
         this.lockService = lockService;
@@ -287,7 +287,7 @@ public class ModelingController {
             // is recorded like a decisionService step, unscoped.
             decisionAudit.record(tenantId,
                     HistoryConstants.SOURCE_DMN_EVALUATE, null, key,
-                    null, DecisionAuditRecorder.Scope.NONE
+                    null, DecisionAudit.Scope.NONE
                             .withActor(identity.userId()),
                     variables, result.result(), result.results(),
                     false, null,
@@ -304,7 +304,7 @@ public class ModelingController {
             if (!notFound) {
                 decisionAudit.record(tenantId,
                         HistoryConstants.SOURCE_DMN_EVALUATE, null, key,
-                        null, DecisionAuditRecorder.Scope.NONE
+                        null, DecisionAudit.Scope.NONE
                                 .withActor(identity.userId()),
                         variables, null, null, true, e.getMessage(),
                         (System.nanoTime() - startedAt) / 1_000_000);

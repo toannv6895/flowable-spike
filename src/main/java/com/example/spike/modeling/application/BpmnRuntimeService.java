@@ -9,12 +9,10 @@ import java.util.Set;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefaults;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
-import com.example.spike.assignment.application.AuthorityEnforcementService;
+import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.assignment.api.AuthorityEnforcement;
 import com.example.spike.history.application.HistoryLevelConfigService;
-import com.example.spike.history.domain.HistoryConstants;
-import com.example.spike.design.application.SecurityPolicyService;
-import com.example.spike.security.abac.AbacResourceService;
+import com.example.spike.history.api.HistoryConstants;
 import com.example.spike.modeling.domain.ModelingTypes;
 import org.flowable.cmmn.api.CmmnTaskService;
 import org.flowable.common.engine.impl.identity.Authentication;
@@ -30,6 +28,8 @@ import org.flowable.engine.runtime.ProcessInstance;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import com.example.spike.security.api.AbacAccess;
+import com.example.spike.security.api.SecurityPolicies;
 
 /**
  * Deploys saved BPMN XML into the Flowable process engine and starts
@@ -71,14 +71,14 @@ public class BpmnRuntimeService {
     private final HttpTaskCompiler httpTaskCompiler;
     private final ModelTypeTaskCompiler modelTypeTaskCompiler;
     private final ReferencedDecisionDmnEnsurer decisionDmnEnsurer;
-    private final SecurityPolicyService securityPolicyService;
+    private final SecurityPolicies securityPolicyService;
     private final ModelingValidationService validationService;
-    private final AuthorityEnforcementService authorityEnforcement;
+    private final AuthorityEnforcement authorityEnforcement;
     private final RepositoryService repositoryService;
     private final RuntimeService runtimeService;
     private final TaskService taskService;
     private final CmmnTaskService cmmnTaskService;
-    private final AbacResourceService abacResources;
+    private final AbacAccess abacResources;
     private final HistoryLevelConfigService historyLevels;
     private final HistoryService historyService;
     private final CmmnHistoryService cmmnHistoryService;
@@ -94,14 +94,14 @@ public class BpmnRuntimeService {
                               HttpTaskCompiler httpTaskCompiler,
                               ModelTypeTaskCompiler modelTypeTaskCompiler,
                               ReferencedDecisionDmnEnsurer decisionDmnEnsurer,
-                              SecurityPolicyService securityPolicyService,
+                              SecurityPolicies securityPolicyService,
                               ModelingValidationService validationService,
-                              AuthorityEnforcementService authorityEnforcement,
+                              AuthorityEnforcement authorityEnforcement,
                               RepositoryService repositoryService,
                               RuntimeService runtimeService,
                               TaskService taskService,
                               CmmnTaskService cmmnTaskService,
-                              AbacResourceService abacResources,
+                              AbacAccess abacResources,
                               HistoryLevelConfigService historyLevels,
                               HistoryService historyService,
                               CmmnHistoryService cmmnHistoryService) {

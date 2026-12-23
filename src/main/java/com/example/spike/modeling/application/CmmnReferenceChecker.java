@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService;
-import com.example.spike.decisionservice.domain.DecisionServiceConstants;
+import com.example.spike.decisionservice.api.DecisionServiceConstants;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.design.infrastructure.persistence.DesignSecurityPolicyRepository;
 import com.example.spike.form.application.FormDefinitionService;

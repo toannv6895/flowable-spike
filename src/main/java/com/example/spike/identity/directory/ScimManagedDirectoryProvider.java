@@ -5,7 +5,7 @@ import java.util.List;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
 import com.example.spike.identity.directory.scim.ScimGroupRepository;
-import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import com.example.spike.org.api.OrgProfileSync;
 import org.springframework.stereotype.Component;
 
 /**
@@ -14,10 +14,10 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class ScimManagedDirectoryProvider implements IdentityDirectoryProvider {
-    private final UserProfileRepository profiles;
+    private final OrgProfileSync profiles;
     private final ScimGroupRepository groups;
 
-    public ScimManagedDirectoryProvider(UserProfileRepository profiles, ScimGroupRepository groups) {
+    public ScimManagedDirectoryProvider(OrgProfileSync profiles, ScimGroupRepository groups) {
         this.profiles = profiles;
         this.groups = groups;
     }
@@ -27,10 +27,10 @@ public class ScimManagedDirectoryProvider implements IdentityDirectoryProvider {
     @Override
     public List<DirectoryUser> listUsers(String tenantId) {
         String tenant = LocalConfigDirectoryProvider.effective(tenantId);
-        return profiles.findByTenantIdAndSource(tenant, DirectoryProperties.TYPE_SCIM).stream()
-                .map(p -> new DirectoryUser(p.getUserId(), p.getExternalId(), p.getDisplayName(),
-                        p.getEmail(), p.getDepartment(), p.getJobTitle(), p.isActive(),
-                        p.getManagerUserId(), groupNamesOf(tenant, p.getUserId()), tenant))
+        return profiles.profilesBySource(tenant, DirectoryProperties.TYPE_SCIM).stream()
+                .map(p -> new DirectoryUser(p.userId(), p.externalId(), p.displayName(),
+                        p.email(), p.department(), p.jobTitle(), p.active(),
+                        p.effectiveManagerUserId(), groupNamesOf(tenant, p.userId()), tenant))
                 .toList();
     }
 

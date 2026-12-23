@@ -4,6 +4,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.example.spike.identity.api.CanonicalMembership;
+import com.example.spike.identity.api.GroupMembers;
 import org.springframework.stereotype.Service;
 
 /**
@@ -13,7 +15,8 @@ import org.springframework.stereotype.Service;
  * takes effect after one sync cycle without re-login.
  */
 @Service
-public class CanonicalMembershipService {
+public class CanonicalMembershipService
+        implements CanonicalMembership, GroupMembers {
     private final GroupMemberRepository members;
     private final CanonicalGroupRepository groups;
 
@@ -23,15 +26,18 @@ public class CanonicalMembershipService {
         this.groups = groups;
     }
 
+    @Override
     public Set<String> groupsForUser(String tenantId, String userId) {
         return keysForUser(tenantId, userId, CanonicalGroup.KIND_GROUP);
     }
 
+    @Override
     public Set<String> rolesForUser(String tenantId, String userId) {
         return keysForUser(tenantId, userId, CanonicalGroup.KIND_ROLE);
     }
 
     /** Groups + roles: the effective authority set for a user. */
+    @Override
     public Set<String> authoritiesForUser(String tenantId, String userId) {
         Set<String> all = new LinkedHashSet<>(groupsForUser(tenantId, userId));
         all.addAll(rolesForUser(tenantId, userId));
@@ -61,6 +67,7 @@ public class CanonicalMembershipService {
         return result;
     }
 
+    @Override
     public List<String> membersOf(String tenantId, String kind, String groupKey) {
         String tenant = tenantId == null || tenantId.isBlank()
                 ? "default" : tenantId;
@@ -70,29 +77,48 @@ public class CanonicalMembershipService {
     }
 
     /** Active canonical group/role definition, or null. */
-    public CanonicalGroup findGroup(String tenantId, String kind, String groupKey) {
+    @Override
+    public GroupView findGroup(String tenantId, String kind, String groupKey) {
         String tenant = tenantId == null || tenantId.isBlank()
                 ? "default" : tenantId;
         if (groupKey == null || groupKey.isBlank()) {
             return null;
         }
         return groups.findByTenantIdAndKindAndGroupKey(tenant, kind, groupKey.trim())
-                .filter(CanonicalGroup::isActive).orElse(null);
+                .filter(CanonicalGroup::isActive)
+                .map(CanonicalMembershipService::toView).orElse(null);
     }
 
     /** All active canonical group/role definitions of the tenant. */
-    public List<CanonicalGroup> listGroups(String tenantId) {
+    @Override
+    public List<GroupView> listGroups(String tenantId) {
         String tenant = tenantId == null || tenantId.isBlank()
                 ? "default" : tenantId;
         var rows = groups.findByTenantIdAndActiveTrueOrderByKindAscGroupKeyAsc(tenant);
-        return rows == null ? List.of() : rows;
+        return rows == null ? List.of()
+                : rows.stream().map(CanonicalMembershipService::toView).toList();
     }
 
+    private static GroupView toView(CanonicalGroup group) {
+        return new GroupView(group.getKind(), group.getGroupKey(),
+                group.getDisplayName(), group.getSource(), group.isActive());
+    }
+
+    @Override
     public boolean groupExists(String tenantId, String groupKey) {
         String tenant = tenantId == null || tenantId.isBlank()
                 ? "default" : tenantId;
         return groups.findByTenantIdAndKindAndGroupKey(
                 tenant, CanonicalGroup.KIND_GROUP, groupKey)
                 .map(CanonicalGroup::isActive).orElse(false);
+    }
+
+    /** Repository-order member ids, no distinct/sort (notification read). */
+    @Override
+    public List<String> members(String tenantId, String kind, String groupKey) {
+        var rows = members.findByTenantIdAndKindAndGroupKey(tenantId, kind,
+                groupKey);
+        return rows == null ? List.of()
+                : rows.stream().map(GroupMember::getUserId).toList();
     }
 }

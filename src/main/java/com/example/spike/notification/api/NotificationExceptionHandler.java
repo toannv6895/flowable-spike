@@ -3,10 +3,9 @@ package com.example.spike.notification.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.design.domain.DesignException;
 import com.example.spike.form.api.FormException;
-import com.example.spike.modeling.domain.ModelingException;
-import com.example.spike.notification.domain.NotificationException;
+import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.notification.api.NotificationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -22,7 +21,7 @@ public class NotificationExceptionHandler {
     }
 
     /** Design/Work permission gates of the notification model API. */
-    @ExceptionHandler({ModelingException.class, DesignException.class,
+    @ExceptionHandler({ModelingException.class, ModelReferencePort.PortException.class,
             FormException.class})
     public ResponseEntity<Map<String, Object>> handleShared(
             RuntimeException e) {
@@ -30,7 +29,7 @@ public class NotificationExceptionHandler {
             return body(modeling.getErrorCode(), modeling.getMessage(),
                     modeling.getStatus());
         }
-        if (e instanceof DesignException design) {
+        if (e instanceof ModelReferencePort.PortException design) {
             return body(design.getErrorCode(), design.getMessage(),
                     design.getStatus());
         }

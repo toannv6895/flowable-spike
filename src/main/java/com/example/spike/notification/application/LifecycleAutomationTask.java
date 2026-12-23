@@ -9,7 +9,7 @@ import java.util.function.Function;
 
 import com.example.spike.notification.domain.AutomationKinds;
 import com.example.spike.notification.domain.NotificationDefaults;
-import com.example.spike.notification.domain.SrReferenceKeys;
+import com.example.spike.notification.api.SrReferenceKeys;
 import com.example.spike.notification.infrastructure.persistence.EmailQueueEntity;
 import org.flowable.cmmn.api.delegate.DelegatePlanItemInstance;
 import org.flowable.cmmn.api.delegate.PlanItemJavaDelegate;
@@ -17,6 +17,8 @@ import org.flowable.engine.RuntimeService;
 import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.engine.delegate.JavaDelegate;
 import org.springframework.stereotype.Component;
+import com.example.spike.content.api.ContentTemplates;
+import com.example.spike.notification.api.SrReference;
 
 /**
  * Lifecycle automation presets, modelled as a service task with
@@ -69,25 +71,18 @@ public class LifecycleAutomationTask implements JavaDelegate, PlanItemJavaDelega
     private final NotificationTemplateRenderer templateRenderer;
     private final org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService;
     private final RuntimeService runtimeService;
-    private final com.example.spike.content.application.GenerateDocumentService
-            generateDocumentService;
-    private final com.example.spike.content.application.TemplateService
-            templateService;
+    private final ContentTemplates templates;
 
     public LifecycleAutomationTask(NotificationService notificationService,
                                    NotificationTemplateRenderer templateRenderer,
                                    org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
                                    RuntimeService runtimeService,
-                                   com.example.spike.content.application
-                                           .GenerateDocumentService generateDocumentService,
-                                   com.example.spike.content.application
-                                           .TemplateService templateService) {
+                                   ContentTemplates templates) {
         this.notificationService = notificationService;
         this.templateRenderer = templateRenderer;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.runtimeService = runtimeService;
-        this.generateDocumentService = generateDocumentService;
-        this.templateService = templateService;
+        this.templates = templates;
     }
 
     @Override
@@ -192,7 +187,7 @@ public class LifecycleAutomationTask implements JavaDelegate, PlanItemJavaDelega
         // Pre-DOC-09 models put the template key in documentTemplate;
         // honour it when it names a real template model.
         if (templateKey == null && legacyTemplate != null
-                && templateService.findModel(context.tenantId(),
+                && templates.findModel(context.tenantId(),
                         legacyTemplate.trim()) != null) {
             templateKey = legacyTemplate.trim();
             legacyTemplate = null;
@@ -207,9 +202,8 @@ public class LifecycleAutomationTask implements JavaDelegate, PlanItemJavaDelega
         String nameTemplate = reference.get(SrReferenceKeys.DOCUMENT_NAME);
         Map<String, Object> generated;
         if (templateKey != null) {
-            generated = generateDocumentService.generate(
-                    new com.example.spike.content.application
-                            .GenerateDocumentService.GenerateCommand(
+            generated = templates.generate(
+                    new ContentTemplates.GenerateCommand(
                             context.tenantId(), templateKey,
                             reference.get(
                                     SrReferenceKeys.DOCUMENT_OUTPUT_FORMAT),
@@ -224,7 +218,7 @@ public class LifecycleAutomationTask implements JavaDelegate, PlanItemJavaDelega
                     ? context.elementId() + ".txt"
                     : templateRenderer.render(nameTemplate,
                             context.getVariable());
-            generated = generateDocumentService.generateInlineText(
+            generated = templates.generateInlineText(
                     context.tenantId(), legacyTemplate, name,
                     scopeType, scopeId, variables);
         } else {

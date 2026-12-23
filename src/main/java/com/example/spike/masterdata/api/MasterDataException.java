@@ -1,15 +1,11 @@
 package com.example.spike.masterdata.api;
 
-public class MasterDataException extends RuntimeException {
-    private final String errorCode;
-    private final int status;
+import com.example.spike.kernel.error.ApiException;
+
+public class MasterDataException extends ApiException {
 
     public MasterDataException(String errorCode, int status, String message) {
-        super(message);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message);
     }
 
-    public String getErrorCode() { return errorCode; }
-    public int getStatus() { return status; }
 }

@@ -6,12 +6,12 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService;
-import com.example.spike.decisionservice.domain.DecisionServiceConstants;
+import com.example.spike.decisionservice.api.DecisionServiceConstants;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionEntity;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
-import com.example.spike.notification.application.SrReferenceKeyResolver;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
 import org.flowable.common.engine.api.variable.VariableContainer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

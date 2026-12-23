@@ -3,9 +3,7 @@ package com.example.spike.hub.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.content.application.ContentService;
-import com.example.spike.content.application.RenditionService;
-import com.example.spike.form.application.FormAccessControl;
+import com.example.spike.content.api.ContentDocuments;
 import com.example.spike.hub.application.HubAccessControl;
 import com.example.spike.hub.application.HubContentService;
 import com.example.spike.hub.application.HubDeploymentService;
@@ -14,7 +12,7 @@ import com.example.spike.hub.application.HubIndexService;
 import com.example.spike.hub.application.HubInstanceService;
 import com.example.spike.hub.application.HubJobService;
 import com.example.spike.hub.application.HubSupport;
-import com.example.spike.hub.domain.HubException;
+import com.example.spike.hub.api.HubException;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.HttpHeaders;
@@ -27,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Hub operator API. Every endpoint is gated by a fine-grained
@@ -412,7 +411,7 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        ContentService.DownloadedFile file =
+        ContentDocuments.DownloadedFile file =
                 content.download(access.require(user, tenant, groups,
                         HubAccessControl.PERM_CONTENT_READ), id);
         return download(file.name(), file.mimeType(), file.bytes());
@@ -429,7 +428,7 @@ public class HubController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        RenditionService.RenditionFile file = content.preview(
+        ContentDocuments.RenditionFile file = content.preview(
                 access.require(user, tenant, groups,
                         HubAccessControl.PERM_CONTENT_READ), id, kind);
         return download(file.name(), file.mimeType(), file.bytes());
@@ -579,8 +578,8 @@ public class HubController {
     }
 
     @SuppressWarnings("unused")
-    private FormAccessControl.Identity unused(
-            FormAccessControl.Identity identity) {
+    private FormAccessService.Identity unused(
+            FormAccessService.Identity identity) {
         return identity;
     }
 }

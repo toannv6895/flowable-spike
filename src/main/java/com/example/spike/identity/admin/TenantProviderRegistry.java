@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import com.example.spike.identity.application.IdentityProperties;
-import com.example.spike.identity.domain.IdentityDefaults;
+import com.example.spike.identity.api.IdentityDefaults;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

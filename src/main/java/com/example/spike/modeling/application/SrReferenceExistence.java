@@ -2,10 +2,10 @@ package com.example.spike.modeling.application;
 
 import java.util.List;
 
-import com.example.spike.decisionservice.domain.DecisionServiceConstants;
+import com.example.spike.decisionservice.api.DecisionServiceConstants;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionEntity;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
-import com.example.spike.notification.domain.NotificationModelConstants;
+import com.example.spike.notification.api.NotificationModelConstants;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionEntity;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
 

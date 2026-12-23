@@ -12,18 +12,15 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import com.example.spike.decisionservice.application.DecisionServiceExecutionService;
-import com.example.spike.design.application.SecurityPolicyService;
-import com.example.spike.notification.domain.SrReferenceKeys;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.notification.api.SrReferenceKeys;
+import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.history.application.HistoryLevelConfigService;
-import com.example.spike.history.domain.HistoryConstants;
+import com.example.spike.history.api.HistoryConstants;
 import com.example.spike.design.application.SequenceService;
-import com.example.spike.design.domain.DesignException;
-import com.example.spike.security.abac.AbacResourceService;
+import com.example.spike.design.api.DesignException;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ModelingDefaults;
 import com.example.spike.modeling.domain.ModelingTypes;
 import org.flowable.cmmn.api.CmmnRepositoryService;
@@ -44,6 +41,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.security.api.AbacAccess;
+import com.example.spike.security.api.SecurityPolicies;
 
 /**
  * Deploys saved CMMN XML into the Flowable CMMN engine, starts case
@@ -134,18 +134,18 @@ public class CmmnRuntimeService {
     private final org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService;
     private final DynamicCmmnService dynamicCmmnService;
     private final CmmnDeployCompiler deployCompiler;
-    private final SecurityPolicyService securityPolicyService;
+    private final SecurityPolicies securityPolicyService;
     private final CmmnConditionEvaluator conditionEvaluator;
     private final CaseRoleEnforcer caseRoleEnforcer;
     private final GenericEventListenerRegistrar eventListenerRegistrar;
     private final ReferencedDecisionDmnEnsurer decisionDmnEnsurer;
     private final ModelingValidationService validationService;
     private final SequenceService sequenceService;
-    private final AbacResourceService abacResources;
+    private final AbacAccess abacResources;
     private final HistoryLevelConfigService historyLevels;
     private final CaseDataContractEnforcer dataContractEnforcer;
     private final CmmnHistoryService cmmnHistoryService;
-    private final UnifiedAuditService auditService;
+    private final AuditTrail auditService;
     private final DecisionServiceExecutionService decisionServices;
 
     @Autowired
@@ -154,18 +154,18 @@ public class CmmnRuntimeService {
                               org.flowable.cmmn.api.CmmnRuntimeService cmmnRuntimeService,
                               DynamicCmmnService dynamicCmmnService,
                               CmmnDeployCompiler deployCompiler,
-                              SecurityPolicyService securityPolicyService,
+                              SecurityPolicies securityPolicyService,
                               CmmnConditionEvaluator conditionEvaluator,
                               CaseRoleEnforcer caseRoleEnforcer,
                               GenericEventListenerRegistrar eventListenerRegistrar,
                               ReferencedDecisionDmnEnsurer decisionDmnEnsurer,
                               ModelingValidationService validationService,
                               SequenceService sequenceService,
-                              AbacResourceService abacResources,
+                              AbacAccess abacResources,
                               HistoryLevelConfigService historyLevels,
                               CaseDataContractEnforcer dataContractEnforcer,
                               CmmnHistoryService cmmnHistoryService,
-                              UnifiedAuditService auditService,
+                              AuditTrail auditService,
                               DecisionServiceExecutionService decisionServices) {
         this.definitionService = definitionService;
         this.cmmnRepositoryService = cmmnRepositoryService;
@@ -203,7 +203,7 @@ public class CmmnRuntimeService {
                               DynamicCmmnService dynamicCmmnService,
                               DiscretionaryItemCompiler discretionaryItemCompiler,
                               CaseFileCompiler caseFileCompiler,
-                              SecurityPolicyService securityPolicyService,
+                              SecurityPolicies securityPolicyService,
                               CmmnConditionEvaluator conditionEvaluator,
                               CaseRoleEnforcer caseRoleEnforcer,
                               GenericEventListenerRegistrar eventListenerRegistrar,
@@ -212,7 +212,7 @@ public class CmmnRuntimeService {
                               ReferencedDecisionDmnEnsurer decisionDmnEnsurer,
                               ModelingValidationService validationService,
                               SequenceService sequenceService,
-                              AbacResourceService abacResources,
+                              AbacAccess abacResources,
                               HistoryLevelConfigService historyLevels,
                               CaseDataContractEnforcer dataContractEnforcer,
                               CmmnHistoryService cmmnHistoryService) {
@@ -1023,7 +1023,7 @@ public class CmmnRuntimeService {
             String type, String subType, String definitionId,
             String callerUserId) {
         try {
-            auditService.recordScoped(UnifiedAuditService.scopedBuilder()
+            auditService.recordScoped(AuditTrail.scopedBuilder()
                     .tenantId(effectiveTenant(tenantId))
                     .scopeType(AuditDefaults.SCOPE_CMMN)
                     .scopeId(instance.getId())

@@ -9,9 +9,10 @@ import com.example.spike.identity.directory.DirectoryCache;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
 import com.example.spike.identity.directory.DirectoryProperties;
+import com.example.spike.identity.api.IdentityDirectory;
 import com.example.spike.identity.directory.IdentityDirectoryProvider;
 import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
-import com.example.spike.identity.domain.IdentityDefaults;
+import com.example.spike.identity.api.IdentityDefaults;
 import com.example.spike.identity.sync.CanonicalGroup;
 import com.example.spike.identity.sync.CanonicalGroupRepository;
 import com.example.spike.identity.sync.CanonicalMembershipService;
@@ -29,7 +30,7 @@ import org.springframework.stereotype.Service;
  * directories serve their configured tenant; other tenants read local.
  */
 @Service
-public class IdentityService {
+public class IdentityService implements IdentityDirectory {
     private static final Logger log = LoggerFactory.getLogger(IdentityService.class);
 
     private final DirectoryProperties directoryProperties;
@@ -68,6 +69,7 @@ public class IdentityService {
     }
 
     /** {items:[{id, label, email, groups, tenantId, department?, jobTitle?, active, source}]} */
+    @Override
     public Map<String, Object> users(String tenantId) {
         String tenant = effectiveTenant(tenantId);
         DirectoryResult result = directoryUsers(tenant);
@@ -100,6 +102,7 @@ public class IdentityService {
     }
 
     /** {items:[{id, label, tenantId}]} of one tenant. */
+    @Override
     public Map<String, Object> groups(String tenantId) {
         String tenant = effectiveTenant(tenantId);
         // Canonical read-model first once a sync has populated it.

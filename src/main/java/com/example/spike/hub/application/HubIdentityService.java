@@ -3,11 +3,11 @@ package com.example.spike.hub.application;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.form.application.FormAccessControl;
-import com.example.spike.identity.application.IdentityService;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.identity.api.IdentityDirectory;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.api.AuditTrailReader;
 import org.springframework.stereotype.Service;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Hub identity + audit read views. Identity is read-only here: users
@@ -20,18 +20,18 @@ import org.springframework.stereotype.Service;
 public class HubIdentityService {
 
     private final HubSupport support;
-    private final IdentityService identityService;
-    private final UnifiedAuditService audit;
+    private final IdentityDirectory identityService;
+    private final AuditTrailReader audit;
 
     public HubIdentityService(HubSupport support,
-                              IdentityService identityService,
-                              UnifiedAuditService audit) {
+                              IdentityDirectory identityService,
+                              AuditTrailReader audit) {
         this.support = support;
         this.identityService = identityService;
         this.audit = audit;
     }
 
-    public Map<String, Object> identity(FormAccessControl.Identity identity) {
+    public Map<String, Object> identity(FormAccessService.Identity identity) {
         String tenant = support.tenant(identity);
         return support.map(
                 "tenantId", tenant,
@@ -40,7 +40,7 @@ public class HubIdentityService {
                 "groups", identityService.groups(tenant).get("items"));
     }
 
-    public Map<String, Object> audit(FormAccessControl.Identity identity,
+    public Map<String, Object> audit(FormAccessService.Identity identity,
                                      String category, String action,
                                      String from, String to,
                                      int limit, int offset) {
@@ -55,7 +55,7 @@ public class HubIdentityService {
             AuditDefaults.requirePage(limit, offset);
             AuditDefaults.requireRange(fromInstant, toInstant);
         } catch (IllegalArgumentException e) {
-            throw com.example.spike.hub.domain.HubException
+            throw com.example.spike.hub.api.HubException
                     .invalid(e.getMessage());
         }
         int capped = Math.min(limit, AuditDefaults.MAX_LIMIT);
@@ -63,11 +63,11 @@ public class HubIdentityService {
         try {
             wantedCategory = AuditDefaults.requireCategory(category);
         } catch (IllegalArgumentException e) {
-            throw com.example.spike.hub.domain.HubException
+            throw com.example.spike.hub.api.HubException
                     .invalid(e.getMessage());
         }
-        List<UnifiedAuditService.AuditView> items = audit.query(tenant,
-                new UnifiedAuditService.Query(wantedCategory, null, action, null,
+        List<AuditTrailReader.AuditView> items = audit.query(tenant,
+                new AuditTrailReader.Query(wantedCategory, null, action, null,
                         null, null, fromInstant, toInstant, capped, offset));
         return support.map("items", items, "categories",
                 AuditDefaults.CATEGORIES.stream().sorted().toList());
@@ -81,7 +81,7 @@ public class HubIdentityService {
         try {
             return java.time.Instant.parse(value.trim());
         } catch (RuntimeException e) {
-            throw com.example.spike.hub.domain.HubException
+            throw com.example.spike.hub.api.HubException
                     .invalid("Invalid date bound: " + value);
         }
     }

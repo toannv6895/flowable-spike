@@ -9,22 +9,21 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.inspect.domain.InspectConstants;
 import com.example.spike.inspect.domain.InspectException;
 import com.example.spike.modeling.application.BpmnRuntimeService;
 import com.example.spike.modeling.application.CmmnRuntimeService;
-import com.example.spike.modeltypes3.application.TestModelDefinitionService;
-import com.example.spike.modeltypes3.application.TestModelRuntimeService;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.testmodel.api.TestModels;
+import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.modeling.application.ModelingDefinitionService;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import tools.jackson.databind.JsonNode;
-import com.example.spike.modeltypes3.domain.ModelTypes3Exception;
+import com.example.spike.design.api.VersionedModelException;
 import org.springframework.stereotype.Service;
+import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Inspect test runs [docs]: ad-hoc run of a Design model (starts a
@@ -39,31 +38,28 @@ public class InspectTestService {
     private final ModelingDefinitionService modelingDefinitions;
     private final BpmnRuntimeService bpmnRuntime;
     private final CmmnRuntimeService cmmnRuntime;
-    private final TestModelDefinitionService testDefinitions;
-    private final TestModelRuntimeService testRuntime;
+    private final TestModels testModels;
     private final InspectInstanceService instances;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
 
     public InspectTestService(
             ModelingDefinitionService modelingDefinitions,
             BpmnRuntimeService bpmnRuntime,
             CmmnRuntimeService cmmnRuntime,
-            TestModelDefinitionService testDefinitions,
-            TestModelRuntimeService testRuntime,
+            TestModels testModels,
             InspectInstanceService instances,
-            UnifiedAuditService audit) {
+            AuditTrail audit) {
         this.modelingDefinitions = modelingDefinitions;
         this.bpmnRuntime = bpmnRuntime;
         this.cmmnRuntime = cmmnRuntime;
-        this.testDefinitions = testDefinitions;
-        this.testRuntime = testRuntime;
+        this.testModels = testModels;
         this.instances = instances;
         this.audit = audit;
     }
 
     /** Latest Design models (bpmn/cmmn) runnable in test mode. */
     public Map<String, Object> definitions(
-            FormAccessControl.Identity identity) {
+            FormAccessService.Identity identity) {
         String tenant = identity.effectiveTenant();
         List<Map<String, Object>> items = new ArrayList<>();
         modelingDefinitions.list(tenant, "bpmn").forEach(definition ->
@@ -180,7 +176,7 @@ public class InspectTestService {
 
     /** Start a real instance in test mode and return its detail. */
     public Map<String, Object> startTestRun(
-            FormAccessControl.Identity identity, String type,
+            FormAccessService.Identity identity, String type,
             String definitionKey, Map<String, Object> variables) {
         String tenant = identity.effectiveTenant();
         InspectInstanceService.requireType(type);
@@ -240,7 +236,7 @@ public class InspectTestService {
         return instances.detail(identity, type, instanceId);
     }
 
-    private String startInstance(FormAccessControl.Identity identity,
+    private String startInstance(FormAccessService.Identity identity,
                                  String tenant, String type,
                                  String definitionKey,
                                  Map<String, Object> vars) {
@@ -321,10 +317,10 @@ public class InspectTestService {
 
     /** Test sets (existing test model type) available to run. */
     public Map<String, Object> testModels(
-            FormAccessControl.Identity identity) {
+            FormAccessService.Identity identity) {
         String tenant = identity.effectiveTenant();
         List<Map<String, Object>> items = new ArrayList<>();
-        testDefinitions.listModels(tenant).forEach(model -> items.add(
+        testModels.list(tenant).forEach(model -> items.add(
                 InspectInstanceService.map("key", model.key(),
                         "name", model.name(),
                         "version", model.version(),
@@ -338,13 +334,13 @@ public class InspectTestService {
 
     /** Run one test set: expected vs actual per assertion. */
     public Map<String, Object> runTestModel(
-            FormAccessControl.Identity identity, String key) {
+            FormAccessService.Identity identity, String key) {
         String tenant = identity.effectiveTenant();
         Map<String, Object> result;
         try {
-            result = testRuntime.run(tenant, identity.userId(),
+            result = testModels.run(tenant, identity.userId(),
                     identity.groups(), key);
-        } catch (ModelTypes3Exception e) {
+        } catch (VersionedModelException e) {
             throw mapStartError(e.getStatus(), "Test model");
         } catch (ModelingException e) {
             throw mapStartError(e, "Model definition");

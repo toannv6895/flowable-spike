@@ -10,10 +10,10 @@ import java.util.Set;
 
 import com.example.spike.decisionservice.application.DecisionServiceExecutionService;
 import com.example.spike.modeling.api.SimulationRequest;
-import com.example.spike.notification.application.NotificationRuntimeService;
+import com.example.spike.notification.api.NotificationRuntime;
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.api.ServiceExecutionService;
@@ -158,7 +158,7 @@ public class SimulationService {
     private final org.springframework.beans.factory.ObjectProvider<
             DecisionServiceExecutionService> decisionServices;
     private final org.springframework.beans.factory.ObjectProvider<
-            NotificationRuntimeService> notifications;
+            NotificationRuntime> notifications;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public SimulationService(ModelingDefinitionService definitionService,
@@ -179,7 +179,7 @@ public class SimulationService {
                                      DecisionServiceExecutionService>
                                      decisionServices,
                              org.springframework.beans.factory.ObjectProvider<
-                                     NotificationRuntimeService>
+                                     NotificationRuntime>
                                      notifications) {
         this.definitionService = definitionService;
         this.expressions = expressions;
@@ -575,7 +575,7 @@ public class SimulationService {
         String notificationKey = node.prop("notificationKey");
         String customEventKey = node.prop("customEventKey");
         try {
-            var context = NotificationRuntimeService.Context
+            var context = NotificationRuntime.Context
                     .builder(caller.tenantId(), "custom")
                     .customEventKey(customEventKey)
                     .variables(new LinkedHashMap<>(state.variables))

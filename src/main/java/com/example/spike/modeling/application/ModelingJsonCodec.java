@@ -3,7 +3,7 @@ package com.example.spike.modeling.application;
 import java.util.Map;
 
 import com.example.spike.modeling.domain.ErrorCodes;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;

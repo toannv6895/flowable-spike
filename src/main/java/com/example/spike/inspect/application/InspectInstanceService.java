@@ -11,13 +11,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.inspect.domain.InspectConstants;
 import com.example.spike.inspect.domain.InspectException;
 import com.example.spike.inspect.infrastructure.persistence.InspectBreakpointEntity;
 import com.example.spike.inspect.infrastructure.persistence.InspectBreakpointRepository;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.api.AuditTrail;
 import org.flowable.bpmn.model.BpmnModel;
 import org.flowable.bpmn.model.FlowElement;
 import org.flowable.bpmn.model.GraphicInfo;
@@ -53,6 +52,8 @@ import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.job.api.Job;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.audit.api.AuditTrailReader;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Inspect instance debugging [docs concepts; demo Inspect 403, so
@@ -80,7 +81,8 @@ public class InspectInstanceService {
     private final CmmnRepositoryService cmmnRepositoryService;
     private final CmmnManagementService cmmnManagementService;
     private final InspectBreakpointRepository breakpoints;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
+    private final AuditTrailReader auditReader;
     private final ProcessEngineConfigurationImpl engineConfiguration;
 
     /** Property access that must never be reachable from evaluate. */
@@ -100,7 +102,8 @@ public class InspectInstanceService {
             CmmnRepositoryService cmmnRepositoryService,
             CmmnManagementService cmmnManagementService,
             InspectBreakpointRepository breakpoints,
-            UnifiedAuditService audit,
+            AuditTrail audit,
+            AuditTrailReader auditReader,
             ProcessEngineConfigurationImpl engineConfiguration) {
         this.runtimeService = runtimeService;
         this.historyService = historyService;
@@ -112,18 +115,19 @@ public class InspectInstanceService {
         this.cmmnManagementService = cmmnManagementService;
         this.breakpoints = breakpoints;
         this.audit = audit;
+        this.auditReader = auditReader;
         this.engineConfiguration = engineConfiguration;
     }
 
     // --- list ------------------------------------------------------
 
-    public Map<String, Object> list(FormAccessControl.Identity identity,
+    public Map<String, Object> list(FormAccessService.Identity identity,
                                     String type, String query) {
         return list(identity, type, query, 0,
                 InspectConstants.MAX_ROWS);
     }
 
-    public Map<String, Object> list(FormAccessControl.Identity identity,
+    public Map<String, Object> list(FormAccessService.Identity identity,
                                     String type, String query,
                                     int page, int size) {
         String tenant = identity.effectiveTenant();
@@ -340,7 +344,7 @@ public class InspectInstanceService {
 
     // --- detail ----------------------------------------------------
 
-    public Map<String, Object> detail(FormAccessControl.Identity identity,
+    public Map<String, Object> detail(FormAccessService.Identity identity,
                                       String type, String id) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -862,7 +866,7 @@ public class InspectInstanceService {
 
     /** Failure audit for write actions (wave1b adversarial-8). */
     private void auditFailure(String tenant, String action,
-            FormAccessControl.Identity identity, String type,
+            FormAccessService.Identity identity, String type,
             String id, RuntimeException failure) {
         try {
             audit.record(tenant, AuditDefaults.INSPECT, action,
@@ -885,7 +889,7 @@ public class InspectInstanceService {
     }
 
     public Map<String, Object> setVariable(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String name, Object value) {
         try {
             return setVariableInternal(identity, type, id, name, value);
@@ -897,7 +901,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> setVariableInternal(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String name, Object value) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -918,7 +922,7 @@ public class InspectInstanceService {
             throw InspectException.conflict(cleanEngineMessage(
                     "variable", e));
         }
-        audit.record(UnifiedAuditService.AuditEvent.user(tenant,
+        audit.record(AuditTrail.AuditEvent.user(tenant,
                 AuditDefaults.INSPECT, "variable.set",
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS,
@@ -933,7 +937,7 @@ public class InspectInstanceService {
     }
 
     public Map<String, Object> trigger(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String kind, String name, String executionId,
             Map<String, Object> variables) {
         return trigger(identity, type, id, kind, name, executionId,
@@ -941,7 +945,7 @@ public class InspectInstanceService {
     }
 
     public Map<String, Object> trigger(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String kind, String name, String executionId, String jobId,
             Map<String, Object> variables) {
         try {
@@ -955,7 +959,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> triggerInternal(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String kind, String name, String executionId, String jobId,
             Map<String, Object> variables) {
         String tenant = identity.effectiveTenant();
@@ -1310,12 +1314,12 @@ public class InspectInstanceService {
         return children.get(0).getId();
     }
 
-    public Map<String, Object> step(FormAccessControl.Identity identity,
+    public Map<String, Object> step(FormAccessService.Identity identity,
             String type, String id, String action) {
         return step(identity, type, id, action, null);
     }
 
-    public Map<String, Object> step(FormAccessControl.Identity identity,
+    public Map<String, Object> step(FormAccessService.Identity identity,
             String type, String id, String action, String jobId) {
         try {
             return stepInternal(identity, type, id, action, jobId);
@@ -1327,7 +1331,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> stepInternal(
-            FormAccessControl.Identity identity,
+            FormAccessService.Identity identity,
             String type, String id, String action, String jobId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -1495,7 +1499,7 @@ public class InspectInstanceService {
      * wait-state/async arrivals reached via trigger/step/timer.
      */
     private void enforceBreakpoints(
-            FormAccessControl.Identity identity, String tenant,
+            FormAccessService.Identity identity, String tenant,
             String type, String id) {
         if (!InspectConstants.TYPE_PROCESS.equals(type)) {
             return;
@@ -1536,7 +1540,7 @@ public class InspectInstanceService {
 
     @Transactional
     public Map<String, Object> addBreakpoint(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String activityId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -1603,7 +1607,7 @@ public class InspectInstanceService {
 
     @Transactional
     public Map<String, Object> removeBreakpoint(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String activityId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -1644,7 +1648,7 @@ public class InspectInstanceService {
      * Non-test instances are never deleted here.
      */
     public Map<String, Object> deleteTestInstance(
-            FormAccessControl.Identity identity, String type, String id) {
+            FormAccessService.Identity identity, String type, String id) {
         try {
             return deleteTestInstanceInternal(identity, type, id);
         } catch (InspectException e) {
@@ -1655,7 +1659,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> deleteTestInstanceInternal(
-            FormAccessControl.Identity identity, String type, String id) {
+            FormAccessService.Identity identity, String type, String id) {
         String tenant = identity.effectiveTenant();
         requireType(type);
         boolean isCase = InspectConstants.TYPE_CASE.equals(type);
@@ -1894,7 +1898,7 @@ public class InspectInstanceService {
     // --- delete variable / evaluate expression ---------------------
 
     public Map<String, Object> deleteVariable(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String name) {
         try {
             return deleteVariableInternal(identity, type, id, name);
@@ -1906,7 +1910,7 @@ public class InspectInstanceService {
     }
 
     private Map<String, Object> deleteVariableInternal(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String name) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -1932,7 +1936,7 @@ public class InspectInstanceService {
             throw InspectException.conflict(cleanEngineMessage(
                     "variable", e));
         }
-        audit.record(UnifiedAuditService.AuditEvent.user(tenant,
+        audit.record(AuditTrail.AuditEvent.user(tenant,
                 AuditDefaults.INSPECT, "variable.delete",
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS, "type=" + type + " variable="
@@ -1955,7 +1959,7 @@ public class InspectInstanceService {
      * clean 400; every evaluation is audited.
      */
     public Map<String, Object> evaluateExpression(
-            FormAccessControl.Identity identity, String type, String id,
+            FormAccessService.Identity identity, String type, String id,
             String expression) {
         String tenant = identity.effectiveTenant();
         requireType(type);
@@ -2361,7 +2365,7 @@ public class InspectInstanceService {
     private List<Map<String, Object>> withAudit(String tenant, String id,
             List<Map<String, Object>> timeline) {
         List<Map<String, Object>> merged = new ArrayList<>(timeline);
-        audit.query(tenant, new UnifiedAuditService.Query(
+        auditReader.query(tenant, new AuditTrailReader.Query(
                 AuditDefaults.INSPECT, null, null,
                 InspectConstants.RES_INSTANCE, id, null, null, null,
                 100, 0)).forEach(row -> merged.add(map(

@@ -1,5 +1,7 @@
 package com.example.spike.history.application;
 
+import com.example.spike.history.api.DomainEventTrend;
+
 import java.sql.Date;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -8,9 +10,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.history.domain.HistoryConstants;
-import com.example.spike.history.domain.HistoryException;
-import com.example.spike.platform.audit.AuditDefaults;
+import com.example.spike.history.api.HistoryConstants;
+import com.example.spike.history.api.HistoryException;
+import com.example.spike.audit.api.AuditDefaults;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -24,7 +26,8 @@ import org.springframework.stereotype.Service;
  * day×category×action series a trend chart needs, always exact.
  */
 @Service
-public class DomainEventTrendService {
+public class DomainEventTrendService
+        implements DomainEventTrend {
 
     private final JdbcTemplate jdbc;
 
@@ -32,6 +35,7 @@ public class DomainEventTrendService {
         this.jdbc = jdbc;
     }
 
+    @Override
     public Map<String, Object> trend(String tenant, int days,
                                      String category, String action) {
         // Fail closed like every other audit endpoint (wave1b

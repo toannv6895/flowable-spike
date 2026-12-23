@@ -9,9 +9,9 @@ import java.util.Set;
 import com.example.spike.identity.admin.IdentityAdminService;
 import com.example.spike.identity.directory.DirectoryProperties;
 import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
-import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import com.example.spike.org.api.OrgProfileSync;
 import com.example.spike.kernel.http.ApiHeaders;
-import com.example.spike.serviceregistry.api.SecretResolver;
+import com.example.spike.secrets.api.SecretResolver;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import com.example.spike.web.api.HeaderIdentity;
 
 /**
  * Admin sync status/manual run/audit plus the generic event trigger.
@@ -36,7 +37,7 @@ public class IdentitySyncAdminController {
     private final IdentitySyncStateRepository states;
     private final CanonicalGroupRepository groupDefs;
     private final GroupMemberRepository members;
-    private final UserProfileRepository profiles;
+    private final OrgProfileSync profiles;
     private final SecretResolver secrets;
 
     public IdentitySyncAdminController(IdentitySyncEngine engine,
@@ -46,7 +47,7 @@ public class IdentitySyncAdminController {
                                        IdentitySyncStateRepository states,
                                        CanonicalGroupRepository groupDefs,
                                        GroupMemberRepository members,
-                                       UserProfileRepository profiles,
+                                       OrgProfileSync profiles,
                                        SecretResolver secrets) {
         this.engine = engine;
         this.admin = admin;
@@ -80,8 +81,8 @@ public class IdentitySyncAdminController {
                 : state.getLastSuccessfulAt().toString());
         view.put("watermark", state == null ? null : state.getWatermark());
         Map<String, Object> counts = new LinkedHashMap<>();
-        counts.put("users", profiles.findByTenantIdOrderByUserIdAsc(effective)
-                .stream().filter(p -> p.isActive()).count());
+        counts.put("users", profiles.profilesOrdered(effective)
+                .stream().filter(p -> p.active()).count());
         counts.put("groups", groupDefs.countByTenantIdAndKindAndActiveTrue(
                 effective, CanonicalGroup.KIND_GROUP));
         counts.put("roles", groupDefs.countByTenantIdAndKindAndActiveTrue(
@@ -167,10 +168,8 @@ public class IdentitySyncAdminController {
     }
 
     private Set<String> parse(String groups) {
-        if (groups == null || groups.isBlank()) {
-            return Set.of();
-        }
-        return Set.copyOf(Arrays.asList(groups.split("\\s*,\\s*")));
+        return HeaderIdentity.parseGroups(groups,
+                HeaderIdentity.Policy.LEGACY_DEDUPE);
     }
 
     private boolean constantTimeEquals(String a, String b) {

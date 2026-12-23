@@ -6,7 +6,7 @@ import java.util.Optional;
 
 import com.example.spike.modeling.domain.ErrorCodes;
 import com.example.spike.modeling.domain.ModelingDefaults;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ModelingLock;
 import com.example.spike.modeling.domain.ModelingTypes;
 import com.example.spike.modeling.infrastructure.persistence.ModelingLockEntity;

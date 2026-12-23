@@ -8,14 +8,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.form.application.FormAccessControl;
 import com.example.spike.hub.domain.HubConstants;
-import com.example.spike.hub.domain.HubException;
+import com.example.spike.hub.api.HubException;
 import org.flowable.cmmn.api.CmmnManagementService;
 import org.flowable.engine.ManagementService;
 import org.flowable.job.api.HistoryJob;
 import org.flowable.job.api.Job;
 import org.springframework.stereotype.Service;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Hub jobs/incidents: executable, timer, suspended, dead-letter and
@@ -59,7 +59,7 @@ public class HubJobService {
                             HistoryJob historyJob) {
     }
 
-    public Map<String, Object> list(FormAccessControl.Identity identity,
+    public Map<String, Object> list(FormAccessService.Identity identity,
                                     ListRequest request) {
         String tenant = support.tenant(identity);
         String kind = requireKind(request.kind());
@@ -98,7 +98,7 @@ public class HubJobService {
         return body;
     }
 
-    public Map<String, Object> detail(FormAccessControl.Identity identity,
+    public Map<String, Object> detail(FormAccessService.Identity identity,
                                       String engine, String kind, String id) {
         String tenant = support.tenant(identity);
         FoundJob found = requireJob(tenant, requireKind(kind), id);
@@ -110,7 +110,7 @@ public class HubJobService {
         return body;
     }
 
-    public Map<String, Object> action(FormAccessControl.Identity identity,
+    public Map<String, Object> action(FormAccessService.Identity identity,
                                       String engine, String kind, String id,
                                       ActionRequest request) {
         String tenant = support.tenant(identity);
@@ -145,7 +145,7 @@ public class HubJobService {
      * pattern]. Each job runs through the single-job audited action;
      * one failure does not stop the rest and is reported per item.
      */
-    public Map<String, Object> bulk(FormAccessControl.Identity identity,
+    public Map<String, Object> bulk(FormAccessService.Identity identity,
                                     String action, String reason,
                                     List<BulkItem> items) {
         String verb = blank(action);

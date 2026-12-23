@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.web.api.HeaderIdentity;
 
 /** Batch4 app access admin API (admin / access-identity-admin). */
 @RestController
@@ -61,8 +62,8 @@ public class AppAccessController {
             String reason, Boolean autoDelegate, Boolean active) {}
 
     private void require(String groups) {
-        admin.requireAdmin(groups == null || groups.isBlank() ? Set.of()
-                : Set.of(groups.split("\\s*,\\s*")));
+        admin.requireAdmin(HeaderIdentity.parseGroups(groups,
+                HeaderIdentity.Policy.LEGACY_SET_OF));
     }
 
     @GetMapping("/groups")

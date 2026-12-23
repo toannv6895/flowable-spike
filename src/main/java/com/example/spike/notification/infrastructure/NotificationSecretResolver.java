@@ -1,7 +1,7 @@
 package com.example.spike.notification.infrastructure;
 
 import org.springframework.core.env.Environment;
-import com.example.spike.platform.secrets.PlatformSecretResolver;
+import com.example.spike.secrets.api.SecretLookup;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -20,7 +20,7 @@ public class NotificationSecretResolver {
     static final String ENV_PREFIX = "NOTIFICATION_SECRET_";
 
     private final Environment environment;
-    private final PlatformSecretResolver platform;
+    private final SecretLookup platform;
 
     public NotificationSecretResolver(Environment environment) {
         this(environment, null);
@@ -28,7 +28,7 @@ public class NotificationSecretResolver {
 
     @Autowired
     public NotificationSecretResolver(Environment environment,
-                                      PlatformSecretResolver platform) {
+                                      SecretLookup platform) {
         this.environment = environment;
         this.platform = platform;
     }

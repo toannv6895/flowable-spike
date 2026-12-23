@@ -8,7 +8,7 @@ import java.util.Set;
 import com.example.spike.eventregistry.application.ChannelDefinitionService;
 import com.example.spike.eventregistry.application.EventDefinitionService;
 import com.example.spike.eventregistry.domain.ChannelDefinition;
-import com.example.spike.eventregistry.domain.EventDefaults;
+import com.example.spike.eventregistry.api.EventDefaults;
 import com.example.spike.eventregistry.domain.EventDefinition;
 import com.example.spike.modeling.domain.ModelingDefinition;
 import tools.jackson.databind.JsonNode;

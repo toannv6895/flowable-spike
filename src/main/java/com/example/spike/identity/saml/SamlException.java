@@ -1,29 +1,17 @@
 package com.example.spike.identity.saml;
 
-/** SAML SP failure carrying a stable error code and HTTP status. */
-public class SamlException extends RuntimeException {
+import com.example.spike.kernel.error.ApiException;
 
-    private final String errorCode;
-    private final int status;
+/** SAML SP failure carrying a stable error code and HTTP status. */
+public class SamlException extends ApiException {
 
     public SamlException(String errorCode, int status, String message) {
-        super(message);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message);
     }
 
     public SamlException(String errorCode, int status, String message,
                          Throwable cause) {
-        super(message, cause);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message, cause);
     }
 
-    public String getErrorCode() {
-        return errorCode;
-    }
-
-    public int getStatus() {
-        return status;
-    }
 }

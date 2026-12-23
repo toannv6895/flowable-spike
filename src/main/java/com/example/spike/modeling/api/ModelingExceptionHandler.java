@@ -3,8 +3,8 @@ package com.example.spike.modeling.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.design.domain.DesignException;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.design.api.DesignException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ErrorCodes;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

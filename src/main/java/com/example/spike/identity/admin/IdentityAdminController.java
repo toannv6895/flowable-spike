@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.web.api.HeaderIdentity;
 
 /** Admin Identity/IdP settings API (admin group required). */
 @RestController
@@ -165,9 +166,7 @@ public class IdentityAdminController {
     }
 
     private Set<String> parse(String groups) {
-        if (groups == null || groups.isBlank()) {
-            return Set.of();
-        }
-        return Set.of(groups.split("\\s*,\\s*"));
+        return HeaderIdentity.parseGroups(groups,
+                HeaderIdentity.Policy.LEGACY_SET_OF);
     }
 }

@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.web.api.HeaderIdentity;
 
 /** Admin objectId->groupKey mapping table (Design -> Identity). */
 @RestController
@@ -71,7 +72,7 @@ public class GroupMappingAdminController {
     }
 
     private Set<String> parse(String groups) {
-        return groups == null || groups.isBlank()
-                ? Set.of() : Set.of(groups.split("\\s*,\\s*"));
+        return HeaderIdentity.parseGroups(groups,
+                HeaderIdentity.Policy.LEGACY_SET_OF);
     }
 }

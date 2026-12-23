@@ -16,8 +16,8 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
-import com.example.spike.history.domain.HistoryConstants;
-import com.example.spike.history.domain.HistoryException;
+import com.example.spike.history.api.HistoryConstants;
+import com.example.spike.history.api.HistoryException;
 import com.example.spike.history.infrastructure.persistence.HistoryLevelConfigEntity;
 import com.example.spike.history.infrastructure.persistence.HistoryLevelConfigRepository;
 import org.slf4j.Logger;

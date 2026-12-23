@@ -30,10 +30,8 @@ import org.springframework.stereotype.Component;
  * an enabled policy.
  */
 @Component
-public class StepUpGuard {
-    /** Action label for weakening the step-up policy itself. */
-    public static final String POLICY_CHANGE_ACTION = "step-up-policy";
-
+public class StepUpGuard
+        implements com.example.spike.identity.api.StepUpGuard {
     private final AppAccessService access;
 
     public StepUpGuard(AppAccessService access) {
@@ -66,11 +64,13 @@ public class StepUpGuard {
         return new AuthContext(authenticated, acr, amr, authTime);
     }
 
+    @Override
     public void require(String tenant, String action,
             HttpServletRequest request) {
         require(tenant, action, request, null);
     }
 
+    @Override
     public void require(String tenant, String action,
             HttpServletRequest request, Double amount) {
         AuthContext auth = authContext(request);
@@ -92,6 +92,7 @@ public class StepUpGuard {
      * of its action list, so the gated session cannot toggle the
      * gate off itself.
      */
+    @Override
     public void requireStepUpPolicyChange(String tenant,
             HttpServletRequest request) {
         AuthContext auth = authContext(request);
@@ -113,6 +114,7 @@ public class StepUpGuard {
                 "/api/identity/step-up?action=" + action);
     }
 
+    @Override
     public Map<String, Object> status(String tenant, String action,
             HttpServletRequest request) {
         try {

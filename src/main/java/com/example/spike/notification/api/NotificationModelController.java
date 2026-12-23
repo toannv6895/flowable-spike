@@ -133,7 +133,7 @@ public class NotificationModelController {
     }
 
     private Map<String, Object> outcomes(
-            List<NotificationRuntimeService.Outcome> outcomes) {
+            List<NotificationRuntime.Outcome> outcomes) {
         List<Map<String, Object>> items = new ArrayList<>();
         for (var outcome : outcomes) {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -151,7 +151,7 @@ public class NotificationModelController {
     }
 
     @SuppressWarnings("unchecked")
-    private NotificationRuntimeService.Context context(String tenant,
+    private NotificationRuntime.Context context(String tenant,
                                                        JsonNode body) {
         Map<String, Object> variables = new LinkedHashMap<>();
         if (body != null && body.get("variables") != null
@@ -164,7 +164,7 @@ public class NotificationModelController {
             variables.putAll(objectMapper.convertValue(
                     body.get("parameters"), Map.class));
         }
-        return NotificationRuntimeService.Context
+        return NotificationRuntime.Context
                 .builder(tenant, text(body, "event"))
                 .customEventKey(text(body, "customEventKey"))
                 .variables(variables)

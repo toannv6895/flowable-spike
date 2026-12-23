@@ -6,8 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.identity.application.BffSessionService;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * SAML 2.0 Service Provider endpoints. ALL of these must be permit-all in
@@ -62,15 +62,13 @@ public class SamlController {
     private final SamlResponseValidator responseValidator;
     private final SamlLogoutParser logoutParser;
     private final BffSessionService bffSessions;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
     private org.springframework.beans.factory.ObjectProvider<
-            com.example.spike.org.infrastructure.persistence
-                    .UserProfileRepository> profiles;
+            com.example.spike.org.api.OrgProfileSync> profiles;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setProfiles(org.springframework.beans.factory.ObjectProvider<
-            com.example.spike.org.infrastructure.persistence
-                    .UserProfileRepository> profiles) {
+            com.example.spike.org.api.OrgProfileSync> profiles) {
         this.profiles = profiles;
     }
 
@@ -93,7 +91,7 @@ public class SamlController {
                           SamlResponseValidator responseValidator,
                           SamlLogoutParser logoutParser,
                           BffSessionService bffSessions,
-                          UnifiedAuditService audit) {
+                          AuditTrail audit) {
         this.properties = properties;
         this.metadataService = metadataService;
         this.requestFactory = requestFactory;
@@ -166,30 +164,29 @@ public class SamlController {
         if (profiles == null) return;
         var repo = profiles.getIfAvailable();
         if (repo == null) return;
-        var existing = repo.findByTenantIdAndUserId(
+        var existing = repo.profileByUserId(
                 identity.tenantId(), identity.userId());
         if (!properties.isJitEnabled()) {
-            if (existing.isEmpty() || !existing.get().isActive()) {
+            if (existing.isEmpty() || !existing.get().active()) {
                 throw new SamlException(SamlConstants.ERR_MALFORMED, 403,
                         "SAML JIT is disabled and user is not provisioned: "
                         + identity.userId());
             }
             return;
         }
-        var profile = existing.orElseGet(
-                com.example.spike.org.infrastructure.persistence
-                        .UserProfile::new);
-        profile.setTenantId(identity.tenantId());
-        profile.setUserId(identity.userId());
-        profile.setDisplayName(identity.name() != null
-                ? identity.name() : identity.userId());
-        if (identity.email() != null) profile.setEmail(identity.email());
-        profile.setExternalId(identity.nameId());
-        profile.setSource("saml");
-        profile.setActive(true);
-        profile.setLastSyncAt(java.time.Instant.now());
-        profile.touch();
-        repo.save(profile);
+        var profile = existing.orElseGet(() ->
+                com.example.spike.org.api.OrgProfileSync.ProfileData
+                        .newProfile(identity.tenantId(), identity.userId()))
+                .withDisplayName(identity.name() != null
+                        ? identity.name() : identity.userId())
+                .withExternalId(identity.nameId())
+                .withSource("saml")
+                .withActive(true)
+                .withLastSyncAt(java.time.Instant.now());
+        if (identity.email() != null) {
+            profile = profile.withEmail(identity.email());
+        }
+        repo.saveProfile(profile);
     }
 
     @GetMapping("/logout")

@@ -3,14 +3,22 @@ package com.example.spike.hub.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.hub.domain.HubException;
+import com.example.spike.hub.api.HubException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Maps Hub exceptions to stable {errorCode, message} payloads. */
-@RestControllerAdvice(basePackages = "com.example.spike.hub")
+// Scoped to the hub controllers that existed before step 6a moved the
+// audit controllers into hub.api: those keep their previous handler
+// chain (controller-local handlers + the global ApiErrorHandler), so
+// an engine failure on /api/audit/** does not change shape/status.
+// assignableTypes, not basePackageClasses: the latter scopes by the
+// package of the listed classes and would also capture the audit
+// controllers sharing hub.api (pinned by HubExceptionHandlerScopeTest).
+@RestControllerAdvice(assignableTypes = {HubController.class,
+        AuditSiloBackfillController.class})
 public class HubExceptionHandler {
 
     /** Engine rejection (e.g. suspended instance) is a clean 400. */

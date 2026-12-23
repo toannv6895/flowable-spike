@@ -1,5 +1,8 @@
 package com.example.spike.history.application;
 
+import com.example.spike.history.api.Housekeeping;
+import com.example.spike.history.api.Housekeeping.RunFilter;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -13,13 +16,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import com.example.spike.content.application.ContentService;
-import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
-import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
-import com.example.spike.history.domain.HistoryConstants;
-import com.example.spike.history.domain.HistoryException;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.content.api.ContentDocuments;
+import com.example.spike.content.api.ContentQuery;
+import com.example.spike.history.api.HistoryConstants;
+import com.example.spike.history.api.HistoryException;
+import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.history.infrastructure.persistence.DecisionAuditRepository;
 import com.example.spike.history.infrastructure.persistence.HousekeepingConfigEntity;
 import com.example.spike.history.infrastructure.persistence.HousekeepingConfigRepository;
@@ -36,6 +37,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Housekeeping / history cleaning [docs: Hub deletes completed
@@ -55,7 +57,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * {@code scheduleEnabled} config.
  */
 @Service
-public class HousekeepingService {
+public class HousekeepingService implements Housekeeping {
 
     private static final Logger LOG =
             LoggerFactory.getLogger(HousekeepingService.class);
@@ -76,56 +78,6 @@ public class HousekeepingService {
 
     /** Manual-run wizard filter [docs: scope type, definition,
      * retention cutoff; name + batch size at confirm]. */
-    public record RunFilter(String scopeType, String definitionKey,
-                            Integer batchSize, String name) {
-        public static final RunFilter ALL =
-                new RunFilter(HistoryConstants.SCOPE_ALL, null, null,
-                        null);
-
-        public RunFilter normalized() {
-            String scope = scopeType == null || scopeType.isBlank()
-                    ? HistoryConstants.SCOPE_ALL
-                    : scopeType.trim().toLowerCase();
-            if (!HistoryConstants.HOUSEKEEPING_SCOPES.contains(scope)) {
-                throw HistoryException.invalid(
-                        "scopeType must be process, case or all");
-            }
-            String key = definitionKey == null
-                    || definitionKey.isBlank()
-                    ? null : definitionKey.trim();
-            if (batchSize != null && (batchSize < 1 || batchSize
-                    > HistoryConstants.MAX_INSTANCES_PER_RUN)) {
-                throw HistoryException.invalid("batchSize must be"
-                        + " between 1 and "
-                        + HistoryConstants.MAX_INSTANCES_PER_RUN);
-            }
-            String runName = name == null || name.isBlank() ? null
-                    : name.trim();
-            if (runName != null && runName.length() > 255) {
-                throw HistoryException.invalid(
-                        "name must be at most 255 characters");
-            }
-            return new RunFilter(scope, key, batchSize, runName);
-        }
-
-        /** Narrowing beyond "everything": one engine scope or a
-         * definition. Required before a real manual deletion
-         * [docs: at least one filter, never delete blindly]. */
-        boolean hasNarrowingFilter() {
-            String scope = scopeType == null ? ""
-                    : scopeType.trim().toLowerCase();
-            return HistoryConstants.SCOPE_PROCESS.equals(scope)
-                    || HistoryConstants.SCOPE_CASE.equals(scope)
-                    || (definitionKey != null
-                            && !definitionKey.isBlank());
-        }
-
-        int cap() {
-            return batchSize == null
-                    ? HistoryConstants.MAX_INSTANCES_PER_RUN
-                    : batchSize;
-        }
-    }
 
     private final HistoryService historyService;
     private final CmmnHistoryService cmmnHistoryService;
@@ -133,10 +85,10 @@ public class HousekeepingService {
     private final HousekeepingConfigRepository configs;
     private final HousekeepingRunRepository runs;
     private final DecisionAuditRepository decisionAudits;
-    private final ContentItemRepository contentItems;
-    private final ContentService contentService;
+    private final ContentQuery contentItems;
+    private final ContentDocuments contentService;
     private final JdbcTemplate jdbc;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
     private final TransactionTemplate transactions;
     private final int defaultRetentionDays;
     private final boolean scheduleGloballyEnabled;
@@ -151,10 +103,10 @@ public class HousekeepingService {
             HousekeepingConfigRepository configs,
             HousekeepingRunRepository runs,
             DecisionAuditRepository decisionAudits,
-            ContentItemRepository contentItems,
-            ContentService contentService,
+            ContentQuery contentItems,
+            ContentDocuments contentService,
             JdbcTemplate jdbc,
-            UnifiedAuditService audit,
+            AuditTrail audit,
             TransactionTemplate transactions,
             @Value("${spike.housekeeping.retention-days:365}")
             int defaultRetentionDays,
@@ -186,6 +138,7 @@ public class HousekeepingService {
 
     // --- config / status -------------------------------------------------
 
+    @Override
     public Map<String, Object> config(String tenant) {
         HousekeepingConfigEntity row = configRow(tenant);
         Map<String, Object> view = new LinkedHashMap<>();
@@ -199,6 +152,7 @@ public class HousekeepingService {
         return view;
     }
 
+    @Override
     public Map<String, Object> putConfig(String tenant, Integer retentionDays,
                                          Boolean scheduleEnabled,
                                          String actor) {
@@ -236,6 +190,7 @@ public class HousekeepingService {
     }
 
     /** Config + Quickwit retention + last run + eligible preview. */
+    @Override
     public Map<String, Object> status(String tenant) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("config", config(tenant));
@@ -260,6 +215,7 @@ public class HousekeepingService {
     }
 
     /** Monitor list, filterable by status and scope type [docs]. */
+    @Override
     public Map<String, Object> listRuns(String tenant, int start,
                                         int size, String status,
                                         String scopeType) {
@@ -316,6 +272,7 @@ public class HousekeepingService {
         return view;
     }
 
+    @Override
     public Map<String, Object> runDetail(String tenant, String runId) {
         return runs.findByTenantIdAndId(
                         HistoryConstants.effectiveTenant(tenant), runId)
@@ -343,6 +300,7 @@ public class HousekeepingService {
                 RunFilter.ALL);
     }
 
+    @Override
     public Map<String, Object> run(String tenant, String actor,
                                    boolean dryRun,
                                    Integer retentionOverride,
@@ -368,6 +326,7 @@ public class HousekeepingService {
      * something — enforced server-side in run/startRun, not only
      * by the UI disabling its button.
      */
+    @Override
     public Map<String, Object> preview(String tenant,
                                        Integer retentionOverride,
                                        RunFilter filter) {
@@ -395,6 +354,7 @@ public class HousekeepingService {
      * list, detail shows progress, Stop Run while in progress].
      * Returns the RUNNING row immediately.
      */
+    @Override
     public Map<String, Object> startRun(String tenant, String actor,
                                         Integer retentionOverride,
                                         RunFilter filter) {
@@ -409,6 +369,7 @@ public class HousekeepingService {
     }
 
     /** Stop an in-progress run [docs]; partial counts are kept. */
+    @Override
     public Map<String, Object> stopRun(String tenant, String runId,
                                        String actor) {
         HousekeepingRunEntity run = runs.findByTenantIdAndId(
@@ -699,14 +660,14 @@ public class HousekeepingService {
                                Counts counts) {
         List<String> taskIds = historicTaskIds(instanceId, process);
         counts.auditRows += countAuditRows(tenant, instanceId);
-        List<ContentItemEntity> documents = contentItems
-                .findByTenantIdAndScopeId(tenant, instanceId);
+        List<ContentQuery.Item> documents = contentItems
+                .byTenantAndScopeId(tenant, instanceId);
         if (process) {
             var byProcess = contentItems
-                    .findByTenantIdAndProcessInstanceId(tenant, instanceId);
-            Map<String, ContentItemEntity> merged = new LinkedHashMap<>();
-            documents.forEach(row -> merged.put(row.getId(), row));
-            byProcess.forEach(row -> merged.put(row.getId(), row));
+                    .byTenantAndProcessInstanceId(tenant, instanceId);
+            Map<String, ContentQuery.Item> merged = new LinkedHashMap<>();
+            documents.forEach(row -> merged.put(row.id(), row));
+            byProcess.forEach(row -> merged.put(row.id(), row));
             documents = new ArrayList<>(merged.values());
         }
         counts.documentRows += documents.size();
@@ -775,27 +736,27 @@ public class HousekeepingService {
     }
 
     private void deleteDocuments(String tenant,
-                                 List<ContentItemEntity> documents) {
-        List<ContentItemEntity> folders = new ArrayList<>();
-        for (ContentItemEntity row : documents) {
-            if (row.isFolder()) {
+                                 List<ContentQuery.Item> documents) {
+        List<ContentQuery.Item> folders = new ArrayList<>();
+        for (ContentQuery.Item row : documents) {
+            if (row.folder()) {
                 folders.add(row);
             } else {
                 try {
-                    contentService.deleteForHub(tenant, row.getId());
+                    contentService.deleteForHub(tenant, row.id());
                 } catch (RuntimeException e) {
                     // Version chain already deleted via a sibling row.
                     LOG.debug("Document {} already gone: {}",
-                            row.getId(), e.getMessage());
+                            row.id(), e.getMessage());
                 }
             }
         }
         // Scope folders are special (deleteForHub refuses them); they
         // are empty now and belong to the deleted instance.
-        for (ContentItemEntity folder : folders) {
+        for (ContentQuery.Item folder : folders) {
             jdbc.update("delete from content_item"
                     + " where tenant_id = ? and id = ?",
-                    tenant, folder.getId());
+                    tenant, folder.id());
         }
     }
 

@@ -1,15 +1,19 @@
 package com.example.spike.notification.application;
 
+import com.example.spike.notification.api.NotificationRuntime;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.notification.domain.SrReferenceKeys;
+import com.example.spike.notification.api.SrReferenceKeys;
 import org.flowable.cmmn.api.delegate.DelegatePlanItemInstance;
 import org.flowable.cmmn.api.delegate.PlanItemJavaDelegate;
 import org.flowable.engine.delegate.DelegateExecution;
 import org.flowable.engine.delegate.JavaDelegate;
 import org.springframework.stereotype.Component;
+import com.example.spike.notification.api.SrReference;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
 
 /**
  * Notification task delegate ({@code ${notificationTask}}): a BPMN
@@ -63,7 +67,7 @@ public class NotificationTask implements JavaDelegate, PlanItemJavaDelegate {
                 queueIds(outcomes));
     }
 
-    private List<NotificationRuntimeService.Outcome> run(
+    private List<NotificationRuntime.Outcome> run(
             SrReference reference, String tenant,
             Map<String, Object> variables,
             org.flowable.common.engine.api.variable.VariableContainer scope,
@@ -80,7 +84,7 @@ public class NotificationTask implements JavaDelegate, PlanItemJavaDelegate {
         }
         String customEventKey = reference.get(
                 SrReferenceKeys.CUSTOM_EVENT_KEY);
-        var context = NotificationRuntimeService.Context
+        var context = NotificationRuntime.Context
                 .builder(tenant, "custom")
                 .customEventKey(customEventKey)
                 .variables(variables)
@@ -96,15 +100,15 @@ public class NotificationTask implements JavaDelegate, PlanItemJavaDelegate {
     }
 
     private String status(
-            List<NotificationRuntimeService.Outcome> outcomes) {
+            List<NotificationRuntime.Outcome> outcomes) {
         return outcomes.isEmpty() ? "NO_ENTRY"
                 : outcomes.get(0).status();
     }
 
     private List<Long> queueIds(
-            List<NotificationRuntimeService.Outcome> outcomes) {
+            List<NotificationRuntime.Outcome> outcomes) {
         return outcomes.stream().map(
-                NotificationRuntimeService.Outcome::queueId)
+                NotificationRuntime.Outcome::queueId)
                 .filter(java.util.Objects::nonNull).toList();
     }
 

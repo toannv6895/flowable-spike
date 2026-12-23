@@ -11,10 +11,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.design.application.AppPackageService;
-import com.example.spike.design.domain.DesignException;
-import com.example.spike.design.domain.ModelTypes;
-import com.example.spike.governance.domain.GovernanceConstants;
+import com.example.spike.design.api.AppPackages;
+import com.example.spike.design.api.DesignException;
+import com.example.spike.design.api.ModelTypes;
+import com.example.spike.governance.api.GovernanceAccess;
+import com.example.spike.governance.api.GovernanceConstants;
 import com.example.spike.governance.infrastructure.persistence.GovApprovalCommentEntity;
 import com.example.spike.governance.infrastructure.persistence.GovApprovalCommentRepository;
 import com.example.spike.governance.infrastructure.persistence.GovApprovalEntity;
@@ -28,13 +29,13 @@ import com.example.spike.governance.infrastructure.persistence.GovRevisionReposi
 import com.example.spike.governance.infrastructure.persistence.GovRoleEntity;
 import com.example.spike.governance.infrastructure.persistence.GovRoleRepository;
 import com.example.spike.modeling.application.ModelingAccessControl;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Design governance [own-decision; concepts from public docs]:
@@ -47,9 +48,9 @@ import tools.jackson.databind.node.ObjectNode;
  * compares real stored snapshots, never a re-render.
  */
 @Service
-public class GovernanceService {
+public class GovernanceService implements GovernanceAccess {
 
-    private final AppPackageService packages;
+    private final AppPackages packages;
     private final StructuralDiff differ;
     private final GovRevisionRepository revisions;
     private final GovPolicyRepository policies;
@@ -57,10 +58,10 @@ public class GovernanceService {
     private final GovApprovalCommentRepository comments;
     private final GovRoleRepository roles;
     private final GovAssignmentRepository assignments;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public GovernanceService(AppPackageService packages,
+    public GovernanceService(AppPackages packages,
                              StructuralDiff differ,
                              GovRevisionRepository revisions,
                              GovPolicyRepository policies,
@@ -68,7 +69,7 @@ public class GovernanceService {
                              GovApprovalCommentRepository comments,
                              GovRoleRepository roles,
                              GovAssignmentRepository assignments,
-                             UnifiedAuditService audit) {
+                             AuditTrail audit) {
         this.packages = packages;
         this.differ = differ;
         this.revisions = revisions;
@@ -138,6 +139,18 @@ public class GovernanceService {
                     403, "App permission '" + permission
                     + "' is required for app '" + appKey + "'");
         }
+    }
+
+    @Override
+    public void requireAppPermission(String tenant, String user,
+                                     java.util.Set<String> groups,
+                                     String workspaceKey,
+                                     String appKey,
+                                     String permission) {
+        requireAppPermission(
+                new ModelingAccessControl.Identity(user, tenant,
+                        groups),
+                workspaceKey, appKey, permission);
     }
 
     // --- policy ---
@@ -294,7 +307,7 @@ public class GovernanceService {
             String appKey, String type, String key) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
-        AppPackageService.ModelRef ref = requireModel(identity,
+        AppPackages.ModelRef ref = requireModel(identity,
                 workspaceKey, appKey, type, key);
         captureIfChanged(identity, ref, "auto");
         return revisions
@@ -310,7 +323,7 @@ public class GovernanceService {
             String appKey, String type, String key) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.EDIT);
-        AppPackageService.ModelRef ref = requireModel(identity,
+        AppPackages.ModelRef ref = requireModel(identity,
                 workspaceKey, appKey, type, key);
         GovRevisionEntity row = captureIfChanged(identity, ref, "manual");
         audit.record(identity.effectiveTenant(),
@@ -326,7 +339,7 @@ public class GovernanceService {
             ModelingAccessControl.Identity identity, String workspaceKey,
             String appKey, String source) {
         int captured = 0;
-        for (AppPackageService.ModelRef ref : packages.appModelRefs(
+        for (AppPackages.ModelRef ref : packages.appModelRefs(
                 identity.effectiveTenant(), appKey, workspaceKey)) {
             try {
                 int before = latestSeq(identity, ref);
@@ -350,7 +363,7 @@ public class GovernanceService {
             Integer toSeq) {
         requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.VIEW);
-        AppPackageService.ModelRef ref = requireModel(identity,
+        AppPackages.ModelRef ref = requireModel(identity,
                 workspaceKey, appKey, type, key);
         captureIfChanged(identity, ref, "auto");
         List<GovRevisionEntity> history = revisions
@@ -390,7 +403,7 @@ public class GovernanceService {
     }
 
     private int latestSeq(ModelingAccessControl.Identity identity,
-                          AppPackageService.ModelRef ref) {
+                          AppPackages.ModelRef ref) {
         return revisions
                 .findFirstByTenantIdAndWorkspaceKeyAndAppKeyAndModelTypeAndModelKeyOrderBySeqDesc(
                         identity.effectiveTenant(), ref.workspaceKey(),
@@ -400,14 +413,14 @@ public class GovernanceService {
 
     GovRevisionEntity captureIfChanged(
             ModelingAccessControl.Identity identity,
-            AppPackageService.ModelRef ref, String source) {
+            AppPackages.ModelRef ref, String source) {
         return captureIfChanged(identity, ref.appKey(), ref, source);
     }
 
     @Transactional
     public GovRevisionEntity captureIfChanged(
             ModelingAccessControl.Identity identity, String appKey,
-            AppPackageService.ModelRef ref, String source) {
+            AppPackages.ModelRef ref, String source) {
         JsonNode snapshot;
         try {
             snapshot = packages.snapshotModel(
@@ -482,7 +495,7 @@ public class GovernanceService {
         return view;
     }
 
-    AppPackageService.ModelRef requireModel(
+    AppPackages.ModelRef requireModel(
             ModelingAccessControl.Identity identity, String workspaceKey,
             String appKey, String type, String key) {
         if (!ModelTypes.isKnown(type)) {
@@ -516,7 +529,7 @@ public class GovernanceService {
                 tenant, appKey, workspaceKey);
         ObjectNode snapshot = mapper.createObjectNode();
         List<Map<String, Object>> diffs = new ArrayList<>();
-        for (AppPackageService.ModelRef ref : packages.appModelRefs(
+        for (AppPackages.ModelRef ref : packages.appModelRefs(
                 tenant, appKey, workspaceKey)) {
             JsonNode current;
             try {

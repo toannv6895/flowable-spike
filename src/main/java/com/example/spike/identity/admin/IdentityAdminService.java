@@ -10,16 +10,16 @@ import java.util.Set;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.ErrorCodes;
-import com.example.spike.identity.domain.IdentityDefaults;
+import com.example.spike.identity.api.IdentityDefaults;
 import com.example.spike.identity.domain.IdentityException;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Admin Identity/IdP configuration: DB draft/active per tenant,
@@ -49,7 +49,7 @@ public class IdentityAdminService {
     private final OidcClientService oidcClient;
     private final IdentityProviderConfigRepository configs;
     private final IdentityAdminAuditRepository audits;
-    private final UnifiedAuditService unifiedAudit;
+    private final AuditTrail unifiedAudit;
     private final TenantProviderRegistry registry;
     private final ObjectMapper mapper = new ObjectMapper();
     private final IdentityProviderSettings envSettings;
@@ -72,7 +72,7 @@ public class IdentityAdminService {
             OidcClientService oidcClient,
             IdentityProviderConfigRepository configs,
             IdentityAdminAuditRepository audits,
-            UnifiedAuditService unifiedAudit,
+            AuditTrail unifiedAudit,
             TenantProviderRegistry registry) {
         this.properties = properties;
         this.oidcClient = oidcClient;

@@ -9,13 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.design.application.SecurityPolicyService;
-import com.example.spike.history.domain.HistoryConstants;
-import com.example.spike.history.domain.HistoryException;
+import com.example.spike.history.api.HistoryConstants;
+import com.example.spike.history.api.HistoryException;
 import com.example.spike.history.infrastructure.persistence.DecisionAuditEntity;
 import com.example.spike.history.infrastructure.persistence.DecisionAuditRepository;
-import com.example.spike.identity.sync.CanonicalMembershipService;
-import com.example.spike.security.abac.AbacResourceService;
+import com.example.spike.identity.api.CanonicalMembership;
 import jakarta.persistence.criteria.Predicate;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
@@ -34,6 +32,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import com.example.spike.security.api.AbacAccess;
+import com.example.spike.security.api.SecurityPolicies;
 
 /**
  * Work history tab backend [bundle: diagram + plan item/activity +
@@ -55,9 +55,9 @@ public class WorkHistoryService {
     private final RuntimeService runtimeService;
     private final CmmnRuntimeService cmmnRuntimeService;
     private final DecisionAuditRepository decisionAudits;
-    private final SecurityPolicyService securityPolicies;
-    private final AbacResourceService abacResources;
-    private final CanonicalMembershipService membership;
+    private final SecurityPolicies securityPolicies;
+    private final AbacAccess abacResources;
+    private final CanonicalMembership membership;
 
     public WorkHistoryService(HistoryService historyService,
                               CmmnHistoryService cmmnHistoryService,
@@ -65,9 +65,9 @@ public class WorkHistoryService {
                               RuntimeService runtimeService,
                               CmmnRuntimeService cmmnRuntimeService,
                               DecisionAuditRepository decisionAudits,
-                              SecurityPolicyService securityPolicies,
-                              AbacResourceService abacResources,
-                              CanonicalMembershipService membership) {
+                              SecurityPolicies securityPolicies,
+                              AbacAccess abacResources,
+                              CanonicalMembership membership) {
         this.historyService = historyService;
         this.cmmnHistoryService = cmmnHistoryService;
         this.dmnHistoryService = dmnHistoryService;

@@ -15,7 +15,7 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
-import com.example.spike.platform.secrets.PlatformSecretResolver;
+import com.example.spike.secrets.api.SecretLookup;
 import org.springframework.stereotype.Component;
 
 /**
@@ -36,11 +36,11 @@ public class SamlCredentialLoader {
     static final String ENV_PREFIX = "SAML_SECRET_";
 
     private final Environment environment;
-    private final PlatformSecretResolver platform;
+    private final SecretLookup platform;
 
     @Autowired
     public SamlCredentialLoader(Environment environment,
-                                PlatformSecretResolver platform) {
+                                SecretLookup platform) {
         this.environment = environment;
         this.platform = platform;
     }

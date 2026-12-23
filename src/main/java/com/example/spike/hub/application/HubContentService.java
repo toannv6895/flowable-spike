@@ -6,16 +6,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.content.application.ContentService;
-import com.example.spike.content.application.RenditionService;
+import com.example.spike.content.api.ContentDocuments;
 import com.example.spike.content.api.ContentException;
-import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
-import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
-import com.example.spike.content.infrastructure.persistence.ContentRenditionRepository;
-import com.example.spike.form.application.FormAccessControl;
+import com.example.spike.content.api.ContentQuery;
 import com.example.spike.hub.domain.HubConstants;
-import com.example.spike.hub.domain.HubException;
+import com.example.spike.hub.api.HubException;
 import org.springframework.stereotype.Service;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Hub content items (DOC-11): tenant-wide admin browsing that does
@@ -34,21 +31,15 @@ public class HubContentService {
                     "case", "process");
 
     private final HubSupport support;
-    private final ContentItemRepository items;
-    private final ContentRenditionRepository renditions;
-    private final ContentService contentService;
-    private final RenditionService renditionService;
+    private final ContentQuery items;
+    private final ContentDocuments documents;
 
     public HubContentService(HubSupport support,
-                             ContentItemRepository items,
-                             ContentRenditionRepository renditions,
-                             ContentService contentService,
-                             RenditionService renditionService) {
+                             ContentQuery items,
+                             ContentDocuments documents) {
         this.support = support;
         this.items = items;
-        this.renditions = renditions;
-        this.contentService = contentService;
-        this.renditionService = renditionService;
+        this.documents = documents;
     }
 
     public record ListRequest(String query, String scopeType,
@@ -56,7 +47,7 @@ public class HubContentService {
                               String createdBy, int page, int perPage) {
     }
 
-    public Map<String, Object> list(FormAccessControl.Identity identity,
+    public Map<String, Object> list(FormAccessService.Identity identity,
                                     ListRequest request) {
         if (request.scopeType() != null
                 && !request.scopeType().isBlank()
@@ -67,21 +58,21 @@ public class HubContentService {
         }
         String tenant = support.tenant(identity);
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (ContentItemEntity item : latestPerChain(
-                items.findByTenantId(tenant))) {
-            if (item.isFolder()) {
+        for (ContentQuery.Item item : latestPerChain(
+                items.byTenant(tenant))) {
+            if (item.folder()) {
                 continue;
             }
-            if (!blankEq(request.scopeType(), item.getScopeType())
-                    || !blankEq(request.mimeType(), item.getMimeType())
+            if (!blankEq(request.scopeType(), item.scopeType())
+                    || !blankEq(request.mimeType(), item.mimeType())
                     || !blankEq(request.definitionId(),
-                            item.getDefinitionId())
-                    || !blankEq(request.createdBy(), item.getCreatedBy())) {
+                            item.definitionId())
+                    || !blankEq(request.createdBy(), item.createdBy())) {
                 continue;
             }
-            if (!support.matchesQuery(request.query(), item.getName(),
-                    item.getScopeType(), item.getScopeId(),
-                    item.getCreatedBy(), item.getId())) {
+            if (!support.matchesQuery(request.query(), item.name(),
+                    item.scopeType(), item.scopeId(),
+                    item.createdBy(), item.id())) {
                 continue;
             }
             rows.add(row(item));
@@ -92,69 +83,69 @@ public class HubContentService {
         return support.page(rows, request.page(), request.perPage());
     }
 
-    public Map<String, Object> detail(FormAccessControl.Identity identity,
+    public Map<String, Object> detail(FormAccessService.Identity identity,
                                       String id) {
         String tenant = support.tenant(identity);
-        ContentItemEntity item = require(tenant, id);
-        ContentItemEntity latest = latest(tenant, item);
+        ContentQuery.Item item = require(tenant, id);
+        ContentQuery.Item latest = latest(tenant, item);
         Map<String, Object> body = new LinkedHashMap<>(row(latest));
-        body.put("description", latest.getDescription());
-        body.put("origin", latest.getOrigin());
-        body.put("parentFolderId", latest.getParentFolderId());
-        body.put("metadataJson", latest.getMetadataJson());
-        body.put("url", latest.getUrl());
+        body.put("description", latest.description());
+        body.put("origin", latest.origin());
+        body.put("parentFolderId", latest.parentFolderId());
+        body.put("metadataJson", latest.metadataJson());
+        body.put("url", latest.url());
         body.put("versions", chain(tenant, item).stream()
                 .map(this::row).toList());
-        body.put("renditions", renditions
-                .findByTenantIdAndContentItemIdIn(tenant,
+        body.put("renditions", items
+                .renditionsByTenantAndContentItemIdIn(tenant,
                         chain(tenant, item).stream()
-                                .map(ContentItemEntity::getId).toList())
+                                .map(ContentQuery.Item::id).toList())
                 .stream()
                 .map(rendition -> support.map(
-                        "id", rendition.getId(),
-                        "contentItemId", rendition.getContentItemId(),
-                        "kind", rendition.getKind(),
-                        "mimeType", rendition.getMimeType(),
-                        "size", rendition.getSize(),
-                        "createdAt", support.iso(rendition.getCreatedAt())))
+                        "id", rendition.id(),
+                        "contentItemId", rendition.contentItemId(),
+                        "kind", rendition.kind(),
+                        "mimeType", rendition.mimeType(),
+                        "size", rendition.size(),
+                        "createdAt", support.iso(rendition.createdAt())))
                 .toList());
         body.put("previewAvailable",
-                RenditionService.thumbnailConvertible(latest.getMimeType()));
+                documents.thumbnailConvertible(latest.mimeType()));
         body.put("pdfAvailable",
-                RenditionService.pdfConvertible(latest.getMimeType()));
+                documents.pdfConvertible(latest.mimeType()));
         String[] scope = auditScope(latest);
         support.auditViewScoped(identity, "content.view",
-                HubConstants.RES_CONTENT, latest.getId(),
-                latest.getName(), scope[0], scope[1]);
+                HubConstants.RES_CONTENT, latest.id(),
+                latest.name(), scope[0], scope[1]);
         return body;
     }
 
-    public ContentService.DownloadedFile download(
-            FormAccessControl.Identity identity, String id) {
+    public ContentDocuments.DownloadedFile download(
+            FormAccessService.Identity identity, String id) {
         String tenant = support.tenant(identity);
-        ContentItemEntity item = require(tenant, id);
+        ContentQuery.Item item = require(tenant, id);
         String[] scope = auditScope(item);
         return support.auditedScoped(identity, "content.download",
-                HubConstants.RES_CONTENT, id, item.getName(),
+                HubConstants.RES_CONTENT, id, item.name(),
                 scope[0], scope[1], "document", "download",
-                () -> translate(() -> contentService.downloadForHub(tenant, id)));
+                () -> translate(() -> documents.downloadForHub(tenant, id)));
     }
 
-    public RenditionService.RenditionFile preview(
-            FormAccessControl.Identity identity, String id, String kind) {
+    public ContentDocuments.RenditionFile preview(
+            FormAccessService.Identity identity, String id, String kind) {
         String tenant = support.tenant(identity);
         require(tenant, id);
         boolean pdf = "pdf".equalsIgnoreCase(kind == null ? "" : kind);
         return translate(() -> pdf
-                ? renditionService.pdfForHub(tenant, id)
-                : renditionService.thumbnailForHub(tenant, id));
+                ? documents.pdfForHub(tenant, id)
+                : documents.thumbnailForHub(tenant, id));
     }
 
-    public Map<String, Object> delete(FormAccessControl.Identity identity,
+    public Map<String, Object> delete(FormAccessService.Identity identity,
                                       String id, String reason) {
         String tenant = support.tenant(identity);
-        ContentItemEntity item = require(tenant, id);
-        String detail = item.getName()
+        ContentQuery.Item item = require(tenant, id);
+        String detail = item.name()
                 + (reason == null || reason.isBlank() ? ""
                         : " · " + reason.trim());
         String[] scope = auditScope(item);
@@ -162,7 +153,7 @@ public class HubContentService {
                 HubConstants.RES_CONTENT, id, detail,
                 scope[0], scope[1], "document", "delete", () -> {
                     translate(() -> {
-                        contentService.deleteForHub(tenant, id);
+                        documents.deleteForHub(tenant, id);
                         return null;
                     });
                     return support.map("id", id, "deleted", true);
@@ -170,78 +161,77 @@ public class HubContentService {
     }
 
     public long count(String tenant) {
-        return latestPerChain(items.findByTenantId(tenant)).stream()
-                .filter(item -> !item.isFolder()).count();
+        return latestPerChain(items.byTenant(tenant)).stream()
+                .filter(item -> !item.folder()).count();
     }
 
     /** Owning scope for the audit trail: the item's own scope,
      * else its process/task, so audit detail never shows a blank
      * scope for a document that belongs somewhere (adv-5). */
-    private String[] auditScope(ContentItemEntity item) {
-        if (item.getScopeType() != null && item.getScopeId() != null) {
-            return new String[] {item.getScopeType(),
-                    item.getScopeId()};
+    private String[] auditScope(ContentQuery.Item item) {
+        if (item.scopeType() != null && item.scopeId() != null) {
+            return new String[] {item.scopeType(),
+                    item.scopeId()};
         }
-        if (item.getProcessInstanceId() != null) {
-            return new String[] {"bpmn", item.getProcessInstanceId()};
+        if (item.processInstanceId() != null) {
+            return new String[] {"bpmn", item.processInstanceId()};
         }
-        if (item.getTaskId() != null) {
-            return new String[] {"task", item.getTaskId()};
+        if (item.taskId() != null) {
+            return new String[] {"task", item.taskId()};
         }
         return new String[] {null, null};
     }
 
     // --- internals -----------------------------------------------------
 
-    private ContentItemEntity require(String tenant, String id) {
+    private ContentQuery.Item require(String tenant, String id) {
         if (id == null || id.isBlank()) {
             throw HubException.notFound("Content item");
         }
-        return items.findByIdAndTenantId(id, tenant)
+        return items.byIdAndTenant(id, tenant)
                 .orElseThrow(() -> HubException.notFound("Content item"));
     }
 
-    private List<ContentItemEntity> chain(String tenant,
-                                          ContentItemEntity item) {
-        String chainKey = item.getVersionParentId() == null
-                ? item.getId() : item.getVersionParentId();
-        List<ContentItemEntity> rows = items
-                .findByTenantIdAndVersionParentIdOrderByVersionDesc(tenant,
-                        chainKey);
+    private List<ContentQuery.Item> chain(String tenant,
+                                          ContentQuery.Item item) {
+        String chainKey = item.versionParentId() == null
+                ? item.id() : item.versionParentId();
+        List<ContentQuery.Item> rows = items
+.byTenantAndVersionParentId(tenant, chainKey);
         return rows.isEmpty() ? List.of(item) : rows;
     }
 
-    private ContentItemEntity latest(String tenant, ContentItemEntity item) {
+    private ContentQuery.Item latest(String tenant, ContentQuery.Item item) {
         return chain(tenant, item).get(0);
     }
 
-    private List<ContentItemEntity> latestPerChain(
-            List<ContentItemEntity> rows) {
-        Map<String, ContentItemEntity> byChain = new LinkedHashMap<>();
-        for (ContentItemEntity row : rows) {
-            String chain = row.getVersionParentId() == null
-                    ? row.getId() : row.getVersionParentId();
+    private List<ContentQuery.Item> latestPerChain(
+            List<ContentQuery.Item> rows) {
+        Map<String, ContentQuery.Item> byChain = new LinkedHashMap<>();
+        for (ContentQuery.Item row : rows) {
+            String chain = row.versionParentId() == null
+                    ? row.id() : row.versionParentId();
             byChain.merge(chain, row,
-                    (a, b) -> a.getVersion() >= b.getVersion() ? a : b);
+                    (a, b) -> a.version() >= b.version() ? a : b);
         }
         return new ArrayList<>(byChain.values());
     }
 
-    private Map<String, Object> row(ContentItemEntity item) {
+    private Map<String, Object> row(ContentQuery.Item item) {
         return support.map(
-                "id", item.getId(), "name", item.getName(),
-                "mimeType", item.getMimeType(), "size", item.getSize(),
-                "folder", item.isFolder(), "special", item.isSpecial(),
-                "scopeType", item.getScopeType(), "scopeId", item.getScopeId(),
-                "taskId", item.getTaskId(),
-                "processInstanceId", item.getProcessInstanceId(),
-                "definitionId", item.getDefinitionId(),
-                "version", item.getVersion(),
-                "createdBy", item.getCreatedBy(),
-                "createdAt", support.iso(item.getCreatedAt()),
-                "lastModifiedBy", item.getLastModifiedBy(),
-                "lastModifiedAt", support.iso(item.getLastModifiedAt()),
-                "tenantId", item.getTenantId());
+                "id", item.id(), "name", item.name(),
+                "mimeType", item.mimeType(), "size", item.size(),
+                "folder", item.folder(), "special", item.special(),
+                "scopeType", item.scopeType(), "scopeId", item.scopeId(),
+                "taskId", item.taskId(),
+                "processInstanceId", item.processInstanceId(),
+                "definitionId", item.definitionId(),
+                "version", item.version(),
+                "createdBy", item.createdBy(),
+                "createdAt", support.iso(item.createdAt()),
+                "lastModifiedBy", item.lastModifiedBy(),
+                "lastModifiedAt", support.iso(item.lastModifiedAt()),
+                "tenantId", item.tenantId());
     }
 
     private <T> T translate(java.util.function.Supplier<T> supplier) {

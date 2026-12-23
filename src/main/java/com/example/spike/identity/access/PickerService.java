@@ -7,9 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.identity.application.IdentityService;
-import com.example.spike.org.infrastructure.persistence.OrgUnitRepository;
-import com.example.spike.org.infrastructure.persistence.UserPositionRepository;
-import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import com.example.spike.org.api.OrgProfileSync;
 import org.springframework.stereotype.Service;
 
 /**
@@ -22,16 +20,12 @@ import org.springframework.stereotype.Service;
 @Service
 public class PickerService {
     private final IdentityService identity;
-    private final UserProfileRepository profiles;
-    private final OrgUnitRepository orgUnits;
-    private final UserPositionRepository userPositions;
+    private final OrgProfileSync profiles;
     private final AppAccessService access;
 
     public PickerService(IdentityService identity,
-            UserProfileRepository profiles, OrgUnitRepository orgUnits,
-            UserPositionRepository userPositions, AppAccessService access) {
+            OrgProfileSync profiles, AppAccessService access) {
         this.identity = identity; this.profiles = profiles;
-        this.orgUnits = orgUnits; this.userPositions = userPositions;
         this.access = access;
     }
 
@@ -42,34 +36,34 @@ public class PickerService {
         String t = AppAccessService.tenant(tenant);
         List<Map<String, Object>> all = (List<Map<String, Object>>)
                 identity.users(t).getOrDefault("items", List.of());
-        Map<String, com.example.spike.org.infrastructure.persistence.UserProfile>
-                profileById = new LinkedHashMap<>();
-        profiles.findByTenantIdOrderByUserIdAsc(t)
-                .forEach(p -> profileById.put(p.getUserId(), p));
+        Map<String, OrgProfileSync.ProfileData> profileById =
+                new LinkedHashMap<>();
+        profiles.profilesOrdered(t)
+                .forEach(p -> profileById.put(p.userId(), p));
         Map<Long, String> unitCode = new LinkedHashMap<>();
         Map<Long, String> unitName = new LinkedHashMap<>();
-        orgUnits.findByTenantIdOrderBySortOrderAscNameAsc(t).forEach(u -> {
-            unitCode.put(u.getId(), u.getCode());
-            unitName.put(u.getId(), u.getName());
+        profiles.unitsOrdered(t).forEach(u -> {
+            unitCode.put(u.id(), u.code());
+            unitName.put(u.id(), u.name());
         });
         Map<String, List<String>> positionsByUser = new LinkedHashMap<>();
         Instant now = Instant.now();
-        userPositions.findByTenantId(t).stream()
-                .filter(up -> up.isActive() && up.activeAt(now))
+        profiles.userPositionsAll(t).stream()
+                .filter(up -> up.active() && up.activeAt(now))
                 .forEach(up -> positionsByUser
-                        .computeIfAbsent(up.getUserId(), k -> new ArrayList<>())
-                        .add(up.getPositionCode()));
+                        .computeIfAbsent(up.userId(), k -> new ArrayList<>())
+                        .add(up.positionCode()));
 
         List<Map<String, Object>> filtered = new ArrayList<>();
         String needle = q == null ? "" : q.trim().toLowerCase();
         for (Map<String, Object> item : all) {
             String id = String.valueOf(item.get("id"));
             var profile = profileById.get(id);
-            String unit = profile == null || profile.getOrgUnitId() == null
-                    ? null : unitCode.get(profile.getOrgUnitId());
+            String unit = profile == null || profile.orgUnitId() == null
+                    ? null : unitCode.get(profile.orgUnitId());
             List<String> positions = positionsByUser.getOrDefault(id, List.of());
             boolean active = !Boolean.FALSE.equals(item.get("active"))
-                    && (profile == null || profile.isActive());
+                    && (profile == null || profile.active());
             if (Boolean.TRUE.equals(activeOnly) && !active) continue;
             if (orgUnit != null && !orgUnit.isBlank()
                     && !orgUnit.equalsIgnoreCase(String.valueOf(unit))) continue;
@@ -94,11 +88,11 @@ public class PickerService {
             Map<String, Object> v = new LinkedHashMap<>(item);
             v.put("orgUnitCode", unit);
             v.put("orgUnitName", profile == null
-                    || profile.getOrgUnitId() == null ? null
-                    : unitName.get(profile.getOrgUnitId()));
+                    || profile.orgUnitId() == null ? null
+                    : unitName.get(profile.orgUnitId()));
             v.put("positions", positions);
             v.put("department", item.getOrDefault("department",
-                    profile == null ? null : profile.getDepartment()));
+                    profile == null ? null : profile.department()));
             boolean ooo = access.isOoo(t, id, now);
             v.put("ooo", ooo);
             v.put("delegateUserId", ooo

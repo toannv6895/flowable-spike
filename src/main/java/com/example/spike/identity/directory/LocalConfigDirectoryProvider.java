@@ -5,7 +5,7 @@ import java.util.List;
 import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
-import com.example.spike.identity.domain.IdentityDefaults;
+import com.example.spike.identity.api.IdentityDefaults;
 import org.springframework.stereotype.Component;
 
 /** spike.identity.users/groups config with seed fallback (previous behaviour, now a provider). */

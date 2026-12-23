@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.modeling.domain.ErrorCodes;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import com.example.spike.modeling.domain.ProblemIds;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;

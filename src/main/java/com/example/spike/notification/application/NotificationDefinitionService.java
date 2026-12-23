@@ -8,11 +8,10 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import com.example.spike.design.application.ModelContentGuard;
-import com.example.spike.design.application.ModelReferenceScanner;
-import com.example.spike.design.domain.ModelTypes;
-import com.example.spike.notification.domain.NotificationException;
-import com.example.spike.notification.domain.NotificationModelConstants;
+import com.example.spike.security.api.ModelContentGuard;
+import com.example.spike.notification.api.ModelReferencePort;
+import com.example.spike.notification.api.NotificationException;
+import com.example.spike.notification.api.NotificationModelConstants;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionEntity;
 import com.example.spike.notification.infrastructure.persistence.NotificationDefinitionRepository;
 import tools.jackson.databind.JsonNode;
@@ -38,12 +37,12 @@ public class NotificationDefinitionService {
             NotificationModelConstants.MODEL_KEY_PATTERN);
 
     private final NotificationDefinitionRepository repository;
-    private final ModelReferenceScanner references;
+    private final ModelReferencePort references;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public NotificationDefinitionService(
             NotificationDefinitionRepository repository,
-            ModelReferenceScanner references) {
+            ModelReferencePort references) {
         this.repository = repository;
         this.references = references;
     }
@@ -147,8 +146,7 @@ public class NotificationDefinitionService {
         if (versions.isEmpty() || versions.get(0).isDeleted()) {
             throw notFound(key);
         }
-        List<String> refs = references.references(tenant,
-                ModelTypes.NOTIFICATION, key);
+        List<String> refs = references.references(tenant, key);
         if (!refs.isEmpty()) {
             throw new NotificationException(
                     NotificationModelConstants.ERR_CONFLICT, 409,
@@ -291,8 +289,7 @@ public class NotificationDefinitionService {
         return new NotificationModel(definition.getId(),
                 definition.getNotificationKey(), definition.getName(),
                 definition.getVersion(), content,
-                references.usageCount(tenant, ModelTypes.NOTIFICATION,
-                        definition.getNotificationKey()),
+                references.usageCount(tenant, definition.getNotificationKey()),
                 definition.getUpdatedAt());
     }
 

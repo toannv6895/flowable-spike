@@ -1,10 +1,10 @@
 package com.example.spike.identity.domain;
 
-/** Identity module exception carrying a stable error code and HTTP status. */
-public class IdentityException extends RuntimeException {
+import com.example.spike.kernel.error.ApiException;
 
-    private final String errorCode;
-    private final int status;
+/** Identity module exception carrying a stable error code and HTTP status. */
+public class IdentityException extends ApiException {
+
     private final String stepUpUrl;
 
     public IdentityException(String errorCode, int status, String message) {
@@ -19,18 +19,8 @@ public class IdentityException extends RuntimeException {
      */
     public IdentityException(String errorCode, int status, String message,
             String stepUpUrl) {
-        super(message);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message);
         this.stepUpUrl = stepUpUrl;
-    }
-
-    public String getErrorCode() {
-        return errorCode;
-    }
-
-    public int getStatus() {
-        return status;
     }
 
     public String getStepUpUrl() {
