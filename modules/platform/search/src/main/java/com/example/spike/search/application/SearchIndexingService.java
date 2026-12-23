@@ -304,14 +304,18 @@ public class SearchIndexingService implements SearchIndexing,
     }
 
     /**
-     * Lazy backfill: a tenant with engine data but an empty index
-     * (instances created before the index existed) is rebuilt once.
-     * A completed rebuild that found nothing is not repeated.
+     * Index state for read responses, without writing on the read
+     * path: READY when the tenant has indexed rows; EMPTY when the
+     * index is empty and there is nothing to backfill (no engine
+     * data, or a completed rebuild already found nothing); STALE
+     * when the index is empty but the engine has data, i.e. an
+     * explicit admin rebuild is needed. Rebuilding is never
+     * triggered synchronously by search/report/query reads.
      */
-    public void ensureIndexed(String tenantId) {
+    public String indexState(String tenantId) {
         String tenant = effectiveTenant(tenantId);
         if (index.count(tenant) > 0) {
-            return;
+            return SearchConstants.INDEX_READY;
         }
         boolean rebuiltEmpty = jobs
                 .findFirstByTenantIdOrderByStartedAtDesc(tenant)
@@ -320,12 +324,10 @@ public class SearchIndexingService implements SearchIndexing,
                 .filter(job -> job.getCaseCount() + job.getProcessCount()
                         + job.getTaskCount() == 0)
                 .isPresent();
-        if (rebuiltEmpty) {
-            return;
+        if (rebuiltEmpty || !engineHasData()) {
+            return SearchConstants.INDEX_EMPTY;
         }
-        if (engineHasData()) {
-            rebuild(tenant);
-        }
+        return SearchConstants.INDEX_STALE;
     }
 
     private boolean engineHasData() {
@@ -363,6 +365,8 @@ public class SearchIndexingService implements SearchIndexing,
         }
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("tenantId", tenant);
+        view.put("indexState", items.isEmpty() ? indexState(tenant)
+                : SearchConstants.INDEX_READY);
         view.put("total", items.size());
         view.put("byType", byType);
         view.put("byStatus", byStatus);

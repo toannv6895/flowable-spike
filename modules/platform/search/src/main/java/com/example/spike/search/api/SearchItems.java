@@ -25,8 +25,9 @@ public interface SearchItems {
 
     /**
      * Visible items of the given types in the tenant, newest start
-     * first; a tenant with engine data but an empty index is
-     * backfilled once first, exactly as query execution did before.
+     * first. Reads never backfill synchronously: a tenant with
+     * engine data but an empty index returns no items until an
+     * explicit admin rebuild runs.
      */
     List<Item> visibleItems(String tenant, String userId,
                             Set<String> groups, Set<String> types);

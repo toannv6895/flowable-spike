@@ -2,7 +2,6 @@ package com.example.spike.search.application;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,7 +46,10 @@ public class WorkSearchService {
                                       SearchRequest request) {
         String tenant = SearchIndexingService.effectiveTenant(tenantId);
         validate(request);
-        indexing.ensureIndexed(tenant);
+        // No synchronous rebuild on the read path: report the index
+        // state instead of blocking on a backfill (rebuild is an
+        // explicit admin action).
+        String indexState = indexing.indexState(tenant);
         List<SearchIndexItem> candidates = index.query(
                 new SearchIndexPort.Criteria(tenant, request.types(),
                         request.text(), request.definitionKey(),
@@ -56,21 +58,34 @@ public class WorkSearchService {
                         false));
         List<SearchIndexItem> visible =
                 visibility.visible(tenant, userId, groups, candidates);
-        int page = Math.max(0, request.page());
-        int perPage = Math.max(1, Math.min(
-                SearchConstants.MAX_PAGE_SIZE, request.perPage()));
-        int from = Math.min(visible.size(), page * perPage);
-        int to = Math.min(visible.size(), from + perPage);
+        int page = SearchPaging.page(request.page());
+        int perPage = SearchPaging.perPage(request.perPage());
+        int from = SearchPaging.from(visible.size(), page, perPage);
+        int to = SearchPaging.to(visible.size(), from, perPage);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("items", visible.subList(from, to).stream()
                 .map(SearchItemViews::view).toList());
         result.put("total", visible.size());
         result.put("page", page);
         result.put("perPage", perPage);
+        result.put("indexState", indexState);
         return result;
     }
 
     private void validate(SearchRequest request) {
+        String text = request.text();
+        if (text != null && !text.isBlank()) {
+            if (text.length() > SearchConstants.MAX_QUERY_LENGTH) {
+                throw SearchException.invalid("q must be at most "
+                        + SearchConstants.MAX_QUERY_LENGTH
+                        + " characters");
+            }
+            int tokens = text.trim().split("\\s+").length;
+            if (tokens > SearchConstants.MAX_QUERY_TOKENS) {
+                throw SearchException.invalid("q must be at most "
+                        + SearchConstants.MAX_QUERY_TOKENS + " tokens");
+            }
+        }
         if (request.types() != null) {
             for (String type : request.types()) {
                 if (!SearchConstants.ITEM_TYPES.contains(type)) {
@@ -102,8 +117,9 @@ public class WorkSearchService {
 
     /**
      * Date-range bound: ISO instant as-is; date-only {@code from} is
-     * start of day UTC, date-only {@code to} is exclusive start of
-     * the next day UTC (so {@code to=2026-12-18} includes that day).
+     * start of day in the business timezone (Asia/Ho_Chi_Minh),
+     * date-only {@code to} is exclusive start of the next business
+     * day (so {@code to=2026-12-18} includes that day).
      */
     public static Instant parseBound(String raw, boolean isTo) {
         if (raw == null || raw.isBlank()) {
@@ -114,7 +130,8 @@ public class WorkSearchService {
             if (value.length() == 10) {
                 LocalDate date = LocalDate.parse(value);
                 return (isTo ? date.plusDays(1) : date)
-                        .atStartOfDay(ZoneOffset.UTC).toInstant();
+                        .atStartOfDay(SearchConstants.BUSINESS_ZONE)
+                        .toInstant();
             }
             return Instant.parse(value);
         } catch (RuntimeException e) {

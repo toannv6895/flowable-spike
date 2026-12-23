@@ -8,22 +8,20 @@ import com.example.spike.search.domain.SearchIndexItem;
 import org.springframework.stereotype.Service;
 
 /**
- * SearchItems over the indexing/visibility services and the
- * index port, in the same call order query execution used before
- * (ensureIndexed, query, visibility filter; step 6c).
+ * SearchItems over the visibility service and the index port
+ * (query, visibility filter; step 6c). Reads never trigger a
+ * synchronous rebuild: an empty/stale index simply yields fewer
+ * items until an admin rebuild runs.
  */
 @Service
 public class SearchItemsAdapter implements SearchItems {
 
     private final SearchIndexPort index;
-    private final SearchIndexingService indexing;
     private final SearchVisibilityService visibility;
 
     public SearchItemsAdapter(SearchIndexPort index,
-                                  SearchIndexingService indexing,
                                   SearchVisibilityService visibility) {
         this.index = index;
-        this.indexing = indexing;
         this.visibility = visibility;
     }
 
@@ -35,7 +33,6 @@ public class SearchItemsAdapter implements SearchItems {
     public List<Item> visibleItems(String tenant, String userId,
                                    Set<String> groups,
                                    Set<String> types) {
-        indexing.ensureIndexed(tenant);
         List<SearchIndexItem> candidates = index.query(
                 SearchIndexPort.Criteria.tenant(tenant)
                         .withTypes(types));

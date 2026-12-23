@@ -68,7 +68,8 @@ public class HubJobService {
             throw HubException.invalid("Unknown engine: " + engine);
         }
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (FoundJob found : findAll(tenant, kind)) {
+        var scanned = findAll(tenant, kind);
+        for (FoundJob found : scanned.items()) {
             Map<String, Object> row = row(found);
             if (engine != null && !engine.equals(row.get("engine"))) {
                 continue;
@@ -92,7 +93,8 @@ public class HubJobService {
                         ? str(row.get("createTime")) : str(row.get("dueDate")),
                 Comparator.nullsLast(Comparator.naturalOrder())));
         Map<String, Object> body = support.page(rows, request.page(),
-                request.perPage());
+                request.perPage(), scanned.truncated(),
+                HubConstants.MERGE_CAP);
         body.put("counts", counts(tenant));
         body.put("executorNote", "async-executor-off-by-default");
         return body;
@@ -118,6 +120,13 @@ public class HubJobService {
         String verb = blank(request.action());
         if (verb == null) {
             throw HubException.invalid("action is required");
+        }
+        if (!HubConstants.JOB_ACTIONS.contains(verb)) {
+            // Rejected before any audit row: a caller-invented verb
+            // must not pollute the audit taxonomy as job.<verb>
+            // (scout-hub P0-4b, same rule as instance actions). The
+            // attempted token is not echoed back either.
+            throw HubException.invalid("Unknown job action");
         }
         String detail = "kind=" + jobKind + " engine=" + blank(engine)
                 + (request.reason() == null || request.reason().isBlank()
@@ -179,7 +188,11 @@ public class HubJobService {
                 succeeded++;
             } catch (RuntimeException e) {
                 row.put("ok", false);
-                row.put("error", e.getMessage());
+                // Sanitised like the audit FAILURE detail: raw
+                // engine/DB message text never reaches the caller
+                // (scout-hub P0-4a).
+                row.put("error", HubSupport.failureLabel(e));
+                row.put("errorCode", HubSupport.failureCode(e));
             }
             results.add(row);
         }
@@ -191,16 +204,25 @@ public class HubJobService {
         return body;
     }
 
+    /** Per-kind counts from the merge-cap scan; {@code truncated}
+     * marks them as lower bounds when any source hit the cap. */
     public Map<String, Object> counts(String tenant) {
         Map<String, Object> counts = new LinkedHashMap<>();
+        boolean truncated = false;
+        long incidents = 0;
         for (String kind : List.of(HubConstants.JOB_EXECUTABLE,
                 HubConstants.JOB_TIMER, HubConstants.JOB_SUSPENDED,
                 HubConstants.JOB_DEADLETTER, HubConstants.JOB_HISTORY)) {
-            counts.put(kind, findAll(tenant, kind).size());
+            var scanned = findAll(tenant, kind);
+            counts.put(kind, scanned.items().size());
+            truncated |= scanned.truncated();
+            if (HubConstants.JOB_DEADLETTER.equals(kind)) {
+                incidents = scanned.items().size();
+            }
         }
-        long incidents = findAll(tenant, HubConstants.JOB_DEADLETTER)
-                .size();
         counts.put("incidents", incidents);
+        counts.put("truncated", truncated);
+        counts.put("scanLimit", HubConstants.MERGE_CAP);
         return counts;
     }
 
@@ -289,7 +311,7 @@ public class HubJobService {
                 return new String[] {"deleted", id};
             }
             default -> throw HubException.invalid(
-                    "Unknown job action: " + verb);
+                    "Unknown job action");
         }
     }
 
@@ -376,38 +398,51 @@ public class HubJobService {
     // --- lookup --------------------------------------------------------
 
     private FoundJob requireJob(String tenant, String kind, String id) {
-        return findAll(tenant, kind).stream()
+        return findAll(tenant, kind).items().stream()
                 .filter(found -> id.equals(found.job() != null
                         ? found.job().getId() : found.historyJob().getId()))
                 .findFirst()
                 .orElseThrow(() -> HubException.notFound("Job"));
     }
 
-    private List<FoundJob> findAll(String tenant, String kind) {
+    private HubSupport.Capped<FoundJob> findAll(String tenant,
+                                                String kind) {
         Map<String, FoundJob> byId = new LinkedHashMap<>();
+        boolean truncated = false;
         if (HubConstants.JOB_HISTORY.equals(kind)) {
-            for (HistoryJob job : historyJobs(tenant, true)) {
+            var bpmn = historyJobs(tenant, true);
+            truncated |= bpmn.truncated();
+            for (HistoryJob job : bpmn.items()) {
                 byId.put(job.getId(), new FoundJob(kind,
                         engineOf(job.getScopeType()), null, job));
             }
-            for (HistoryJob job : historyJobs(tenant, false)) {
+            var cmmn = historyJobs(tenant, false);
+            truncated |= cmmn.truncated();
+            for (HistoryJob job : cmmn.items()) {
                 byId.putIfAbsent(job.getId(), new FoundJob(kind,
                         engineOf(job.getScopeType()), null, job));
             }
-            return new ArrayList<>(byId.values());
+            return new HubSupport.Capped<>(
+                    new ArrayList<>(byId.values()), truncated);
         }
-        for (Job job : jobs(tenant, kind, true)) {
+        var bpmn = jobs(tenant, kind, true);
+        truncated |= bpmn.truncated();
+        for (Job job : bpmn.items()) {
             byId.put(job.getId(),
                     new FoundJob(kind, engineOf(job), job, null));
         }
-        for (Job job : jobs(tenant, kind, false)) {
+        var cmmn = jobs(tenant, kind, false);
+        truncated |= cmmn.truncated();
+        for (Job job : cmmn.items()) {
             byId.putIfAbsent(job.getId(),
                     new FoundJob(kind, engineOf(job), job, null));
         }
-        return new ArrayList<>(byId.values());
+        return new HubSupport.Capped<>(new ArrayList<>(byId.values()),
+                truncated);
     }
 
-    private List<Job> jobs(String tenant, String kind, boolean bpmn) {
+    private HubSupport.Capped<Job> jobs(String tenant, String kind,
+                                        boolean bpmn) {
         List<Job> result;
         if (bpmn) {
             var query = switch (kind) {
@@ -424,7 +459,7 @@ public class HubJobService {
             } else {
                 query.jobTenantId(tenant);
             }
-            result = query.listPage(0, HubConstants.MERGE_CAP);
+            result = query.listPage(0, HubConstants.MERGE_CAP + 1);
         } else {
             var query = switch (kind) {
                 case HubConstants.JOB_TIMER ->
@@ -440,15 +475,20 @@ public class HubJobService {
             } else {
                 query.jobTenantId(tenant);
             }
-            result = query.listPage(0, HubConstants.MERGE_CAP);
+            result = query.listPage(0, HubConstants.MERGE_CAP + 1);
         }
-        return result.stream()
+        // Probe row included in the cap check, then tenant filter:
+        // a source beyond the cap is truncated even if the probe
+        // row itself is filtered out below.
+        var probed = HubSupport.capped(result, HubConstants.MERGE_CAP);
+        return new HubSupport.Capped<>(probed.items().stream()
                 .filter(job -> support.matchesTenant(tenant,
                         job.getTenantId()))
-                .toList();
+                .toList(), probed.truncated());
     }
 
-    private List<HistoryJob> historyJobs(String tenant, boolean bpmn) {
+    private HubSupport.Capped<HistoryJob> historyJobs(String tenant,
+                                                      boolean bpmn) {
         var query = bpmn ? managementService.createHistoryJobQuery()
                 : cmmnManagementService.createHistoryJobQuery();
         if (support.isDefaultTenant(tenant)) {
@@ -456,10 +496,13 @@ public class HubJobService {
         } else {
             query.jobTenantId(tenant);
         }
-        return query.listPage(0, HubConstants.MERGE_CAP).stream()
+        var probed = HubSupport.capped(
+                query.listPage(0, HubConstants.MERGE_CAP + 1),
+                HubConstants.MERGE_CAP);
+        return new HubSupport.Capped<>(probed.items().stream()
                 .filter(job -> support.matchesTenant(tenant,
                         job.getTenantId()))
-                .toList();
+                .toList(), probed.truncated());
     }
 
     private String engineOf(Job job) {

@@ -1,5 +1,6 @@
 package com.example.spike.search.api;
 
+import java.time.ZoneId;
 import java.util.Set;
 
 /**
@@ -54,8 +55,20 @@ public final class SearchConstants {
     public static final int MAX_PAGE_SIZE = 200;
     /** Heat-map column cap; wider ranges must narrow or bucket weekly. */
     public static final int MAX_HEAT_COLUMNS = 366;
-    /** Extracted scalar variables kept per item when unconfigured. */
+    /** Heat-map row cap; cells are rows x columns, so both are capped. */
+    public static final int MAX_HEAT_ROWS = 200;
+    /** Configured scalar variables kept per item (default: none). */
     public static final int MAX_EXTRACTED_VARIABLES = 100;
+    /** Free-text query caps: each token becomes a LIKE condition. */
+    public static final int MAX_QUERY_LENGTH = 256;
+    public static final int MAX_QUERY_TOKENS = 16;
+    /** Business timezone for day/week buckets and date-only bounds. */
+    public static final ZoneId BUSINESS_ZONE =
+            ZoneId.of("Asia/Ho_Chi_Minh");
+    /** Index state on read responses: no read path rebuilds inline. */
+    public static final String INDEX_READY = "READY";
+    public static final String INDEX_EMPTY = "EMPTY";
+    public static final String INDEX_STALE = "STALE";
     public static final int MAX_SEARCH_TEXT_LENGTH = 8000;
 
     public static final String JOB_RUNNING = "running";

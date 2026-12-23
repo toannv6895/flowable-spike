@@ -2,6 +2,7 @@ package com.example.spike.inspect.application;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -136,13 +137,23 @@ public class InspectInstanceService {
             throw InspectException.invalid("Unknown type: " + type);
         }
         List<Map<String, Object>> rows = new ArrayList<>();
+        // Truncation is a property of the scan, decided per source
+        // BEFORE the query filter and merge/dedup below: filtering a
+        // capped scan down under the cap must not report
+        // truncated=false while rows beyond the cap were never seen
+        // (scout 2026-12-23 §3.5).
+        boolean truncated = false;
         if (type == null || type.isBlank()
                 || InspectConstants.TYPE_CASE.equals(type)) {
-            rows.addAll(caseRows(tenant));
+            Scan scan = caseRows(tenant);
+            rows.addAll(scan.rows());
+            truncated |= scan.truncated();
         }
         if (type == null || type.isBlank()
                 || InspectConstants.TYPE_PROCESS.equals(type)) {
-            rows.addAll(processRows(tenant));
+            Scan scan = processRows(tenant);
+            rows.addAll(scan.rows());
+            truncated |= scan.truncated();
         }
         if (query != null && !query.isBlank()) {
             String needle = query.trim().toLowerCase();
@@ -150,11 +161,12 @@ public class InspectInstanceService {
             // historic variables cover running and finished instances.
             Set<String> rowIds = new LinkedHashSet<>();
             rows.forEach(row -> rowIds.add(String.valueOf(row.get("id"))));
-            Set<String> variableMatches = variableMatchIds(tenant, type,
-                    needle, rowIds);
+            VariableMatches variableMatches = variableMatchIds(
+                    tenant, type, needle, rowIds);
+            truncated |= variableMatches.truncated();
             rows.removeIf(row -> !String.valueOf(row.values())
                     .toLowerCase().contains(needle)
-                    && !variableMatches.contains(
+                    && !variableMatches.ids().contains(
                             String.valueOf(row.get("id"))));
         }
         rows.sort(Comparator.comparing(
@@ -175,16 +187,44 @@ public class InspectInstanceService {
         body.put("total", rows.size());
         body.put("page", pageIndex);
         body.put("size", pageSize);
-        // Scan cap is explicit, never silent (adv-8): when a source
-        // hit the cap, total/search may be partial.
-        body.put("truncated",
-                rows.size() >= InspectConstants.MAX_SCAN_ROWS);
+        // Scan cap is explicit, never silent (adv-8): when any
+        // source hit its cap, total is the scanned/filtered count
+        // only and search may be partial.
+        body.put("truncated", truncated);
         body.put("scanLimit", InspectConstants.MAX_SCAN_ROWS);
         return body;
     }
 
-    private List<Map<String, Object>> caseRows(String tenant) {
+    /**
+     * Cap decision for a cap+1 fetch: truncated only when a row
+     * beyond the cap actually exists, so exactly-at-cap is complete
+     * and one-over is reported even after later filtering/dedup.
+     */
+    static boolean isCapped(int fetchedSize, int cap) {
+        return fetchedSize > cap;
+    }
+
+    /** Most recent {@code cap} rows, order preserved. */
+    static List<Map<String, Object>> capMostRecent(
+            List<Map<String, Object>> rows, int cap) {
+        return rows.size() <= cap ? rows
+                : new ArrayList<>(rows.subList(rows.size() - cap,
+                        rows.size()));
+    }
+
+    /** Rows from one merged scan plus whether any source capped. */
+    private record Scan(List<Map<String, Object>> rows,
+                        boolean truncated) {
+    }
+
+    /** Variable-search matches plus whether the scan capped/failed. */
+    private record VariableMatches(Set<String> ids,
+                                   boolean truncated) {
+    }
+
+    private Scan caseRows(String tenant) {
         Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
+        boolean truncated = false;
         for (String variant : tenantVariants(tenant)) {
         var running = cmmnRuntimeService.createCaseInstanceQuery();
         var historic = cmmnHistoryService.createHistoricCaseInstanceQuery();
@@ -195,8 +235,15 @@ public class InspectInstanceService {
             running.caseInstanceTenantId(variant);
             historic.caseInstanceTenantId(variant);
         }
-        for (CaseInstance instance : running.orderByStartTime().desc()
-                .listPage(0, InspectConstants.MAX_SCAN_ROWS)) {
+        // Fetch cap+1 so exactly-at-cap is not falsely truncated.
+        List<CaseInstance> runningRows = running.orderByStartTime()
+                .desc().listPage(0,
+                        InspectConstants.MAX_SCAN_ROWS + 1);
+        truncated |= isCapped(runningRows.size(),
+                InspectConstants.MAX_SCAN_ROWS);
+        for (CaseInstance instance : runningRows.subList(0, Math.min(
+                runningRows.size(),
+                InspectConstants.MAX_SCAN_ROWS))) {
             byId.put(instance.getId(), map(
                     "id", instance.getId(), "type", InspectConstants.TYPE_CASE,
                     "name", first(instance.getName(),
@@ -209,8 +256,14 @@ public class InspectInstanceService {
                     "startTime", iso(instance.getStartTime()),
                     "endTime", null));
         }
-        for (HistoricCaseInstance instance : historic.orderByStartTime()
-                .desc().listPage(0, InspectConstants.MAX_SCAN_ROWS)) {
+        List<HistoricCaseInstance> historicRows = historic
+                .orderByStartTime().desc().listPage(0,
+                        InspectConstants.MAX_SCAN_ROWS + 1);
+        truncated |= isCapped(historicRows.size(),
+                InspectConstants.MAX_SCAN_ROWS);
+        for (HistoricCaseInstance instance : historicRows.subList(0,
+                Math.min(historicRows.size(),
+                        InspectConstants.MAX_SCAN_ROWS))) {
             byId.putIfAbsent(instance.getId(), map(
                     "id", instance.getId(), "type", InspectConstants.TYPE_CASE,
                     "name", first(instance.getName(),
@@ -224,11 +277,12 @@ public class InspectInstanceService {
                     "endTime", iso(instance.getEndTime())));
         }
         }
-        return new ArrayList<>(byId.values());
+        return new Scan(new ArrayList<>(byId.values()), truncated);
     }
 
-    private List<Map<String, Object>> processRows(String tenant) {
+    private Scan processRows(String tenant) {
         Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
+        boolean truncated = false;
         for (String variant : tenantVariants(tenant)) {
         var running = runtimeService.createProcessInstanceQuery();
         var historic = historyService.createHistoricProcessInstanceQuery();
@@ -239,8 +293,14 @@ public class InspectInstanceService {
             running.processInstanceTenantId(variant);
             historic.processInstanceTenantId(variant);
         }
-        for (ProcessInstance instance : running.orderByStartTime().desc()
-                .listPage(0, InspectConstants.MAX_SCAN_ROWS)) {
+        List<ProcessInstance> runningRows = running
+                .orderByStartTime().desc().listPage(0,
+                        InspectConstants.MAX_SCAN_ROWS + 1);
+        truncated |= isCapped(runningRows.size(),
+                InspectConstants.MAX_SCAN_ROWS);
+        for (ProcessInstance instance : runningRows.subList(0,
+                Math.min(runningRows.size(),
+                        InspectConstants.MAX_SCAN_ROWS))) {
             byId.put(instance.getId(), map(
                     "id", instance.getId(),
                     "type", InspectConstants.TYPE_PROCESS,
@@ -256,8 +316,14 @@ public class InspectInstanceService {
                     "startTime", iso(instance.getStartTime()),
                     "endTime", null));
         }
-        for (HistoricProcessInstance instance : historic.orderByProcessInstanceStartTime()
-                .desc().listPage(0, InspectConstants.MAX_SCAN_ROWS)) {
+        List<HistoricProcessInstance> historicRows = historic
+                .orderByProcessInstanceStartTime().desc().listPage(0,
+                        InspectConstants.MAX_SCAN_ROWS + 1);
+        truncated |= isCapped(historicRows.size(),
+                InspectConstants.MAX_SCAN_ROWS);
+        for (HistoricProcessInstance instance : historicRows.subList(
+                0, Math.min(historicRows.size(),
+                        InspectConstants.MAX_SCAN_ROWS))) {
             byId.putIfAbsent(instance.getId(), map(
                     "id", instance.getId(),
                     "type", InspectConstants.TYPE_PROCESS,
@@ -272,7 +338,7 @@ public class InspectInstanceService {
                     "endTime", iso(instance.getEndTime())));
         }
         }
-        return new ArrayList<>(byId.values());
+        return new Scan(new ArrayList<>(byId.values()), truncated);
     }
 
     private static String caseHistoricStatus(
@@ -297,20 +363,32 @@ public class InspectInstanceService {
                         : InspectConstants.STATUS_COMPLETED;
     }
 
-    /** Instance ids whose variable values contain the needle. */
-    private Set<String> variableMatchIds(String tenant, String type,
+    /**
+     * Instance ids whose variable values contain the needle.
+     * Sensitive-named variables never match: search must not become
+     * an oracle for secret values that detail masks. A capped or
+     * failed scan reports truncated so partial search is explicit.
+     */
+    private VariableMatches variableMatchIds(String tenant, String type,
                                          String needle,
                                          Set<String> rowIds) {
         Set<String> ids = new LinkedHashSet<>();
+        boolean truncated = false;
+        int cap = InspectConstants.MAX_SCAN_ROWS * 4;
         try {
             if (type == null || type.isBlank()
                     || InspectConstants.TYPE_PROCESS.equals(type)) {
-                historyService.createHistoricVariableInstanceQuery()
-                        .listPage(0, InspectConstants.MAX_SCAN_ROWS * 4)
+                var scanned = historyService
+                        .createHistoricVariableInstanceQuery()
+                        .listPage(0, cap + 1);
+                truncated |= isCapped(scanned.size(), cap);
+                scanned.subList(0, Math.min(scanned.size(), cap))
                         .forEach(v -> {
                             if (!v.getVariableName().startsWith(
                                     InspectConstants
                                             .SYSTEM_VARIABLE_PREFIX)
+                                    && !isSensitive(
+                                            v.getVariableName())
                                     && rowIds.contains(
                                             v.getProcessInstanceId())
                                     && String.valueOf(v.getValue())
@@ -322,12 +400,17 @@ public class InspectInstanceService {
             }
             if (type == null || type.isBlank()
                     || InspectConstants.TYPE_CASE.equals(type)) {
-                cmmnHistoryService.createHistoricVariableInstanceQuery()
-                        .listPage(0, InspectConstants.MAX_SCAN_ROWS * 4)
+                var scanned = cmmnHistoryService
+                        .createHistoricVariableInstanceQuery()
+                        .listPage(0, cap + 1);
+                truncated |= isCapped(scanned.size(), cap);
+                scanned.subList(0, Math.min(scanned.size(), cap))
                         .forEach(v -> {
                             if (!v.getVariableName().startsWith(
                                     InspectConstants
                                             .SYSTEM_VARIABLE_PREFIX)
+                                    && !isSensitive(
+                                            v.getVariableName())
                                     && rowIds.contains(v.getScopeId())
                                     && String.valueOf(v.getValue())
                                             .toLowerCase()
@@ -337,9 +420,11 @@ public class InspectInstanceService {
                         });
             }
         } catch (RuntimeException ignored) {
-            // Variable search is best-effort; row search still works.
+            // Variable search is best-effort; row search still works,
+            // but the result is partial and must say so.
+            truncated = true;
         }
-        return ids;
+        return new VariableMatches(ids, truncated);
     }
 
     // --- detail ----------------------------------------------------
@@ -387,10 +472,21 @@ public class InspectInstanceService {
         }
         Set<String> completed = new LinkedHashSet<>();
         List<Map<String, Object>> timeline = new ArrayList<>();
-        for (HistoricActivityInstance activity : historyService
+        // Timeline is capped at the most recent MAX_TIMELINE rows
+        // (cap+1 fetch detects overflow); timelineTruncated in the
+        // body says when older rows were left out. Completed
+        // highlight likewise covers the capped window only then.
+        List<HistoricActivityInstance> activities = historyService
                 .createHistoricActivityInstanceQuery()
-                .processInstanceId(id).orderByHistoricActivityInstanceStartTime()
-                .asc().list()) {
+                .processInstanceId(id)
+                .orderByHistoricActivityInstanceStartTime().desc()
+                .listPage(0, InspectConstants.MAX_TIMELINE + 1);
+        boolean timelineTruncated = isCapped(activities.size(),
+                InspectConstants.MAX_TIMELINE);
+        activities = new ArrayList<>(activities.subList(0, Math.min(
+                activities.size(), InspectConstants.MAX_TIMELINE)));
+        Collections.reverse(activities);
+        for (HistoricActivityInstance activity : activities) {
             if (activity.getEndTime() != null) {
                 completed.add(activity.getActivityId());
             }
@@ -440,7 +536,7 @@ public class InspectInstanceService {
         body.put("exceptions", exceptions(id, false));
         body.put("details", processDetails(id, instance, historic,
                 definitionId, body.get("status")));
-        body.put("timeline", withAudit(tenant, id, timeline));
+        putTimeline(body, tenant, id, timeline, timelineTruncated);
         body.put("breakpoints", breakpointViews(tenant,
                 InspectConstants.TYPE_PROCESS, id, current));
         body.put("canPause", instance != null && !instance.isSuspended());
@@ -490,9 +586,17 @@ public class InspectInstanceService {
         }
         Set<String> completed = new LinkedHashSet<>();
         List<Map<String, Object>> timeline = new ArrayList<>();
-        for (HistoricPlanItemInstance planItem : cmmnHistoryService
-                .createHistoricPlanItemInstanceQuery().planItemInstanceCaseInstanceId(id)
-                .orderByCreateTime().asc().list()) {
+        List<HistoricPlanItemInstance> planItems = cmmnHistoryService
+                .createHistoricPlanItemInstanceQuery()
+                .planItemInstanceCaseInstanceId(id)
+                .orderByCreateTime().desc()
+                .listPage(0, InspectConstants.MAX_TIMELINE + 1);
+        boolean timelineTruncated = isCapped(planItems.size(),
+                InspectConstants.MAX_TIMELINE);
+        planItems = new ArrayList<>(planItems.subList(0, Math.min(
+                planItems.size(), InspectConstants.MAX_TIMELINE)));
+        Collections.reverse(planItems);
+        for (HistoricPlanItemInstance planItem : planItems) {
             if (planItem.getEndedTime() != null) {
                 completed.add(planItem.getPlanItemDefinitionId());
             }
@@ -542,7 +646,7 @@ public class InspectInstanceService {
         body.put("exceptions", exceptions(id, true));
         body.put("details", caseDetails(id, instance, historic,
                 definitionId, body.get("status")));
-        body.put("timeline", withAudit(tenant, id, timeline));
+        putTimeline(body, tenant, id, timeline, timelineTruncated);
         body.put("breakpoints", breakpointViews(tenant,
                 InspectConstants.TYPE_CASE, id, current));
         // Engine cannot suspend a case: pause stays unavailable.
@@ -828,7 +932,11 @@ public class InspectInstanceService {
             java.util.regex.Pattern.compile(
                     "\\p{L}[\\p{L}\\p{N}_$]*");
 
-    /** Credential-looking variable names (audit values redacted). */
+    /**
+     * Credential-looking variable names: values are redacted in
+     * audit, masked in detail, unmatchable in list search and not
+     * addressable from evaluate (one list, every surface).
+     */
     private static final java.util.regex.Pattern SENSITIVE_NAME =
             java.util.regex.Pattern.compile("(?i).*(password|passwd"
                     + "|pwd|secret|token|api[-_]?key|private[-_]?key"
@@ -860,8 +968,13 @@ public class InspectInstanceService {
      * after=<value>" slipped past the assignment redactor).
      */
     static String auditValue(String name, Object value) {
-        return name != null && SENSITIVE_NAME.matcher(name).matches()
-                ? "[redacted]" : truncate(value);
+        return isSensitive(name)
+                ? InspectConstants.MASKED_VALUE : truncate(value);
+    }
+
+    /** True for password/secret/token-style variable names. */
+    static boolean isSensitive(String name) {
+        return name != null && SENSITIVE_NAME.matcher(name).matches();
     }
 
     /** Failure audit for write actions (wave1b adversarial-8). */
@@ -1977,7 +2090,21 @@ public class InspectInstanceService {
                 .equals(type)
                 ? cmmnRuntimeService.getVariables(id)
                 : runtimeService.getVariables(id);
-        if (!isSafeExpression(inner, variables.keySet())) {
+        // Sensitive variables are out of scope entirely: evaluate
+        // must not be the unmasking bypass around detail masking.
+        Map<String, Object> safe = new LinkedHashMap<>();
+        variables.forEach((key, value) -> {
+            if (!key.startsWith(
+                    InspectConstants.SYSTEM_VARIABLE_PREFIX)
+                    && !isSensitive(key)) {
+                // Full values in scope (wave1b runtime-1): display
+                // truncation must never change the evaluated result;
+                // only the returned value is cut, with its flag.
+                // Nested sensitive map keys stay masked in scope.
+                safe.put(key, deepJsonSafe(value, false));
+            }
+        });
+        if (!isSafeExpression(inner, safe.keySet())) {
             // Blocked attempts are audited too (adv-5).
             audit.record(tenant, AuditDefaults.INSPECT,
                     "expression.evaluate", identity.userId(),
@@ -1989,16 +2116,6 @@ public class InspectInstanceService {
                     "Only variable expressions are allowed here "
                     + "(no method/bean calls or assignment)");
         }
-        Map<String, Object> safe = new LinkedHashMap<>();
-        variables.forEach((key, value) -> {
-            if (!key.startsWith(
-                    InspectConstants.SYSTEM_VARIABLE_PREFIX)) {
-                // Full values in scope (wave1b runtime-1): display
-                // truncation must never change the evaluated result;
-                // only the returned value is cut, with its flag.
-                safe.put(key, deepJsonSafe(value, false));
-            }
-        });
         VariableContainer scope = new VariableContainer() {
             @Override public boolean hasVariable(String name) {
                 return safe.containsKey(name);
@@ -2101,6 +2218,7 @@ public class InspectInstanceService {
                 String key = index.substring(1, index.length() - 1);
                 if (key.startsWith(InspectConstants
                                 .SYSTEM_VARIABLE_PREFIX)
+                        || isSensitive(key)
                         || DANGEROUS_KEYS.contains(
                                 key.toLowerCase())) {
                     return false;
@@ -2108,6 +2226,17 @@ public class InspectInstanceService {
                 continue;
             }
             return false;
+        }
+        // Sensitive names are blocked in any position (root,
+        // property after '.', e.g. payload.apiToken): the masked
+        // detail value must not be readable via evaluate.
+        java.util.regex.Matcher allIdentifiers = java.util.regex
+                .Pattern.compile("(?<![\\w$])[A-Za-z_$][\\w$]*")
+                .matcher(stripped);
+        while (allIdentifiers.find()) {
+            if (isSensitive(allIdentifiers.group())) {
+                return false;
+            }
         }
         // Root identifiers (not properties after '.') must be known
         // non-system variables or EL keywords: system variables
@@ -2148,7 +2277,9 @@ public class InspectInstanceService {
         if (value instanceof Map<?, ?> mapValue) {
             Map<String, Object> copy = new LinkedHashMap<>();
             mapValue.forEach((k, v) -> copy.put(String.valueOf(k),
-                    deepJsonSafe(v, truncate)));
+                    isSensitive(String.valueOf(k))
+                            ? InspectConstants.MASKED_VALUE
+                            : deepJsonSafe(v, truncate)));
             return copy;
         }
         if (value instanceof List<?> list) {
@@ -2339,7 +2470,7 @@ public class InspectInstanceService {
         body.put("variablesTruncated", total > views.size());
     }
 
-    private List<Map<String, Object>> variables(
+    static List<Map<String, Object>> variables(
             Map<String, Object> live, Map<String, Object> historic) {
         Map<String, Object> merged = new LinkedHashMap<>(historic);
         merged.putAll(live == null ? Map.of() : live);
@@ -2349,26 +2480,50 @@ public class InspectInstanceService {
                         InspectConstants.SYSTEM_VARIABLE_PREFIX))
                 .sorted(Map.Entry.comparingByKey())
                 .limit(InspectConstants.MAX_VARIABLES)
-                .forEach(entry -> views.add(map(
-                        "name", entry.getKey(),
-                        "scope", "instance",
-                        "value", deepJsonSafe(entry.getValue()),
-                        "truncated", isTruncated(entry.getValue()),
-                        "originalLength",
-                        originalLength(entry.getValue()),
-                        "type", entry.getValue() == null ? "null"
-                                : entry.getValue().getClass()
-                                        .getSimpleName())));
+                .forEach(entry -> {
+                    // Sensitive values are masked unconditionally
+                    // (like Hub): the write gate does not unmask,
+                    // and no length leaks via truncated flags.
+                    boolean masked = isSensitive(entry.getKey());
+                    views.add(map(
+                            "name", entry.getKey(),
+                            "scope", "instance",
+                            "value", masked
+                                    ? InspectConstants.MASKED_VALUE
+                                    : deepJsonSafe(entry.getValue()),
+                            "masked", masked,
+                            "truncated", !masked
+                                    && isTruncated(entry.getValue()),
+                            "originalLength", masked ? null
+                                    : originalLength(entry.getValue()),
+                            "type", entry.getValue() == null ? "null"
+                                    : entry.getValue().getClass()
+                                            .getSimpleName()));
+                });
         return views;
     }
 
-    private List<Map<String, Object>> withAudit(String tenant, String id,
-            List<Map<String, Object>> timeline) {
+    /**
+     * Merge audit rows into the timeline and cap the result at the
+     * most recent MAX_TIMELINE rows. timelineTruncated is true when
+     * the history source capped, the audit source capped, or the
+     * merged list had to be cut: a partial timeline never poses as
+     * complete (scout 2026-12-23 §3.5).
+     */
+    private void putTimeline(Map<String, Object> body, String tenant,
+            String id, List<Map<String, Object>> timeline,
+            boolean sourceTruncated) {
         List<Map<String, Object>> merged = new ArrayList<>(timeline);
-        auditReader.query(tenant, new AuditTrailReader.Query(
-                AuditDefaults.INSPECT, null, null,
-                InspectConstants.RES_INSTANCE, id, null, null, null,
-                100, 0)).forEach(row -> merged.add(map(
+        // Fetch one past the audit cap so overflow is detected.
+        var auditRows = auditReader.query(tenant,
+                new AuditTrailReader.Query(
+                        AuditDefaults.INSPECT, null, null,
+                        InspectConstants.RES_INSTANCE, id, null, null,
+                        null, MAX_TIMELINE_AUDIT + 1, 0));
+        boolean truncated = sourceTruncated
+                || isCapped(auditRows.size(), MAX_TIMELINE_AUDIT);
+        auditRows.subList(0, Math.min(auditRows.size(),
+                MAX_TIMELINE_AUDIT)).forEach(row -> merged.add(map(
                         "time", row.createdAt(), "kind", "inspect",
                         "label", row.action(), "actor", row.actor(),
                         // R2 wave1b: outcome thật từ audit để UI phân
@@ -2378,8 +2533,19 @@ public class InspectInstanceService {
         merged.sort(Comparator.comparing(
                 (Map<String, Object> row) -> str(row.get("time")),
                 Comparator.nullsLast(Comparator.naturalOrder())));
-        return merged;
+        List<Map<String, Object>> capped = merged;
+        if (merged.size() > InspectConstants.MAX_TIMELINE) {
+            truncated = true;
+            capped = capMostRecent(merged,
+                    InspectConstants.MAX_TIMELINE);
+        }
+        body.put("timeline", capped);
+        body.put("timelineTruncated", truncated);
+        body.put("timelineLimit", InspectConstants.MAX_TIMELINE);
     }
+
+    /** Audit rows merged into a detail timeline. */
+    private static final int MAX_TIMELINE_AUDIT = 100;
 
     static void requireType(String type) {
         if (type == null || !InspectConstants.TYPES.contains(type)) {
@@ -2438,7 +2604,9 @@ public class InspectInstanceService {
         if (value instanceof Map<?, ?> mapValue) {
             Map<String, Object> copy = new LinkedHashMap<>();
             mapValue.forEach((k, v) -> copy.put(String.valueOf(k),
-                    deepJsonSafe(v, truncate)));
+                    isSensitive(String.valueOf(k))
+                            ? InspectConstants.MASKED_VALUE
+                            : deepJsonSafe(v, truncate)));
             return copy;
         }
         if (value instanceof List<?> list) {
@@ -2469,7 +2637,11 @@ public class InspectInstanceService {
         }
         if (value instanceof Map<?, ?> mapValue) {
             Integer longest = null;
-            for (Object nested : mapValue.values()) {
+            for (Map.Entry<?, ?> entry : mapValue.entrySet()) {
+                if (isSensitive(String.valueOf(entry.getKey()))) {
+                    continue;
+                }
+                Object nested = entry.getValue();
                 Integer length = originalLength(nested);
                 if (length != null && (longest == null
                         || length > longest)) {

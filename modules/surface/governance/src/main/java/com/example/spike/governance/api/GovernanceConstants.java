@@ -22,6 +22,9 @@ public final class GovernanceConstants {
             "GOVERNANCE_SELF_APPROVAL";
     public static final String ERR_NOT_APPROVER =
             "GOVERNANCE_NOT_APPROVER";
+    /** App content changed after approval submit; resubmit required. */
+    public static final String ERR_SNAPSHOT_STALE =
+            "GOVERNANCE_SNAPSHOT_STALE";
     /** Approval list scopes: outstanding = pending, historic = decided. */
     public static final String SCOPE_OUTSTANDING = "outstanding";
     public static final String SCOPE_HISTORIC = "historic";

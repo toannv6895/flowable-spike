@@ -5,7 +5,9 @@ import java.util.Map;
 
 import com.example.spike.search.domain.SearchIndexItem;
 
-/** JSON view of an indexed item, shared by search and reports. */
+/** JSON list view of an indexed item, shared by search and reports.
+ * Extracted variables are deliberately absent: they exist for query
+ * matching, not for bulk disclosure in list responses. */
 public final class SearchItemViews {
 
     private SearchItemViews() {
@@ -36,7 +38,6 @@ public final class SearchItemViews {
         view.put("dueDate", iso(item.dueDate()));
         view.put("completed", item.completed());
         view.put("tenantId", item.tenantId());
-        view.put("variables", item.variables());
         return view;
     }
 

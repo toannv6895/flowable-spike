@@ -2,7 +2,6 @@ package com.example.spike.search.application;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.time.temporal.WeekFields;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -83,7 +82,8 @@ public class ReportService {
         }
         String tenant = SearchIndexingService.effectiveTenant(tenantId);
         validate(request);
-        indexing.ensureIndexed(tenant);
+        // No synchronous rebuild on the read path (see Work search).
+        String indexState = indexing.indexState(tenant);
         Set<String> types = typesFor(key, request);
         List<SearchIndexItem> candidates = index.query(
                 new SearchIndexPort.Criteria(tenant, types, null,
@@ -92,7 +92,7 @@ public class ReportService {
                         request.from(), request.to(), false));
         List<SearchIndexItem> visible =
                 visibility.visible(tenant, userId, groups, candidates);
-        return switch (key) {
+        Map<String, Object> result = switch (key) {
             case SearchConstants.REPORT_CASE_COUNT,
                     SearchConstants.REPORT_PROCESS_COUNT ->
                     countReport(key, visible, request);
@@ -105,6 +105,8 @@ public class ReportService {
                     heatMapReport(key, visible, request);
             default -> throw SearchException.reportNotFound(key);
         };
+        result.put("indexState", indexState);
+        return result;
     }
 
     private Set<String> typesFor(String key, ReportRequest request) {
@@ -235,6 +237,13 @@ public class ReportService {
         for (int i = 0; i < rowKeys.size(); i++) {
             rowIndex.put(rowKeys.get(i), i);
         }
+        if (rowKeys.size() > SearchConstants.MAX_HEAT_ROWS) {
+            throw SearchException.reportInvalid(
+                    "heat-map spans " + rowKeys.size() + " rows (max "
+                            + SearchConstants.MAX_HEAT_ROWS
+                            + "); narrow the filters or group by a"
+                            + " coarser dimension");
+        }
         List<LocalDate> columns = columns(dated, bucket, request);
         if (columns.size() > SearchConstants.MAX_HEAT_COLUMNS) {
             throw SearchException.reportInvalid(
@@ -336,7 +345,10 @@ public class ReportService {
     }
 
     static LocalDate bucketStart(Instant instant, String bucket) {
-        LocalDate date = instant.atZone(ZoneOffset.UTC).toLocalDate();
+        // Business-day bucket (Asia/Ho_Chi_Minh): an item starting
+        // 00:30 ICT belongs to that ICT day, not the previous UTC day.
+        LocalDate date = instant.atZone(SearchConstants.BUSINESS_ZONE)
+                .toLocalDate();
         if ("week".equals(bucket)) {
             return date.with(WeekFields.ISO.dayOfWeek(), 1);
         }
@@ -365,11 +377,10 @@ public class ReportService {
     private void page(Map<String, Object> result,
                       List<SearchIndexItem> items,
                       ReportRequest request) {
-        int page = Math.max(0, request.page());
-        int perPage = Math.max(1, Math.min(
-                SearchConstants.MAX_PAGE_SIZE, request.perPage()));
-        int from = Math.min(items.size(), page * perPage);
-        int to = Math.min(items.size(), from + perPage);
+        int page = SearchPaging.page(request.page());
+        int perPage = SearchPaging.perPage(request.perPage());
+        int from = SearchPaging.from(items.size(), page, perPage);
+        int to = SearchPaging.to(items.size(), from, perPage);
         result.put("items", items.subList(from, to).stream()
                 .map(SearchItemViews::view).toList());
         result.put("page", page);

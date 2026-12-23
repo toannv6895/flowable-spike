@@ -66,10 +66,17 @@ public class HubIdentityService {
             throw com.example.spike.hub.api.HubException
                     .invalid(e.getMessage());
         }
-        List<AuditTrailReader.AuditView> items = audit.query(tenant,
+        // Probe one row past the cap so a capped page reports
+        // hasMore instead of looking like the whole trail.
+        List<AuditTrailReader.AuditView> probed = audit.query(tenant,
                 new AuditTrailReader.Query(wantedCategory, null, action, null,
-                        null, null, fromInstant, toInstant, capped, offset));
-        return support.map("items", items, "categories",
+                        null, null, fromInstant, toInstant, capped + 1,
+                        offset));
+        boolean hasMore = probed.size() > capped;
+        List<AuditTrailReader.AuditView> items = hasMore
+                ? probed.subList(0, capped) : probed;
+        return support.map("items", items, "hasMore", hasMore,
+                "limit", capped, "offset", offset, "categories",
                 AuditDefaults.CATEGORIES.stream().sorted().toList());
     }
 
