@@ -33,7 +33,7 @@ class AfterCommitTest {
     }
 
     @Test
-    void defersUntilCommitAndSkipsRollback() {
+    void defersUntilCommitAndSkipsRollback() throws Exception {
         AtomicInteger runs = new AtomicInteger();
         TransactionSynchronizationManager.initSynchronization();
         TransactionSynchronizationManager.setActualTransactionActive(true);
@@ -48,6 +48,15 @@ class AfterCommitTest {
         for (TransactionSynchronization sync
                 : TransactionSynchronizationManager.getSynchronizations()) {
             sync.afterCommit();
+        }
+        // After-commit work runs on a bounded executor, not inline
+        // in afterCommit (prod-blocker 2026-12-23: inline
+        // REQUIRES_NEW there held a second pool connection next to
+        // the committed caller connection).
+        long deadline = System.currentTimeMillis() + 5000;
+        while (runs.get() == 0
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
         }
         assertThat(runs).hasValue(1);
     }

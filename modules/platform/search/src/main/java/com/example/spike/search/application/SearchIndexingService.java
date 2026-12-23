@@ -53,9 +53,13 @@ import com.example.spike.security.api.AbacAccess;
  * Engine event listeners call {@link #scheduleRefresh}: the refresh
  * runs after the engine transaction commits (deduplicated per item),
  * so variables/identity links are final and an indexing failure can
- * never roll back process execution. Latency is therefore
- * synchronous-after-commit within the originating request, not
- * real-time inside the engine transaction.
+ * never roll back process execution. The refresh runs on a bounded
+ * executor submitted from afterCommit, not synchronously in
+ * afterCommit: synchronous REQUIRES_NEW there held a second pool
+ * connection next to the committed caller connection and
+ * self-deadlocked the pool at pool-size concurrency (prod-blocker
+ * 2026-12-23). The index therefore lags the originating request by
+ * the executor queue time, normally milliseconds.
  */
 @Service
 public class SearchIndexingService implements SearchIndexing,
@@ -83,6 +87,45 @@ public class SearchIndexingService implements SearchIndexing,
     private final CmmnHistoryService cmmnHistoryService;
     private final CmmnTaskService cmmnTaskService;
     private final TransactionTemplate refreshTx;
+
+    /**
+     * Bounded executor for after-commit work (prod-blocker
+     * 2026-12-23): running it synchronously in afterCommit opened a
+     * REQUIRES_NEW transaction while the committed caller connection
+     * was still checked out (it returns to the pool only after the
+     * afterCommit synchronizations run), so at pool-size concurrency
+     * every request held one connection and waited for a second.
+     * Submitting to this executor releases the caller connection
+     * first. CallerRuns is the backpressure last resort when the
+     * queue is full: the work then runs inline again (and may wait
+     * for a connection, bounded by the pool connection-timeout)
+     * rather than being silently dropped.
+     */
+    private final java.util.concurrent.ThreadPoolExecutor afterCommitExecutor =
+            new java.util.concurrent.ThreadPoolExecutor(2, 4, 60,
+                    java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(512),
+                    runnable -> {
+                        Thread thread = new Thread(runnable,
+                                "search-after-commit");
+                        thread.setDaemon(true);
+                        return thread;
+                    },
+                    new java.util.concurrent.ThreadPoolExecutor
+                            .CallerRunsPolicy());
+
+    @jakarta.annotation.PreDestroy
+    void shutdownAfterCommitExecutor() {
+        // Drain queued refreshes on graceful shutdown; a dropped
+        // refresh would leave the index stale until a rebuild.
+        afterCommitExecutor.shutdown();
+        try {
+            afterCommitExecutor.awaitTermination(10,
+                    java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 
     public SearchIndexingService(SearchIndexPort index,
                                  ContentQuery contentItems,
@@ -173,7 +216,7 @@ public class SearchIndexingService implements SearchIndexing,
                 new TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
-                        refresh.run();
+                        afterCommitExecutor.execute(refresh);
                     }
 
                     @Override

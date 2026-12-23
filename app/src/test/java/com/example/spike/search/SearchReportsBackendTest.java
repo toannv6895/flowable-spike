@@ -35,8 +35,11 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /**
- * Search index + Reports backend: synchronous after-commit indexing
- * of case/process/task, global Work search, the six demo reports
+ * Search index + Reports backend: after-commit indexing on a
+ * bounded executor (prod-blocker 2026-12-23: synchronous afterCommit
+ * held a second pool connection and self-deadlocked the pool), so
+ * assertions poll briefly for the index to catch up. Global Work
+ * search, the six demo reports
  * (incl. heat-map matrix), variable extractor, rebuild idempotence,
  * query-model execution on the index, and permission/tenant
  * filtering before counts.
@@ -95,9 +98,9 @@ class SearchReportsBackendTest {
                 .variable("customerName", "Carol Pham").start();
 
         // Indexed synchronously after commit: text + type filters.
-        JsonNode aliceSearch = ok(get("/api/search/work")
+        JsonNode aliceSearch = awaitSearchTotal(() -> get("/api/search/work")
                 .param("q", "alice").param("type", "case"),
-                "olivia", WORK, tenant);
+                "olivia", WORK, tenant, 1);
         assertThat(aliceSearch.path("total").asInt()).isEqualTo(1);
         assertThat(aliceSearch.path("items").get(0).path("id").asText())
                 .isEqualTo(alice.getId());
@@ -106,9 +109,9 @@ class SearchReportsBackendTest {
                 .isFalse();
         assertThat(aliceSearch.path("indexState").asText())
                 .isEqualTo("READY");
-        JsonNode taskSearch = ok(get("/api/search/work")
+        JsonNode taskSearch = awaitSearchTotal(() -> get("/api/search/work")
                 .param("type", "task").param("assignee", "olivia"),
-                "olivia", WORK, tenant);
+                "olivia", WORK, tenant, 3);
         assertThat(taskSearch.path("total").asInt()).isEqualTo(3);
 
         // Terminate Alice, complete Bob's task through Work actions.
@@ -117,16 +120,25 @@ class SearchReportsBackendTest {
                 .caseInstanceId(bob.getId()).singleResult();
         ok(post("/api/work/tasks/" + bobTask.getId() + "/actions"),
                 "olivia", WORK, tenant, "{\"action\":\"complete\"}");
-        JsonNode aliceAfter = ok(get("/api/search/work")
+        JsonNode aliceAfter = awaitSearchTotal(() -> get("/api/search/work")
                 .param("q", "alice").param("type", "case"),
-                "olivia", WORK, tenant);
+                "olivia", WORK, tenant, 1);
+        long aliceDeadline = System.currentTimeMillis() + 5000;
+        while (!aliceAfter.path("items").get(0).path("status")
+                .asText().matches("terminated|completed")
+                && System.currentTimeMillis() < aliceDeadline) {
+            Thread.sleep(50);
+            aliceAfter = ok(get("/api/search/work")
+                    .param("q", "alice").param("type", "case"),
+                    "olivia", WORK, tenant);
+        }
         assertThat(aliceAfter.path("items").get(0).path("status")
                 .asText()).isIn("terminated", "completed");
         assertThat(aliceAfter.path("items").get(0).path("endTime")
                 .isNull()).isFalse();
-        JsonNode bobTaskAfter = ok(get("/api/search/work")
+        JsonNode bobTaskAfter = awaitSearchTotal(() -> get("/api/search/work")
                 .param("type", "task").param("status", "completed"),
-                "olivia", WORK, tenant);
+                "olivia", WORK, tenant, 1);
         assertThat(bobTaskAfter.toString()).contains(bobTask.getId());
 
         // Reports cross-checked against engine truth for the tenant.
@@ -222,9 +234,9 @@ class SearchReportsBackendTest {
         JsonNode bySecret = ok(get("/api/search/work")
                 .param("q", secret), "olivia", WORK, tenant);
         assertThat(bySecret.path("total").asInt()).isZero();
-        JsonNode byName = ok(get("/api/search/work")
+        JsonNode byName = awaitSearchTotal(() -> get("/api/search/work")
                 .param("q", "dana").param("type", "case"),
-                "olivia", WORK, tenant);
+                "olivia", WORK, tenant, 1);
         assertThat(byName.path("total").asInt()).isEqualTo(1);
         assertThat(byName.path("items").get(0).has("variables"))
                 .isFalse();
@@ -293,9 +305,9 @@ class SearchReportsBackendTest {
                         + "\"securityPolicyKey\"]}");
         startCase(caseKey, Map.of("customerName", "Eve Owner",
                 "owner", "alice", "securityPolicyKey", policyKey));
-        JsonNode alice = ok(get("/api/search/work")
+        JsonNode alice = awaitSearchTotal(() -> get("/api/search/work")
                 .param("q", "eve").param("type", "case"),
-                "alice", WORK, tenant);
+                "alice", WORK, tenant, 1);
         assertThat(alice.path("total").asInt()).isEqualTo(1);
         JsonNode outsider = ok(get("/api/search/work")
                 .param("q", "eve").param("type", "case"),
@@ -376,19 +388,19 @@ class SearchReportsBackendTest {
         // Candidate change has no engine event; claim refreshes it.
         ok(post("/api/work/tasks/" + task.getId() + "/claim"),
                 "reviewer", "access-forms,approvers", tenant, "{}");
-        JsonNode claimed = ok(get("/api/search/work")
+        JsonNode claimed = awaitSearchTotal(() -> get("/api/search/work")
                 .param("type", "task").param("assignee", "reviewer"),
-                "reviewer", WORK, tenant);
+                "reviewer", WORK, tenant, 1);
         assertThat(claimed.path("total").asInt()).as(claimed.toString()).isEqualTo(1);
         assertThat(claimed.path("items").get(0)
                 .path("candidateGroups").toString())
                 .contains("approvers");
         ok(post("/api/work/tasks/" + task.getId() + "/actions"),
                 "reviewer", WORK, tenant, "{\"action\":\"complete\"}");
-        JsonNode completed = ok(get("/api/search/work")
+        JsonNode completed = awaitSearchTotal(() -> get("/api/search/work")
                 .param("type", "task").param("status", "completed")
                 .param("q", "claimable-" + suffix),
-                "reviewer", WORK, tenant);
+                "reviewer", WORK, tenant, 1);
         assertThat(completed.path("total").asInt()).isEqualTo(1);
 
         Task abandoned = taskService.newTask();
@@ -399,13 +411,37 @@ class SearchReportsBackendTest {
         ok(post("/api/work/tasks/" + abandoned.getId() + "/actions"),
                 "olivia", WORK, tenant,
                 "{\"action\":\"abandon\",\"reason\":\"no longer needed\"}");
-        JsonNode gone = ok(get("/api/search/work")
+        JsonNode gone = awaitSearchTotal(() -> get("/api/search/work")
                 .param("q", "abandoned-" + suffix),
-                "olivia", WORK, tenant);
+                "olivia", WORK, tenant, 0);
         assertThat(gone.path("total").asInt()).isZero();
     }
 
     // --- helpers ---
+
+    /**
+     * Polls a search until its total reaches {@code expected} (the
+     * after-commit index refresh runs on an executor) or ~5 s pass;
+     * returns the last response either way so the assertion that
+     * follows reports the real total.
+     */
+    private JsonNode awaitSearchTotal(
+            java.util.function.Supplier<
+                    AbstractMockHttpServletRequestBuilder> request,
+            String user, String groups, String tenantId,
+            int expected) throws Exception {
+        JsonNode last = null;
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            last = ok(request.get(), user, groups, tenantId);
+            if (last.path("total").asInt() == expected) {
+                return last;
+            }
+            Thread.sleep(50);
+        }
+        return last;
+    }
+
 
     private String matrixEntry(String key, boolean owner,
                                boolean assignee, boolean candidate,

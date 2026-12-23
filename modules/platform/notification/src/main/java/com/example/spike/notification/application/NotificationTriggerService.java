@@ -32,7 +32,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * Lifecycle hooks for notification models: engine listeners schedule
  * a trigger after the engine transaction commits (same contract as
  * the search index), so variables/identity links are final and a
- * notification failure never rolls back process execution. A model
+ * notification failure never rolls back process execution. The
+ * trigger runs on a bounded executor submitted from afterCommit,
+ * not synchronously in afterCommit: synchronous REQUIRES_NEW there
+ * held a second pool connection next to the committed caller
+ * connection and self-deadlocked the pool at pool-size concurrency
+ * (prod-blocker 2026-12-23). The queue row therefore appears
+ * shortly after the originating request returns, not inside it. A model
  * applies to an instance when the instance carries a
  * {@code notificationKey}/{@code notificationKeys} variable [own] or
  * the model declares {@code links:[{scopeType,definitionKey}]}
@@ -64,6 +70,47 @@ public class NotificationTriggerService {
     private final CmmnTaskService cmmnTasks;
     private final org.springframework.transaction.support
             .TransactionTemplate triggerTx;
+
+    /**
+     * Bounded executor for after-commit work (prod-blocker
+     * 2026-12-23): running it synchronously in afterCommit opened a
+     * REQUIRES_NEW transaction while the committed caller connection
+     * was still checked out (it returns to the pool only after the
+     * afterCommit synchronizations run), so at pool-size concurrency
+     * every request held one connection and waited for a second.
+     * Submitting to this executor releases the caller connection
+     * first. CallerRuns is the backpressure last resort when the
+     * queue is full: the work then runs inline again (and may wait
+     * for a connection, bounded by the pool connection-timeout)
+     * rather than being silently dropped.
+     */
+    private final java.util.concurrent.ThreadPoolExecutor afterCommitExecutor =
+            new java.util.concurrent.ThreadPoolExecutor(2, 4, 60,
+                    java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(512),
+                    runnable -> {
+                        Thread thread = new Thread(runnable,
+                                "notification-after-commit");
+                        thread.setDaemon(true);
+                        return thread;
+                    },
+                    new java.util.concurrent.ThreadPoolExecutor
+                            .CallerRunsPolicy());
+
+    @jakarta.annotation.PreDestroy
+    void shutdownAfterCommitExecutor() {
+        // Drain queued triggers on graceful shutdown instead of
+        // dropping notification queue rows that were already
+        // committed to by the originating transaction.
+        afterCommitExecutor.shutdown();
+        try {
+            afterCommitExecutor.awaitTermination(10,
+                    java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
 
     public NotificationTriggerService(
             NotificationDefinitionService definitions,
@@ -98,15 +145,37 @@ public class NotificationTriggerService {
                         .PROPAGATION_REQUIRES_NEW);
     }
 
-    /** Runs the trigger after commit (synchronously in the request). */
+    /** Runs the trigger after commit, on the after-commit executor. */
     public void schedule(Snapshot snapshot) {
         Runnable trigger = () -> {
             try {
                 triggerTx.executeWithoutResult(
                         status -> trigger(snapshot));
             } catch (RuntimeException e) {
-                log.error("Notification trigger {} failed: {}",
-                        snapshot.event(), e.getMessage(), e);
+                if (!isIntegrityViolation(e)) {
+                    log.error("Notification trigger {} failed: {}",
+                            snapshot.event(), e.getMessage(), e);
+                    return;
+                }
+                // Integrator QA 2026-12-23: the first triggers for
+                // a tenant race the check-then-insert notification
+                // seed (listModels/findModel ensureSeed) on this
+                // executor; the loser rolled back its whole trigger
+                // transaction and the notification was lost (6
+                // failures in one 44-test run). The seed row exists
+                // by now and the rolled-back transaction committed
+                // nothing, so one retry is safe and idempotent.
+                try {
+                    triggerTx.executeWithoutResult(
+                            status -> trigger(snapshot));
+                    log.warn("Notification trigger {} recovered on "
+                            + "retry after integrity violation",
+                            snapshot.event());
+                } catch (RuntimeException retryError) {
+                    log.error("Notification trigger {} failed after "
+                            + "retry: {}", snapshot.event(),
+                            retryError.getMessage(), retryError);
+                }
             }
         };
         if (TransactionSynchronizationManager
@@ -115,12 +184,25 @@ public class NotificationTriggerService {
                     new TransactionSynchronization() {
                         @Override
                         public void afterCommit() {
-                            trigger.run();
+                            afterCommitExecutor.execute(trigger);
                         }
                     });
         } else {
             trigger.run();
         }
+    }
+
+    private static boolean isIntegrityViolation(Throwable error) {
+        for (Throwable cause = error; cause != null;
+                cause = cause.getCause()) {
+            if (cause instanceof org.springframework.dao
+                    .DataIntegrityViolationException
+                    || cause.getClass().getSimpleName()
+                            .contains("ConstraintViolation")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void trigger(Snapshot snapshot) {

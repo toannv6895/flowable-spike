@@ -7,6 +7,9 @@ import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.multilevel.api.MlRequests;
 import com.example.spike.sla.multilevel.api.MlViews;
 import com.example.spike.sla.api.MlConstants;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,9 +46,44 @@ public class MlClockLifecycleFacade {
             MlConstants.LEVEL_TASK);
 
     private final MlClockService clockService;
+    private final ObjectProvider<MlClockLifecycleFacade> self;
 
-    public MlClockLifecycleFacade(MlClockService clockService) {
+    @Autowired
+    public MlClockLifecycleFacade(MlClockService clockService,
+                                  ObjectProvider<MlClockLifecycleFacade> self) {
         this.clockService = clockService;
+        this.self = self;
+    }
+
+    /** Unit-test constructor: no proxy, exits run inline. */
+    public MlClockLifecycleFacade(MlClockService clockService) {
+        this(clockService, null);
+    }
+
+    private MlClockLifecycleFacade self() {
+        return self == null ? this : self.getObject();
+    }
+
+    /**
+     * Retries an exit on optimistic-lock conflict: the clock row is
+     * also touched by the escalation scan and pause/resume, and the
+     * after-commit executor (prod-blocker 2026-12-23) widened the
+     * race window enough to lose a clock closure to a version
+     * conflict in regression. Each attempt runs in its own
+     * REQUIRES_NEW transaction and re-reads the active run, so a
+     * retry after another writer closed it is a no-op.
+     */
+    private <T> T retryOnOptimisticLock(
+            java.util.function.Supplier<T> attempt) {
+        OptimisticLockingFailureException last = null;
+        for (int i = 0; i < 3; i++) {
+            try {
+                return attempt.get();
+            } catch (OptimisticLockingFailureException e) {
+                last = e;
+            }
+        }
+        throw last;
     }
 
     /** Enter a level/scope (case start, stage enter, task created...). */
@@ -77,8 +115,17 @@ public class MlClockLifecycleFacade {
      * the caller without rolling back the caller's completion
      * bookkeeping (and vice versa).
      */
+    public MlViews.ClockView exit(String tenantId, String actor,
+                                  String subjectId, String level,
+                                  String scopeKey, String outcome,
+                                  Instant occurredAt) {
+        return retryOnOptimisticLock(() -> self().exitOnce(tenantId,
+                actor, subjectId, level, scopeKey, outcome,
+                occurredAt));
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public MlViews.ClockView exit(String tenantId, String actor, String subjectId,
+    public MlViews.ClockView exitOnce(String tenantId, String actor, String subjectId,
                                   String level, String scopeKey, String outcome,
                                   Instant occurredAt) {
         String scope = scopeKey == null || scopeKey.isBlank() ? level : scopeKey;
@@ -99,8 +146,16 @@ public class MlClockLifecycleFacade {
      * untouched, so a repeated call is a no-op. Own transaction,
      * same reasoning as {@link #exit}.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<MlViews.ClockView> exitAll(String tenantId, String actor,
+                                           String subjectId,
+                                           String outcome,
+                                           Instant occurredAt) {
+        return retryOnOptimisticLock(() -> self().exitAllOnce(tenantId,
+                actor, subjectId, outcome, occurredAt));
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public List<MlViews.ClockView> exitAllOnce(String tenantId, String actor,
                                            String subjectId, String outcome,
                                            Instant occurredAt) {
         List<MlViews.ClockView> active = clockService

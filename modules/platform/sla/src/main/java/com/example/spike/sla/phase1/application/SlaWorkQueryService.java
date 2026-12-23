@@ -70,22 +70,45 @@ public class SlaWorkQueryService implements SlaWorkQuery {
     @Override
     public Map<String, SlaSummaryView> summariesForTasks(
             String tenantId, Collection<String> taskIds) {
-        Map<String, SlaSummaryView> out = new HashMap<>();
+        // Same resolution as summaryForTask, batched: the latest
+        // taskId-linked instance wins; a task-scope instance is
+        // only the fallback when no taskId link exists. One query
+        // per chunk (Work list page), never one per row.
+        Map<String, SlaSummaryView> byTaskId = new HashMap<>();
+        Map<String, SlaSummaryView> byTaskScope = new HashMap<>();
         for (List<String> chunk : chunks(taskIds)) {
             entityManager.createQuery(
                             "select e from SlaInstanceEntity e where "
-                                    + "e.taskId in :ids order by e.id desc",
+                                    + "e.taskId in :ids or "
+                                    + "(e.scopeType = :taskScope and "
+                                    + "e.scopeId in :ids) "
+                                    + "order by e.id desc",
                             SlaInstanceEntity.class)
                     .setParameter("ids", chunk)
+                    .setParameter("taskScope", ScopeTypes.TASK)
                     .getResultList().forEach(instance -> {
-                        if (tenantId.equals(
+                        if (!tenantId.equals(
                                 effectiveTenant(instance.getTenantId()))) {
-                            out.putIfAbsent(instance.getTaskId(),
+                            return;
+                        }
+                        if (instance.getTaskId() != null
+                                && chunk.contains(instance.getTaskId())) {
+                            byTaskId.putIfAbsent(instance.getTaskId(),
+                                    summaryService.summarize(instance));
+                        }
+                        if (ScopeTypes.TASK.equals(
+                                instance.getScopeType())
+                                && instance.getScopeId() != null
+                                && chunk.contains(
+                                        instance.getScopeId())) {
+                            byTaskScope.putIfAbsent(
+                                    instance.getScopeId(),
                                     summaryService.summarize(instance));
                         }
                     });
         }
-        return out;
+        byTaskScope.forEach(byTaskId::putIfAbsent);
+        return byTaskId;
     }
 
     @Override

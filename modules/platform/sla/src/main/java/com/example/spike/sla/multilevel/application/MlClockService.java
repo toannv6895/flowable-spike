@@ -1375,9 +1375,9 @@ public class MlClockService {
                 eventType, actor, reasonCode, note, detail, at));
         // Mirror into unified audit/outbox (AG-1) so Hub/Audit and the
         // Quickwit projection see multilevel events next to core SLA.
-        // AuditTrail writes REQUIRES_NEW and logs failures;
+        // The mirror joins this transaction (AuditTrail contract);
         // the append-only ml event above remains the source of truth.
-        unifiedAudit.record(AuditTrail.AuditEvent.user(
+        unifiedAudit.recordInCallerTransaction(AuditTrail.AuditEvent.user(
                 clock.getTenantId(), AuditMirror.CATEGORY_SLA,
                 "sla.multilevel." + eventType.toLowerCase(Locale.ROOT),
                 actor, "slaMlClock", String.valueOf(clock.getId()),
