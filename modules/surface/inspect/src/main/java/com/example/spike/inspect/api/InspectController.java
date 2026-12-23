@@ -19,10 +19,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Inspect operator API. Every endpoint requires access-inspect,
- * access-design or admin (403 otherwise, including an empty
- * dev-header identity); another tenant's instance is 404; writes
- * are audited (category INSPECT). Contract: docs/inspect-status.md.
+ * Inspect operator API. Reads require access-inspect, access-design
+ * or admin (403 otherwise, including an empty dev-header identity).
+ * Writes additionally need the fail-closed environment switch
+ * spike.inspect.write-enabled (off in production unless explicitly
+ * enabled) and access-inspect/admin; access-design is read-only.
+ * Another tenant's instance is 404; writes are audited (category
+ * INSPECT). Contract: docs/inspect-status.md.
  */
 @RestController
 public class InspectController {
@@ -79,7 +82,7 @@ public class InspectController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return instances.deleteTestInstance(
-                access.require(user, tenant, groups), type, id);
+                access.requireWrite(user, tenant, groups), type, id);
     }
 
     @PostMapping(ApiPaths.VARIABLES)
@@ -97,7 +100,7 @@ public class InspectController {
                 : objectMapper.convertValue(body.get("value"),
                         Object.class);
         return instances.setVariable(
-                access.require(user, tenant, groups), type, id,
+                access.requireWrite(user, tenant, groups), type, id,
                 text(body, "name"), value);
     }
 
@@ -112,7 +115,7 @@ public class InspectController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return instances.deleteVariable(
-                access.require(user, tenant, groups), type, id, name);
+                access.requireWrite(user, tenant, groups), type, id, name);
     }
 
     @PostMapping(ApiPaths.EVALUATE)
@@ -140,7 +143,7 @@ public class InspectController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return instances.trigger(access.require(user, tenant, groups),
+        return instances.trigger(access.requireWrite(user, tenant, groups),
                 type, id, text(body, "kind"), text(body, "name"),
                 text(body, "executionId"), text(body, "jobId"),
                 variables(body));
@@ -156,7 +159,7 @@ public class InspectController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return instances.step(access.require(user, tenant, groups),
+        return instances.step(access.requireWrite(user, tenant, groups),
                 type, id, text(body, "action"), text(body, "jobId"));
     }
 
@@ -171,7 +174,7 @@ public class InspectController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return instances.addBreakpoint(
-                access.require(user, tenant, groups), type, id,
+                access.requireWrite(user, tenant, groups), type, id,
                 text(body, "activityId"));
     }
 
@@ -186,7 +189,7 @@ public class InspectController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return instances.removeBreakpoint(
-                access.require(user, tenant, groups), type, id,
+                access.requireWrite(user, tenant, groups), type, id,
                 activityId);
     }
 
@@ -210,7 +213,7 @@ public class InspectController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return tests.startTestRun(access.require(user, tenant, groups),
+        return tests.startTestRun(access.requireWrite(user, tenant, groups),
                 text(body, "type"), text(body, "definitionKey"),
                 variables(body));
     }
@@ -234,7 +237,7 @@ public class InspectController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return tests.runTestModel(access.require(user, tenant, groups),
+        return tests.runTestModel(access.requireWrite(user, tenant, groups),
                 key);
     }
 

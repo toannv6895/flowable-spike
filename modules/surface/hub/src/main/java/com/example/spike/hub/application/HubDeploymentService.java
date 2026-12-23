@@ -60,11 +60,16 @@ public class HubDeploymentService {
             throw HubException.invalid("Unknown engine: " + engine);
         }
         List<Map<String, Object>> rows = new ArrayList<>();
+        boolean truncated = false;
         if (kind == null || HubConstants.ENGINE_BPMN.equals(kind)) {
-            rows.addAll(bpmnDeployments(tenant));
+            var scanned = bpmnDeployments(tenant);
+            rows.addAll(scanned.items());
+            truncated |= scanned.truncated();
         }
         if (kind == null || HubConstants.ENGINE_CMMN.equals(kind)) {
-            rows.addAll(cmmnDeployments(tenant));
+            var scanned = cmmnDeployments(tenant);
+            rows.addAll(scanned.items());
+            truncated |= scanned.truncated();
         }
         rows.removeIf(row -> !support.matchesQuery(query,
                 str(row.get("name")), str(row.get("key")),
@@ -72,7 +77,8 @@ public class HubDeploymentService {
         rows.sort(Comparator.comparing(
                 (Map<String, Object> row) -> str(row.get("deploymentTime")),
                 Comparator.nullsLast(Comparator.naturalOrder())).reversed());
-        return support.page(rows, page, perPage);
+        return support.page(rows, page, perPage, truncated,
+                HubConstants.MERGE_CAP);
     }
 
     public Map<String, Object> detail(HeaderAccessService.Identity identity,
@@ -178,9 +184,20 @@ public class HubDeploymentService {
                     definition.getTenantId())) {
                 throw HubException.notFound("Process definition");
             }
+            // Repeat suspend/activate is a clear 409 like the
+            // instance verbs, not a generic engine 400
+            // (scout-hub P0-4d).
             if (HubConstants.ACTION_SUSPEND.equals(verb)) {
+                if (definition.isSuspended()) {
+                    throw HubException.conflict(
+                            "Process definition is already suspended");
+                }
                 repositoryService.suspendProcessDefinitionById(definitionId);
             } else {
+                if (!definition.isSuspended()) {
+                    throw HubException.conflict(
+                            "Process definition is not suspended");
+                }
                 repositoryService.activateProcessDefinitionById(definitionId);
             }
             return support.map("id", definitionId,
@@ -191,40 +208,59 @@ public class HubDeploymentService {
     }
 
     public long count(String tenant) {
-        return bpmnDeployments(tenant).size()
-                + cmmnDeployments(tenant).size();
+        return countScanned(tenant).count();
+    }
+
+    /** Deployment count from one merge-cap scan per engine;
+     * {@code truncated} marks it as a lower bound. */
+    public record DeploymentCount(long count, boolean truncated) {
+    }
+
+    public DeploymentCount countScanned(String tenant) {
+        var bpmn = bpmnDeployments(tenant);
+        var cmmn = cmmnDeployments(tenant);
+        return new DeploymentCount(
+                (long) bpmn.items().size() + cmmn.items().size(),
+                bpmn.truncated() || cmmn.truncated());
     }
 
     // --- rows ----------------------------------------------------------
 
-    private List<Map<String, Object>> bpmnDeployments(String tenant) {
+    private HubSupport.Capped<Map<String, Object>> bpmnDeployments(
+            String tenant) {
         var query = repositoryService.createDeploymentQuery();
         if (support.isDefaultTenant(tenant)) {
             query.deploymentWithoutTenantId();
         } else {
             query.deploymentTenantId(tenant);
         }
+        var scanned = HubSupport.capped(
+                query.orderByDeploymentTime().desc()
+                        .listPage(0, HubConstants.MERGE_CAP + 1),
+                HubConstants.MERGE_CAP);
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (Deployment deployment : query.orderByDeploymentTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP)) {
+        for (Deployment deployment : scanned.items()) {
             rows.add(bpmnRow(deployment));
         }
-        return rows;
+        return new HubSupport.Capped<>(rows, scanned.truncated());
     }
 
-    private List<Map<String, Object>> cmmnDeployments(String tenant) {
+    private HubSupport.Capped<Map<String, Object>> cmmnDeployments(
+            String tenant) {
         var query = cmmnRepositoryService.createDeploymentQuery();
         if (support.isDefaultTenant(tenant)) {
             query.deploymentWithoutTenantId();
         } else {
             query.deploymentTenantId(tenant);
         }
+        var scanned = HubSupport.capped(query.orderByDeploymentTime()
+                .desc().listPage(0, HubConstants.MERGE_CAP + 1),
+                HubConstants.MERGE_CAP);
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (CmmnDeployment deployment : query.orderByDeploymentTime()
-                .desc().listPage(0, HubConstants.MERGE_CAP)) {
+        for (CmmnDeployment deployment : scanned.items()) {
             rows.add(cmmnRow(deployment));
         }
-        return rows;
+        return new HubSupport.Capped<>(rows, scanned.truncated());
     }
 
     private Map<String, Object> bpmnDeployment(String tenant, String id) {

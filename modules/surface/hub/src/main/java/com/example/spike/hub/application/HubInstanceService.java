@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.content.api.ContentQuery;
+import com.example.spike.identity.api.IdentityDirectory;
 import com.example.spike.hub.domain.HubConstants;
 import com.example.spike.hub.api.HubException;
 import org.flowable.cmmn.api.CmmnHistoryService;
@@ -27,6 +28,7 @@ import org.flowable.engine.history.HistoricProcessInstance;
 import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.example.spike.web.api.HeaderAccessService;
 
@@ -49,6 +51,10 @@ public class HubInstanceService {
     private final CmmnHistoryService cmmnHistoryService;
     private final CmmnTaskService cmmnTaskService;
     private final ContentQuery contentItems;
+    /** Directory for assign/delegate target validation; null only
+     * in unit tests built through the legacy constructor, where
+     * assign/delegate fail closed. */
+    private final IdentityDirectory identityDirectory;
 
     public HubInstanceService(HubSupport support,
                               RuntimeService runtimeService,
@@ -58,6 +64,21 @@ public class HubInstanceService {
                               CmmnHistoryService cmmnHistoryService,
                               CmmnTaskService cmmnTaskService,
                               ContentQuery contentItems) {
+        this(support, runtimeService, historyService, taskService,
+                cmmnRuntimeService, cmmnHistoryService, cmmnTaskService,
+                contentItems, null);
+    }
+
+    @Autowired
+    public HubInstanceService(HubSupport support,
+                              RuntimeService runtimeService,
+                              HistoryService historyService,
+                              TaskService taskService,
+                              CmmnRuntimeService cmmnRuntimeService,
+                              CmmnHistoryService cmmnHistoryService,
+                              CmmnTaskService cmmnTaskService,
+                              ContentQuery contentItems,
+                              IdentityDirectory identityDirectory) {
         this.support = support;
         this.runtimeService = runtimeService;
         this.historyService = historyService;
@@ -66,6 +87,7 @@ public class HubInstanceService {
         this.cmmnHistoryService = cmmnHistoryService;
         this.cmmnTaskService = cmmnTaskService;
         this.contentItems = contentItems;
+        this.identityDirectory = identityDirectory;
     }
 
     public record ListRequest(String type, String status,
@@ -90,14 +112,21 @@ public class HubInstanceService {
             throw HubException.invalid("from must not be after to");
         }
         List<Map<String, Object>> rows = new ArrayList<>();
+        boolean truncated = false;
         if (type == null || HubConstants.TYPE_CASE.equals(type)) {
-            rows.addAll(caseRows(tenant));
+            var scanned = caseRows(tenant);
+            rows.addAll(scanned.items());
+            truncated |= scanned.truncated();
         }
         if (type == null || HubConstants.TYPE_PROCESS.equals(type)) {
-            rows.addAll(processRows(tenant));
+            var scanned = processRows(tenant);
+            rows.addAll(scanned.items());
+            truncated |= scanned.truncated();
         }
         if (type == null || HubConstants.TYPE_TASK.equals(type)) {
-            rows.addAll(taskRows(tenant));
+            var scanned = taskRows(tenant);
+            rows.addAll(scanned.items());
+            truncated |= scanned.truncated();
         }
         String status = blank(request.status());
         if (status != null
@@ -121,7 +150,8 @@ public class HubInstanceService {
         rows.sort(Comparator.comparing(
                 (Map<String, Object> row) -> str(row.get("startTime")),
                 Comparator.nullsLast(Comparator.naturalOrder())).reversed());
-        return support.page(rows, request.page(), request.perPage());
+        return support.page(rows, request.page(), request.perPage(),
+                truncated, HubConstants.MERGE_CAP);
     }
 
     public Map<String, Object> detail(HeaderAccessService.Identity identity,
@@ -137,6 +167,16 @@ public class HubInstanceService {
     public Map<String, Object> action(HeaderAccessService.Identity identity,
                                       String type, String id, String action,
                                       String reason) {
+        return action(identity, type, id, action, reason, null);
+    }
+
+    /**
+     * Operator action; {@code assignee} is the target user for the
+     * task-only assign/delegate verbs (ignored otherwise).
+     */
+    public Map<String, Object> action(HeaderAccessService.Identity identity,
+                                      String type, String id, String action,
+                                      String reason, String assignee) {
         String tenant = support.tenant(identity);
         String kind = requireType(type);
         String verb = blank(action);
@@ -150,7 +190,11 @@ public class HubInstanceService {
             support.auditInvalidAction(identity, kind, verb);
             throw HubException.invalid("Unknown instance action");
         }
+        String target = assignee == null || assignee.isBlank()
+                ? null : assignee.trim();
         String detail = "type=" + kind
+                + (HubConstants.TASK_ONLY_ACTIONS.contains(verb)
+                        && target != null ? " assignee=" + target : "")
                 + (reason == null || reason.isBlank() ? ""
                         : " reason=" + reason.trim());
         String[] scope = trailScope(tenant, kind, id);
@@ -171,13 +215,23 @@ public class HubInstanceService {
                         processAction(tenant, id, verb, reason);
                 case HubConstants.TYPE_CASE ->
                         caseAction(tenant, id, verb, reason);
-                default -> taskAction(tenant, id, verb, reason);
+                default -> taskAction(tenant, id, verb, reason, target);
             }
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("id", id);
             body.put("type", kind);
             body.put("action", verb);
             body.put("status", currentStatus(tenant, kind, id));
+            if (HubConstants.TYPE_TASK.equals(kind)) {
+                Task after = findTask(tenant, id);
+                if (after != null) {
+                    body.put("assignee", after.getAssignee());
+                    body.put("owner", after.getOwner());
+                    body.put("delegationState",
+                            after.getDelegationState() == null ? null
+                                    : after.getDelegationState().name());
+                }
+            }
             return body;
         });
     }
@@ -402,7 +456,7 @@ public class HubInstanceService {
                                     List<BulkItem> items) {
         String verb = blank(action);
         if (verb == null
-                || !HubConstants.INSTANCE_ACTIONS.contains(verb)) {
+                || !HubConstants.BULK_INSTANCE_ACTIONS.contains(verb)) {
             throw HubException.invalid(
                     "bulk action must be suspend, activate,"
                             + " terminate or delete");
@@ -426,7 +480,11 @@ public class HubInstanceService {
                 succeeded++;
             } catch (RuntimeException e) {
                 row.put("ok", false);
-                row.put("error", e.getMessage());
+                // Sanitised like the audit FAILURE detail: raw
+                // engine/DB message text never reaches the caller
+                // (scout-hub P0-4a).
+                row.put("error", HubSupport.failureLabel(e));
+                row.put("errorCode", HubSupport.failureCode(e));
             }
             results.add(row);
         }
@@ -561,26 +619,35 @@ public class HubInstanceService {
         return task;
     }
 
-    /** Running counts for the Hub overview. */
+    /** Running counts for the Hub overview. Counts come from the
+     * merge-cap scan, so {@code truncated} marks them as lower
+     * bounds when any source hit the cap (scout-hub P0-1). */
     public Map<String, Object> counts(String tenant) {
-        long cases = caseRows(tenant).stream()
+        var caseScan = caseRows(tenant);
+        var processScan = processRows(tenant);
+        var taskScan = taskRows(tenant);
+        long cases = caseScan.items().stream()
                 .filter(r -> HubConstants.STATUS_RUNNING.equals(r.get("status")))
                 .count();
-        long processes = processRows(tenant).stream()
+        long processes = processScan.items().stream()
                 .filter(r -> !HubConstants.STATUS_COMPLETED.equals(r.get("status"))
                         && !HubConstants.STATUS_TERMINATED.equals(r.get("status")))
                 .count();
-        long tasks = taskRows(tenant).stream()
+        long tasks = taskScan.items().stream()
                 .filter(r -> !HubConstants.STATUS_COMPLETED.equals(r.get("status"))
                         && !HubConstants.STATUS_TERMINATED.equals(r.get("status")))
                 .count();
         return support.map("cases", cases, "processes", processes,
-                "tasks", tasks);
+                "tasks", tasks, "truncated",
+                caseScan.truncated() || processScan.truncated()
+                        || taskScan.truncated(),
+                "scanLimit", HubConstants.MERGE_CAP);
     }
 
     // --- list rows -----------------------------------------------------
 
-    private List<Map<String, Object>> caseRows(String tenant) {
+    private HubSupport.Capped<Map<String, Object>> caseRows(
+            String tenant) {
         Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
         var query = cmmnRuntimeService.createCaseInstanceQuery();
         if (support.isDefaultTenant(tenant)) {
@@ -588,8 +655,10 @@ public class HubInstanceService {
         } else {
             query.caseInstanceTenantId(tenant);
         }
-        for (CaseInstance instance : query.orderByStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP)) {
+        var running = HubSupport.capped(query.orderByStartTime().desc()
+                .listPage(0, HubConstants.MERGE_CAP + 1),
+                HubConstants.MERGE_CAP);
+        for (CaseInstance instance : running.items()) {
             byId.put(instance.getId(), caseRow(instance));
         }
         var historicQuery = cmmnHistoryService
@@ -599,15 +668,19 @@ public class HubInstanceService {
         } else {
             historicQuery.caseInstanceTenantId(tenant);
         }
-        for (HistoricCaseInstance instance : historicQuery
+        var historic = HubSupport.capped(historicQuery
                 .orderByStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP)) {
+                .listPage(0, HubConstants.MERGE_CAP + 1),
+                HubConstants.MERGE_CAP);
+        for (HistoricCaseInstance instance : historic.items()) {
             byId.putIfAbsent(instance.getId(), historicCaseRow(instance));
         }
-        return new ArrayList<>(byId.values());
+        return new HubSupport.Capped<>(new ArrayList<>(byId.values()),
+                running.truncated() || historic.truncated());
     }
 
-    private List<Map<String, Object>> processRows(String tenant) {
+    private HubSupport.Capped<Map<String, Object>> processRows(
+            String tenant) {
         Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
         var query = runtimeService.createProcessInstanceQuery();
         if (support.isDefaultTenant(tenant)) {
@@ -615,8 +688,10 @@ public class HubInstanceService {
         } else {
             query.processInstanceTenantId(tenant);
         }
-        for (ProcessInstance instance : query.orderByStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP)) {
+        var running = HubSupport.capped(query.orderByStartTime().desc()
+                .listPage(0, HubConstants.MERGE_CAP + 1),
+                HubConstants.MERGE_CAP);
+        for (ProcessInstance instance : running.items()) {
             byId.put(instance.getId(), processRow(instance));
         }
         var historicQuery = historyService
@@ -626,33 +701,48 @@ public class HubInstanceService {
         } else {
             historicQuery.processInstanceTenantId(tenant);
         }
-        for (HistoricProcessInstance instance : historicQuery
+        var historic = HubSupport.capped(historicQuery
                 .orderByProcessInstanceStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP)) {
+                .listPage(0, HubConstants.MERGE_CAP + 1),
+                HubConstants.MERGE_CAP);
+        for (HistoricProcessInstance instance : historic.items()) {
             byId.putIfAbsent(instance.getId(),
                     historicProcessRow(instance));
         }
-        return new ArrayList<>(byId.values());
+        return new HubSupport.Capped<>(new ArrayList<>(byId.values()),
+                running.truncated() || historic.truncated());
     }
 
-    private List<Map<String, Object>> taskRows(String tenant) {
+    private HubSupport.Capped<Map<String, Object>> taskRows(
+            String tenant) {
         Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
-        for (Task task : tenantTasks(tenant, true)) {
+        boolean truncated = false;
+        var bpmnRunning = tenantTasks(tenant, true);
+        truncated |= bpmnRunning.truncated();
+        for (Task task : bpmnRunning.items()) {
             byId.put(task.getId(), taskRow(task));
         }
-        for (Task task : tenantTasks(tenant, false)) {
+        var cmmnRunning = tenantTasks(tenant, false);
+        truncated |= cmmnRunning.truncated();
+        for (Task task : cmmnRunning.items()) {
             byId.putIfAbsent(task.getId(), taskRow(task));
         }
-        for (HistoricTaskInstance task : historicTasks(tenant, true)) {
+        var bpmnHistoric = historicTasks(tenant, true);
+        truncated |= bpmnHistoric.truncated();
+        for (HistoricTaskInstance task : bpmnHistoric.items()) {
             byId.putIfAbsent(task.getId(), historicTaskRow(task));
         }
-        for (HistoricTaskInstance task : historicTasks(tenant, false)) {
+        var cmmnHistoric = historicTasks(tenant, false);
+        truncated |= cmmnHistoric.truncated();
+        for (HistoricTaskInstance task : cmmnHistoric.items()) {
             byId.putIfAbsent(task.getId(), historicTaskRow(task));
         }
-        return new ArrayList<>(byId.values());
+        return new HubSupport.Capped<>(new ArrayList<>(byId.values()),
+                truncated);
     }
 
-    private List<Task> tenantTasks(String tenant, boolean bpmn) {
+    private HubSupport.Capped<Task> tenantTasks(String tenant,
+                                                boolean bpmn) {
         var query = bpmn ? taskService.createTaskQuery()
                 : cmmnTaskService.createTaskQuery();
         if (support.isDefaultTenant(tenant)) {
@@ -660,12 +750,13 @@ public class HubInstanceService {
         } else {
             query.taskTenantId(tenant);
         }
-        return query.orderByTaskCreateTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP);
+        return HubSupport.capped(query.orderByTaskCreateTime().desc()
+                .listPage(0, HubConstants.MERGE_CAP + 1),
+                HubConstants.MERGE_CAP);
     }
 
-    private List<HistoricTaskInstance> historicTasks(String tenant,
-                                                     boolean bpmn) {
+    private HubSupport.Capped<HistoricTaskInstance> historicTasks(
+            String tenant, boolean bpmn) {
         var query = bpmn ? historyService.createHistoricTaskInstanceQuery()
                 : cmmnHistoryService.createHistoricTaskInstanceQuery();
         query.finished();
@@ -674,8 +765,10 @@ public class HubInstanceService {
         } else {
             query.taskTenantId(tenant);
         }
-        return query.orderByHistoricTaskInstanceStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP);
+        return HubSupport.capped(query
+                .orderByHistoricTaskInstanceStartTime().desc()
+                .listPage(0, HubConstants.MERGE_CAP + 1),
+                HubConstants.MERGE_CAP);
     }
 
     private Map<String, Object> caseRow(CaseInstance instance) {
@@ -786,6 +879,9 @@ public class HubInstanceService {
                 "definitionVersion", null, "businessKey", null,
                 "businessStatus", null, "state", task.getState(),
                 "status", status, "assignee", task.getAssignee(),
+                "owner", task.getOwner(), "delegationState",
+                task.getDelegationState() == null ? null
+                        : task.getDelegationState().name(),
                 "startedBy", task.getOwner(),
                 "startTime", support.iso(task.getCreateTime()),
                 "endTime", null, "dueDate", support.iso(task.getDueDate()),
@@ -959,7 +1055,7 @@ public class HubInstanceService {
 
     private List<Map<String, Object>> relatedTasks(String tenant,
                                                    String parentId) {
-        return taskRows(tenant).stream()
+        return taskRows(tenant).items().stream()
                 .filter(row -> parentId.equals(row.get("parentId")))
                 .toList();
     }
@@ -1025,6 +1121,11 @@ public class HubInstanceService {
 
     private void processAction(String tenant, String id, String verb,
                                String reason) {
+        if (HubConstants.TASK_ONLY_ACTIONS.contains(verb)) {
+            throw HubException.invalid(
+                    "Only task instances can be assigned"
+                            + " or delegated");
+        }
         ProcessInstance instance = findProcess(tenant, id);
         if (instance == null) {
             if (findHistoricProcess(tenant, id) != null) {
@@ -1063,6 +1164,12 @@ public class HubInstanceService {
                         reasonText(reason, "hub " + verb));
                 historyService.deleteHistoricProcessInstance(id);
             }
+            case HubConstants.ACTION_ASSIGN,
+                    HubConstants.ACTION_UNASSIGN,
+                    HubConstants.ACTION_DELEGATE ->
+                    throw HubException.invalid(
+                            "Only task instances can be assigned"
+                                    + " or delegated");
             default -> throw HubException.invalid(
                     "Unknown process action: " + verb);
         }
@@ -1070,6 +1177,11 @@ public class HubInstanceService {
 
     private void caseAction(String tenant, String id, String verb,
                             String reason) {
+        if (HubConstants.TASK_ONLY_ACTIONS.contains(verb)) {
+            throw HubException.invalid(
+                    "Only task instances can be assigned"
+                            + " or delegated");
+        }
         CaseInstance instance = findCase(tenant, id);
         if (instance == null) {
             if (findHistoricCase(tenant, id) != null
@@ -1094,13 +1206,19 @@ public class HubInstanceService {
                 cmmnRuntimeService.terminateCaseInstance(id);
                 cmmnHistoryService.deleteHistoricCaseInstance(id);
             }
+            case HubConstants.ACTION_ASSIGN,
+                    HubConstants.ACTION_UNASSIGN,
+                    HubConstants.ACTION_DELEGATE ->
+                    throw HubException.invalid(
+                            "Only task instances can be assigned"
+                                    + " or delegated");
             default -> throw HubException.invalid(
                     "Unknown case action: " + verb);
         }
     }
 
     private void taskAction(String tenant, String id, String verb,
-                            String reason) {
+                            String reason, String assignee) {
         Task task = findTask(tenant, id);
         if (task == null) {
             HistoricTaskInstance historic = findHistoricTask(tenant, id);
@@ -1134,9 +1252,111 @@ public class HubInstanceService {
                     HubConstants.ACTION_ACTIVATE ->
                     throw HubException.invalid(
                             "Suspend the parent process instance instead");
+            case HubConstants.ACTION_ASSIGN ->
+                    assignTask(tenant, task, assignee);
+            case HubConstants.ACTION_UNASSIGN -> unassignTask(task);
+            case HubConstants.ACTION_DELEGATE ->
+                    delegateTask(tenant, task, assignee, reason);
             default -> throw HubException.invalid(
                     "Unknown task action: " + verb);
         }
+    }
+
+    /**
+     * Operator reassign (scout-hub P0-2): hands the task to another
+     * known user of the tenant outright. A pending delegation is
+     * cleared with it, so the new assignee completing the task does
+     * not silently resolve it back to the old owner (same rule as
+     * Work reassign). Assigning to the current assignee is a 409,
+     * like suspending an already suspended instance.
+     */
+    private void assignTask(String tenant, Task task, String assignee) {
+        String target = requireKnownUser(tenant, assignee);
+        if (target.equals(task.getAssignee())) {
+            throw HubException.conflict(
+                    "Task is already assigned to " + target);
+        }
+        taskService.setAssignee(task.getId(), target);
+        clearDelegation(task.getId());
+    }
+
+    /** Return the task to the unassigned pool, delegation cleared. */
+    private void unassignTask(Task task) {
+        if (task.getAssignee() == null
+                || task.getAssignee().isBlank()) {
+            throw HubException.conflict("Task is not assigned");
+        }
+        taskService.setAssignee(task.getId(), null);
+        clearDelegation(task.getId());
+    }
+
+    /**
+     * Operator delegate: the current assignee stays owner and the
+     * task returns to them on resolve. Reason is required so the
+     * audit row explains why an operator intervened. Delegating an
+     * unassigned task (no owner to return to) or to the current
+     * assignee is a 409, never a parked PENDING delegation.
+     */
+    private void delegateTask(String tenant, Task task, String assignee,
+                              String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw HubException.invalid(
+                    "Delegating a task requires a reason");
+        }
+        String target = requireKnownUser(tenant, assignee);
+        if (task.getAssignee() == null
+                || task.getAssignee().isBlank()) {
+            throw HubException.conflict(
+                    "Task is not assigned; assign it before"
+                            + " delegating");
+        }
+        if (target.equals(task.getAssignee())) {
+            throw HubException.conflict(
+                    "Task is already assigned to " + target
+                            + "; choose another person to delegate to");
+        }
+        taskService.delegateTask(task.getId(), target);
+    }
+
+    /** Only a delegated task loses its owner on reassign/unassign:
+     * an adhoc task's owner is its creator and survives (Work rule). */
+    private void clearDelegation(String taskId) {
+        Task current = taskService.createTaskQuery().taskId(taskId)
+                .singleResult();
+        if (current != null && current.getDelegationState() != null) {
+            current.setDelegationState(null);
+            current.setOwner(null);
+            taskService.saveTask(current);
+        }
+    }
+
+    /**
+     * Assign/delegate target must be a known, active directory user
+     * of the caller's tenant (fail-closed: an empty directory knows
+     * nobody, so a ghost assignee is a 400, never a task assigned
+     * to a user who can never see it).
+     */
+    private String requireKnownUser(String tenant, String assignee) {
+        String target = assignee == null ? "" : assignee.trim();
+        if (target.isBlank()) {
+            throw HubException.invalid("assignee is required");
+        }
+        if (identityDirectory == null) {
+            throw HubException.invalid(
+                    "Assignee cannot be verified for this tenant");
+        }
+        Object items = identityDirectory.users(tenant).get("items");
+        if (items instanceof List<?> users) {
+            for (Object entry : users) {
+                if (entry instanceof Map<?, ?> user
+                        && target.equals(user.get("id"))
+                        && !Boolean.FALSE.equals(user.get("active"))) {
+                    return target;
+                }
+            }
+        }
+        throw HubException.invalid(
+                "User " + target + " does not exist in this tenant");
     }
 
     private String currentStatus(String tenant, String type, String id) {

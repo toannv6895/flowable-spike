@@ -89,7 +89,10 @@ public class HubController {
         }
         if (HubAccessControl.canRead(identity.groups(),
                 HubAccessControl.PERM_DEPLOYMENT_READ)) {
-            body.put("deployments", deployments.count(tenantId));
+            var deploymentCount = deployments.countScanned(tenantId);
+            body.put("deployments", deploymentCount.count());
+            body.put("deploymentsTruncated",
+                    deploymentCount.truncated());
         }
         if (HubAccessControl.canRead(identity.groups(),
                 HubAccessControl.PERM_CONTENT_READ)) {
@@ -149,7 +152,8 @@ public class HubController {
             String groups) {
         return instances.action(access.requireWrite(user, tenant, groups,
                 HubAccessControl.instanceAction(text(body, "action"))),
-                type, id, text(body, "action"), text(body, "reason"));
+                type, id, text(body, "action"), text(body, "reason"),
+                assignee(body));
     }
 
     @PostMapping(ApiPaths.INSTANCE_VARIABLES)
@@ -558,6 +562,19 @@ public class HubController {
                     "expectedVersion and version must agree");
         }
         return expected != null ? expected : alias;
+    }
+
+    /** Assign/delegate target: {@code assignee}, with
+     * {@code userId} as accepted alias; both present must agree. */
+    private String assignee(JsonNode body) {
+        String assignee = text(body, "assignee");
+        String alias = text(body, "userId");
+        if (assignee != null && alias != null
+                && !assignee.equals(alias)) {
+            throw HubException.invalid(
+                    "assignee and userId must agree");
+        }
+        return assignee != null ? assignee : alias;
     }
 
     private String text(JsonNode body, String field) {

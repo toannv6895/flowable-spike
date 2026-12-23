@@ -198,8 +198,48 @@ public class HubSupport {
         return name != null && SECRET_KEY.matcher(name).matches();
     }
 
+    /** One merge-cap source scan: the rows kept plus whether the
+     * source held more rows than the cap (probed with cap+1). */
+    public record Capped<T>(List<T> items, boolean truncated) {
+    }
+
+    /**
+     * Trim a {@code cap + 1} probe fetch to the cap. Exactly
+     * {@code cap} rows is not truncated; {@code cap + 1} proves at
+     * least one row was left unscanned.
+     */
+    public static <T> Capped<T> capped(List<T> probed, int cap) {
+        if (probed == null) {
+            return new Capped<>(List.of(), false);
+        }
+        return probed.size() > cap
+                ? new Capped<>(new ArrayList<>(probed.subList(0, cap)),
+                        true)
+                : new Capped<>(probed, false);
+    }
+
+    /** Stable error code for a bulk per-item failure, or null for a
+     * non-Hub (engine/DB) failure whose raw message must not leak. */
+    public static String failureCode(RuntimeException e) {
+        return e instanceof HubException hub ? hub.getErrorCode() : null;
+    }
+
     public Map<String, Object> page(List<Map<String, Object>> all,
                                     int page, int perPage) {
+        return page(all, page, perPage, false, null);
+    }
+
+    /**
+     * Paged list body. {@code total} counts the scanned rows only;
+     * when a merge-cap source was truncated it is a lower bound and
+     * the body says so ({@code truncated} +
+     * {@code totalIsLowerBound} + {@code scanLimit} per source), so
+     * no caller can present it as the real total (architect P0-3).
+     */
+    public Map<String, Object> page(List<Map<String, Object>> all,
+                                    int page, int perPage,
+                                    boolean truncated,
+                                    Integer scanLimit) {
         int size = perPage <= 0 ? HubConstants.DEFAULT_PAGE_SIZE
                 : Math.min(perPage, HubConstants.MAX_PAGE_SIZE);
         int index = Math.max(0, page);
@@ -210,6 +250,9 @@ public class HubSupport {
         body.put("total", all.size());
         body.put("page", index);
         body.put("perPage", size);
+        body.put("truncated", truncated);
+        body.put("totalIsLowerBound", truncated);
+        body.put("scanLimit", scanLimit);
         return body;
     }
 

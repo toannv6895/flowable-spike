@@ -27,7 +27,12 @@ import com.example.spike.web.api.HeaderAccessService;
  * GET /api/audit?category=&actor=&action=&resourceType=&resourceId=
  *   &outcome=&from=&to=&limit=&offset= -> {items:[...]}
  * ({@code size} is an alias of {@code limit}, GF-5)
- * GET /api/audit/export?format=csv|json (same filters, cap 10000)
+ * GET /api/audit/export?format=csv|json (same filters, cap 10000;
+ * a capped export says so via {@code X-Audit-Truncated} /
+ * {@code X-Audit-Has-More} headers, JSON {@code truncated}/
+ * {@code hasMore} fields, and the audit-export detail — never a
+ * silent cut, scout-hub P1-5). Query likewise returns
+ * {@code hasMore} (probed with limit+1).
  * Tenant isolation: only the caller's tenant. Permission: admin,
  * access-identity-admin or access-hub; an empty identity is 403 like
  * Hub (no system bypass on audit reads/exports).
@@ -77,14 +82,20 @@ public class UnifiedAuditController {
         requirePage(effectiveLimit, offset);
         requireRange(parse(from), parse(to));
         int capped = Math.min(effectiveLimit, AuditDefaults.MAX_LIMIT);
-        List<AuditTrailReader.AuditView> items = auditReader.query(
+        List<AuditTrailReader.AuditView> probed = auditReader.query(
                 identity.effectiveTenant(),
                 new AuditTrailReader.Query(categoryFilter(category), actor,
                         action, resourceType, resourceId,
                         outcomeFilter(outcome), parse(from),
-                        parse(to), capped, offset, q));
+                        parse(to), capped + 1, offset, q));
+        boolean hasMore = probed.size() > capped;
+        List<AuditTrailReader.AuditView> items = hasMore
+                ? probed.subList(0, capped) : probed;
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("items", items);
+        body.put("hasMore", hasMore);
+        body.put("limit", capped);
+        body.put("offset", offset);
         body.put("categories", AuditDefaults.CATEGORIES.stream().sorted()
                 .toList());
         return body;
@@ -116,26 +127,44 @@ public class UnifiedAuditController {
                     "format must be csv or json");
         }
         requireRange(parse(from), parse(to));
-        List<AuditTrailReader.AuditView> items = auditReader.query(
+        // Probe one row past the cap so a truncated export is
+        // reported as truncated instead of looking complete.
+        List<AuditTrailReader.AuditView> probed = auditReader.query(
                 identity.effectiveTenant(),
                 new AuditTrailReader.Query(categoryFilter(category), actor,
                         action, resourceType, resourceId,
                         outcomeFilter(outcome), parse(from),
-                        parse(to), AuditDefaults.MAX_EXPORT, 0, q));
+                        parse(to), AuditDefaults.MAX_EXPORT + 1, 0, q));
+        boolean truncated = probed.size() > AuditDefaults.MAX_EXPORT;
+        List<AuditTrailReader.AuditView> items = truncated
+                ? probed.subList(0, AuditDefaults.MAX_EXPORT) : probed;
         audit.record(identity.effectiveTenant(), AuditDefaults.CONFIG,
                 "audit.export", identity.userId(), "audit", null,
                 AuditDefaults.SUCCESS,
-                "format=" + format + " rows=" + items.size());
+                "format=" + format + " rows=" + items.size()
+                        + " limit=" + AuditDefaults.MAX_EXPORT
+                        + " truncated=" + truncated
+                        + " hasMore=" + truncated);
         if ("json".equalsIgnoreCase(format)) {
             return ResponseEntity.ok()
                     .header(HttpHeaders.CONTENT_DISPOSITION,
                             "attachment; filename=\"audit.json\"")
+                    .header("X-Audit-Truncated",
+                            String.valueOf(truncated))
+                    .header("X-Audit-Has-More",
+                            String.valueOf(truncated))
+                    .header("X-Audit-Export-Limit",
+                            String.valueOf(AuditDefaults.MAX_EXPORT))
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(toJson(items));
+                    .body(toJson(items, truncated));
         }
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "attachment; filename=\"audit.csv\"")
+                .header("X-Audit-Truncated", String.valueOf(truncated))
+                .header("X-Audit-Has-More", String.valueOf(truncated))
+                .header("X-Audit-Export-Limit",
+                        String.valueOf(AuditDefaults.MAX_EXPORT))
                 .contentType(MediaType.parseMediaType("text/csv"))
                 .body(toCsv(items));
     }
@@ -247,11 +276,22 @@ public class UnifiedAuditController {
     }
 
     public static String toJson(List<AuditTrailReader.AuditView> items) {
+        return toJson(items, false);
+    }
+
+    public static String toJson(List<AuditTrailReader.AuditView> items,
+                                boolean truncated) {
         // Real JSON writer: control characters in detail/content are
         // escaped, so the export always parses with a standard parser.
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("items", items);
+        body.put("rows", items.size());
+        body.put("limit", AuditDefaults.MAX_EXPORT);
+        body.put("truncated", truncated);
+        body.put("hasMore", truncated);
         try {
             return new tools.jackson.databind.ObjectMapper()
-                    .writeValueAsString(Map.of("items", items));
+                    .writeValueAsString(body);
         } catch (RuntimeException e) {
             throw new IllegalStateException("audit export failed", e);
         }

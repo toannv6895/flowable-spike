@@ -21,6 +21,26 @@ public final class InspectConstants {
     public static final String PERMISSION_ADMIN = "admin";
     public static final Set<String> PERMISSIONS = Set.of(
             PERMISSION_INSPECT, PERMISSION_DESIGN, PERMISSION_ADMIN);
+    /**
+     * Write gate (INS-06 safety, architect 2026-12-23 lat 4):
+     * access-design alone is read-only; mutating Inspect verbs need
+     * access-inspect or admin AND {@link #WRITE_ENABLED_PROPERTY}.
+     */
+    public static final Set<String> WRITE_PERMISSIONS = Set.of(
+            PERMISSION_INSPECT, PERMISSION_ADMIN);
+    /**
+     * Fail-closed switch for every mutating Inspect verb (variable
+     * set/delete, trigger, step, breakpoint, test run, test-instance
+     * delete). Code default is {@code false}; the app enables it only
+     * in the dev profile (default profile, H2 dev/test) and keeps it
+     * off under the postgres/production profile unless the operator
+     * explicitly opts in via INSPECT_WRITE_ENABLED=true. Inspect is
+     * a debug surface, not a production operations surface [docs].
+     */
+    public static final String WRITE_ENABLED_PROPERTY =
+            "spike.inspect.write-enabled";
+    /** Masked rendering of a sensitive variable value in detail. */
+    public static final String MASKED_VALUE = "[redacted]";
 
     public static final String TYPE_CASE = "case";
     public static final String TYPE_PROCESS = "process";
@@ -69,6 +89,9 @@ public final class InspectConstants {
     /** Rows scanned per source so total/search stay true. */
     public static final int MAX_SCAN_ROWS = 5000;
     public static final int MAX_VARIABLES = 200;
+    /** Detail timeline rows returned (most recent); see
+     * timelineTruncated/timelineLimit in the detail body. */
+    public static final int MAX_TIMELINE = 500;
     public static final int MAX_VARIABLE_TEXT = 2000;
     /** Variable names stay EL-addressable and within engine limits. */
     public static final int MAX_VARIABLE_NAME = 100;

@@ -1,6 +1,9 @@
 package com.example.spike.governance.application;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -30,6 +33,7 @@ import com.example.spike.governance.infrastructure.persistence.GovRoleEntity;
 import com.example.spike.governance.infrastructure.persistence.GovRoleRepository;
 import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.audit.api.AuditDefaults;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -60,6 +64,10 @@ public class GovernanceService implements GovernanceAccess {
     private final GovAssignmentRepository assignments;
     private final AuditTrail audit;
     private final ObjectMapper mapper = new ObjectMapper();
+    /** Governance bare-repo root; never a valid local git remote. */
+    private final Path gitBaseDir;
+    /** Only directory local-path git remotes may live under. */
+    private final Path gitRemoteAllowedDir;
 
     public GovernanceService(AppPackages packages,
                              StructuralDiff differ,
@@ -69,7 +77,14 @@ public class GovernanceService implements GovernanceAccess {
                              GovApprovalCommentRepository comments,
                              GovRoleRepository roles,
                              GovAssignmentRepository assignments,
-                             AuditTrail audit) {
+                             AuditTrail audit,
+                             @Value("${spike.governance.git-dir:"
+                                     + "${java.io.tmpdir}"
+                                     + "/flowable-governance-git}")
+                             String gitDir,
+                             @Value("${spike.governance"
+                                     + ".git-remote-allowed-dir:}")
+                             String gitRemoteAllowedDir) {
         this.packages = packages;
         this.differ = differ;
         this.revisions = revisions;
@@ -79,6 +94,14 @@ public class GovernanceService implements GovernanceAccess {
         this.roles = roles;
         this.assignments = assignments;
         this.audit = audit;
+        this.gitBaseDir = Path.of(gitDir).toAbsolutePath().normalize();
+        this.gitRemoteAllowedDir = gitRemoteAllowedDir == null
+                || gitRemoteAllowedDir.isBlank()
+                ? Path.of(System.getProperty("java.io.tmpdir"),
+                        "flowable-governance-git-remotes")
+                        .toAbsolutePath().normalize()
+                : Path.of(gitRemoteAllowedDir).toAbsolutePath()
+                        .normalize();
     }
 
     // --- app-level permission ---
@@ -196,7 +219,8 @@ public class GovernanceService implements GovernanceAccess {
         }
         if (body != null && body.has("gitBranch")) {
             String branch = textOrNull(body, "gitBranch");
-            row.setGitBranch(branch == null ? "main" : branch);
+            row.setGitBranch(branch == null ? "main"
+                    : validateBranch(branch));
         }
         if (body != null && body.has("gitSecretRef")) {
             String ref = textOrNull(body, "gitSecretRef");
@@ -256,6 +280,7 @@ public class GovernanceService implements GovernanceAccess {
     public void setGitBranch(String tenant, String workspace,
                              String appKey, String branch,
                              String actor) {
+        validateBranch(branch);
         GovPolicyEntity row = policies
                 .findFirstByTenantIdAndWorkspaceKeyAndAppKey(tenant,
                         workspace, appKey)
@@ -290,16 +315,122 @@ public class GovernanceService implements GovernanceAccess {
         return view;
     }
 
-    static String validateRemoteUrl(String url) {
+    String validateRemoteUrl(String url) {
+        return validateRemoteUrl(url, gitRemoteAllowedDir, gitBaseDir);
+    }
+
+    /**
+     * Git remote allowlist [own-decision, fail-closed]. Only
+     * https/http/ssh/git URLs, scp-like {@code user@host:path}, and
+     * absolute local paths under the configured allowed directory
+     * (never under the governance bare-repo root, so one tenant
+     * cannot fetch/push another tenant's repo through the
+     * filesystem). Transport helpers ({@code ext::...}, {@code fd::},
+     * any {@code scheme::}), {@code file://}, relative paths,
+     * leading-dash argument injection, whitespace and embedded
+     * credentials are rejected.
+     */
+    static String validateRemoteUrl(String url, Path allowedDir,
+                                    Path gitBaseDir) {
         if (url == null) {
             return null;
         }
+        String remote = url.trim();
+        if (remote.isEmpty() || !remote.equals(url)
+                || remote.startsWith("-")
+                || remote.chars().anyMatch(c -> c <= ' ' || c == 0x7f)) {
+            throw invalid("Invalid git remote");
+        }
         // Reject embedded credentials (https://user:pass@host/...).
-        if (url.matches("(?i)^[a-z][a-z0-9+.-]*://[^/@\\s]+:[^/@\\s]+@.*")) {
+        if (remote.matches(
+                "(?i)^[a-z][a-z0-9+.-]*://[^/@\\s]+:[^/@\\s]+@.*")) {
             throw invalid("git remote URL must not embed credentials; "
                     + "use gitSecretRef secret:// instead");
         }
-        return url;
+        // Transport helpers execute a command (ext::sh -c ...).
+        if (remote.matches("(?i)^[a-z][a-z0-9+.-]*::.*")) {
+            throw invalid("git transport helpers (scheme::) are not "
+                    + "allowed as a remote");
+        }
+        var scheme = java.util.regex.Pattern
+                .compile("(?i)^([a-z][a-z0-9+.-]*)://.*")
+                .matcher(remote);
+        if (scheme.matches()) {
+            String name = scheme.group(1).toLowerCase();
+            if (!Set.of("https", "http", "ssh", "git").contains(name)) {
+                throw invalid("git remote scheme '" + name
+                        + "' is not allowed");
+            }
+            return remote;
+        }
+        // scp-like ssh remote: user@host:path (pull/push stay
+        // BLOCKED without credential injection, as before).
+        if (remote.matches("^[^/@:\\s]+@[^/:\\s]+:.+")) {
+            return remote;
+        }
+        // Local path: absolute, under the allowed directory only.
+        Path path = Path.of(remote);
+        if (!path.isAbsolute()) {
+            throw invalid("Local git remote must be an absolute path "
+                    + "under the allowed remote directory");
+        }
+        Path normalized = path.normalize();
+        Path allowed = resolveExistingAncestor(
+                allowedDir.toAbsolutePath().normalize());
+        Path base = resolveExistingAncestor(
+                gitBaseDir.toAbsolutePath().normalize());
+        Path resolved = resolveExistingAncestor(normalized);
+        if (!resolved.startsWith(allowed) || resolved.equals(allowed)
+                || resolved.startsWith(base)) {
+            throw invalid("Local git remote must be under the allowed "
+                    + "remote directory");
+        }
+        return remote;
+    }
+
+    /**
+     * Resolve symlinks of the deepest existing ancestor so a symlink
+     * inside the allowed directory cannot point outside it; the
+     * not-yet-existing remainder is appended lexically.
+     */
+    private static Path resolveExistingAncestor(Path path) {
+        Path ancestor = path;
+        java.util.Deque<Path> remainder = new java.util.ArrayDeque<>();
+        while (ancestor != null && !Files.exists(ancestor)) {
+            remainder.push(ancestor.getFileName());
+            ancestor = ancestor.getParent();
+        }
+        if (ancestor == null) {
+            return path;
+        }
+        try {
+            Path resolved = ancestor.toRealPath();
+            while (!remainder.isEmpty()) {
+                resolved = resolved.resolve(remainder.pop());
+            }
+            return resolved.normalize();
+        } catch (IOException e) {
+            return path;
+        }
+    }
+
+    /**
+     * Branch names go into git argv and refspecs
+     * ({@code HEAD:<branch>}, {@code checkout -B <branch>}), so they
+     * are validated everywhere they are stored or read back:
+     * no leading dash (argument injection), no {@code ..}/{@code //}
+     * /{@code /.} segments, no trailing {@code /}, {@code .} or
+     * {@code .lock}, no git ref-format metacharacters.
+     */
+    static String validateBranch(String branch) {
+        if (branch == null || branch.length() > 200
+                || !branch.matches("[A-Za-z0-9][A-Za-z0-9._/-]*")
+                || branch.contains("..") || branch.contains("//")
+                || branch.contains("/.") || branch.endsWith("/")
+                || branch.endsWith(".") || branch.endsWith(".lock")) {
+            throw invalid("Invalid git branch name");
+        }
+        return branch;
     }
 
     // --- revision diff (all 24 types) ---
@@ -531,25 +662,14 @@ public class GovernanceService implements GovernanceAccess {
         // Snapshot + diff vs latest DEPLOYED package, per model.
         Map<String, JsonNode> deployed = packages.deployedSnapshots(
                 tenant, appKey, workspaceKey);
-        ObjectNode snapshot = mapper.createObjectNode();
+        ObjectNode snapshot = currentAppSnapshot(tenant, workspaceKey,
+                appKey);
         List<Map<String, Object>> diffs = new ArrayList<>();
         for (AppPackages.ModelRef ref : packages.appModelRefs(
                 tenant, appKey, workspaceKey)) {
-            JsonNode current;
-            try {
-                current = packages.snapshotModel(tenant, ref.type(),
-                        ref.refKey());
-            } catch (RuntimeException e) {
-                current = mapper.createObjectNode()
-                        .put("snapshotError", String.valueOf(
-                                e.getMessage()));
-            }
-            ObjectNode entry = mapper.createObjectNode();
-            entry.put("type", ref.type());
-            entry.put("key", ref.key());
-            entry.put("refKey", ref.refKey());
-            entry.set("snapshot", current);
-            snapshot.set(ref.type() + "/" + ref.key(), entry);
+            JsonNode current = snapshot
+                    .path(ref.type() + "/" + ref.key())
+                    .path("snapshot");
             JsonNode before = deployed.get(ref.type() + "/" + ref.refKey());
             Map<String, Object> d = differ.diff(
                     before == null ? mapper.createObjectNode() : before,
@@ -613,8 +733,69 @@ public class GovernanceService implements GovernanceAccess {
         audit.record(tenant, AuditDefaults.GOVERNANCE,
                 "approval.submit", identity.effectiveUser(), "app",
                 appKey, AuditDefaults.SUCCESS,
-                "request=" + requestKey(row) + " models=" + diffs.size());
+                "request=" + requestKey(row) + " models=" + diffs.size()
+                        + " snapshotHash=" + snapshotHash(snapshot));
         return approvalView(row, true);
+    }
+
+    /**
+     * Snapshot of every app model, keyed {@code type/key}. Built the
+     * same way at submit and at approve so the drift check compares
+     * like with like.
+     */
+    private ObjectNode currentAppSnapshot(String tenant,
+                                          String workspaceKey,
+                                          String appKey) {
+        ObjectNode snapshot = mapper.createObjectNode();
+        for (AppPackages.ModelRef ref : packages.appModelRefs(
+                tenant, appKey, workspaceKey)) {
+            JsonNode current;
+            try {
+                current = packages.snapshotModel(tenant, ref.type(),
+                        ref.refKey());
+            } catch (RuntimeException e) {
+                current = mapper.createObjectNode()
+                        .put("snapshotError", String.valueOf(
+                                e.getMessage()));
+            }
+            ObjectNode entry = mapper.createObjectNode();
+            entry.put("type", ref.type());
+            entry.put("key", ref.key());
+            entry.put("refKey", ref.refKey());
+            entry.set("snapshot", current);
+            snapshot.set(ref.type() + "/" + ref.key(), entry);
+        }
+        return snapshot;
+    }
+
+    /**
+     * SHA-256 over the canonical snapshot JSON: object keys sorted,
+     * bookkeeping segments ({@link #INTERNAL_SEGMENTS} — version,
+     * timestamps, hashes) excluded, so the hash tracks deployable
+     * content, not save bookkeeping. Editing a model and reverting
+     * it to the submitted content hashes equal again.
+     */
+    String snapshotHash(JsonNode snapshot) {
+        return sha256(writeJson(canonical(snapshot)));
+    }
+
+    private JsonNode canonical(JsonNode node) {
+        if (node == null || node.isNull() || node.isValueNode()) {
+            return node == null ? mapper.nullNode() : node;
+        }
+        if (node.isArray()) {
+            var array = mapper.createArrayNode();
+            node.forEach(item -> array.add(canonical(item)));
+            return array;
+        }
+        ObjectNode object = mapper.createObjectNode();
+        List<String> names = new ArrayList<>();
+        node.properties().forEach(entry -> names.add(entry.getKey()));
+        names.stream().sorted()
+                .filter(name -> !INTERNAL_SEGMENTS.contains(name))
+                .forEach(name -> object.set(name,
+                        canonical(node.get(name))));
+        return object;
     }
 
     public List<Map<String, Object>> listApprovals(
@@ -760,6 +941,33 @@ public class GovernanceService implements GovernanceAccess {
                         + requestKey(row));
             }
         }
+        // Drift check: approve deploys the current app, so it may
+        // only proceed when the current content still hashes to the
+        // snapshot the approver reviewed. On drift the request stays
+        // PENDING (nothing is mutated) and must be resubmitted.
+        String submittedHash = null;
+        if (approve) {
+            submittedHash = row.getSnapshotJson() == null ? null
+                    : snapshotHash(readJson(row.getSnapshotJson()));
+            String currentHash = snapshotHash(currentAppSnapshot(
+                    identity.effectiveTenant(), row.getWorkspaceKey(),
+                    row.getAppKey()));
+            if (!currentHash.equals(submittedHash)) {
+                audit.record(identity.effectiveTenant(),
+                        AuditDefaults.GOVERNANCE,
+                        "approval.stale-denied",
+                        identity.effectiveUser(), "app",
+                        row.getAppKey(), AuditDefaults.DENY,
+                        "request=" + requestKey(row)
+                                + " submittedHash=" + submittedHash
+                                + " currentHash=" + currentHash);
+                throw new DesignException(
+                        GovernanceConstants.ERR_SNAPSHOT_STALE, 409,
+                        "App '" + row.getAppKey() + "' changed since "
+                        + "request " + requestKey(row) + " was "
+                        + "submitted; resubmit for approval");
+            }
+        }
         String reason = textOrNull(body, "reason");
         if (!approve && reason == null) {
             throw invalid("Reject requires a reason");
@@ -783,6 +991,7 @@ public class GovernanceService implements GovernanceAccess {
                 AuditDefaults.GOVERNANCE, "approval.approve",
                 identity.effectiveUser(), "app", row.getAppKey(),
                 AuditDefaults.SUCCESS, "request=" + requestKey(row)
+                        + " snapshotHash=" + submittedHash
                         + (reason == null ? "" : " reason=" + reason));
         try {
             Map<String, Object> result = packages.deploy(
@@ -797,6 +1006,7 @@ public class GovernanceService implements GovernanceAccess {
                     AuditDefaults.GOVERNANCE, "approval.deployed",
                     identity.effectiveUser(), "app", row.getAppKey(),
                     AuditDefaults.SUCCESS, "request=" + requestKey(row)
+                            + " snapshotHash=" + submittedHash
                             + " packageVersion=" + row.getPackageVersion());
         } catch (RuntimeException e) {
             row.setStatus(GovernanceConstants.FAILED);
@@ -844,6 +1054,11 @@ public class GovernanceService implements GovernanceAccess {
         view.put("commentCount", comments
                 .countByTenantIdAndApprovalId(r.getTenantId(),
                         r.getId()));
+        if (withDiff) {
+            view.put("snapshotHash", r.getSnapshotJson() == null
+                    ? null
+                    : snapshotHash(readJson(r.getSnapshotJson())));
+        }
         if (withDiff) {
             view.put("comments", commentViews(r.getTenantId(),
                     r.getId()));

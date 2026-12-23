@@ -19,11 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Variable extractor: which instance variables enter the index.
- * Configured per (tenant, item type, definition key); without a
- * configuration every scalar variable is extracted (capped), so query
- * models work out of the box. Non-scalar values (maps, lists, binary)
- * are never extracted — the observed nested-variable query subset
- * only addresses scalar typed values.
+ * Configured per (tenant, item type, definition key) as an opt-in
+ * allowlist [docs]: without a configuration NO variable is extracted
+ * (default deny), so unconfigured definitions never leak variable
+ * values into the index, search text or list views. Non-scalar
+ * values (maps, lists, binary) are never extracted — the observed
+ * nested-variable query subset only addresses scalar typed values.
  */
 @Service
 public class VariableExtractorService {
@@ -49,22 +50,18 @@ public class VariableExtractorService {
                 : repository.findByTenantIdAndItemTypeAndDefinitionKey(
                                 tenantId, type, definitionKey)
                         .map(e -> names(e.getVariableNamesJson()));
-        Map<String, Object> result = new LinkedHashMap<>();
-        if (configured.isPresent()) {
-            for (String name : configured.get()) {
-                Object value = variables.get(name);
-                if (isScalar(value)) {
-                    result.put(name, value);
-                }
-            }
-            return result;
+        if (configured.isEmpty()) {
+            return Map.of();
         }
-        for (Map.Entry<String, Object> entry : variables.entrySet()) {
-            if (result.size() >= SearchConstants.MAX_EXTRACTED_VARIABLES) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (String name : configured.get()) {
+            if (result.size()
+                    >= SearchConstants.MAX_EXTRACTED_VARIABLES) {
                 break;
             }
-            if (isScalar(entry.getValue())) {
-                result.put(entry.getKey(), entry.getValue());
+            Object value = variables.get(name);
+            if (isScalar(value)) {
+                result.put(name, value);
             }
         }
         return result;

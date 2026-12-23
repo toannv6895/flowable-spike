@@ -58,14 +58,35 @@ public final class HubConstants {
     public static final String ACTION_RESCHEDULE = "reschedule";
     public static final String ACTION_RETRIES = "retries";
     public static final String ACTION_REBUILD = "rebuild";
+    public static final String ACTION_ASSIGN = "assign";
+    public static final String ACTION_UNASSIGN = "unassign";
+    public static final String ACTION_DELEGATE = "delegate";
     /** Known instance verbs; anything else is rejected before any
      * audit row is written, so caller-invented tokens (e.g. a fake
      * "completed") never enter the audit taxonomy. Suspend/activate
      * stay known verbs: case/task reject them with a specific
-     * message in the service. */
+     * message in the service. Assign/unassign/delegate are task-only
+     * operator verbs (scout-hub P0-2): case/process reject them with
+     * a specific message, never a fake success. */
     public static final Set<String> INSTANCE_ACTIONS = Set.of(
             ACTION_SUSPEND, ACTION_ACTIVATE, ACTION_TERMINATE,
+            ACTION_DELETE, ACTION_ASSIGN, ACTION_UNASSIGN,
+            ACTION_DELEGATE);
+    /** Task-only instance verbs. */
+    public static final Set<String> TASK_ONLY_ACTIONS = Set.of(
+            ACTION_ASSIGN, ACTION_UNASSIGN, ACTION_DELEGATE);
+    /** Bulk instance verbs: assign/delegate need a per-task target,
+     * so they are not bulk verbs. */
+    public static final Set<String> BULK_INSTANCE_ACTIONS = Set.of(
+            ACTION_SUSPEND, ACTION_ACTIVATE, ACTION_TERMINATE,
             ACTION_DELETE);
+    /** Known job verbs; anything else is a 400 before any audit row
+     * is written, so a caller-invented verb never becomes a
+     * {@code job.<verb>} audit action (scout-hub P0-4b, same rule as
+     * instance verbs). */
+    public static final Set<String> JOB_ACTIONS = Set.of(
+            ACTION_EXECUTE, ACTION_RETRY, ACTION_MOVE,
+            ACTION_RESCHEDULE, ACTION_RETRIES, ACTION_DELETE);
 
     /** Audit resource types (category HUB). */
     public static final String RES_INSTANCE = "hubInstance";
@@ -79,8 +100,13 @@ public final class HubConstants {
     public static final int MAX_PAGE_SIZE = 200;
     /**
      * Merge cap per engine source for unified lists (case+process+task,
-     * BPMN+CMMN jobs). Phase 1 partial: a tenant beyond the cap sees
-     * the newest rows; narrowing filters is the workaround.
+     * BPMN+CMMN jobs, deployments). Phase 1 partial: a tenant beyond
+     * the cap sees the newest rows; narrowing filters is the
+     * workaround. Sources are probed with {@code MERGE_CAP + 1} rows
+     * so hitting the cap is detectable: list/count responses then
+     * carry {@code truncated=true} and {@code total} is only the
+     * scanned lower bound, never presented as the real total
+     * (architect P0-3 / scout-hub P0-1).
      */
     public static final int MERGE_CAP = 2000;
     public static final int DEFAULT_JOB_RETRIES = 3;

@@ -29,9 +29,11 @@ import com.example.spike.audit.api.AuditTrail;
  * ({@code models/<type>/<key>.json}). Commit / history / commit diff /
  * restore-from-commit are real. A remote URL + branch + secret://
  * reference can be configured; push is attempted without ever storing
- * or printing a credential (local-path remotes work; an https remote
+ * or printing a credential (local-path remotes work only under
+ * {@code spike.governance.git-remote-allowed-dir}; an https remote
  * needing auth fails closed and reports BLOCKED — partial, see
- * docs/governance-status.md).
+ * docs/governance-status.md). Restore/pull deploy snapshots, so
+ * they require DEPLOY and do not bypass approvalRequired.
  */
 @Service
 public class GitAppService {
@@ -237,12 +239,38 @@ public class GitAppService {
         return view;
     }
 
+    /**
+     * Restore/pull deploy model snapshots, so they pass the same
+     * gate as a direct deploy: DEPLOY permission, and no bypass
+     * when the app policy requires deployment approval (the change
+     * must go through an approval request instead).
+     */
+    private void requireDeployGate(
+            EngineAccess.Identity identity, String workspaceKey,
+            String appKey, String action) {
+        governance.requireAppPermission(identity, workspaceKey, appKey,
+                GovernanceConstants.DEPLOY);
+        if (governance.approvalRequired(identity.effectiveTenant(),
+                workspaceKey, appKey)) {
+            audit.record(identity.effectiveTenant(),
+                    AuditDefaults.GOVERNANCE,
+                    "git." + action + ".denied",
+                    identity.effectiveUser(), "app", appKey,
+                    AuditDefaults.DENY, "approvalRequired=true");
+            throw new DesignException(
+                    GovernanceConstants.ERR_APPROVAL_REQUIRED, 409,
+                    "Deployment approval is required for app '"
+                    + appKey + "'; git " + action + " deploys model "
+                    + "snapshots, so submit an approval request "
+                    + "instead");
+        }
+    }
+
     /** Restore model snapshots from a commit through owning modules. */
     public Map<String, Object> restore(
             EngineAccess.Identity identity, String workspaceKey,
             String appKey, String commit) {
-        governance.requireAppPermission(identity, workspaceKey, appKey,
-                GovernanceConstants.EDIT);
+        requireDeployGate(identity, workspaceKey, appKey, "restore");
         String tenant = identity.effectiveTenant();
         String workspace = packages.appWorkspace(tenant, appKey,
                 workspaceKey);
@@ -315,7 +343,7 @@ public class GitAppService {
             view.put("status", "NOT_CONFIGURED");
             return view;
         }
-        GovernanceService.validateRemoteUrl(remote);
+        governance.validateRemoteUrl(remote);
         Path bare = bareRepo(identity, workspace, appKey);
         if (!Files.isDirectory(bare)
                 || gitQuiet(bare, "rev-parse", "HEAD") == null) {
@@ -323,7 +351,7 @@ public class GitAppService {
             return view;
         }
         try {
-            String out = git(bare, "push", remote,
+            String out = git(bare, "push", "--", remote,
                     "HEAD:refs/heads/" + branch(policy));
             view.put("status", "PUSHED");
             view.put("detail", out.isBlank() ? "ok" : out.trim());
@@ -406,13 +434,7 @@ public class GitAppService {
         String name = GovernanceService.textOrNull(body, "name");
         boolean create = body != null
                 && body.path("create").asBoolean(false);
-        if (name == null || !name.matches(
-                "[A-Za-z0-9][A-Za-z0-9._/-]*")
-                || name.contains("..") || name.endsWith("/")
-                || name.endsWith(".lock")) {
-            throw new DesignException(GovernanceConstants.ERR_INVALID,
-                    400, "Invalid branch name");
-        }
+        GovernanceService.validateBranch(name);
         GovPolicyEntity policy = governance.policyEntity(tenant,
                 workspace, appKey);
         Path work = ensureWork(identity, workspace, appKey,
@@ -450,8 +472,8 @@ public class GitAppService {
     public Map<String, Object> pullRemote(
             EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
-        governance.requireAppPermission(identity, workspaceKey, appKey,
-                GovernanceConstants.EDIT);
+        // Gate before any fetch/merge: pull ends in a restore.
+        requireDeployGate(identity, workspaceKey, appKey, "pull");
         String tenant = identity.effectiveTenant();
         String workspace = packages.appWorkspace(tenant, appKey,
                 workspaceKey);
@@ -466,7 +488,7 @@ public class GitAppService {
             view.put("status", "NOT_CONFIGURED");
             return view;
         }
-        GovernanceService.validateRemoteUrl(remote);
+        governance.validateRemoteUrl(remote);
         if (remote.matches("(?i)^(https?|ssh|git)://.*")
                 || remote.contains("@") && remote.contains(":")) {
             view.put("status", "BLOCKED");
@@ -481,7 +503,7 @@ public class GitAppService {
         }
         Path work = ensureWork(identity, workspace, appKey, branch);
         try {
-            git(work, "fetch", remote, branch);
+            git(work, "fetch", "--", remote, branch);
         } catch (DesignException e) {
             view.put("status", "BLOCKED");
             view.put("detail", "Fetch from local-path remote failed: "
@@ -534,9 +556,13 @@ public class GitAppService {
     // --- git plumbing ---
 
     private String branch(GovPolicyEntity policy) {
-        return policy.getGitBranch() == null
-                || policy.getGitBranch().isBlank() ? "main"
-                : policy.getGitBranch();
+        // Validate on read-back too: a branch stored before
+        // validation existed (or written directly to the DB) must
+        // never reach git argv/refspecs unchecked.
+        return GovernanceService.validateBranch(
+                policy.getGitBranch() == null
+                        || policy.getGitBranch().isBlank() ? "main"
+                        : policy.getGitBranch());
     }
 
     private Path bareRepo(EngineAccess.Identity identity,
@@ -641,8 +667,11 @@ public class GitAppService {
     }
 
     private static String safe(String value) {
-        return value == null ? "x"
+        String cleaned = value == null ? "x"
                 : value.replaceAll("[^A-Za-z0-9_.-]", "_");
+        // "." / ".." would escape the governance repo root.
+        return cleaned.isBlank() || cleaned.equals(".")
+                || cleaned.equals("..") ? "x" : cleaned;
     }
 
     private static String firstLine(String value) {
