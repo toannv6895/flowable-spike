@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=565
+# total=573
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -14,6 +14,7 @@ DELETE /api/event-registry/events/{key}
 DELETE /api/event-registry/mappings/{key}
 DELETE /api/forms/files/{fileId}
 DELETE /api/forms/{key}
+DELETE /api/hub/secrets/{name}
 DELETE /api/identity/access/availability/{id}
 DELETE /api/identity/access/denylist/{id}
 DELETE /api/identity/access/department-mappings/{id}
@@ -154,6 +155,7 @@ GET /api/hub/instances/{type}/{id}/variables/{name}
 GET /api/hub/jobs
 GET /api/hub/jobs/{engine}/{kind}/{id}
 GET /api/hub/overview
+GET /api/hub/secrets
 GET /api/identity/access/availability
 GET /api/identity/access/denylist
 GET /api/identity/access/department-mappings
@@ -387,9 +389,13 @@ POST /api/hub/deployments/{engine}/{id}/delete
 POST /api/hub/housekeeping/preview
 POST /api/hub/housekeeping/run
 POST /api/hub/housekeeping/runs/{id}/stop
+POST /api/hub/indexes/purge
 POST /api/hub/indexes/rebuild
 POST /api/hub/instances/bulk
+POST /api/hub/instances/migration/bulk
 POST /api/hub/instances/{type}/{id}/actions
+POST /api/hub/instances/{type}/{id}/migration
+POST /api/hub/instances/{type}/{id}/migration/validate
 POST /api/hub/instances/{type}/{id}/variables
 POST /api/hub/jobs/bulk
 POST /api/hub/jobs/{engine}/{kind}/{id}/actions
@@ -463,6 +469,7 @@ POST /api/platform-api/template-models/{key}/editor/inspect
 POST /api/platform-api/test-models/{key}/run
 POST /api/platform-api/user-models/{key}/resolve
 POST /api/reports/{key}
+POST /api/search/index/purge
 POST /api/search/index/rebuild
 POST /api/search/query-case-instances/query/{key}
 POST /api/search/query-work-instances/query/{key}
@@ -530,6 +537,7 @@ PUT /api/event-registry/events/{key}
 PUT /api/event-registry/mappings/{key}
 PUT /api/forms/{key}
 PUT /api/hub/housekeeping/config
+PUT /api/hub/secrets/{name}
 PUT /api/identity/access/availability
 PUT /api/identity/access/department-mappings
 PUT /api/identity/access/deprovision-policies

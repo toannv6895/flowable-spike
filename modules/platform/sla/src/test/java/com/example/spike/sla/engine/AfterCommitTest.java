@@ -33,6 +33,19 @@ class AfterCommitTest {
     }
 
     @Test
+    void retriesTransientDeadlockThenSucceeds() {
+        AtomicInteger runs = new AtomicInteger();
+        AfterCommit.run(() -> {
+            if (runs.incrementAndGet() < 3) {
+                throw new IllegalStateException(
+                        "Deadlock detected. The current transaction "
+                                + "was rolled back");
+            }
+        });
+        assertThat(runs).hasValue(3);
+    }
+
+    @Test
     void defersUntilCommitAndSkipsRollback() throws Exception {
         AtomicInteger runs = new AtomicInteger();
         TransactionSynchronizationManager.initSynchronization();

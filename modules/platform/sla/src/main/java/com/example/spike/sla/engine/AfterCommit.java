@@ -28,8 +28,15 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 final class AfterCommit {
 
+    // Single-threaded on purpose: TASK and PROCESS completions
+    // of one process close multilevel clock rows in opposite
+    // lock order and deadlock each other when run concurrently
+    // (measured 2026-12-24, retry alone did not converge).
+    // Completions are short transactions; the queue absorbs
+    // bursts and CallerRuns is the backpressure last resort.
+    // Cross-node contention still falls to retry + sweeper.
     private static final java.util.concurrent.ThreadPoolExecutor EXECUTOR =
-            new java.util.concurrent.ThreadPoolExecutor(2, 4, 60,
+            new java.util.concurrent.ThreadPoolExecutor(1, 1, 60,
                     java.util.concurrent.TimeUnit.SECONDS,
                     new java.util.concurrent.LinkedBlockingQueue<>(512),
                     runnable -> {
@@ -58,6 +65,9 @@ final class AfterCommit {
     private AfterCommit() {
     }
 
+    private static final System.Logger LOG =
+            System.getLogger(AfterCommit.class.getName());
+
     static void run(Runnable action) {
         if (TransactionSynchronizationManager.isActualTransactionActive()
                 && TransactionSynchronizationManager
@@ -66,11 +76,66 @@ final class AfterCommit {
                     new TransactionSynchronization() {
                         @Override
                         public void afterCommit() {
-                            EXECUTOR.execute(action);
+                            EXECUTOR.execute(() -> runWithRetry(action));
                         }
                     });
         } else {
-            action.run();
+            runWithRetry(action);
         }
+    }
+
+    /**
+     * TASK and PROCESS completions of one process land on the
+     * executor concurrently and can deadlock on the multilevel
+     * clock rows (measured 2026-12-24: PROCESS clock stayed
+     * RUNNING until the pending-signal sweeper replay ~60s
+     * later). The completion handler is idempotent per half, so
+     * a transient lock/deadlock failure retries with backoff on
+     * the fast path; anything else, or exhausting the retries,
+     * propagates and the pending signal stays for the sweeper.
+     */
+    static void runWithRetry(Runnable action) {
+        long[] backoffMillis = {50, 150, 450};
+        for (int attempt = 0; ; attempt++) {
+            try {
+                action.run();
+                return;
+            } catch (RuntimeException e) {
+                if (attempt >= backoffMillis.length
+                        || !isTransientLockFailure(e)) {
+                    throw e;
+                }
+                LOG.log(System.Logger.Level.WARNING,
+                        "SLA after-commit completion hit a transient "
+                                + "lock failure, retrying: {0}",
+                        e.getMessage());
+                try {
+                    Thread.sleep(backoffMillis[attempt]);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private static boolean isTransientLockFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null;
+                cause = cause.getCause()) {
+            String type = cause.getClass().getSimpleName();
+            String message = cause.getMessage() == null ? ""
+                    : cause.getMessage().toLowerCase(
+                            java.util.Locale.ROOT);
+            if (type.contains("Deadlock")
+                    || type.contains("CannotAcquireLock")
+                    || type.contains("LockTimeout")
+                    || type.contains("PessimisticLock")
+                    || message.contains("deadlock")
+                    || message.contains("lock timeout")
+                    || message.contains("timeout trying to lock")) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -285,9 +285,14 @@ public class SlaCmmnEventListener implements FlowableEventListener {
                         clockLevel, clockSubjectId, clockScopeKey, clockOutcome);
                 pendingSignals.markDone(dedupeKey);
             } catch (Exception e) {
+                // Rethrow so AfterCommit can retry transient lock
+                // failures; on final failure the pending signal
+                // stays PENDING for sweeper replay.
                 log.error("SLA completion failed for {} {} (pending "
                         + "signal kept for sweeper replay): {}",
                         scopeType, scopeId, e.getMessage(), e);
+                throw e instanceof RuntimeException runtime ? runtime
+                        : new IllegalStateException(e);
             }
         });
     }

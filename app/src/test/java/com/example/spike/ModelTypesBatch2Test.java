@@ -498,9 +498,20 @@ class ModelTypesBatch2Test {
                 {"variables":{"customerName":"Chi",
                               "notificationKey":"taskNote"}}
                 """);
-        JsonNode emails = getJson("/api/notifications/emails", WORK);
+        // Notification triggers run on the after-commit executor
+        // (prod-blocker 2026-12-23), so poll briefly for both.
         List<String> subjects = new ArrayList<>();
-        emails.forEach(e -> subjects.add(e.path("subject").asText()));
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            subjects.clear();
+            getJson("/api/notifications/emails", WORK)
+                    .forEach(e -> subjects.add(e.path("subject").asText()));
+            if (subjects.contains("Ping Chi")
+                    && subjects.contains("Task for Chi")) {
+                break;
+            }
+            Thread.sleep(50);
+        }
         assertThat(subjects).contains("Ping Chi", "Task for Chi");
 
         // Delete blocked while the BPMN model references it.
@@ -538,9 +549,17 @@ class ModelTypesBatch2Test {
                               "notificationKey":"taskNote"}}
                 """);
         List<String> subjectsAfter = new ArrayList<>();
-        getJson("/api/notifications/emails", WORK)
-                .forEach(e -> subjectsAfter.add(
-                        e.path("subject").asText()));
+        long cmmnDeadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < cmmnDeadline) {
+            subjectsAfter.clear();
+            getJson("/api/notifications/emails", WORK)
+                    .forEach(e -> subjectsAfter.add(
+                            e.path("subject").asText()));
+            if (subjectsAfter.contains("Task for Dung")) {
+                break;
+            }
+            Thread.sleep(50);
+        }
         assertThat(subjectsAfter).contains("Task for Dung");
     }
 

@@ -89,6 +89,21 @@ class SlaIntegrationWiringTest {
                         "no " + level + " clock for subject " + subjectId));
     }
 
+
+    // SLA completion runs on the after-commit executor
+    // (prod-blocker 2026-12-23), so poll briefly for the state.
+    private MlViews.ClockView awaitClock(String subjectId, String level,
+                                         String state) throws Exception {
+        long deadline = System.currentTimeMillis() + 5000;
+        MlViews.ClockView view = clock(subjectId, level);
+        while (!state.equals(view.state())
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50);
+            view = clock(subjectId, level);
+        }
+        return view;
+    }
+
     private String cmmn(String caseId, String caseSla, String stageSla,
                         String taskSla) {
         return """
@@ -148,8 +163,15 @@ class SlaIntegrationWiringTest {
         // Completing the human task closes TASK (and the stage/case
         // scopes that end with it) — nothing stays RUNNING.
         cmmnTaskService.complete(tasks.get(0).getId());
-        assertThat(clock(subject, "TASK").state())
+        assertThat(awaitClock(subject, "TASK",
+                MlConstants.STATE_COMPLETED).state())
                 .isEqualTo(MlConstants.STATE_COMPLETED);
+        long allClosedDeadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < allClosedDeadline
+                && !clocks(subject).stream().allMatch(
+                        c -> MlConstants.CLOSED_STATES.contains(c.state()))) {
+            Thread.sleep(50);
+        }
         assertThat(clocks(subject))
                 .allMatch(c -> MlConstants.CLOSED_STATES.contains(c.state()));
 
@@ -211,10 +233,12 @@ class SlaIntegrationWiringTest {
         Task task = taskService.createTaskQuery()
                 .processInstanceId(subject).singleResult();
         taskService.complete(task.getId());
-        assertThat(clock(subject, "STEP").state())
+        assertThat(awaitClock(subject, "STEP",
+                MlConstants.STATE_COMPLETED).state())
                 .isEqualTo(MlConstants.STATE_COMPLETED);
         // Process ended with the task: PROCESS clock closed too.
-        assertThat(clock(subject, "PROCESS").state())
+        assertThat(awaitClock(subject, "PROCESS",
+                MlConstants.STATE_COMPLETED).state())
                 .isEqualTo(MlConstants.STATE_COMPLETED);
     }
 
@@ -298,7 +322,8 @@ class SlaIntegrationWiringTest {
                         "manager", Instant.now()));
         assertThat(taskService.createTaskQuery().taskId(task.getId())
                 .singleResult()).isNull();
-        assertThat(clock(processInstance.getId(), "STEP").state())
+        assertThat(awaitClock(processInstance.getId(), "STEP",
+                MlConstants.STATE_COMPLETED).state())
                 .isEqualTo(MlConstants.STATE_COMPLETED);
     }
 
