@@ -1,6 +1,11 @@
 package com.example.spike.governance.application;
 
 import java.io.IOException;
+import java.net.IDN;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +16,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -33,7 +39,11 @@ import com.example.spike.governance.infrastructure.persistence.GovRoleEntity;
 import com.example.spike.governance.infrastructure.persistence.GovRoleRepository;
 import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.kernel.net.AddressScope;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -66,9 +76,33 @@ public class GovernanceService implements GovernanceAccess {
     private final ObjectMapper mapper = new ObjectMapper();
     /** Governance bare-repo root; never a valid local git remote. */
     private final Path gitBaseDir;
-    /** Only directory local-path git remotes may live under. */
+    /**
+     * Operator-configured root for local-path git remotes, or null
+     * when local-path remotes are disabled (the default). A valid
+     * local remote lives under {@code <allowed-dir>/<tenantId>/}.
+     */
     private final Path gitRemoteAllowedDir;
+    /** Operator allowlist of exact https remote hosts (host[:port]). */
+    private final Set<String> gitRemoteAllowedHosts;
+    /** Production profile: https needs an allowlisted host. */
+    private final boolean productionProfile;
+    /** Operator opt-in for local-path remotes in production. */
+    private final boolean gitLocalRemoteAllowProd;
+    /** DNS seam so egress checks are testable without real DNS. */
+    private final GitHostResolver hostResolver;
 
+    /** Resolves a hostname to all its addresses (egress check). */
+    @FunctionalInterface
+    interface GitHostResolver {
+        InetAddress[] resolve(String host) throws UnknownHostException;
+    }
+
+    /** A git remote that passed save/execute validation. */
+    record ValidatedRemote(String remote, boolean https, String host,
+                           int port) {
+    }
+
+    @Autowired
     public GovernanceService(AppPackages packages,
                              StructuralDiff differ,
                              GovRevisionRepository revisions,
@@ -78,13 +112,59 @@ public class GovernanceService implements GovernanceAccess {
                              GovRoleRepository roles,
                              GovAssignmentRepository assignments,
                              AuditTrail audit,
+                             Environment environment,
                              @Value("${spike.governance.git-dir:"
                                      + "${java.io.tmpdir}"
                                      + "/flowable-governance-git}")
                              String gitDir,
                              @Value("${spike.governance"
                                      + ".git-remote-allowed-dir:}")
-                             String gitRemoteAllowedDir) {
+                             String gitRemoteAllowedDir,
+                             @Value("${spike.governance"
+                                     + ".git-remote-allowed-hosts:}")
+                             String gitRemoteAllowedHosts,
+                             @Value("${spike.governance"
+                                     + ".git-local-remote-allow-prod"
+                                     + ":false}")
+                             boolean gitLocalRemoteAllowProd) {
+        this(packages, differ, revisions, policies, approvals,
+                comments, roles, assignments, audit, gitDir,
+                gitRemoteAllowedDir, gitRemoteAllowedHosts,
+                isProductionProfile(environment),
+                gitLocalRemoteAllowProd, InetAddress::getAllByName);
+    }
+
+    /** Test/legacy constructor: dev profile, no https allowlist. */
+    public GovernanceService(AppPackages packages,
+                      StructuralDiff differ,
+                      GovRevisionRepository revisions,
+                      GovPolicyRepository policies,
+                      GovApprovalRepository approvals,
+                      GovApprovalCommentRepository comments,
+                      GovRoleRepository roles,
+                      GovAssignmentRepository assignments,
+                      AuditTrail audit, String gitDir,
+                      String gitRemoteAllowedDir) {
+        this(packages, differ, revisions, policies, approvals,
+                comments, roles, assignments, audit, gitDir,
+                gitRemoteAllowedDir, "", false, false,
+                InetAddress::getAllByName);
+    }
+
+    GovernanceService(AppPackages packages,
+                      StructuralDiff differ,
+                      GovRevisionRepository revisions,
+                      GovPolicyRepository policies,
+                      GovApprovalRepository approvals,
+                      GovApprovalCommentRepository comments,
+                      GovRoleRepository roles,
+                      GovAssignmentRepository assignments,
+                      AuditTrail audit, String gitDir,
+                      String gitRemoteAllowedDir,
+                      String gitRemoteAllowedHosts,
+                      boolean productionProfile,
+                      boolean gitLocalRemoteAllowProd,
+                      GitHostResolver hostResolver) {
         this.packages = packages;
         this.differ = differ;
         this.revisions = revisions;
@@ -95,13 +175,96 @@ public class GovernanceService implements GovernanceAccess {
         this.assignments = assignments;
         this.audit = audit;
         this.gitBaseDir = Path.of(gitDir).toAbsolutePath().normalize();
+        // Empty allowed-dir disables local-path remotes entirely;
+        // there is no shared tmp default (cross-tenant path guessing).
         this.gitRemoteAllowedDir = gitRemoteAllowedDir == null
-                || gitRemoteAllowedDir.isBlank()
-                ? Path.of(System.getProperty("java.io.tmpdir"),
-                        "flowable-governance-git-remotes")
-                        .toAbsolutePath().normalize()
+                || gitRemoteAllowedDir.isBlank() ? null
                 : Path.of(gitRemoteAllowedDir).toAbsolutePath()
                         .normalize();
+        this.gitRemoteAllowedHosts = parseAllowedHosts(
+                gitRemoteAllowedHosts);
+        this.productionProfile = productionProfile;
+        this.gitLocalRemoteAllowProd = gitLocalRemoteAllowProd;
+        this.hostResolver = hostResolver;
+    }
+
+    /**
+     * Production-grade deployment, mirroring identity's rule:
+     * {@code prod}, or {@code postgres} without {@code dev}.
+     * {@code prod} wins over {@code dev} (fail closed).
+     */
+    static boolean isProductionProfile(Environment environment) {
+        if (environment == null) {
+            return false;
+        }
+        boolean dev = environment.acceptsProfiles(Profiles.of("dev"))
+                && !environment.acceptsProfiles(Profiles.of("prod"));
+        return environment.acceptsProfiles(Profiles.of("prod"))
+                || (environment.acceptsProfiles(
+                        Profiles.of("postgres")) && !dev);
+    }
+
+    /**
+     * Parse the operator https host allowlist: comma-separated
+     * exact {@code host} or {@code host:port} entries (IPv6 in
+     * brackets). A host-only entry matches the default https port
+     * 443 only. Malformed entries fail startup, never silently
+     * widen or drop.
+     */
+    static Set<String> parseAllowedHosts(String raw) {
+        Set<String> hosts = new LinkedHashSet<>();
+        if (raw == null || raw.isBlank()) {
+            return hosts;
+        }
+        for (String entry : raw.split(",")) {
+            String value = entry.trim().toLowerCase(Locale.ROOT);
+            if (value.isEmpty()) {
+                continue;
+            }
+            String host = value;
+            int port = 443;
+            if (value.startsWith("[")) {
+                int close = value.indexOf(']');
+                if (close < 0) {
+                    throw new IllegalStateException(
+                            "Invalid git remote allowed host entry");
+                }
+                host = value.substring(1, close);
+                String rest = value.substring(close + 1);
+                if (!rest.isEmpty()) {
+                    if (!rest.startsWith(":")) {
+                        throw new IllegalStateException(
+                                "Invalid git remote allowed host "
+                                        + "entry");
+                    }
+                    port = parsePort(rest.substring(1));
+                }
+            } else if (value.indexOf(':') >= 0) {
+                int colon = value.lastIndexOf(':');
+                host = value.substring(0, colon);
+                port = parsePort(value.substring(colon + 1));
+            }
+            host = normalizeHost(host);
+            if (host == null) {
+                throw new IllegalStateException(
+                        "Invalid git remote allowed host entry");
+            }
+            hosts.add(host + ":" + port);
+        }
+        return hosts;
+    }
+
+    private static int parsePort(String text) {
+        try {
+            int port = Integer.parseInt(text);
+            if (port < 1 || port > 65535) {
+                throw new NumberFormatException(text);
+            }
+            return port;
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(
+                    "Invalid git remote allowed host port");
+        }
     }
 
     // --- app-level permission ---
@@ -214,8 +377,9 @@ public class GovernanceService implements GovernanceAccess {
                     body.path("approvalRequired").asBoolean(false));
         }
         if (body != null && body.has("gitRemoteUrl")) {
-            row.setGitRemoteUrl(validateRemoteUrl(
-                    textOrNull(body, "gitRemoteUrl")));
+            String remote = textOrNull(body, "gitRemoteUrl");
+            row.setGitRemoteUrl(remote == null ? null
+                    : validateRemoteUrl(remote, tenant).remote());
         }
         if (body != null && body.has("gitBranch")) {
             String branch = textOrNull(body, "gitBranch");
@@ -223,13 +387,8 @@ public class GovernanceService implements GovernanceAccess {
                     : validateBranch(branch));
         }
         if (body != null && body.has("gitSecretRef")) {
-            String ref = textOrNull(body, "gitSecretRef");
-            if (ref != null && !ref.startsWith("secret://")) {
-                throw invalid("gitSecretRef must be a secret:// "
-                        + "reference; plaintext git credentials are "
-                        + "never stored");
-            }
-            row.setGitSecretRef(ref);
+            row.setGitSecretRef(validateGitSecretRef(
+                    textOrNull(body, "gitSecretRef")));
         }
         if (body != null && body.has("approverUsers")) {
             row.setApproverUsers(csvOrNull(body, "approverUsers"));
@@ -304,7 +463,8 @@ public class GovernanceService implements GovernanceAccess {
         view.put("appKey", appKey);
         view.put("workspaceKey", workspace);
         view.put("approvalRequired", row.getApprovalRequired());
-        view.put("gitRemoteUrl", row.getGitRemoteUrl());
+        view.put("gitRemoteUrl", redactRemoteUrl(
+                row.getGitRemoteUrl()));
         view.put("gitBranch", row.getGitBranch() == null ? "main"
                 : row.getGitBranch());
         // Only the reference is exposed, never a resolved value.
@@ -315,37 +475,46 @@ public class GovernanceService implements GovernanceAccess {
         return view;
     }
 
-    String validateRemoteUrl(String url) {
-        return validateRemoteUrl(url, gitRemoteAllowedDir, gitBaseDir);
+    /**
+     * Validate a stored/requested git remote for {@code tenant}
+     * (the policy owner, not the caller). Save and execute share
+     * this exact rule set, so a policy saved under older rules is
+     * re-checked before any git process spawns.
+     */
+    ValidatedRemote validateRemoteUrl(String url, String tenant) {
+        return validateRemoteUrl(url, tenant, gitRemoteAllowedDir,
+                gitBaseDir, productionProfile,
+                gitLocalRemoteAllowProd);
     }
 
     /**
-     * Git remote allowlist [own-decision, fail-closed]. Only
-     * https/http/ssh/git URLs, scp-like {@code user@host:path}, and
-     * absolute local paths under the configured allowed directory
-     * (never under the governance bare-repo root, so one tenant
-     * cannot fetch/push another tenant's repo through the
-     * filesystem). Transport helpers ({@code ext::...}, {@code fd::},
-     * any {@code scheme::}), {@code file://}, relative paths,
-     * leading-dash argument injection, whitespace and embedded
-     * credentials are rejected.
+     * Git remote allowlist [own-decision, fail-closed]. Only two
+     * transports exist: {@code https://} (host checked again for
+     * egress at push/pull) and an absolute local path under
+     * {@code <allowed-dir>/<tenantId>/} when the operator enabled
+     * local remotes. {@code http/git/ssh/scp-like} are rejected
+     * until credential injection and host-key policy are designed;
+     * transport helpers ({@code scheme::}), {@code file://},
+     * relative paths, leading-dash argument injection, whitespace,
+     * userinfo, query/fragment (token carriers) are rejected.
+     * Returns the canonical remote to hand to git: for a local
+     * path the symlink-resolved path, never the raw string.
      */
-    static String validateRemoteUrl(String url, Path allowedDir,
-                                    Path gitBaseDir) {
+    static ValidatedRemote validateRemoteUrl(String url,
+                                             String tenant,
+                                             Path allowedDir,
+                                             Path gitBaseDir,
+                                             boolean production,
+                                             boolean localAllowProd) {
         if (url == null) {
-            return null;
+            throw invalid("Invalid git remote");
         }
         String remote = url.trim();
         if (remote.isEmpty() || !remote.equals(url)
                 || remote.startsWith("-")
-                || remote.chars().anyMatch(c -> c <= ' ' || c == 0x7f)) {
+                || remote.chars().anyMatch(
+                        c -> c <= ' ' || c == 0x7f || c == '\\')) {
             throw invalid("Invalid git remote");
-        }
-        // Reject embedded credentials (https://user:pass@host/...).
-        if (remote.matches(
-                "(?i)^[a-z][a-z0-9+.-]*://[^/@\\s]+:[^/@\\s]+@.*")) {
-            throw invalid("git remote URL must not embed credentials; "
-                    + "use gitSecretRef secret:// instead");
         }
         // Transport helpers execute a command (ext::sh -c ...).
         if (remote.matches("(?i)^[a-z][a-z0-9+.-]*::.*")) {
@@ -356,36 +525,208 @@ public class GovernanceService implements GovernanceAccess {
                 .compile("(?i)^([a-z][a-z0-9+.-]*)://.*")
                 .matcher(remote);
         if (scheme.matches()) {
-            String name = scheme.group(1).toLowerCase();
-            if (!Set.of("https", "http", "ssh", "git").contains(name)) {
-                throw invalid("git remote scheme '" + name
-                        + "' is not allowed");
+            String name = scheme.group(1).toLowerCase(Locale.ROOT);
+            if (!"https".equals(name)) {
+                throw invalid("git remote transport '" + name
+                        + "' is not supported; only https remotes "
+                        + "are allowed");
             }
-            return remote;
+            return validateHttpsRemote(remote);
         }
-        // scp-like ssh remote: user@host:path (pull/push stay
-        // BLOCKED without credential injection, as before).
-        if (remote.matches("^[^/@:\\s]+@[^/:\\s]+:.+")) {
-            return remote;
+        // scp-like ssh remote: user@host:path.
+        if (remote.matches("^[^/@:\\s]+@[^/:\\s]+:.*")
+                || remote.contains("@")) {
+            throw invalid("git remote transport 'ssh' is not "
+                    + "supported; only https remotes are allowed");
         }
-        // Local path: absolute, under the allowed directory only.
+        return validateLocalRemote(remote, tenant, allowedDir,
+                gitBaseDir, production, localAllowProd);
+    }
+
+    /** Strict https URI: no userinfo/query/fragment, real host. */
+    private static ValidatedRemote validateHttpsRemote(String remote) {
+        URI uri;
+        try {
+            uri = new URI(remote);
+        } catch (URISyntaxException e) {
+            throw invalid("Invalid git remote URL");
+        }
+        if (uri.getUserInfo() != null || uri.getQuery() != null
+                || uri.getFragment() != null
+                || uri.getPath() == null || uri.getPath().isBlank()
+                || "/".equals(uri.getPath())) {
+            throw invalid("git remote URL must not embed credentials "
+                    + "or a query; use gitSecretRef secret:// "
+                    + "instead");
+        }
+        String host = uri.getHost();
+        if (host == null) {
+            // URI refuses hosts it cannot parse (dash-leading,
+            // percent, underscore, bad IPv6/zone): fail closed
+            // instead of letting git/curl parse differently.
+            throw invalid("Invalid git remote host");
+        }
+        int port = uri.getPort();
+        if (port == 0 || port > 65535) {
+            throw invalid("Invalid git remote port");
+        }
+        String normalized = normalizeHost(host);
+        if (normalized == null) {
+            throw invalid("Invalid git remote host");
+        }
+        return new ValidatedRemote(remote, true, normalized,
+                port < 0 ? 443 : port);
+    }
+
+    /**
+     * Lowercase, strip one trailing dot, IDN to punycode, reject
+     * dash-leading/empty labels and numeric-literal spellings that
+     * do not parse as an IP (resolvers disagree on those). Returns
+     * null when the host is not a usable DNS name or IP literal.
+     */
+    static String normalizeHost(String host) {
+        if (host == null || host.isBlank() || host.startsWith("-")
+                || host.startsWith(".") || host.contains("..")
+                || host.contains("%") || host.contains("_")) {
+            return null;
+        }
+        String value = host.toLowerCase(Locale.ROOT);
+        if (value.endsWith(".")) {
+            value = value.substring(0, value.length() - 1);
+        }
+        if (value.isEmpty()) {
+            return null;
+        }
+        if (value.indexOf(':') >= 0) {
+            // IPv6 literal (brackets already stripped by URI).
+            return AddressScope.parseLiteral(value).isPresent()
+                    ? value : null;
+        }
+        if (AddressScope.isNumericLiteralCandidate(value)) {
+            return AddressScope.parseLiteral(value).isPresent()
+                    ? value : null;
+        }
+        try {
+            String ascii = IDN.toASCII(value, IDN.USE_STD3_ASCII_RULES);
+            for (String label : ascii.split("\\.", -1)) {
+                if (label.isEmpty() || label.length() > 63
+                        || label.startsWith("-")
+                        || label.endsWith("-")) {
+                    return null;
+                }
+            }
+            return ascii.length() > 253 ? null : ascii;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Egress check for an https remote, run at push/pull (DNS
+     * changes after save). Resolve-all and classify every address
+     * with the kernel vocabulary: metadata/link-local are blocked
+     * even for allowlisted hosts; any non-public address needs an
+     * exact operator allowlist entry; in production every https
+     * host needs one. The git subprocess resolves again, so the
+     * production allowlist is the compensating control and DNS
+     * rebinding on an allowlisted host stays a named residual.
+     */
+    void checkHttpsEgress(ValidatedRemote remote) {
+        String host = remote.host();
+        boolean allowlisted = gitRemoteAllowedHosts.contains(
+                host + ":" + remote.port());
+        if (AddressScope.isMetadataHostname(host)) {
+            throw invalid("git remote host is not allowed");
+        }
+        if (productionProfile && !allowlisted) {
+            throw invalid("git remote host is not in the operator "
+                    + "allowlist (spike.governance"
+                    + ".git-remote-allowed-hosts)");
+        }
+        List<AddressScope.Scope> scopes = new ArrayList<>();
+        var literal = AddressScope.parseLiteral(host);
+        if (literal.isPresent()) {
+            scopes.add(AddressScope.classify(literal.get()));
+        } else {
+            InetAddress[] addresses;
+            try {
+                addresses = hostResolver.resolve(host);
+            } catch (UnknownHostException e) {
+                throw invalid("git remote host does not resolve");
+            }
+            if (addresses == null || addresses.length == 0) {
+                throw invalid("git remote host does not resolve");
+            }
+            for (InetAddress address : addresses) {
+                scopes.add(AddressScope.classify(address));
+            }
+        }
+        for (AddressScope.Scope scope : scopes) {
+            if (scope.isAlwaysBlocked()) {
+                throw invalid("git remote host is not allowed");
+            }
+            if (!scope.isPublic() && !allowlisted) {
+                throw invalid("git remote host resolves to a "
+                        + "non-public address and is not in the "
+                        + "operator allowlist");
+            }
+        }
+    }
+
+    private static ValidatedRemote validateLocalRemote(
+            String remote, String tenant, Path allowedDir,
+            Path gitBaseDir, boolean production,
+            boolean localAllowProd) {
         Path path = Path.of(remote);
         if (!path.isAbsolute()) {
             throw invalid("Local git remote must be an absolute path "
                     + "under the allowed remote directory");
         }
-        Path normalized = path.normalize();
-        Path allowed = resolveExistingAncestor(
-                allowedDir.toAbsolutePath().normalize());
+        if (allowedDir == null) {
+            throw invalid("Local-path git remotes are disabled; "
+                    + "the operator must set spike.governance"
+                    + ".git-remote-allowed-dir to enable them");
+        }
+        if (production && !localAllowProd) {
+            throw invalid("Local-path git remotes are disabled in "
+                    + "production unless the operator sets "
+                    + "spike.governance"
+                    + ".git-local-remote-allow-prod=true");
+        }
+        if (tenant == null || tenant.isBlank()
+                || tenant.contains("/") || tenant.contains("\\")
+                || tenant.equals(".") || tenant.equals("..")) {
+            throw invalid("Local git remote has no tenant scope");
+        }
+        // The allowed dir itself must not be a pre-planted symlink:
+        // resolving through it would make the containment check
+        // self-referential.
+        Path allowed = allowedDir.toAbsolutePath().normalize();
+        if (Files.isSymbolicLink(allowed)) {
+            throw invalid("Local git remote directory is not "
+                    + "allowed");
+        }
+        Path tenantDir = allowed.resolve(tenant).normalize();
+        if (!tenantDir.startsWith(allowed)
+                || Files.isSymbolicLink(tenantDir)) {
+            throw invalid("Local git remote must be under the "
+                    + "tenant remote directory");
+        }
         Path base = resolveExistingAncestor(
                 gitBaseDir.toAbsolutePath().normalize());
-        Path resolved = resolveExistingAncestor(normalized);
-        if (!resolved.startsWith(allowed) || resolved.equals(allowed)
+        Path resolved = resolveExistingAncestor(path.normalize());
+        Path tenantResolved = resolveExistingAncestor(tenantDir);
+        if (!resolved.startsWith(tenantResolved)
+                || resolved.equals(tenantResolved)
                 || resolved.startsWith(base)) {
-            throw invalid("Local git remote must be under the allowed "
-                    + "remote directory");
+            throw invalid("Local git remote must be under the "
+                    + "tenant remote directory");
         }
-        return remote;
+        // Hand git the resolved path, not the raw string, so a
+        // symlink swapped after validation cannot redirect it
+        // (the remaining race is on the final components only).
+        return new ValidatedRemote(resolved.toString(), false,
+                null, 0);
     }
 
     /**
@@ -415,19 +756,68 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     /**
+     * {@code gitSecretRef} grammar: {@code secret://<name>} only,
+     * where name is a single binding name. Direct backend
+     * references ({@code env/}, {@code vault/}, {@code aws/},
+     * {@code azure/} paths) are operator-side binding targets and
+     * are never accepted from a tenant-authored policy. The ref is
+     * validated, not resolved: credential injection is not wired.
+     */
+    static String validateGitSecretRef(String ref) {
+        if (ref == null) {
+            return null;
+        }
+        if (!ref.matches("secret://[A-Za-z0-9][A-Za-z0-9._-]*")) {
+            throw invalid("gitSecretRef must be secret://<name>; "
+                    + "plaintext credentials and direct env/store "
+                    + "paths are never stored");
+        }
+        return ref;
+    }
+
+    /**
+     * Redact a stored remote for API views: a legacy policy may
+     * carry userinfo or a query token, which must never be echoed
+     * back. Valid https/local remotes pass through unchanged.
+     */
+    static String redactRemoteUrl(String remote) {
+        if (remote == null) {
+            return null;
+        }
+        var matcher = java.util.regex.Pattern.compile(
+                "(?i)^([a-z][a-z0-9+.-]*)://([^/?#]*)([^?#]*)"
+                        + "(?:[?#].*)?$").matcher(remote);
+        if (!matcher.matches()) {
+            return remote;
+        }
+        String authority = matcher.group(2);
+        int at = authority.lastIndexOf('@');
+        if (at >= 0) {
+            authority = authority.substring(at + 1);
+        }
+        return matcher.group(1).toLowerCase(Locale.ROOT) + "://"
+                + authority + matcher.group(3);
+    }
+
+    /**
      * Branch names go into git argv and refspecs
-     * ({@code HEAD:<branch>}, {@code checkout -B <branch>}), so they
-     * are validated everywhere they are stored or read back:
-     * no leading dash (argument injection), no {@code ..}/{@code //}
-     * /{@code /.} segments, no trailing {@code /}, {@code .} or
-     * {@code .lock}, no git ref-format metacharacters.
+     * ({@code HEAD:refs/heads/<branch>}, {@code checkout -B}),
+     * so they are validated everywhere they are stored or read
+     * back: no leading dash (argument injection), no {@code ..}/
+     * {@code //}/{@code /.} segments, no trailing {@code /},
+     * {@code .} or {@code .lock}, no reserved {@code HEAD} or
+     * {@code refs/} prefix (ref poisoning), no git ref-format
+     * metacharacters.
      */
     static String validateBranch(String branch) {
         if (branch == null || branch.length() > 200
                 || !branch.matches("[A-Za-z0-9][A-Za-z0-9._/-]*")
                 || branch.contains("..") || branch.contains("//")
                 || branch.contains("/.") || branch.endsWith("/")
-                || branch.endsWith(".") || branch.endsWith(".lock")) {
+                || branch.endsWith(".") || branch.endsWith(".lock")
+                || branch.contains(".lock/")
+                || "HEAD".equals(branch)
+                || branch.startsWith("refs/")) {
             throw invalid("Invalid git branch name");
         }
         return branch;
