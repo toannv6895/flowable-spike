@@ -356,12 +356,16 @@ class HistoryHousekeepingBackendTest {
         assertThat(historyService.createHistoricProcessInstanceQuery()
                 .processInstanceId(process.getId()).count()).isEqualTo(1);
 
+        // Unknown categories are a 400 (fail-closed vocabulary), so
+        // the seed uses a real category and the trend is isolated
+        // by its unique action instead of a fake category.
         JsonNode trend = ok(get("/api/hub/domain-events/trend")
-                .param("days", "7").param("category", "HKTEST"),
+                .param("days", "7").param("category", "BUSINESS")
+                .param("action", "hk.seed"),
                 HUB, tenant);
         assertThat(trend.path("total").asLong()).isGreaterThanOrEqualTo(1);
         assertThat(trend.path("byCategory").toString())
-                .contains("HKTEST");
+                .contains("BUSINESS");
 
         JsonNode run = ok(post("/api/hub/housekeeping/run"), HUB, tenant,
                 "{\"dryRun\":false,\"retentionDays\":1,"
@@ -438,7 +442,7 @@ class HistoryHousekeepingBackendTest {
         jdbc.update("insert into unified_audit (tenant_id, category,"
                 + " action, actor_type, actor, outcome, scope_type,"
                 + " scope_id, created_at) values (?,?,?,?,?,?,?,?,?)",
-                tenant, "HKTEST", "hk.seed", "USER", "olivia", "SUCCESS",
+                tenant, "BUSINESS", "hk.seed", "USER", "olivia", "SUCCESS",
                 scopeType, scopeId,
                 java.sql.Timestamp.from(Instant.now()));
     }

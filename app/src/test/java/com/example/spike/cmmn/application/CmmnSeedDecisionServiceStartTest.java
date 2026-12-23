@@ -261,9 +261,15 @@ class CmmnSeedDecisionServiceStartTest {
 
     @Test
     void packagedDmnMissingStillBlocked() throws Exception {
+        // Non-seed packaged DMN: the seed key loanDecision
+        // materialises in every tenant (EXP-W5-5), so only a custom
+        // decision can be genuinely missing -- and it must block.
         String tenant = freshTenant("missing");
-        saveSeedService(tenant);
-        saveCase(tenant);
+        String suffix = String.valueOf(System.nanoTime());
+        String serviceKey = "missingSvc" + suffix;
+        String dmnKey = "missingDecision" + suffix;
+        saveService(tenant, serviceKey, dmnKey);
+        saveCase(tenant, CASE_KEY, serviceKey);
 
         var result = validation.validate(tenant, EngineModelTypes.CMMN,
                 CASE_KEY, null, null);
@@ -276,20 +282,24 @@ class CmmnSeedDecisionServiceStartTest {
                 .isInstanceOf(EngineException.class)
                 .extracting(e -> ((EngineException) e).getStatus())
                 .isEqualTo(422);
-        assertThat(deployedSeedDecisions(tenant)).isZero();
+        assertThat(deployedDecisions(tenant, dmnKey)).isZero();
     }
 
     @Test
     void packagedDmnOnlyInOtherTenantFailsClosed() throws Exception {
+        // Custom (non-seed) DMN owned by another tenant: no
+        // cross-tenant fallback, nothing deployed into this tenant.
         String owner = freshTenant("owner");
         String tenant = freshTenant("other");
-        definitions.save(owner, EngineModelTypes.DMN,
-                ModelingSeedDefinitions.DMN_KEY,
-                ModelingSeedDefinitions.DMN_NAME,
+        String suffix = String.valueOf(System.nanoTime());
+        String serviceKey = "otherSvc" + suffix;
+        String dmnKey = "otherDecision" + suffix;
+        definitions.save(owner, EngineModelTypes.DMN, dmnKey, dmnKey,
                 mapper.readTree(ModelingSeedDefinitions.DMN_CONTENT),
-                ModelingSeedDefinitions.DMN_XML);
-        saveSeedService(tenant);
-        saveCase(tenant);
+                ModelingSeedDefinitions.DMN_XML
+                        .replace("loanDecision", dmnKey));
+        saveService(tenant, serviceKey, dmnKey);
+        saveCase(tenant, CASE_KEY, serviceKey);
 
         var result = validation.validate(tenant, EngineModelTypes.CMMN,
                 CASE_KEY, null, null);
@@ -297,7 +307,7 @@ class CmmnSeedDecisionServiceStartTest {
         assertThatThrownBy(() -> cmmnRuntime.deploy(tenant, CASE_KEY))
                 .isInstanceOf(EngineException.class);
         // Nothing of the other tenant was deployed into this tenant.
-        assertThat(deployedSeedDecisions(tenant)).isZero();
-        assertThat(deployedSeedDecisions(owner)).isZero();
+        assertThat(deployedDecisions(tenant, dmnKey)).isZero();
+        assertThat(deployedDecisions(owner, dmnKey)).isZero();
     }
 }

@@ -735,14 +735,13 @@ public class FormDefinitionValidator {
         }
         JsonNode datasource = component.get(FormFields.DATASOURCE);
         boolean hasDatasource = datasource != null && datasource.isObject();
-        JsonNode staticOptions = null;
-        if (hasDatasource && DatasourceTypes.STATIC.equals(datasourceType(datasource))) {
-            staticOptions = datasource.get(FormFields.OPTIONS);
-        }
+        // A static datasource's options are validated by
+        // validateDatasource below; validating them here as well would
+        // report the same defect twice. Only top-level options[] (which
+        // no datasource check covers) are checked here.
         JsonNode topLevel = component.get(FormFields.OPTIONS);
-        if (staticOptions == null && topLevel != null && topLevel.isArray()) {
-            staticOptions = topLevel;
-        }
+        JsonNode staticOptions = topLevel != null && topLevel.isArray()
+                ? topLevel : null;
         if (!hasDatasource && staticOptions == null) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                     type + " requires a datasource or static options"));

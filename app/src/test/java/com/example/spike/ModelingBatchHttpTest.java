@@ -156,9 +156,9 @@ class ModelingBatchHttpTest {
                     <bpmn:startEvent id="start"/>
                     <bpmn:adHocSubProcess id="adhoc" ordering="Parallel"
                         cancelRemainingInstances="true">
-                      <bpmn:completionCondition>${done}</bpmn:completionCondition>
                       <bpmn:userTask id="review" name="Review"/>
                       <bpmn:userTask id="approve" name="Approve"/>
+                      <bpmn:completionCondition>${done}</bpmn:completionCondition>
                     </bpmn:adHocSubProcess>
                     <bpmn:endEvent id="end"/>
                     <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="adhoc"/>
@@ -281,7 +281,18 @@ class ModelingBatchHttpTest {
                   </bpmn:process>
                 </bpmn:definitions>
                 """.formatted(badKey);
-        saveModeling("bpmn", badKey, content, badXml);
+        String badContent = """
+                {"nodes":[
+                  {"id":"start","type":"startEvent","props":{}},
+                  {"id":"bump","type":"userTask","props":{"loopType":"standard",
+                    "loopMaximum":"2","loopTestBefore":false}},
+                  {"id":"other","type":"userTask","props":{}},
+                  {"id":"end","type":"endEvent","props":{}}],
+                 "edges":[{"id":"f1","source":"start","target":"bump"},
+                          {"id":"f2","source":"bump","target":"end"},
+                          {"id":"f3","source":"bump","target":"other"}]}
+                """;
+        saveModeling("bpmn", badKey, badContent, badXml);
         mockMvc.perform(post(BASE + "/bpmn/" + badKey + "/deploy")
                         .header(USER, "olivia").header(TENANT, "default")
                         .header(GROUPS, WRITE))
@@ -424,7 +435,12 @@ class ModelingBatchHttpTest {
                 "{\"nodes\":[{\"id\":\"s\",\"type\":\"startEvent\",\"props\":{}},"
                         + "{\"id\":\"e\",\"type\":\"endEvent\",\"props\":{}}],"
                         + "\"edges\":[{\"id\":\"f\",\"source\":\"s\",\"target\":\"e\"}]}",
-                null);
+                "<bpmn:definitions xmlns:bpmn=\"http://www.omg.org/spec/BPMN/20100524/MODEL\""
+                        + " id=\"Defs\" targetNamespace=\"http://example\">"
+                        + "<bpmn:process id=\"" + key + "\" isExecutable=\"true\">"
+                        + "<bpmn:startEvent id=\"s\"/><bpmn:endEvent id=\"e\"/>"
+                        + "<bpmn:sequenceFlow id=\"f\" sourceRef=\"s\" targetRef=\"e\"/>"
+                        + "</bpmn:process></bpmn:definitions>");
         // Declared groups without modeling permission: write and read 403.
         mockMvc.perform(post(BASE).header(USER, "olivia").header(TENANT, "default")
                         .header(GROUPS, "approvers")
@@ -619,10 +635,9 @@ class ModelingBatchHttpTest {
                 """;
         saveModeling("bpmn", processKey, contentV1,
                 simpleProcessXml(processKey, "Review V1"));
-        designPost("/models", modelBody(workspace, app, "bpmn", processKey));
-        designPost("/models", modelBody(workspace, app, "form", "loanApplication"));
-        designPost("/models", modelBody(workspace, app, "form",
-                "missingForm" + suffix));
+        registerModel(workspace, app, "bpmn", processKey);
+        registerModel(workspace, app, "form", "loanApplication");
+        registerModel(workspace, app, "form", "missingForm" + suffix);
 
         // v1: missing form fails the snapshot phase -> FAILED and
         // NOTHING deploys (atomic; no PARTIAL anymore).
@@ -718,6 +733,31 @@ class ModelingBatchHttpTest {
                   </bpmn:process>
                 </bpmn:definitions>
                 """.formatted(key, taskName);
+    }
+
+    /** Saving a definition auto-registers it (ensureModel), so
+     *  assigning it to this app saves over an existing registry
+     *  model and needs its loaded version; a new model has none. */
+    private void registerModel(String workspace, String app, String type,
+                               String key) throws Exception {
+        MvcResult current = mockMvc.perform(
+                        get(DESIGN + "/models/" + key)
+                                .param("type", type)
+                                .header(USER, "olivia")
+                                .header(TENANT, "default")
+                                .header(GROUPS, WRITE))
+                .andReturn();
+        String body = modelBody(workspace, app, type, key);
+        if (current.getResponse().getStatus() == 200) {
+            int version = read(current).path("version").asInt();
+            body = body.substring(0, body.length() - 1)
+                    + ",\"expectedVersion\":" + version + "}";
+        } else {
+            assertThat(current.getResponse().getStatus())
+                    .as(current.getResponse().getContentAsString())
+                    .isEqualTo(404);
+        }
+        designPost("/models", body);
     }
 
     private String modelBody(String workspace, String app, String type, String key) {
@@ -829,7 +869,7 @@ class ModelingBatchHttpTest {
         MvcResult result = mockMvc.perform(get("/api/modeling/cases/" + caseId
                         + "/view")
                         .header(USER, "olivia").header(TENANT, "default")
-                        .header(GROUPS, "access-design"))
+                        .header(GROUPS, WRITE))
                 .andExpect(status().isOk()).andReturn();
         return read(result);
     }

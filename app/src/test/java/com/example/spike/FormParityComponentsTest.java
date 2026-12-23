@@ -21,6 +21,7 @@ import com.example.spike.dataobject.infrastructure.persistence.DataObjectInstanc
 import com.example.spike.kernel.context.CurrentUserContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.flowable.engine.RepositoryService;
 import org.flowable.engine.RuntimeService;
 import org.junit.jupiter.api.AfterEach;
@@ -84,10 +85,37 @@ class FormParityComponentsTest {
                 .header("X-Groups", ACCESS_FORMS);
     }
 
+    /**
+     * Setup redeploys the same keys before every test on a shared DB, so it
+     * must follow the optimistic-lock contract: reload the current version
+     * and save with it as {@code expectedVersion} (0 when creating).
+     */
     private void deployForm(String form) throws Exception {
-        mockMvc.perform(as(post("/api/forms")).contentType(MediaType.APPLICATION_JSON)
-                        .content(form))
+        deployForm(form, TENANT);
+    }
+
+    private void deployForm(String form, String tenant) throws Exception {
+        ObjectNode definition = (ObjectNode) objectMapper.readTree(form);
+        definition.put("expectedVersion", currentVersion(
+                "/api/forms/" + definition.get("key").asString(), tenant));
+        mockMvc.perform(asTenant(post("/api/forms"), tenant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(definition)))
                 .andExpect(status().isOk());
+    }
+
+    private int currentVersion(String path) throws Exception {
+        return currentVersion(path, TENANT);
+    }
+
+    private int currentVersion(String path, String tenant) throws Exception {
+        var response = mockMvc.perform(asTenant(get(path), tenant))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isIn(200, 404);
+        return response.getStatus() == 200
+                ? objectMapper.readTree(response.getContentAsString())
+                        .get("version").asInt()
+                : 0;
     }
 
     // --- 1. The 12 new component types ----------------------------------------
@@ -132,17 +160,23 @@ class FormParityComponentsTest {
 
     @Test
     void twelveNewTypesValidateAndSubmitDisplayDropsPayload() throws Exception {
-        mockMvc.perform(as(post("/api/forms/parityComponentsForm/validate"))
+        // groupOfPeople binds group ids and picker existence is verified
+        // server-side; the seed groups (approvers/managers) live in the
+        // default tenant, so deploy + submit there.
+        deployForm(PARITY_FORM, "default");
+        mockMvc.perform(asTenant(post("/api/forms/parityComponentsForm/validate"),
+                        "default")
                         .contentType(MediaType.APPLICATION_JSON).content(PARITY_FORM))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validationStatus").value("valid"))
                 .andExpect(jsonPath("$.validations.length()").value(0));
 
-        String body = mockMvc.perform(as(post("/api/forms/parityComponentsForm/submit"))
+        String body = mockMvc.perform(asTenant(
+                        post("/api/forms/parityComponentsForm/submit"), "default")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"outcome":"save","variables":{
-                                  "approvers":["olivia","bob"],
+                                  "approvers":["approvers","managers"],
                                   "tasks":"junk","procs":"junk","cases":"junk",
                                   "gallery":"junk","pdf":"junk","qt":"junk",
                                   "spacer":"junk","intro":"junk","bullets":"junk",
@@ -150,8 +184,8 @@ class FormParityComponentsTest {
                                   "detailNote":"must not be stored"}}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.variables.approvers[0]").value("olivia"))
-                .andExpect(jsonPath("$.variables.approvers[1]").value("bob"))
+                .andExpect(jsonPath("$.variables.approvers[0]").value("approvers"))
+                .andExpect(jsonPath("$.variables.approvers[1]").value("managers"))
                 .andReturn().getResponse().getContentAsString();
         JsonNode variables = objectMapper.readTree(body).get("variables");
         assertThat(variables.size()).isEqualTo(1);
@@ -477,8 +511,8 @@ class FormParityComponentsTest {
                     "{\"id\":%d,\"name\":\"%s\",\"grp\":%d,\"amount\":%d}",
                     i, name, i % 3, i * 10));
         }
-        mockMvc.perform(as(post("/api/pages")).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"key\":\"exportPage\",\"name\":\"Export\","
+        ObjectNode page = (ObjectNode) objectMapper.readTree(
+                "{\"key\":\"exportPage\",\"name\":\"Export\","
                                 + "\"components\":[{\"id\":\"t\",\"type\":\"datatable\","
                                 + "\"datasource\":{\"type\":\"static\",\"options\":["
                                 + options + "]},"
@@ -486,7 +520,10 @@ class FormParityComponentsTest {
                                 + "\"label\":{\"vi\":\"Mã\",\"en\":\"Id\"}},"
                                 + "{\"field\":\"name\",\"label\":\"Name\"},"
                                 + "{\"field\":\"grp\",\"label\":\"Group\"},"
-                                + "{\"field\":\"amount\",\"label\":\"Amount\"}]}]}"))
+                                + "{\"field\":\"amount\",\"label\":\"Amount\"}]}]}");
+        page.put("expectedVersion", currentVersion("/api/pages/exportPage"));
+        mockMvc.perform(as(post("/api/pages")).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(page)))
                 .andExpect(status().isOk());
     }
 

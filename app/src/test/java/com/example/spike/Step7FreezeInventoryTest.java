@@ -82,6 +82,20 @@ class Step7FreezeInventoryTest {
         for (Path mainRoot : mainRoots()) {
             try (Stream<Path> walk = Files.walk(mainRoot)) {
                 for (Path file : walk.filter(Files::isRegularFile).toList()) {
+                    // Bundled binary assets (e.g. the DejaVu font for
+                    // PDF rendering) are not string sources; every
+                    // other file must still decode as UTF-8.
+                    String name = file.getFileName().toString()
+                            .toLowerCase(java.util.Locale.ROOT);
+                    if (name.endsWith(".ttf") || name.endsWith(".otf")
+                            || name.endsWith(".woff")
+                            || name.endsWith(".woff2")
+                            || name.endsWith(".png")
+                            || name.endsWith(".jpg")
+                            || name.endsWith(".ico")
+                            || name.endsWith(".pdf")) {
+                        continue;
+                    }
                     main.append(Files.readString(file,
                             StandardCharsets.UTF_8)).append('\n');
                 }

@@ -42,7 +42,9 @@ class IdentityDirectoryTest {
     private DirectoryHttp http(HttpTransport transport) {
         Environment env = mock(Environment.class);
         when(env.getProperty(anyString())).thenReturn("test-secret");
-        return new DirectoryHttp(transport, new SecretResolverImpl(env));
+        return new DirectoryHttp(transport, new SecretResolverImpl(env),
+                IdentityStubEgress.guard("login.microsoftonline.com",
+                        "graph.microsoft.com", "wso2"));
     }
 
     private HttpTransport fakeTransport(Map<String, String> routes) {

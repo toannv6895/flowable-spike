@@ -30,8 +30,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
 
+// P0 egress: stub transport only, no real socket. Loopback stub hosts are
+// exact-allowlisted in this test context; an unresolvable stub host would
+// be blocked even when allowlisted, so stubs use 127.0.0.1/localhost.
 @SpringBootTest(properties = {
-        "spike.customer-service.base-url=http://stub.local",
+        "spike.customer-service.base-url=http://127.0.0.1",
+        "spike.egress.user-defined.allowed-hosts=127.0.0.1,localhost",
         "sr.secrets.api-token=test-token-123",
         "sr.secrets.oauth-secret=oauth-secret-456"
 })
@@ -85,7 +89,7 @@ class ServiceRegistryEpicTest {
     private ServiceDefinition restService(String key, ServiceDefinition.AuthProfile auth,
                                           List<String> allowedGroups,
                                           Map<String, ServiceDefinition.OperationDefinition> ops) {
-        return new ServiceDefinition(key, key, "REST", "default", 0, "http://stub.local",
+        return new ServiceDefinition(key, key, "REST", "default", 0, "http://127.0.0.1",
                 auth, allowedGroups, ops);
     }
 
@@ -133,7 +137,7 @@ class ServiceRegistryEpicTest {
     void oauth2ClientCredentialsFetchesToken() {
         registry.deploy(restService("oauthService",
                 new ServiceDefinition.AuthProfile("OAUTH2", null, null, null,
-                        "http://stub.local/oauth/token", "client-1", "secret://oauth-secret", null),
+                        "http://127.0.0.1/oauth/token", "client-1", "secret://oauth-secret", null),
                 List.of(),
                 Map.of("search", op("search", "GET", "/customers/search", null, List.of()))));
         var result = executor.executeRaw("oauthService", "search", Map.of());
@@ -209,18 +213,18 @@ class ServiceRegistryEpicTest {
     void openApiImportAndControllerTestEndpointAndLogs() {
         String openApi = """
                 {"openapi":"3.0.0","info":{"title":"Pet API","version":"1"},
-                 "servers":[{"url":"http://stub.local"}],
+                 "servers":[{"url":"http://127.0.0.1"}],
                  "paths":{"/customers/search":{"get":{"operationId":"searchCustomers",
                    "parameters":[{"name":"q","required":false,"schema":{"type":"string"}}]}}}}
                 """;
-        ServiceDefinition imported = controller.importOpenApi("petService", null, null, null, openApi);
+        ServiceDefinition imported = controller.importOpenApi("petService", "olivia", "default", "access-design", openApi);
         assertThat(imported.operations()).containsKey("searchCustomers");
 
         var result = controller.test("petService", "searchCustomers",
                 new TestOperationRequest(Map.of("q", "acme")), "olivia", "default", "access-design");
         assertThat(result.path("items").size()).isEqualTo(2);
-        assertThat(controller.metrics(null, null, null).get("success")).isGreaterThan(0);
-        assertThat(controller.logs(null, null, null)).isNotEmpty();
+        assertThat(controller.metrics("olivia", "default", "access-design").get("success")).isGreaterThan(0);
+        assertThat(controller.logs("olivia", "default", "access-design")).isNotEmpty();
     }
 
     /** Regression W3-EXPLORE-1: test/search (executeRaw) must log + count. */
@@ -229,8 +233,8 @@ class ServiceRegistryEpicTest {
         registry.deploy(restService("w3ExploreLogService", ServiceDefinition.AuthProfile.none(), List.of(),
                 Map.of("searchCustomers", op("searchCustomers", "GET", "/customers/search", null, List.of()),
                         "failOp", op("failOp", "GET", "/fail", null, List.of()))));
-        long successBefore = controller.metrics(null, null, null).get("success");
-        long errorBefore = controller.metrics(null, null, null).get("error");
+        long successBefore = controller.metrics("olivia", "default", "access-design").get("success");
+        long errorBefore = controller.metrics("olivia", "default", "access-design").get("error");
 
         var ok = controller.test("w3ExploreLogService", "searchCustomers",
                 new TestOperationRequest(Map.of()), "olivia", "default", "access-design");
@@ -242,11 +246,11 @@ class ServiceRegistryEpicTest {
                 new TestOperationRequest(Map.of()), "olivia", "default", "access-design"))
                 .isInstanceOf(ServiceRegistryException.class);
 
-        assertThat(controller.metrics(null, null, null).get("success"))
+        assertThat(controller.metrics("olivia", "default", "access-design").get("success"))
                 .isEqualTo(successBefore + 2);
-        assertThat(controller.metrics(null, null, null).get("error"))
+        assertThat(controller.metrics("olivia", "default", "access-design").get("error"))
                 .isEqualTo(errorBefore + 1);
-        assertThat(controller.logs(null, null, null))
+        assertThat(controller.logs("olivia", "default", "access-design"))
                 .anyMatch(row -> "w3ExploreLogService".equals(row.serviceKey())
                         && "SUCCESS".equals(row.status())
                         && "default".equals(row.tenantId()))
@@ -275,7 +279,7 @@ class ServiceRegistryEpicTest {
 
     @Test
     void outputSchemaIsEnforced() {
-        registry.deploy(new ServiceDefinition("strictService", "strict", "REST", "default", 0, "http://stub.local",
+        registry.deploy(new ServiceDefinition("strictService", "strict", "REST", "default", 0, "http://127.0.0.1",
                 ServiceDefinition.AuthProfile.none(), List.of(),
                 Map.of("search", new ServiceDefinition.OperationDefinition("search", "search", "GET",
                         "/customers/search", Map.of(), null, List.of(),
@@ -286,7 +290,7 @@ class ServiceRegistryEpicTest {
                 .isInstanceOf(ServiceRegistryException.class)
                 .hasMessageContaining("Required output parameter total");
 
-        registry.deploy(new ServiceDefinition("strictTypeService", "strict", "REST", "default", 0, "http://stub.local",
+        registry.deploy(new ServiceDefinition("strictTypeService", "strict", "REST", "default", 0, "http://127.0.0.1",
                 ServiceDefinition.AuthProfile.none(), List.of(),
                 Map.of("search", new ServiceDefinition.OperationDefinition("search", "search", "GET",
                         "/customers/search", Map.of(), null, List.of(),

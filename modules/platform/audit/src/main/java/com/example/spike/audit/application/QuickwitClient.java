@@ -177,9 +177,11 @@ public class QuickwitClient {
     }
 
     public boolean health() {
-        if (circuitOpen()) {
-            return false;
-        }
+        // Health is the recovery probe: it must reach the transport
+        // even while the circuit is open, otherwise status keeps
+        // reporting unreachable for the whole open window after
+        // Quickwit has already recovered (and the circuit can never
+        // close early). A successful probe closes the circuit.
         try {
             boolean ok = transport.send("GET",
                     QuickwitConstants.PATH_HEALTH_READY, null, null,

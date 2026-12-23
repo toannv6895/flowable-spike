@@ -102,6 +102,7 @@ class QuickwitAuditBackendTest {
     @Autowired AuditOutboxRelay relay;
     @Autowired QuickwitProperties properties;
     @Autowired FakeTransport fake;
+    @Autowired QuickwitClient client;
 
     private MockMvc mvc;
     private final String tenant = "qw-" + System.nanoTime();
@@ -110,6 +111,14 @@ class QuickwitAuditBackendTest {
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        // Shared singleton state must not leak between tests: the
+        // fake transport, and the client circuit breaker (a health
+        // probe against the healthy fake closes it).
+        fake.failIngest = false;
+        fake.failSearch = false;
+        fake.searchBody = "{\"num_hits\":0,\"hits\":[]}";
+        fake.requests.clear();
+        assertThat(client.health()).isTrue();
     }
 
     @AfterEach
@@ -200,6 +209,9 @@ class QuickwitAuditBackendTest {
 
     @Test
     void rebuildRequeuesMissingAndSentRows() throws Exception {
+        // Rebuild is only available while the index+relay are on
+        // (503 otherwise, so queued rows always drain).
+        properties.setEnabled(true);
         Long first = record(tenant, "qw.rebuild", "one");
         Long second = record(tenant, "qw.rebuild", "two");
         // Simulate pre-capture row (no outbox) + already-sent row.
@@ -275,7 +287,9 @@ class QuickwitAuditBackendTest {
                 .andExpect(jsonPath("$.degraded").value(true))
                 .andExpect(jsonPath("$.items.length()").value(1));
 
-        // Hub status sees reachability + published doc count.
+        // Hub status sees reachability + published doc count once
+        // Quickwit is back (health probes through the circuit).
+        fake.failSearch = false;
         mvc.perform(asHub(get("/api/hub/audit-index"), tenant))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reachable").value(true))

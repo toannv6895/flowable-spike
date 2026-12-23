@@ -108,7 +108,7 @@ class FormBackendBatchTest {
                         .content("""
                                 {"outcome":"save","variables":{
                                   "description":"<p>hello</p>",
-                                  "signature":"data:image/png;base64,iVBORw0KGgo=",
+                                  "signature":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
                                   "secretNote":"junk","showSecret":false,
                                   "tabNote":"ok","completion":99,
                                   "img":"junk","bdg":"junk","prg":99}}
@@ -116,7 +116,7 @@ class FormBackendBatchTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.variables.description").value("<p>hello</p>"))
                 .andExpect(jsonPath("$.variables.signature")
-                        .value("data:image/png;base64,iVBORw0KGgo="))
+                        .value("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="))
                 .andExpect(jsonPath("$.variables.tabNote").value("ok"))
                 .andReturn().getResponse().getContentAsString();
         JsonNode variables = objectMapper.readTree(body).get("variables");
@@ -279,12 +279,20 @@ class FormBackendBatchTest {
         assertThat(rework.getName()).isEqualTo("Rework loan application");
         assertThat(rework.getAssignee()).isNull();
 
-        JsonNode all = workItems("olivia", ACCESS_FORMS, false);
+        // Candidate fields are people metadata: an outsider (olivia is
+        // not in the approvers candidate group via her header groups)
+        // sees them redacted, a candidate-group member sees them.
+        JsonNode outsiderRow = findTask(workItems("olivia", ACCESS_FORMS, false),
+                rework.getId());
+        assertThat(outsiderRow.get("candidateGroups").size()).isZero();
+        JsonNode all = workItems("reviewer", APPROVER, false);
         JsonNode reworkRow = findTask(all, rework.getId());
         assertThat(reworkRow).isNotNull();
         assertThat(reworkRow.get("assignee").isNull()).isTrue();
         assertThat(reworkRow.get("candidateGroups").get(0).asString()).isEqualTo("approvers");
         assertThat(reworkRow.get("candidateUsers").size()).isZero();
+        // Reviewer is an outsider to olivia's assigned review task:
+        // its (empty) candidate lists stay empty either way.
         JsonNode reviewRow = findTask(all, review.getId());
         assertThat(reviewRow.get("candidateUsers").size()).isZero();
         assertThat(reviewRow.get("candidateGroups").size()).isZero();
@@ -310,8 +318,11 @@ class FormBackendBatchTest {
                         "requester", "default", "access-forms,users"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.problemId").value("taskNotCandidate"));
+        // other-tenant-user is the seed directory member of tenant
+        // "other" (reviewer presenting there is refused 403 by the
+        // workspace-membership gate before tenant isolation applies).
         mockMvc.perform(asGroups(post("/api/work/tasks/" + rework.getId() + "/claim"),
-                        "reviewer", "other", APPROVER))
+                        "other-tenant-user", "other", APPROVER))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.problemId").value("taskNotFound"));
         mockMvc.perform(asGroups(post("/api/work/tasks/no-such-task/claim"),

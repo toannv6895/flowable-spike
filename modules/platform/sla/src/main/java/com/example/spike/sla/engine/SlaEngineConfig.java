@@ -35,6 +35,15 @@ public class SlaEngineConfig {
             // Validate the mode value, but never gate the executor on it.
             TimerModes.requireValid(mode);
             configuration.setAsyncExecutorActivate(true);
+            // Acquire cadence is tuned in application.properties
+            // (flowable.process.async.executor.*): Spring Boot binds
+            // those after this configurer, overwriting direct
+            // executor-config mutations here. The failed-job wait
+            // (seconds, default 10) is an engine-config value, so
+            // it is set here: a PT1S retry cycle must retry in ~1s,
+            // not after the 10s default wait.
+            configuration.setAsyncFailedJobWaitTime(1);
+            configuration.setDefaultFailedJobWaitTime(1);
         };
     }
 }

@@ -1564,6 +1564,7 @@ class ModelingHttpTest {
                                    flowable:formKey="loanApplication">
                           <extensionElements>
                             <form:reference key="loanApplication"/>
+                            <sla:reference key="loanApplicationSLA"/>
                           </extensionElements>
                         </humanTask>
                       </stage>

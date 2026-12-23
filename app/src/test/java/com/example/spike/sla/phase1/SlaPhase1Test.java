@@ -356,11 +356,10 @@ class SlaPhase1Test {
     /** CLOSE 5: no-header semantics, alias conflict, param bounds. */
     @Test
     void headerSemanticsAndParameterBounds() throws Exception {
-        // No identity headers: shared dev-header/system semantics,
-        // default tenant (not a 403) — documented, not fail-closed.
+        // No identity headers: fail-closed 403 (P0 hardening; the
+        // old dev-header/system bypass is gone).
         mockMvc.perform(get("/api/sla/dashboard/overview"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.tenantId").exists());
+                .andExpect(status().isForbidden());
         // Conflicting tenant alias headers: 400 from the filter.
         MockMvc filtered = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(new TenantHeaderFilter()).build();

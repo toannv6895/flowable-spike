@@ -250,13 +250,40 @@ class HubBackendTest {
     void deadLetterRetryExecuteAndTimerReschedule() throws Exception {
         String asyncKey = "hubAsync" + suffix;
         deployAsyncProcess(asyncKey);
+        // The async task fails while hubShouldFail is set, so the
+        // executor itself drives the job into dead-letter (moving a
+        // healthy async job by hand races the always-on executor,
+        // which usually runs it first). Fix the cause before retry.
         var process = runtimeService.createProcessInstanceBuilder()
-                .processDefinitionKey(asyncKey).tenantId(tenant).start();
-        Job job = managementService.createJobQuery()
-                .processInstanceId(process.getId()).singleResult();
-        assertThat(job).isNotNull();
-        // Real dead-letter row on the engine.
-        managementService.moveJobToDeadLetterJob(job.getId());
+                .processDefinitionKey(asyncKey).tenantId(tenant)
+                .variable("hubShouldFail", true).start();
+        Job job = null;
+        // Generous poll: under full-suite load the shared executor
+        // queue drains slower; the job must still dead-letter.
+        for (int i = 0; i < 900 && job == null; i++) {
+            var dead = managementService.createDeadLetterJobQuery()
+                    .processInstanceId(process.getId()).list();
+            if (!dead.isEmpty()) {
+                job = dead.get(0);
+            } else {
+                Thread.sleep(100);
+            }
+        }
+        var stuck = managementService.createJobQuery()
+                .processInstanceId(process.getId()).list();
+        assertThat(job).as("dead-letter job for process %s "
+                + "(executable=%s timer=%s stuck=%s)", process.getId(),
+                stuck.size(),
+                managementService.createTimerJobQuery()
+                        .processInstanceId(process.getId()).count(),
+                stuck.stream().map(j -> j.getId() + " retries="
+                        + j.getRetries() + " due=" + j.getDuedate()
+                        + " lockOwner=" + ((org.flowable.job.service.impl.persistence.entity.JobInfoEntity) j).getLockOwner()
+                        + " lockExp=" + ((org.flowable.job.service.impl.persistence.entity.JobInfoEntity) j).getLockExpirationTime()
+                        + " now=" + new java.util.Date()).toList())
+                .isNotNull();
+        runtimeService.setVariable(process.getId(), "hubShouldFail",
+                false);
 
         JsonNode dead = ok(get("/api/hub/jobs")
                 .param("kind", "deadletter").param("q", asyncKey), HUB, tenant);
@@ -284,6 +311,12 @@ class HubBackendTest {
         assertThat(retried.path("kind").asText()).isEqualTo("executed");
         assertThat(managementService.createDeadLetterJobQuery()
                 .jobId(job.getId()).count()).isZero();
+        // Manual execute or the executor may run it; either way the
+        // review task appears and the variable lands exactly once.
+        for (int i = 0; i < 150 && taskService.createTaskQuery()
+                .processInstanceId(process.getId()).count() == 0; i++) {
+            Thread.sleep(100);
+        }
         assertThat(taskService.createTaskQuery()
                 .processInstanceId(process.getId()).count()).isEqualTo(1);
         assertThat(runtimeService.getVariable(process.getId(), "hubJobRan"))
@@ -312,6 +345,11 @@ class HubBackendTest {
                 .startsWith("2030-01-01");
         ok(post("/api/hub/jobs/bpmn/timer/" + rescheduledId + "/actions"),
                 HUB, tenant, "{\"action\":\"execute\"}");
+        for (int i = 0; i < 150 && taskService.createTaskQuery()
+                .processInstanceId(timerProcess.getId()).count() == 0;
+                i++) {
+            Thread.sleep(100);
+        }
         assertThat(taskService.createTaskQuery()
                 .processInstanceId(timerProcess.getId()).count())
                 .isEqualTo(1);
@@ -430,7 +468,8 @@ class HubBackendTest {
                   <process id="%s" name="%s" isExecutable="true">
                     <startEvent id="start"/>
                     <serviceTask id="work" name="Work" flowable:async="true"
-                        flowable:expression="${execution.setVariable('hubJobRan', true)}"/>
+                        flowable:failedJobRetryTimeCycleValue="R3/PT1S"
+                        flowable:expression="${hubShouldFail ? armyMissingBean.fail() : execution.setVariable('hubJobRan', true)}"/>
                     <userTask id="review" name="Review"
                         flowable:assignee="olivia"/>
                     <endEvent id="end"/>

@@ -63,14 +63,26 @@ class HubAuditWave1RegressionTest {
                 .contains("\"subType\":\"created\"");
 
         // ui-1 + runtime-2: variable set/delete via Hub, on trail.
+        // Writes echo the version token read from the detail
+        // (optimistic lock; "absent" when creating) -- a tokenless
+        // overwrite/delete is a 409, never a silent overwrite.
+        JsonNode detail = ok(get("/api/hub/instances/process/"
+                + process.getId()), HUB);
+        String amountToken = detail.path("variableVersions")
+                .path("amount").asText("absent");
         JsonNode afterSet = ok(post("/api/hub/instances/process/"
                 + process.getId() + "/variables"), HUB,
-                "{\"action\":\"set\",\"name\":\"amount\",\"value\":42}");
+                "{\"action\":\"set\",\"name\":\"amount\",\"value\":42,"
+                        + "\"expectedVersion\":\"" + amountToken + "\"}");
         assertThat(afterSet.path("variables").path("amount").asLong())
                 .isEqualTo(42);
+        String setToken = afterSet.path("variableVersions")
+                .path("amount").asText();
+        assertThat(setToken).isNotBlank();
         JsonNode afterDelete = ok(post("/api/hub/instances/process/"
                 + process.getId() + "/variables"), HUB,
-                "{\"action\":\"delete\",\"name\":\"amount\"}");
+                "{\"action\":\"delete\",\"name\":\"amount\","
+                        + "\"expectedVersion\":\"" + setToken + "\"}");
         assertThat(afterDelete.path("variables").has("amount")).isFalse();
         trail = ok(get("/api/work/audit-trail")
                 .param("scopeType", "bpmn")
@@ -84,7 +96,7 @@ class HubAuditWave1RegressionTest {
         trail = ok(get("/api/work/audit-trail")
                 .param("scopeType", "bpmn")
                 .param("scopeId", process.getId()), HUB);
-        assertThat(trail.toString()).contains("\"subType\":\"terminate\"");
+        assertThat(trail.toString()).contains("\"subType\":\"terminated\"");
 
         // adversarial-1: empty identity cannot read/export audit.
         mvc.perform(get("/api/audit/search"))

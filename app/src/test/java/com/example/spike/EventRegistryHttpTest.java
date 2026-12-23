@@ -28,7 +28,11 @@ import org.springframework.web.context.WebApplicationContext;
  * permission, tenant isolation, webhook API-key auth (demo hash), HMAC
  * outbound webhook signing at the transport seam, mapping snippet, audit.
  */
+// P0 egress: stub transport only, no real socket. Loopback stub hosts are
+// exact-allowlisted in this test context; an unresolvable stub host would
+// be blocked even when allowlisted, so stubs use 127.0.0.1/localhost.
 @SpringBootTest(properties = {
+"spike.egress.user-defined.allowed-hosts=127.0.0.1,localhost",
         "spike.eventregistry.secrets.test-hmac-secret=test-hmac-value",
         "spike.eventregistry.secrets.test-api-secret=test-api-value"
 })

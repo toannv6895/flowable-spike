@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigInteger;
-import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -33,7 +32,6 @@ import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.session.ClusterSessionStore;
 import com.example.spike.secrets.api.SecretResolver;
-import com.example.spike.web.api.EgressGuard;
 import com.example.spike.serviceregistry.infrastructure.SecretResolverImpl;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -116,18 +114,12 @@ class OidcBffTest {
                 IdentityProperties properties,
                 IdentityClaimMapper claimMapper,
                 SecretResolver secretResolver) {
-            // Fake IdP host never resolves in DNS: script the
-            // guard answer (public) and allowlist the fake host
-            // for http, instead of relying on real DNS (design
-            // P0 residual section 6.2.8).
-            EgressGuard guard = new EgressGuard(
-                    host -> List.of(InetAddress.getByAddress(
-                            new byte[] { 93, (byte) 184, (byte) 216,
-                                    34 })),
-                    List.of(), List.of("idp.test"), false);
+            // Fake IdP behind the transport seam: scripted DNS +
+            // exact-host operator allowlist for the http stub
+            // issuer; production egress policy unchanged.
             return new OidcClientService(properties, claimMapper,
-                    secretResolver, IDP, new ClusterSessionStore(),
-                    null, guard);
+                    secretResolver, IDP, new ClusterSessionStore(), null,
+                    IdentityStubEgress.guard("idp.test"));
         }
     }
 
@@ -391,6 +383,32 @@ class OidcBffTest {
                 "cognito:groups", List.of("users"),
                 "custom:tenant_id", "tenant-b"));
         assertThat(otherTenant.tenant()).isEqualTo("tenant-b");
+
+        // Entra tid is an IdP-scoped identifier, not an application
+        // tenant: unmapped it falls back to the configured default
+        // tenant (single-tenant / per-tenant provider), and only
+        // stays the raw tid when no default is configured.
+        IdentityProperties entraDefault = properties("entra");
+        entraDefault.getOidc().setDefaultTenant("default");
+        var entraUnmapped = new IdentityClaimMapper(entraDefault)
+                .map(Map.of(
+                        "sub", "oid-2",
+                        "preferred_username", "alice@corp.test",
+                        "tid", "tid-unmapped"));
+        assertThat(entraUnmapped.tenant()).isEqualTo("default");
+        var entraNoDefault = new IdentityClaimMapper(properties("entra"))
+                .map(Map.of(
+                        "sub", "oid-3",
+                        "preferred_username", "alice@corp.test",
+                        "tid", "tid-unmapped"));
+        assertThat(entraNoDefault.tenant()).isEqualTo("tid-unmapped");
+
+        // WSO2 org_id is likewise IdP-scoped: default wins unmapped.
+        IdentityProperties wso2Default = properties("wso2");
+        wso2Default.getOidc().setDefaultTenant("default");
+        var wso2Unmapped = new IdentityClaimMapper(wso2Default)
+                .map(Map.of("sub", "nimal", "org_id", "org-9"));
+        assertThat(wso2Unmapped.tenant()).isEqualTo("default");
     }
 
     @Test

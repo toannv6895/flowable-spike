@@ -12,6 +12,7 @@ import com.example.spike.form.application.FormDefinitionService;
 import com.example.spike.form.application.FormScopeService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
@@ -62,20 +63,39 @@ class FormScopeTest {
     @BeforeEach
     void setUp() throws Exception {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
-        formDefinitionService.deploy("default", objectMapper.readTree("""
+        deployForm("default", """
                 {"key":"scopeProcessForm","name":"Scope process form",
                  "components":[
                    {"id":"h","type":"heading","label":"Overview"},
                    {"id":"a","type":"textarea","variable":"overviewNote","required":true},
                    {"id":"b","type":"number","variable":"overviewAmount"}],
                  "outcomes":[{"value":"save","label":"Save","primary":true}]}
-                """));
-        formDefinitionService.deploy("default", objectMapper.readTree("""
+                """);
+        deployForm("default", """
                 {"key":"scopeCaseForm","name":"Scope case form",
                  "components":[
                    {"id":"a","type":"textarea","variable":"caseOverviewNote","required":true}],
                  "outcomes":[{"value":"save","label":"Save","primary":true}]}
-                """));
+                """);
+    }
+
+    /**
+     * Setup redeploys the same key before every test on a shared DB, so it
+     * must follow the optimistic-lock contract: reload the current version
+     * and save with it as {@code expectedVersion} (0 when creating).
+     */
+    private void deployForm(String tenant, String definitionJson) throws Exception {
+        ObjectNode definition = (ObjectNode) objectMapper.readTree(definitionJson);
+        definition.put("expectedVersion", currentVersion(tenant,
+                definition.get("key").asString()));
+        formDefinitionService.deploy(tenant, definition);
+    }
+
+    private int currentVersion(String tenant, String key) {
+        return formDefinitionService.listSummaries(tenant).stream()
+                .filter(row -> key.equals(row.get("key").asString()))
+                .mapToInt(row -> row.get("version").asInt())
+                .findFirst().orElse(0);
     }
 
     private <B extends AbstractMockHttpServletRequestBuilder<B>> B as(B builder, String user,
@@ -390,9 +410,11 @@ class FormScopeTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validationStatus").value("valid"));
 
+        ObjectNode deployBody = (ObjectNode) objectMapper.readTree(definition);
+        deployBody.put("expectedVersion", currentVersion("default", "displayForm"));
         mockMvc.perform(as(post("/api/forms"), "olivia", "default")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(definition))
+                        .content(objectMapper.writeValueAsString(deployBody)))
                 .andExpect(status().isOk());
 
         String body = mockMvc.perform(as(post("/api/forms/displayForm/submit"), "olivia", "default")

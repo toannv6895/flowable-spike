@@ -13,6 +13,7 @@ import com.example.spike.form.application.FormDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
@@ -58,7 +59,7 @@ class FormRuntimeTest {
     @BeforeEach
     void setUp() throws Exception {
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
-        formDefinitionService.deploy("default", objectMapper.readTree("""
+        deployForm("default", """
                 {"key":"runtimeReview","name":"Runtime review",
                  "components":[
                    {"id":"a","type":"text","variable":"applicant","required":true},
@@ -66,7 +67,26 @@ class FormRuntimeTest {
                    {"id":"c","type":"textarea","variable":"comment"}],
                  "outcomes":[{"value":"approve","label":"Approve","primary":true},
                              {"value":"reject","label":"Reject","ignoreValidation":true}]}
-                """));
+                """);
+    }
+
+    /**
+     * Setup redeploys the same key before every test on a shared DB, so it
+     * must follow the optimistic-lock contract: reload the current version
+     * and save with it as {@code expectedVersion} (0 when creating).
+     */
+    private void deployForm(String tenant, String definitionJson) throws Exception {
+        ObjectNode definition = (ObjectNode) objectMapper.readTree(definitionJson);
+        definition.put("expectedVersion", currentVersion(tenant,
+                definition.get("key").asString()));
+        formDefinitionService.deploy(tenant, definition);
+    }
+
+    private int currentVersion(String tenant, String key) {
+        return formDefinitionService.listSummaries(tenant).stream()
+                .filter(row -> key.equals(row.get("key").asString()))
+                .mapToInt(row -> row.get("version").asInt())
+                .findFirst().orElse(0);
     }
 
     private String bpmn(String processId, String userTaskAttributes, String extensionElements) {

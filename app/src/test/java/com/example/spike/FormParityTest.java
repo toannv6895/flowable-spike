@@ -16,6 +16,7 @@ import com.example.spike.dataobject.api.DataObjectDefinition;
 import com.example.spike.kernel.context.CurrentUserContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;
 import org.flowable.cmmn.api.CmmnTaskService;
@@ -146,9 +147,10 @@ class FormParityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validationStatus").value("valid"))
                 .andExpect(jsonPath("$.validations.length()").value(0));
-        mockMvc.perform(as(post("/api/forms"), "olivia", "default")
-                        .contentType(MediaType.APPLICATION_JSON).content(PARITY_FORM))
-                .andExpect(status().isOk());
+        deployParityForm();
+        // channels values are verified against the parityCustomer
+        // dataObject items server-side; seed them first.
+        seedParityCustomers();
 
         // Wizard/accordion/modal children bind flat; display + ignored +
         // unknown variables are dropped; disabled keeps its value but is not
@@ -170,7 +172,9 @@ class FormParityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.variables.applicant").value("Olivia"))
                 .andExpect(jsonPath("$.variables.riskScore").value(7))
-                .andExpect(jsonPath("$.variables.secret").value("p@ss"))
+                // Password values are never read back in plaintext.
+                .andExpect(jsonPath("$.variables.secret")
+                        .value("********"))
                 .andExpect(jsonPath("$.variables.tags[0]").value("a"))
                 .andExpect(jsonPath("$.variables.tags[1]").value("b"))
                 .andExpect(jsonPath("$.variables.channels[0]").value("C-1"))
@@ -245,9 +249,23 @@ class FormParityTest {
         return ids;
     }
 
+    /**
+     * Several tests deploy the same key on a shared DB, so redeploying must
+     * follow the optimistic-lock contract: reload the current version and
+     * save with it as {@code expectedVersion} (0 when creating).
+     */
     private void deployParityForm() throws Exception {
+        var current = mockMvc.perform(as(get("/api/forms/parityForm"), "olivia", "default"))
+                .andReturn().getResponse();
+        assertThat(current.getStatus()).isIn(200, 404);
+        ObjectNode definition = (ObjectNode) objectMapper.readTree(PARITY_FORM);
+        definition.put("expectedVersion", current.getStatus() == 200
+                ? objectMapper.readTree(current.getContentAsString())
+                        .get("version").asInt()
+                : 0);
         mockMvc.perform(as(post("/api/forms"), "olivia", "default")
-                        .contentType(MediaType.APPLICATION_JSON).content(PARITY_FORM))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(definition)))
                 .andExpect(status().isOk());
     }
 
@@ -335,22 +353,29 @@ class FormParityTest {
                 .andExpect(jsonPath("$.validationStatus").value("valid"));
     }
 
-    // --- 4. dataObject datasource ----------------------------------------------
-
-    @Test
-    void dataObjectDatasourceResolvesItems() throws Exception {
+    /** Idempotent: tests share the default tenant and run in any order. */
+    private void seedParityCustomers() throws Exception {
         dataObjectDefinitionService.deploy(new DataObjectDefinition(
                 "parityCustomer", "Parity customer", "default", 0, null, null,
                 "INTERNAL", null, Map.of(), "id", "id", List.of(), List.of()));
         userContext.set(new CurrentUserContext.Principal("olivia", "default", Set.of()));
         try {
-            dataObjectInstanceService.create("parityCustomer",
-                    objectMapper.readTree("{\"id\":\"C-1\",\"name\":\"Acme\"}"));
-            dataObjectInstanceService.create("parityCustomer",
-                    objectMapper.readTree("{\"id\":\"C-2\",\"name\":\"Beta\"}"));
+            if (dataObjectInstanceService.listAll("parityCustomer").isEmpty()) {
+                dataObjectInstanceService.create("parityCustomer",
+                        objectMapper.readTree("{\"id\":\"C-1\",\"name\":\"Acme\"}"));
+                dataObjectInstanceService.create("parityCustomer",
+                        objectMapper.readTree("{\"id\":\"C-2\",\"name\":\"Beta\"}"));
+            }
         } finally {
             userContext.clear();
         }
+    }
+
+    // --- 4. dataObject datasource ----------------------------------------------
+
+    @Test
+    void dataObjectDatasourceResolvesItems() throws Exception {
+        seedParityCustomers();
 
         mockMvc.perform(as(get("/api/forms/datasources/data-object/parityCustomer")
                         .param("labelField", "name").param("valueField", "id"),
@@ -463,9 +488,11 @@ class FormParityTest {
                 .andExpect(jsonPath("$.assignee").value("reviewer"))
                 .andExpect(jsonPath("$.candidateGroups[0]").value("approvers"));
 
-        // Another candidate now conflicts.
+        // Another candidate now conflicts. Olivia is a seed directory
+        // member of the default tenant (a non-directory caller would be
+        // refused 403 by the workspace-membership gate before the claim).
         mockMvc.perform(asGroups(post("/api/work/tasks/" + task.getId() + "/claim"),
-                        "secondReviewer", "default", APPROVER))
+                        "olivia", "default", APPROVER))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.problemId").value("taskAlreadyClaimed"));
     }

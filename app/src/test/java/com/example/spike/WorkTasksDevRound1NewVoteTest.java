@@ -14,6 +14,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.example.spike.org.infrastructure.persistence.UserProfile;
 import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import org.flowable.engine.RepositoryService;
+import org.flowable.engine.RuntimeService;
+import org.flowable.engine.TaskService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +37,9 @@ import org.springframework.web.context.WebApplicationContext;
 class WorkTasksDevRound1NewVoteTest {
     @Autowired private WebApplicationContext context;
     @Autowired private UserProfileRepository users;
+    @Autowired private RepositoryService repositoryService;
+    @Autowired private RuntimeService runtimeService;
+    @Autowired private TaskService taskService;
     private final ObjectMapper mapper = new ObjectMapper();
     private MockMvc mvc;
     private final String tenant = "work-newvote-" + System.nanoTime();
@@ -199,36 +205,55 @@ class WorkTasksDevRound1NewVoteTest {
                 .doesNotContain("already completed");
     }
 
+
+    /**
+     * Gateway fixture without an attached form: completing the sample
+     * process task with an outcome the form does not declare is now a
+     * 422 form-validation error before the gateway is reached (the
+     * /actions endpoint is not a form-validation back door), and the
+     * sample assignee is redacted from outsider list rows. A formless
+     * process assigned to alice reaches the gateway itself (GEN-6).
+     */
+    private String startGatewayTask(String key) {
+        repositoryService.createDeployment().tenantId(tenant)
+                .addString(key + ".bpmn20.xml", """
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                                     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                                     xmlns:flowable="http://flowable.org/bpmn"
+                                     targetNamespace="http://example.com/spike">
+                          <process id="%s" isExecutable="true">
+                            <startEvent id="start"/>
+                            <sequenceFlow id="f1" sourceRef="start" targetRef="review"/>
+                            <userTask id="review" name="Review"
+                                      flowable:assignee="alice"/>
+                            <sequenceFlow id="f2" sourceRef="review" targetRef="decision"/>
+                            <exclusiveGateway id="decision"/>
+                            <sequenceFlow id="fApprove" sourceRef="decision"
+                                          targetRef="approvedEnd">
+                              <conditionExpression xsi:type="tFormalExpression">${outcome == 'approve'}</conditionExpression>
+                            </sequenceFlow>
+                            <sequenceFlow id="fReject" sourceRef="decision"
+                                          targetRef="rejectedEnd">
+                              <conditionExpression xsi:type="tFormalExpression">${outcome == 'reject'}</conditionExpression>
+                            </sequenceFlow>
+                            <endEvent id="approvedEnd"/>
+                            <endEvent id="rejectedEnd"/>
+                          </process>
+                        </definitions>
+                        """.formatted(key))
+                .deploy();
+        String processInstanceId = runtimeService
+                .startProcessInstanceByKeyAndTenantId(key, tenant).getId();
+        return taskService.createTaskQuery()
+                .processInstanceId(processInstanceId).singleResult().getId();
+    }
+
     @Test
     void completeWithUnmatchedGatewayValueIsClean400()
             throws Exception {
-        postJson("/api/work/sample-process/deploy", "alice", "{}");
-        JsonNode started = postJson(
-                "/api/work/definitions/process/loanApprovalSample/start",
-                "alice",
-                "{\"variables\":{\"applicant\":\"Alice\","
-                        + "\"amount\":1000,\"loanType\":\"personal\","
-                        + "\"confirmed\":true}}");
-        String processId = started.path("processInstanceId").asText();
-        if (processId.isBlank()) {
-            processId = started.path("instanceId").asText();
-        }
-        JsonNode tasks = mapper.readTree(mvc.perform(as(get(
-                        "/api/work/tasks?filter=open&size=50"), "alice"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString());
-        String taskId = null;
-        String assignee = null;
-        for (JsonNode item : tasks.path("items")) {
-            if (processId.equals(
-                    item.path("processInstanceId").asText())) {
-                taskId = item.path("taskId").asText();
-                assignee = item.path("assignee").asText();
-            }
-        }
-        assertThat(taskId).isNotBlank();
-        String actor = assignee == null || assignee.isBlank()
-                ? "alice" : assignee;
+        String taskId = startGatewayTask("gatewayNewVoteProcess");
+        String actor = "alice";
         String body = mvc.perform(as(post("/api/work/tasks/" + taskId
                         + "/actions"), actor)
                         .contentType(MediaType.APPLICATION_JSON)
