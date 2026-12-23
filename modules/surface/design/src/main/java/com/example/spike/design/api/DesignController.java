@@ -262,7 +262,7 @@ public class DesignController {
         return registry.setLocked(identity.effectiveTenant(),
                 String.valueOf(model.get("type")), key,
                 identity.effectiveUser(),
-                identity.isAdmin() || identity.isDevMode(),
+                identity.isAdmin(),
                 body != null && body.path("locked").asBoolean(false));
     }
 

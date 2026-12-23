@@ -1,33 +1,60 @@
 package com.example.spike.serviceregistry.execution;
 
-import java.net.URI;
-import java.util.List;
-
 import com.example.spike.serviceregistry.api.ErrorCodes;
-import com.example.spike.serviceregistry.domain.PropertyKeys;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
+import com.example.spike.serviceregistry.domain.PropertyKeys;
+import com.example.spike.web.api.EgressBlockedException;
+import com.example.spike.web.api.EgressGuard;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Optional host allowlist guarding REST calls against SSRF. */
+/**
+ * SSRF guard for designer-defined Service Registry URLs (REST
+ * baseUrl after path rendering, OAuth2 token/token-exchange URL):
+ * USER_DEFINED trust class of the shared {@link EgressGuard}.
+ *
+ * <p>An empty allowlist no longer disables the guard (P0-05):
+ * private/loopback/link-local/metadata targets are refused by
+ * default, public hosts work without an allowlist (prod is not
+ * forced into a hard allowlist, DL-P0-06), and configuring
+ * {@code sr.allowed-hosts} (legacy) and/or
+ * {@code spike.egress.user-defined.allowed-hosts} makes the union
+ * exclusive while also permitting listed internal hosts.
+ * Metadata/link-local stay refused even when allowlisted.
+ */
 @Component
 public class SsrfGuard {
 
-    private final String allowedHosts;
+    private final EgressGuard egressGuard;
+    private final String legacyAllowedHosts;
 
-    public SsrfGuard(@Value("${" + PropertyKeys.ALLOWED_HOSTS + ":}") String allowedHosts) {
-        this.allowedHosts = allowedHosts;
+    @Autowired
+    public SsrfGuard(EgressGuard egressGuard,
+                     @Value("${" + PropertyKeys.ALLOWED_HOSTS + ":}")
+                     String legacyAllowedHosts) {
+        this.egressGuard = egressGuard;
+        this.legacyAllowedHosts = legacyAllowedHosts;
     }
 
+    /** Direct construction (tests): strict guard, given allowlist. */
+    public SsrfGuard(String allowedHosts) {
+        this(new EgressGuard(EgressGuard.defaultResolver()),
+                allowedHosts);
+    }
+
+    /**
+     * Refuse a designer-defined URL before any secret is resolved
+     * or socket opened. Error contract unchanged:
+     * {@code SERVICE_HOST_NOT_ALLOWED} 403.
+     */
     public void check(String url) {
-        if (allowedHosts == null || allowedHosts.isBlank()) {
-            return;
-        }
-        String host = URI.create(url).getHost();
-        boolean allowed = List.of(allowedHosts.split(",")).stream().map(String::trim).anyMatch(host::equalsIgnoreCase);
-        if (!allowed) {
-            throw new ServiceRegistryException(ErrorCodes.SERVICE_HOST_NOT_ALLOWED, 403,
-                    "Host " + host + " is not in the Service Registry allowlist");
+        try {
+            egressGuard.checkUserDefined(url, legacyAllowedHosts);
+        } catch (EgressBlockedException e) {
+            throw new ServiceRegistryException(
+                    ErrorCodes.SERVICE_HOST_NOT_ALLOWED, 403,
+                    e.getMessage());
         }
     }
 }

@@ -35,7 +35,11 @@ class OrgDirectoryHttpTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        // P0 DL-P0-03/11: empty groups are no longer admin/system, so
+        // the CRUD tests declare an identity-admin group explicitly.
+        mockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(get("/").header("X-Groups", "admin"))
+                .build();
     }
 
     @Test

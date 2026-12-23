@@ -19,6 +19,8 @@ import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.session.ClusterSessionStore;
 import com.example.spike.secrets.api.SecretResolver;
+import com.example.spike.web.api.EgressBlockedException;
+import com.example.spike.web.api.EgressGuard;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -118,6 +120,7 @@ public class OidcClientService {
     private final SecureRandom random = new SecureRandom();
     private final ClusterSessionStore pendingStore;
     private final ObjectProvider<TenantProviderRegistry> registry;
+    private final EgressGuard egressGuard;
     private final Map<String, Endpoints> discoveredByFingerprint =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, JWKSet> jwkSetByFingerprint =
@@ -128,9 +131,10 @@ public class OidcClientService {
                              IdentityClaimMapper claimMapper,
                              SecretResolver secretResolver,
                              ClusterSessionStore pendingStore,
-                             ObjectProvider<TenantProviderRegistry> registry) {
+                             ObjectProvider<TenantProviderRegistry> registry,
+                             EgressGuard egressGuard) {
         this(properties, claimMapper, secretResolver, jdkTransport(),
-                pendingStore, registry);
+                pendingStore, registry, egressGuard);
     }
 
     public OidcClientService(IdentityProperties properties,
@@ -163,12 +167,40 @@ public class OidcClientService {
                              Transport transport,
                              ClusterSessionStore pendingStore,
                              ObjectProvider<TenantProviderRegistry> registry) {
+        this(properties, claimMapper, secretResolver, transport,
+                pendingStore, registry,
+                new EgressGuard(EgressGuard.defaultResolver()));
+    }
+
+    public OidcClientService(IdentityProperties properties,
+                             IdentityClaimMapper claimMapper,
+                             SecretResolver secretResolver,
+                             Transport transport,
+                             ClusterSessionStore pendingStore,
+                             ObjectProvider<TenantProviderRegistry> registry,
+                             EgressGuard egressGuard) {
         this.properties = properties;
         this.claimMapper = claimMapper;
         this.secretResolver = secretResolver;
         this.transport = transport;
         this.pendingStore = pendingStore;
         this.registry = registry;
+        this.egressGuard = egressGuard;
+    }
+
+    /**
+     * OPERATOR egress check for an IdP URL (discovery document and
+     * every endpoint taken from it, or configured overrides):
+     * https outside dev unless allowlisted, non-public only when
+     * allowlisted, metadata/link-local never (P0-07). Mapped to the
+     * existing discovery/token error contract, 502.
+     */
+    private void checkOperatorUrl(String uri, String errorCode) {
+        try {
+            egressGuard.checkOperator(uri);
+        } catch (EgressBlockedException e) {
+            throw new IdentityException(errorCode, 502, e.getMessage());
+        }
     }
 
     private IdentityProperties.Oidc oidcForTenant(String tenantId) {
@@ -193,6 +225,7 @@ public class OidcClientService {
     private static Transport jdkTransport() {
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(HTTP_TIMEOUT)
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .version(HttpClient.Version.HTTP_1_1)
                 .build();
         return (method, uri, headers, body) -> {
@@ -319,6 +352,21 @@ public class OidcClientService {
                     text(doc, "end_session_endpoint"),
                     text(doc, "introspection_endpoint"),
                     text(doc, "revocation_endpoint"));
+            // A discovery document must not steer the client secret
+            // or tokens elsewhere: issuer must match the configured
+            // issuer when one is set, and every endpoint taken from
+            // the document passes the OPERATOR egress guard before
+            // it is cached or used (P0-07).
+            String configuredIssuer = firstNonBlank(
+                    oidc.getIssuerUri(), null);
+            if (configuredIssuer != null
+                    && !configuredIssuer.trim()
+                            .equals(discovered.issuer())) {
+                throw new IdentityException(ERR_DISCOVERY, 502,
+                        "OIDC discovery issuer differs from the "
+                                + "configured issuer");
+            }
+            validateEndpoints(discovered);
             discoveredByFingerprint.put(key, discovered);
             LOG.info("OIDC discovery loaded from {} (issuer={})", url,
                     discovered.issuer());
@@ -326,6 +374,20 @@ public class OidcClientService {
         }
     }
 
+
+    /** Guard every non-blank endpoint URI (browser or server). */
+    private void validateEndpoints(Endpoints endpoints) {
+        for (String uri : new String[] {
+                endpoints.authorizationUri(), endpoints.tokenUri(),
+                endpoints.userInfoUri(), endpoints.jwkSetUri(),
+                endpoints.endSessionUri(),
+                endpoints.introspectionUri(),
+                endpoints.revocationUri() }) {
+            if (!isBlank(uri)) {
+                checkOperatorUrl(uri.trim(), ERR_DISCOVERY);
+            }
+        }
+    }
 
     /** Drop cached discovery/JWKS after runtime config reload. */
     public void clearCache() {
@@ -407,6 +469,13 @@ public class OidcClientService {
                     !isBlank(endpoints.issuer()),
                     endpoints.issuer()));
         }
+        try {
+            validateEndpoints(endpoints);
+            checks.add(new ConfigCheck("egress", true,
+                    "endpoints pass the operator egress guard"));
+        } catch (IdentityException e) {
+            checks.add(new ConfigCheck("egress", false, e.getMessage()));
+        }
         checks.add(new ConfigCheck("authorizationEndpoint",
                 !isBlank(endpoints.authorizationUri()),
                 endpoints.authorizationUri()));
@@ -481,6 +550,8 @@ public class OidcClientService {
             throw new IdentityException(ERR_NOT_CONFIGURED, 503,
                     "OIDC authorization endpoint is not configured");
         }
+        checkOperatorUrl(endpoints.authorizationUri().trim(),
+                ERR_DISCOVERY);
         String state = randomToken();
         String nonce = randomToken();
         String verifier = randomToken() + randomToken();
@@ -720,6 +791,13 @@ public class OidcClientService {
         if (isBlank(uri)) {
             return null;
         }
+        try {
+            checkOperatorUrl(uri.trim(), ERR_DISCOVERY);
+        } catch (IdentityException e) {
+            LOG.warn("OIDC end-session endpoint blocked: {}",
+                    e.getMessage());
+            return null;
+        }
         String postLogout = oidc.getPostLogoutRedirectUri();
         if (isCognitoPreset(oidc)) {
             // Cognito managed-login logout is not RP-initiated OIDC:
@@ -945,6 +1023,8 @@ public class OidcClientService {
     private JsonNode postForm(IdentityProperties.Oidc oidc, String uri,
                               Map<String, String> form,
                               boolean clientAuth, String errorCode) {
+        // Before the client secret is resolved into the header.
+        checkOperatorUrl(uri, errorCode);
         StringBuilder body = new StringBuilder();
         form.forEach((key, value) -> {
             if (!body.isEmpty()) {
@@ -980,6 +1060,10 @@ public class OidcClientService {
     private JsonNode send(String method, String uri,
                           Map<String, String> headers, String body,
                           String errorCode) {
+        // Guard at the point of send as well as at discovery, so
+        // configured endpoint overrides are checked too, before
+        // client-secret/bearer headers leave the process.
+        checkOperatorUrl(uri, errorCode);
         try {
             Transport.Response response =
                     transport.send(method, uri, headers, body);

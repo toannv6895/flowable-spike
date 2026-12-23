@@ -7,8 +7,9 @@ import com.example.spike.sla.domain.ErrorCodes;
 import com.example.spike.sla.api.SlaException;
 import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
-import org.springframework.expression.spel.support.StandardEvaluationContext;
-import org.springframework.context.expression.MapAccessor;
+import org.springframework.expression.spel.support.SimpleEvaluationContext;
+import org.springframework.expression.spel.support.DataBindingPropertyAccessor;
+import org.springframework.expression.spel.support.MapAccessor;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,6 +17,15 @@ import org.springframework.stereotype.Component;
  * ${...} wrappers; inside, scope variables, a `task` attribute map and
  * `authenticatedUserId` are visible as bare names, e.g.
  * ${task.assignee != null}, ${amount > 1000}.
+ *
+ * <p>Expressions are author-supplied, so evaluation runs in a
+ * read-only {@link SimpleEvaluationContext} sandbox (P0-12, same
+ * pattern as serviceregistry's InputExpressionEvaluator): no type
+ * access {@code T(...)}, no bean references, no constructors, no
+ * method invocation and no assignment — only data binding over the
+ * context map (bare names and nested maps via {@link MapAccessor}).
+ * A probe outside that surface fails with the same
+ * {@code EXPRESSION_INVALID} 400 as any unevaluable expression.
  */
 @Component
 public class SlaExpressionEvaluator {
@@ -36,9 +46,15 @@ public class SlaExpressionEvaluator {
         }
         String body = unwrap(expression.trim());
         try {
-            StandardEvaluationContext evaluationContext = new StandardEvaluationContext(
-                    new HashMap<>(context == null ? Map.of() : context));
-            evaluationContext.addPropertyAccessor(new MapAccessor());
+            SimpleEvaluationContext evaluationContext =
+                    SimpleEvaluationContext.forPropertyAccessors(
+                                    new MapAccessor(),
+                                    DataBindingPropertyAccessor
+                                            .forReadOnlyAccess())
+                            .withAssignmentDisabled()
+                            .withRootObject(new HashMap<>(
+                                    context == null ? Map.of() : context))
+                            .build();
             return parser.parseExpression(body).getValue(evaluationContext);
         } catch (Exception e) {
             throw new SlaException(ErrorCodes.EXPRESSION_INVALID, 400,

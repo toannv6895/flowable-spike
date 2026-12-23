@@ -409,6 +409,7 @@ public class WorkController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireSampleEnabled();
         var identity = requireAccess(user, tenant, groups);
         return sampleProcessService.deploySample(identity.effectiveTenant(), identity.userId());
     }
@@ -418,6 +419,7 @@ public class WorkController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireSampleEnabled();
         var identity = requireAccess(user, tenant, groups);
         return sampleCaseService.deploySample(identity.effectiveTenant());
     }
@@ -427,9 +429,22 @@ public class WorkController {
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        requireSampleEnabled();
         var identity = requireAccess(user, tenant, groups);
         return sampleCaseService.startSample(identity.effectiveTenant(),
                 identity.userId());
+    }
+
+    /**
+     * Sample endpoints exist only when the sample gate is on (dev by
+     * default, design §3.5); when off they answer 404 NOT_FOUND as if
+     * the route did not exist, before any identity check.
+     */
+    private void requireSampleEnabled() {
+        if (!sampleProcessService.sampleEnabled()
+                || !sampleCaseService.sampleEnabled()) {
+            throw new WorkException("NOT_FOUND", 404, "Not found");
+        }
     }
 
     private HeaderAccessService.Identity requireAccess(String user, String tenant, String groups) {

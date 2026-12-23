@@ -5,29 +5,63 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
 
+import com.example.spike.web.api.EgressBlockedException;
+import com.example.spike.web.api.EgressGuard;
 import com.example.spike.web.api.HttpTransport;
 import com.example.spike.secrets.api.SecretResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * Injectable HTTP seam for directory adapters: wraps the existing
  * HttpTransport (fake in tests) + SecretResolver (secret:// only) and
  * caches client-credentials tokens until shortly before expiry.
+ *
+ * <p>Every URL is operator-configured (directory base/token URL,
+ * pagination next-links returned by the server) and carries a
+ * client secret or bearer token, so each call passes the shared
+ * {@link EgressGuard} OPERATOR policy before any secret is
+ * resolved or header sent (P0-07): https outside dev unless
+ * allowlisted, non-public only when allowlisted,
+ * metadata/link-local never.
  */
 @Component
 public class DirectoryHttp {
     private final HttpTransport transport;
     private final SecretResolver secrets;
+    private final EgressGuard egressGuard;
     private final ObjectMapper mapper = new ObjectMapper();
     private volatile String cachedToken;
     private volatile String cachedTokenKey;
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
 
-    public DirectoryHttp(HttpTransport transport, SecretResolver secrets) {
+    @Autowired
+    public DirectoryHttp(HttpTransport transport, SecretResolver secrets,
+                         EgressGuard egressGuard) {
         this.transport = transport;
         this.secrets = secrets;
+        this.egressGuard = egressGuard;
+    }
+
+    /** Direct construction (tests): strict guard, no allowlist. */
+    public DirectoryHttp(HttpTransport transport, SecretResolver secrets) {
+        this(transport, secrets,
+                new EgressGuard(EgressGuard.defaultResolver()));
+    }
+
+    /**
+     * OPERATOR egress check for adapters that must call
+     * HttpTransport directly (password grant, SSWS header).
+     * Call before resolving any secret for the URL.
+     */
+    public void checkOperatorUrl(String url) {
+        try {
+            egressGuard.checkOperator(url);
+        } catch (EgressBlockedException e) {
+            throw new DirectoryException(e.getMessage(), e);
+        }
     }
 
     public String secret(String ref) {
@@ -43,6 +77,8 @@ public class DirectoryHttp {
     /** OAuth2 client credentials; secret resolved from secret://, token cached. */
     public synchronized String clientCredentialsToken(String tokenUrl, String clientId,
                                                       String clientSecretRef, String scope) {
+        // Guard before the cache and before resolving the secret.
+        checkOperatorUrl(tokenUrl);
         String key = tokenUrl + "|" + clientId + "|" + scope;
         if (key.equals(cachedTokenKey) && cachedToken != null
                 && tokenExpiresAt.isAfter(Instant.now().plusSeconds(30))) {
@@ -85,6 +121,7 @@ public class DirectoryHttp {
     }
 
     private JsonNode send(String method, String url, Map<String, String> headers, String body) {
+        checkOperatorUrl(url);
         try {
             HttpTransport.Response response = transport.send(method, url, headers, body);
             if (response.status() >= 400) {

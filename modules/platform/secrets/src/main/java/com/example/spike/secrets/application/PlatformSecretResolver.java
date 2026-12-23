@@ -18,7 +18,11 @@ import javax.crypto.spec.SecretKeySpec;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.core.env.PropertySource;
 import org.springframework.stereotype.Component;
 import com.example.spike.secrets.api.SecretLookup;
 import com.example.spike.secrets.infrastructure.SecretVaultProperties;
@@ -47,6 +51,20 @@ import com.example.spike.secrets.infrastructure.SecretHttpTransport;
  * External values are cached for {@code spike.secrets.cache-ttl-seconds}
  * (rotation = TTL expiry or {@link #invalidate}); values are never
  * logged or returned by any API.
+ *
+ * <p>P0 hardening (design §3.4 + adversarial P0-09), format unchanged:
+ * in {@code prod}, legacy secret values ({@code sr.secrets.*},
+ * {@code spike.secrets.values.*}, {@code spike.eventregistry.secrets.*},
+ * {@code spike.notification.secrets.*}) coming from a properties/yaml
+ * <em>file</em> fail startup (env / external store stay legal);
+ * {@code secret://env/<name>} refuses platform credential env names
+ * unless the operator allowlists them
+ * ({@code spike.secrets.env-allowlist}); vault/aws/azure paths refuse
+ * {@code ..} traversal and, when the operator sets
+ * {@code spike.secrets.store-path-prefixes}, must sit under one of
+ * those prefixes; unknown schemes fail closed. Full tenant/purpose/
+ * destination scoping needs a {@code SecretLookup} contract change
+ * (carry-over, see dev D report).
  */
 @Component
 public class PlatformSecretResolver implements SecretLookup {
@@ -68,6 +86,28 @@ public class PlatformSecretResolver implements SecretLookup {
     private volatile Instant azureTokenExpiry;
     private Clock clock = Clock.systemUTC();
 
+    /** Legacy config prefixes whose values must not live in a file. */
+    private static final java.util.List<String> LEGACY_FILE_PREFIXES =
+            java.util.List.of("sr.secrets.", "spike.secrets.values.",
+                    "spike.eventregistry.secrets.",
+                    "spike.notification.secrets.");
+
+    /**
+     * Platform credential env names a designer-authored
+     * {@code secret://env/...} must never read (P0-09). The operator
+     * can still allowlist a name explicitly.
+     */
+    private static final java.util.Set<String> PLATFORM_ENV_DENYLIST =
+            java.util.Set.of("SPRING_DATASOURCE_PASSWORD",
+                    "SPRING_DATASOURCE_USERNAME", "AWS_ACCESS_KEY_ID",
+                    "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+                    "VAULT_TOKEN", "SESSION_ENCRYPTION_KEY",
+                    "IDENTITY_SESSION_ENCRYPTION_KEY_REF",
+                    "AZURE_CLIENT_SECRET", "GOOGLE_APPLICATION_CREDENTIALS");
+    private static final java.util.List<String> PLATFORM_ENV_DENY_SUFFIXES =
+            java.util.List.of("_PASSWORD", "_SECRET_ACCESS_KEY",
+                    "_PRIVATE_KEY", "_CLIENT_SECRET");
+
     @Autowired
     public PlatformSecretResolver(Environment environment,
                                   SecretVaultProperties properties,
@@ -75,6 +115,49 @@ public class PlatformSecretResolver implements SecretLookup {
         this.environment = environment;
         this.properties = properties;
         this.transport = transport;
+        validateNoLegacyFileSecrets(environment);
+    }
+
+    /**
+     * Prod startup guard: legacy secret values in a properties/yaml
+     * file are plaintext at rest in the artifact/repo — fail, naming
+     * the property only (never the value). Env/system/command-line
+     * sources and {@code ${...}} placeholder references pass.
+     */
+    static void validateNoLegacyFileSecrets(Environment environment) {
+        if (!environment.acceptsProfiles(Profiles.of("prod"))
+                || !(environment instanceof ConfigurableEnvironment config)) {
+            return;
+        }
+        for (PropertySource<?> source : config.getPropertySources()) {
+            if (!isFileSource(source)
+                    || !(source instanceof EnumerablePropertySource<?> enumerable)) {
+                continue;
+            }
+            for (String name : enumerable.getPropertyNames()) {
+                if (LEGACY_FILE_PREFIXES.stream().noneMatch(name::startsWith)) {
+                    continue;
+                }
+                Object raw = enumerable.getProperty(name);
+                String value = raw == null ? null : raw.toString();
+                if (value == null || value.isBlank()
+                        || value.trim().startsWith("${")) {
+                    continue;
+                }
+                throw new IllegalStateException(
+                        "Legacy secret property '" + name + "' is set in a "
+                                + "config file; in prod legacy secrets must "
+                                + "come from env or an external secret store");
+            }
+        }
+    }
+
+    private static boolean isFileSource(PropertySource<?> source) {
+        String name = source.getName();
+        String type = source.getClass().getName();
+        return name.contains("applicationConfig")
+                || type.contains("OriginTracked")
+                || name.matches(".*\\.(properties|ya?ml)(\\].*)?");
     }
 
     /** Test constructor with a controllable clock. */
@@ -158,18 +241,29 @@ public class PlatformSecretResolver implements SecretLookup {
             rest = rest.substring(0, hash);
         }
         if (rest.startsWith("env/")) {
-            String value = env(rest.substring(4));
+            String name = rest.substring(4);
+            requireEnvAllowed(name, ref);
+            String value = env(name);
             return value == null ? null
                     : new Resolved(value, "env", null, null);
         }
         if (rest.startsWith("vault/")) {
+            requireStorePathAllowed(rest.substring(6), ref);
             return fromVault(rest.substring(6), field, ref);
         }
         if (rest.startsWith("aws/")) {
+            requireStorePathAllowed(rest.substring(4), ref);
             return fromAws(rest.substring(4), field, ref);
         }
         if (rest.startsWith("azure/")) {
+            requireStorePathAllowed(rest.substring(6), ref);
             return fromAzure(rest.substring(6), ref);
+        }
+        if (rest.contains("/") || rest.contains("..")) {
+            // Unknown scheme / traversal: fail closed instead of
+            // treating it as a legacy config name (P0-09).
+            throw new SecretResolutionException(
+                    "Unsupported secret reference scheme in " + ref);
         }
         // Legacy name: config/env first, external stores as fallback.
         String value = environment.getProperty("sr.secrets." + rest);
@@ -184,12 +278,15 @@ public class PlatformSecretResolver implements SecretLookup {
             return new Resolved(value, "env", null, null);
         }
         if (properties.getVault().isEnabled()) {
+            requireStorePathAllowed(rest, ref);
             return fromVault(rest, field, ref);
         }
         if (properties.getAws().isEnabled()) {
+            requireStorePathAllowed(rest, ref);
             return fromAws(rest, field, ref);
         }
         if (properties.getAzure().isEnabled()) {
+            requireStorePathAllowed(rest, ref);
             return fromAzure(rest, ref);
         }
         return null;
@@ -371,6 +468,71 @@ public class PlatformSecretResolver implements SecretLookup {
                 ? body.get("expires_in").asLong(3600) : 3600;
         azureTokenExpiry = now.plusSeconds(Math.max(60, expires - 60));
         return azureToken;
+    }
+
+    // ------------------------------------------------------ scope guards
+    /**
+     * P0-09: {@code secret://env/<name>} from a designer-authored
+     * definition must not read platform credentials. Operator
+     * allowlist ({@code spike.secrets.env-allowlist}, comma-separated
+     * names) is the explicit escape hatch; when it is set, only
+     * allowlisted names resolve at all.
+     */
+    private void requireEnvAllowed(String name, String ref) {
+        if (name == null || !name.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new SecretResolutionException(
+                    "Invalid env secret name in " + ref);
+        }
+        java.util.Set<String> allowlist = csvProperty(
+                "spike.secrets.env-allowlist");
+        if (!allowlist.isEmpty()) {
+            require(allowlist.contains(name),
+                    "Env secret " + name + " is not in "
+                            + "spike.secrets.env-allowlist");
+            return;
+        }
+        String upper = name.toUpperCase(java.util.Locale.ROOT);
+        boolean denied = PLATFORM_ENV_DENYLIST.contains(upper)
+                || PLATFORM_ENV_DENY_SUFFIXES.stream()
+                        .anyMatch(upper::endsWith);
+        require(!denied, "Env secret " + name + " is a platform "
+                + "credential and cannot be referenced from a definition; "
+                + "operator may allowlist it via "
+                + "spike.secrets.env-allowlist");
+    }
+
+    /**
+     * P0-09: external-store paths refuse traversal; when the operator
+     * sets {@code spike.secrets.store-path-prefixes} (comma-separated),
+     * every vault/aws/azure path must sit under one prefix — the
+     * tenant-scoping seam available without a contract change.
+     */
+    private void requireStorePathAllowed(String path, String ref) {
+        require(path != null && !path.isBlank()
+                        && !path.contains("..") && !path.contains("\\")
+                        && !path.startsWith("/"),
+                "Invalid secret store path in " + ref);
+        java.util.Set<String> prefixes = csvProperty(
+                "spike.secrets.store-path-prefixes");
+        if (!prefixes.isEmpty()) {
+            require(prefixes.stream().anyMatch(path::startsWith),
+                    "Secret store path in " + ref + " is outside "
+                            + "spike.secrets.store-path-prefixes");
+        }
+    }
+
+    private java.util.Set<String> csvProperty(String name) {
+        String value = environment.getProperty(name);
+        if (value == null || value.isBlank()) {
+            return java.util.Set.of();
+        }
+        java.util.Set<String> result = new java.util.HashSet<>();
+        for (String part : value.split(",")) {
+            if (!part.isBlank()) {
+                result.add(part.trim());
+            }
+        }
+        return result;
     }
 
     // -------------------------------------------------------------- helpers

@@ -67,18 +67,40 @@ public class SampleCaseService implements ApplicationRunner {
     private final CmmnRepositoryService cmmnRepositoryService;
     private final CmmnRuntimeService cmmnRuntimeService;
     private final FormDefinitions formDefinitionService;
+    private final SampleGate sampleGate;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public SampleCaseService(CmmnRepositoryService cmmnRepositoryService,
                              CmmnRuntimeService cmmnRuntimeService,
-                             FormDefinitions formDefinitionService) {
+                             FormDefinitions formDefinitionService,
+                             SampleGate sampleGate) {
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.cmmnRuntimeService = cmmnRuntimeService;
         this.formDefinitionService = formDefinitionService;
+        this.sampleGate = sampleGate;
     }
 
-    /** Startup seed for the default tenant; never fails application startup. */
+    /** Manual construction (tests): sample enabled. */
+    public SampleCaseService(CmmnRepositoryService cmmnRepositoryService,
+                             CmmnRuntimeService cmmnRuntimeService,
+                             FormDefinitions formDefinitionService) {
+        this(cmmnRepositoryService, cmmnRuntimeService, formDefinitionService,
+                new SampleGate(true));
+    }
+
+    public boolean sampleEnabled() {
+        return sampleGate.enabled();
+    }
+
+    /**
+     * Startup seed for the default tenant; no-op when the sample gate
+     * is off (outside dev, design §3.5); never fails startup.
+     */
     @Override
     public void run(ApplicationArguments args) {
+        if (!sampleGate.enabled()) {
+            return;
+        }
         try {
             deploySample(WorkDefaults.DEFAULT_TENANT);
         } catch (RuntimeException e) {
@@ -91,6 +113,10 @@ public class SampleCaseService implements ApplicationRunner {
      * {@code deployed} telling whether this call created it.
      */
     public Map<String, Object> deploySample(String tenantId) {
+        if (!sampleGate.enabled()) {
+            throw new com.example.spike.work.api.WorkException(
+                    "NOT_FOUND", 404, "Not found");
+        }
         String tenant = effectiveTenant(tenantId);
         CaseDefinition existing = existingDefinition(tenant);
         if (existing != null && hasCaseScopeForm(existing)) {

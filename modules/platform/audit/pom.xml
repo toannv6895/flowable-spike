@@ -20,6 +20,10 @@
     <dependencies>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>spike-kernel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>spike-engineshared</artifactId>
         </dependency>
         <dependency>

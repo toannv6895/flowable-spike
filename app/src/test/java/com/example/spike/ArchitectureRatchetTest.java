@@ -788,7 +788,14 @@ class ArchitectureRatchetTest {
             Set.of("java.lang.reflect.", "java.lang.invoke.");
     private static final Set<String> KERNEL_ALLOWED_EXACT = Set.of(
             "org.springframework.stereotype.Component",
-            "tools.jackson.databind.JsonNode");
+            "tools.jackson.databind.JsonNode",
+            // P0 kernel admission (2026-12-23, integrator):
+            // kernel.net.AddressScope is pure address vocabulary
+            // (no policy, no I/O, no DNS) used by engineshared,
+            // web, secrets and audit; InetAddress is its input
+            // type only. Exact class, java.net stays forbidden
+            // otherwise (URI probe below).
+            "java.net.InetAddress");
 
     private record Graph(Set<String> modules,
                          Map<String, Integer> edges,
@@ -1725,6 +1732,8 @@ class ArchitectureRatchetTest {
         assertTrue(isKernelExternalAllowed("java.lang.String"));
         assertFalse(isKernelExternalAllowed("java.lang.reflect.Method"));
         assertFalse(isKernelExternalAllowed("java.lang.invoke.MethodHandles"));
+        assertTrue(isKernelExternalAllowed("java.net.InetAddress"));
+        assertFalse(isKernelExternalAllowed("java.net.InetSocketAddress"));
         assertFalse(isKernelExternalAllowed("java.net.URI"));
         assertFalse(isKernelExternalAllowed("org.flowable.engine.RuntimeService"));
         assertFalse(isKernelExternalAllowed("jakarta.persistence.Entity"));

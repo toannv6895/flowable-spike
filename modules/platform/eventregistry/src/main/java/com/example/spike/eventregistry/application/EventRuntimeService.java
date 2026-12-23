@@ -23,6 +23,7 @@ import com.example.spike.eventregistry.engine.BrokerProperties;
 import com.example.spike.eventregistry.engine.InternalChannelRegistrar;
 import com.example.spike.eventregistry.external.ExternalChannelService;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository;
+import com.example.spike.web.api.EgressGuard;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -36,6 +37,7 @@ import org.flowable.eventregistry.model.ChannelModel;
 import org.flowable.eventregistry.model.EventModel;
 import org.flowable.eventregistry.model.InboundChannelModel;
 import org.flowable.eventregistry.model.OutboundChannelModel;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
@@ -69,6 +71,7 @@ public class EventRuntimeService {
     private final EventAuditWriter auditWriter;
     private final WebhookAuthenticator authenticator;
     private final WebhookTransport webhookTransport;
+    private final EgressGuard egressGuard;
     private final EventRegistry eventRegistry;
     private final EventRepositoryService eventRepositoryService;
     private final InternalChannelRegistrar channelRegistrar;
@@ -103,6 +106,7 @@ public class EventRuntimeService {
         }
     }
 
+    @Autowired
     public EventRuntimeService(EventDefinitionService eventService,
                                ChannelDefinitionService channelService,
                                EventAuditRepository auditRepository,
@@ -114,7 +118,8 @@ public class EventRuntimeService {
                                InternalChannelRegistrar channelRegistrar,
                                BrokerProperties brokerProperties,
                                BrokerConnectionTester brokerConnectionTester,
-                               ExternalChannelService externalChannelService) {
+                               ExternalChannelService externalChannelService,
+                               EgressGuard egressGuard) {
         this.eventService = eventService;
         this.channelService = channelService;
         this.auditRepository = auditRepository;
@@ -127,6 +132,26 @@ public class EventRuntimeService {
         this.brokerProperties = brokerProperties;
         this.brokerConnectionTester = brokerConnectionTester;
         this.externalChannelService = externalChannelService;
+        this.egressGuard = egressGuard;
+    }
+
+    public EventRuntimeService(EventDefinitionService eventService,
+                               ChannelDefinitionService channelService,
+                               EventAuditRepository auditRepository,
+                               EventAuditWriter auditWriter,
+                               WebhookAuthenticator authenticator,
+                               WebhookTransport webhookTransport,
+                               EventRegistry eventRegistry,
+                               EventRepositoryService eventRepositoryService,
+                               InternalChannelRegistrar channelRegistrar,
+                               BrokerProperties brokerProperties,
+                               BrokerConnectionTester brokerConnectionTester,
+                               ExternalChannelService externalChannelService) {
+        this(eventService, channelService, auditRepository, auditWriter,
+                authenticator, webhookTransport, eventRegistry,
+                eventRepositoryService, channelRegistrar, brokerProperties,
+                brokerConnectionTester, externalChannelService,
+                new EgressGuard(EgressGuard.defaultResolver()));
     }
 
     /** Test/internal publish into an inbound channel (management API, permission-checked). */
@@ -440,14 +465,19 @@ public class EventRuntimeService {
     private void probeWebhook(ChannelDefinition channel, Map<String, Object> result) {
         String url = channel.option("url");
         try {
+            // Designer-defined URL: USER_DEFINED egress guard first,
+            // so the probe is not an SSRF oracle into private or
+            // metadata addresses (P0-06). Detail never echoes the
+            // raw URL (userinfo/query may carry credentials).
+            egressGuard.checkUserDefined(url);
             WebhookTransport.Response response = webhookTransport.send("GET", url,
                     Map.of("X-Event-Channel-Test", channel.key()), null);
             result.put("status", response.status() < 500 ? "OK" : "FAILED");
-            result.put("detail", "Probe GET " + url + " returned HTTP " + response.status());
+            result.put("detail", "Probe GET returned HTTP " + response.status());
             result.put("httpStatus", response.status());
         } catch (Exception e) {
             result.put("status", "BLOCKED");
-            result.put("detail", "Probe GET " + url + " failed: " + e.getMessage());
+            result.put("detail", "Probe GET failed: " + e.getMessage());
         }
     }
 
@@ -499,15 +529,19 @@ public class EventRuntimeService {
         body.put("tenantId", tenant);
         body.set("payload", objectMapper.valueToTree(payload));
         String rawBody = body.toString();
-        Map<String, String> headers = new LinkedHashMap<>();
-        headers.put("Content-Type", "application/json");
-        String authValue = authenticator.outboundAuthValue(channel, rawBody);
-        if (authValue != null) {
-            headers.put(channel.authHeader() == null ? "X-Signature" : channel.authHeader(),
-                    authValue);
-        }
         String method = channel.option("method") == null ? "POST" : channel.option("method");
         try {
+            // USER_DEFINED egress guard before the channel auth
+            // secret is resolved or any socket opens (P0-06); a
+            // blocked URL keeps the existing FAILED audit shape.
+            egressGuard.checkUserDefined(channel.option("url"));
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("Content-Type", "application/json");
+            String authValue = authenticator.outboundAuthValue(channel, rawBody);
+            if (authValue != null) {
+                headers.put(channel.authHeader() == null ? "X-Signature" : channel.authHeader(),
+                        authValue);
+            }
             WebhookTransport.Response response = webhookTransport.send(method,
                     channel.option("url"), headers, rawBody);
             boolean ok = response.status() >= 200 && response.status() < 300;

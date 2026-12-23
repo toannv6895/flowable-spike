@@ -53,7 +53,8 @@ class Step7bClusterAContractTest {
                 anonymous.effectiveTenant());
         assertEquals(EngineDefaults.SYSTEM_USER,
                 anonymous.effectiveUser());
-        assertTrue(anonymous.isDevMode());
+        // P0 DL-P0-03/04: header-derived identity is never dev/system.
+        org.junit.jupiter.api.Assertions.assertFalse(anonymous.isDevMode());
         EngineException denied = assertThrows(EngineException.class,
                 () -> access.requireRead(anonymous));
         assertEquals(403, denied.getStatus());

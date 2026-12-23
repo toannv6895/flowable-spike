@@ -46,6 +46,7 @@ public class IdentityAdminService {
             IdentityProperties.PRESET_COGNITO);
 
     private final IdentityProperties properties;
+    private final org.springframework.core.env.Environment environment;
     private final OidcClientService oidcClient;
     private final IdentityProviderConfigRepository configs;
     private final IdentityAdminAuditRepository audits;
@@ -69,12 +70,14 @@ public class IdentityAdminService {
     }
 
     public IdentityAdminService(IdentityProperties properties,
+            org.springframework.core.env.Environment environment,
             OidcClientService oidcClient,
             IdentityProviderConfigRepository configs,
             IdentityAdminAuditRepository audits,
             AuditTrail unifiedAudit,
             TenantProviderRegistry registry) {
         this.properties = properties;
+        this.environment = environment;
         this.oidcClient = oidcClient;
         this.configs = configs;
         this.audits = audits;
@@ -91,7 +94,25 @@ public class IdentityAdminService {
             configs.findByTenantId(IdentityDefaults.DEFAULT_TENANT)
                     .filter(e -> e.getActiveJson() != null)
                     .ifPresent(e -> {
-                        apply(IdentityDefaults.DEFAULT_TENANT, read(e.getActiveJson()));
+                        IdentityProviderSettings settings =
+                                read(e.getActiveJson());
+                        // P0 fail-closed (DL-P0-01): a stored DB config
+                        // must not lower the mode to dev-header outside
+                        // the dev profile, nor apply an unknown mode in
+                        // any profile. Rejected + audited; the env
+                        // config keeps running.
+                        String rejection = modeRejection(settings);
+                        if (rejection != null) {
+                            LOG.warn("Identity DB config rejected at "
+                                    + "startup tenant={}: {}",
+                                    e.getTenantId(), rejection);
+                            audit(e.getTenantId(),
+                                    "ACTIVATE_REJECTED", null,
+                                    "startup DB config rejected: "
+                                            + rejection);
+                            return;
+                        }
+                        apply(IdentityDefaults.DEFAULT_TENANT, settings);
                         activeTenant = e.getTenantId();
                         activeSource = "db";
                         LOG.info("Identity provider loaded from DB "
@@ -104,17 +125,34 @@ public class IdentityAdminService {
         }
     }
 
+    /**
+     * Why a settings mode may not be applied in the active profiles,
+     * or {@code null} when it may. A null mode reads as dev-header
+     * (the historical {@link #apply} default), so it is rejected
+     * outside dev exactly like an explicit dev-header.
+     */
+    private String modeRejection(IdentityProviderSettings settings) {
+        String mode = settings == null || settings.mode() == null
+                ? IdentityProperties.MODE_DEV_HEADER
+                : settings.mode().trim().toLowerCase();
+        if (!IdentityProperties.MODE_OIDC.equals(mode)
+                && !IdentityProperties.MODE_DEV_HEADER.equals(mode)) {
+            return "mode must be oidc or dev-header";
+        }
+        if (IdentityProperties.MODE_DEV_HEADER.equals(mode)
+                && !IdentityProperties.isDevProfile(environment)) {
+            return "mode dev-header is only allowed in the dev profile";
+        }
+        return null;
+    }
+
     public void requireAdmin(Set<String> groups) {
-        if (groups == null || groups.isEmpty()
-                || groups.contains("admin")
-                || groups.contains(PERMISSION)) {
-            // Empty groups = dev/system caller in dev-header mode;
-            // in oidc mode the guard requires authentication and a
-            // no-group token carries the sentinel, not empty.
-            if (properties.isOidcMode()
-                    && (groups == null || groups.isEmpty())) {
-                throw forbidden();
-            }
+        // P0 fail-closed (DL-P0-03): empty/absent groups are never
+        // admin or system on the HTTP path, in any mode or profile.
+        // The error for a declared-but-unprivileged caller is
+        // unchanged; an empty caller now receives the same error.
+        if (groups != null && (groups.contains("admin")
+                || groups.contains(PERMISSION))) {
             return;
         }
         throw forbidden();
@@ -253,7 +291,19 @@ public class IdentityAdminService {
                         "IDENTITY_CONFIG_NOT_FOUND", 404,
                         "No identity config for tenant"));
         if (entity.getPreviousActiveJson() == null) {
-            // Roll back to env fallback.
+            // Roll back to env fallback — through the same mode check
+            // as activate (env dev-header outside dev already fails
+            // startup; this keeps the runtime path closed regardless).
+            String rejection = modeRejection(envSettings);
+            if (rejection != null) {
+                audit(tenant, "ROLLBACK_REJECTED", actor,
+                        "env rollback rejected: " + rejection);
+                throw new IdentityException(
+                        "IDENTITY_CONFIG_TEST_FAILED", 422,
+                        "Rollback target rejected; active "
+                                + "configuration unchanged: "
+                                + rejection);
+            }
             entity.setActiveJson(null);
             entity.setStatus("ENV");
             entity.setVersion(entity.getVersion() + 1);
@@ -271,6 +321,12 @@ public class IdentityAdminService {
                 read(entity.getPreviousActiveJson());
         Map<String, Object> result = test(tenant, actor, previous);
         if (!Boolean.TRUE.equals(result.get("ok"))) {
+            // Includes a previous-active dev-header config outside
+            // the dev profile (validation error in test()).
+            audit(tenant, "ROLLBACK_REJECTED", actor,
+                    "rollback target test failed preset="
+                            + previous.preset() + " mode="
+                            + previous.mode());
             throw new IdentityException("IDENTITY_CONFIG_TEST_FAILED",
                     422, "Rollback target test failed; active "
                     + "configuration unchanged");
@@ -356,6 +412,13 @@ public class IdentityAdminService {
      * tenant A never changes tenant B's login/Bearer behaviour.
      */
     private void apply(String tenant, IdentityProviderSettings settings) {
+        // Last line of defence: callers validate/audit first, but no
+        // path may apply dev-header outside dev or an unknown mode.
+        String rejection = modeRejection(settings);
+        if (rejection != null) {
+            throw new IllegalStateException(
+                    "Identity config not applied: " + rejection);
+        }
         if (IdentityDefaults.DEFAULT_TENANT.equals(tenant)) {
             properties.setMode(settings.mode() == null
                     ? IdentityProperties.MODE_DEV_HEADER
@@ -376,6 +439,14 @@ public class IdentityAdminService {
                 && !IdentityProperties.MODE_DEV_HEADER
                         .equalsIgnoreCase(mode)) {
             errors.add("mode must be oidc or dev-header");
+        }
+        // P0 fail-closed: draft/test/activate of dev-header outside
+        // the dev profile is a validation error (activate then audits
+        // ACTIVATE_REJECTED and keeps the active config, as for any
+        // failed test).
+        String rejection = mode.isEmpty() ? null : modeRejection(s);
+        if (rejection != null && !errors.contains(rejection)) {
+            errors.add(rejection);
         }
         String preset = s.preset() == null ? ""
                 : s.preset().trim().toLowerCase();

@@ -13,8 +13,8 @@ import com.example.spike.security.api.SecurityPolicies;
  * back to the ABAC resource context field for field (null/empty
  * distinctions and list references preserved) and delegates.
  * Exceptions propagate unwrapped (403 denial, 422 undefined policy);
- * dev-bypass warnings are returned. No transaction annotation of
- * its own.
+ * enforcement warnings are returned (none since the P0 dev-bypass
+ * removal). No transaction annotation of its own.
  */
 @Component
 public class SecurityPolicyAdapter

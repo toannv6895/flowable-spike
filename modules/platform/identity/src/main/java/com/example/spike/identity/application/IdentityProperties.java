@@ -5,13 +5,15 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 
 /**
  * {@code spike.identity.*} configuration. {@code mode} selects the
- * authentication mechanism: {@code dev-header} (default; the
- * X-User/X-Tenant/X-Groups stand-in, local dev only) or {@code oidc}
- * (Bearer JWT validated against {@code oidc.issuer-uri} /
+ * authentication mechanism: {@code dev-header} (the
+ * X-User/X-Tenant/X-Groups stand-in, <b>dev profile only</b>) or
+ * {@code oidc} (Bearer JWT validated against {@code oidc.issuer-uri} /
  * {@code oidc.jwk-set-uri}, claims bridged to the same headers by the
  * security filter — see identity/infrastructure/security).
  * {@code users[i].*} / {@code groups[i].*} configure the directory
@@ -20,6 +22,17 @@ import org.springframework.stereotype.Component;
  * configuration falls back to the seed directory. Each entry carries a
  * {@code tenantId} (blank reads as the default tenant); the API only
  * returns the caller's tenant.
+ *
+ * <p>P0 fail-closed (DL-P0-01/02): profile {@code dev} is the default
+ * profile, {@code prod} is production (profile group including
+ * {@code postgres}), {@code postgres} alone is the DB profile.
+ * {@link #validateStartup(Environment)} runs at startup: an unknown
+ * mode fails in every profile (a typo must not fall back to
+ * dev-header permit-all), dev-header outside the dev profile fails,
+ * and production requires a Secure session cookie and no dev seed
+ * directory. The mode is read from the environment property, not the
+ * mutable field, so a DB-applied config cannot mask an env mode that
+ * is invalid for the profile.
  */
 @Component
 @ConfigurationProperties(prefix = "spike.identity")
@@ -123,7 +136,7 @@ public class IdentityProperties {
         }
     }
 
-    /** Authentication mode: {@code dev-header} (default) or {@code oidc}. */
+    /** Authentication mode: {@code dev-header} (dev profile only) or {@code oidc}. */
     public static final String MODE_DEV_HEADER = "dev-header";
     public static final String MODE_OIDC = "oidc";
     /** BFF session created by a SAML login (see BffSessionService). */
@@ -296,8 +309,129 @@ public class IdentityProperties {
         this.mode = mode;
     }
 
+    /** Trimmed lower-case mode, {@code ""} when unset/blank. */
+    public String normalizedMode() {
+        return mode == null ? "" : mode.trim().toLowerCase();
+    }
+
     public boolean isOidcMode() {
-        return MODE_OIDC.equalsIgnoreCase(mode == null ? "" : mode.trim());
+        return MODE_OIDC.equals(normalizedMode());
+    }
+
+    public boolean isDevHeaderMode() {
+        return MODE_DEV_HEADER.equals(normalizedMode());
+    }
+
+    /** Closed mode set: anything else is a configuration error. */
+    public boolean isKnownMode() {
+        return isOidcMode() || isDevHeaderMode();
+    }
+
+    /**
+     * True only for an explicit dev deployment. {@code prod} wins over
+     * {@code dev} when both are active (contradictory operator input
+     * fails closed); {@code dev,postgres} stays dev (dev identity on a
+     * real DB is a legitimate test deployment).
+     */
+    public static boolean isDevProfile(Environment environment) {
+        return environment != null
+                && environment.acceptsProfiles(Profiles.of("dev"))
+                && !environment.acceptsProfiles(Profiles.of("prod"));
+    }
+
+    /**
+     * Production-grade deployment: {@code prod}, or {@code postgres}
+     * without {@code dev} (the historical AWS/production DB profile
+     * must not run with dev cookie/seed defaults either).
+     */
+    public static boolean isProductionProfile(Environment environment) {
+        if (environment == null) {
+            return false;
+        }
+        return environment.acceptsProfiles(Profiles.of("prod"))
+                || (environment.acceptsProfiles(Profiles.of("postgres"))
+                        && !isDevProfile(environment));
+    }
+
+    /**
+     * Startup validation errors for the active profiles; empty = the
+     * identity configuration may start. Pure: reads the environment
+     * property for the mode so a runtime DB config applied to the
+     * mutable field cannot hide an invalid env mode.
+     */
+    public List<String> startupErrors(Environment environment) {
+        List<String> errors = new java.util.ArrayList<>();
+        String envMode = environment == null ? null
+                : environment.getProperty("spike.identity.mode");
+        String effectiveMode = (envMode == null ? normalizedMode()
+                : envMode.trim().toLowerCase());
+        boolean dev = isDevProfile(environment);
+        if (!MODE_OIDC.equals(effectiveMode)
+                && !MODE_DEV_HEADER.equals(effectiveMode)) {
+            errors.add("spike.identity.mode must be 'oidc' or "
+                    + "'dev-header' (was '"
+                    + (effectiveMode.isEmpty() ? "<blank>"
+                            : effectiveMode)
+                    + "'); fix SPIKE_IDENTITY_MODE — an unknown mode "
+                    + "never falls back to dev-header");
+        } else if (MODE_DEV_HEADER.equals(effectiveMode) && !dev) {
+            errors.add("spike.identity.mode=dev-header is only allowed "
+                    + "in the dev profile; run with "
+                    + "SPRING_PROFILES_ACTIVE=prod and "
+                    + "SPIKE_IDENTITY_MODE=oidc, or add the dev profile "
+                    + "for a local/test deployment");
+        }
+        if (isProductionProfile(environment)) {
+            if (!oidc.isSessionCookieSecure()) {
+                errors.add("spike.identity.oidc.session-cookie-secure "
+                        + "must be true in production "
+                        + "(OIDC_SESSION_COOKIE_SECURE=true); the BFF "
+                        + "session cookie is never sent without Secure "
+                        + "outside dev");
+            }
+            String directoryType = environment.getProperty(
+                    "spike.identity.directory.type", "local");
+            if ("local".equalsIgnoreCase(directoryType.trim())
+                    && hasDevSeedDirectory()) {
+                errors.add("spike.identity.directory.type=local with "
+                        + "the dev seed directory is not allowed in "
+                        + "production; configure a real directory "
+                        + "(IDENTITY_DIRECTORY_TYPE) or configure real "
+                        + "spike.identity.users without the dev seed "
+                        + "user");
+            }
+        }
+        return errors;
+    }
+
+    /**
+     * Dev seed directory still in effect: no configured user (the
+     * local provider then falls back to the built-in seed users), or
+     * the seed user with its design/hub groups.
+     */
+    private boolean hasDevSeedDirectory() {
+        List<User> configured = users.stream()
+                .filter(u -> u.getId() != null && !u.getId().isBlank())
+                .toList();
+        if (configured.isEmpty()) {
+            return true;
+        }
+        return configured.stream().anyMatch(u -> "olivia"
+                .equalsIgnoreCase(u.getId().trim())
+                && u.getGroups() != null
+                && (u.getGroups().contains("access-design")
+                        || u.getGroups().contains("access-hub")));
+    }
+
+    /** Fail startup (never warn-and-continue) on invalid identity config. */
+    public void validateStartup(Environment environment) {
+        List<String> errors = startupErrors(environment);
+        if (!errors.isEmpty()) {
+            throw new IllegalStateException(
+                    "Identity configuration is not allowed for the "
+                            + "active profiles: "
+                            + String.join("; ", errors));
+        }
     }
 
     /** True when the BFF login (client id + redirect URI) is configured. */

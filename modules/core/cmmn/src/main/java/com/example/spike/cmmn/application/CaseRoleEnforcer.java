@@ -34,9 +34,10 @@ import org.springframework.stereotype.Component;
  * otherwise). A referenced role with no group mapping, or a role that is
  * not declared in {@code caseRoles} at all, grants nobody — the action
  * is refused and the message names the role, instead of failing open.
- * The dev/system caller (no declared groups) and {@code admin} pass,
- * matching {@link ModelingAccessControl}; that bypass is reported as a
- * warning so it is never silent.
+ * Only {@code admin} passes without a mapped group; a caller with no
+ * declared groups is never a dev/system caller (P0 DL-P0-03) and is
+ * refused like any caller without a mapped group. The admin bypass
+ * is reported as a warning so it is never silent.
  */
 @Component
 public class CaseRoleEnforcer {
@@ -44,7 +45,7 @@ public class CaseRoleEnforcer {
     /**
      * Enforces the case roles of one plan-item definition for a runtime
      * action (user-event trigger, discretionary planning). Returns
-     * warnings (dev/admin bypass); throws 403 when the caller's groups
+     * warnings (admin bypass); throws 403 when the caller's groups
      * do not include any group of any referenced role.
      */
     public List<String> enforce(EngineDefinition definition,

@@ -343,6 +343,8 @@ public class KeycloakDirectoryProvider implements IdentityDirectoryProvider {
 
     /** DirectoryHttp only does client credentials, so password grant posts directly. */
     private String passwordGrantToken(DirectoryProperties.Keycloak cfg, String tokenUrl) {
+        // OPERATOR egress guard before resolving password/secret.
+        http.checkOperatorUrl(tokenUrl);
         String clientId = cfg.getClientId() == null || cfg.getClientId().isBlank()
                 ? DEFAULT_PASSWORD_CLIENT : cfg.getClientId();
         StringBuilder form = new StringBuilder("grant_type=password")

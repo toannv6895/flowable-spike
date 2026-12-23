@@ -36,13 +36,13 @@ public class BffSessionEntity {
     private String subject;
     @Column(name = "auth_method")
     private String authMethod;
-    @Column(name = "csrf_token", nullable = false)
+    @Column(name = "csrf_token", nullable = false, columnDefinition = "text")
     private String csrfToken;
-    @Column(name = "access_token", length = 8000)
+    @Column(name = "access_token", columnDefinition = "text")
     private String accessToken;
-    @Column(name = "refresh_token", length = 8000)
+    @Column(name = "refresh_token", columnDefinition = "text")
     private String refreshToken;
-    @Column(name = "id_token", length = 8000)
+    @Column(name = "id_token", columnDefinition = "text")
     private String idToken;
     @Column(name = "access_token_expires_at")
     private Instant accessTokenExpiresAt;

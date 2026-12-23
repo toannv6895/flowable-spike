@@ -45,6 +45,9 @@ public class RestOperationExecutor implements OperationExecutor {
     public JsonNode execute(ServiceDefinition definition, ServiceDefinition.OperationDefinition operation,
                             Map<String, Object> inputs, List<ErrorMapping> errorMappings) {
         String url = buildUrl(definition, operation, inputs);
+        // Guard the final rendered URL (path/query input must not
+        // be able to change the host) before auth headers resolve
+        // any secret.
         ssrfGuard.check(url);
         Map<String, String> headers = buildHeaders(definition, operation, inputs);
         String body = operation.bodyTemplate() == null ? null : templateRenderer.render(operation.bodyTemplate(), inputs);

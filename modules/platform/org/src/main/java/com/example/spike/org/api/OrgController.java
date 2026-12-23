@@ -350,11 +350,12 @@ public class OrgController {
     }
 
 
-    // W4-IDO-1 (wave4 assurance): org writes are identity-admin only and
-    // reads fail closed for an explicit no-group caller, like the other
-    // modules. Empty groups keep the documented dev/system-caller pattern
-    // (IdentityAdminService.requireAdmin); in oidc mode the runtime guard
-    // requires authentication and a no-group token carries the sentinel.
+    // P0 fail-closed (DL-P0-03/11): org writes are identity-admin only
+    // and empty/absent groups are never admin or system on the HTTP
+    // path, in any mode or profile. Reads keep "any real group may
+    // read" (no new permission in P0); empty groups and the explicit
+    // no-group sentinel fail closed with the same 403 a declared but
+    // unprivileged caller already received.
     private static final String NO_GROUPS_SENTINEL = "__oidc_no_groups__";
 
     private java.util.Set<String> parseGroups(String groups) {
@@ -370,7 +371,7 @@ public class OrgController {
 
     private void requireWrite(String groups) {
         java.util.Set<String> parsed = parseGroups(groups);
-        if (parsed.isEmpty() || parsed.contains("admin")
+        if (parsed.contains("admin")
                 || parsed.contains("access-identity-admin")) {
             return;
         }
@@ -381,9 +382,9 @@ public class OrgController {
 
     private void requireRead(String groups) {
         java.util.Set<String> parsed = parseGroups(groups);
-        if (parsed.isEmpty()
-                || !(parsed.size() == 1
-                        && parsed.contains(NO_GROUPS_SENTINEL))) {
+        boolean hasRealGroup = parsed.stream()
+                .anyMatch(g -> !NO_GROUPS_SENTINEL.equals(g));
+        if (hasRealGroup) {
             return;
         }
         throw new OrgException(

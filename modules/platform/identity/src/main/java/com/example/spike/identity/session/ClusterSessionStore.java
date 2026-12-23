@@ -121,10 +121,17 @@ public class ClusterSessionStore {
         entity.setSid(row.sid());
         entity.setSubject(row.subject());
         entity.setAuthMethod(row.authMethod());
-        entity.setCsrfToken(row.csrfToken());
-        entity.setAccessToken(crypto.encrypt(row.accessToken()));
-        entity.setRefreshToken(crypto.encrypt(row.refreshToken()));
-        entity.setIdToken(crypto.encrypt(row.idToken()));
+        // csrf_token is encrypted (not hashed): IdentityController must
+        // render the original token to the frontend, so a hash-only
+        // store would break the CSRF contract (design §3.4).
+        entity.setCsrfToken(crypto.encrypt(row.csrfToken(),
+                aad(row.tenantId(), row.userId(), "csrf_token")));
+        entity.setAccessToken(crypto.encrypt(row.accessToken(),
+                aad(row.tenantId(), row.userId(), "access_token")));
+        entity.setRefreshToken(crypto.encrypt(row.refreshToken(),
+                aad(row.tenantId(), row.userId(), "refresh_token")));
+        entity.setIdToken(crypto.encrypt(row.idToken(),
+                aad(row.tenantId(), row.userId(), "id_token")));
         entity.setAccessTokenExpiresAt(row.accessTokenExpiresAt());
         entity.setCreatedAt(row.createdAt());
         entity.setExpiresAt(row.expiresAt());
@@ -156,7 +163,14 @@ public class ClusterSessionStore {
             sessions.deleteById(hash);
             return Optional.empty();
         }
-        return Optional.of(toRow(found.get()));
+        try {
+            return Optional.of(toRow(found.get()));
+        } catch (SessionCrypto.SessionInvalidException e) {
+            // Plain value after cutover / tampered / wrong AAD: the
+            // session is invalid (401 + re-login), never a 500.
+            sessions.deleteById(hash);
+            return Optional.empty();
+        }
     }
 
     @Transactional
@@ -215,8 +229,10 @@ public class ClusterSessionStore {
         }
         PendingLoginEntity entity = new PendingLoginEntity();
         entity.setStateHash(hash);
-        entity.setNonce(crypto.encrypt(row.nonce()));
-        entity.setCodeVerifier(crypto.encrypt(row.codeVerifier()));
+        entity.setNonce(crypto.encrypt(row.nonce(),
+                aad(row.tenantId(), hash, "nonce")));
+        entity.setCodeVerifier(crypto.encrypt(row.codeVerifier(),
+                aad(row.tenantId(), hash, "code_verifier")));
         entity.setReturnTo(row.returnTo());
         entity.setExpiresAt(row.expiresAt());
         entity.setTenantId(row.tenantId());
@@ -244,10 +260,17 @@ public class ClusterSessionStore {
         if (expired(entity.getExpiresAt(), now)) {
             return Optional.empty();
         }
-        return Optional.of(new PendingRow(crypto.decrypt(entity.getNonce()),
-                crypto.decrypt(entity.getCodeVerifier()),
-                entity.getReturnTo(), entity.getExpiresAt(),
-                entity.getTenantId()));
+        try {
+            return Optional.of(new PendingRow(
+                    crypto.decrypt(entity.getNonce(),
+                            aad(entity.getTenantId(), hash, "nonce")),
+                    crypto.decrypt(entity.getCodeVerifier(),
+                            aad(entity.getTenantId(), hash, "code_verifier")),
+                    entity.getReturnTo(), entity.getExpiresAt(),
+                    entity.getTenantId()));
+        } catch (SessionCrypto.SessionInvalidException e) {
+            return Optional.empty();
+        }
     }
 
     @Transactional
@@ -363,15 +386,91 @@ public class ClusterSessionStore {
                 + replay.deleteExpired(now);
     }
 
+    private static String aad(String tenantId, String subject,
+                              String column) {
+        return SessionCrypto.aad(tenantId, subject, column);
+    }
+
+    /**
+     * One-time, idempotent re-encryption of plain / enc:v1 / old-kid
+     * rows to the current enc:v2 envelope (design §3.4 migration job;
+     * the pilot default is forced re-login instead). Rows already on
+     * the current kid are untouched, so re-running is a no-op.
+     * Unreadable rows are left in place (they invalidate on next read)
+     * and counted, never logged with values.
+     *
+     * @return {migratedRows, unreadableRows}
+     */
+    @Transactional
+    public int[] migrateEncryption() {
+        if (!jdbc || !crypto.encryptionEnabled()) {
+            return new int[] {0, 0};
+        }
+        int migrated = 0;
+        int unreadable = 0;
+        for (BffSessionEntity e : sessions.findAll()) {
+            try {
+                boolean changed = false;
+                changed |= reencrypt(e::getCsrfToken, e::setCsrfToken,
+                        aad(e.getTenantId(), e.getUserId(), "csrf_token"));
+                changed |= reencrypt(e::getAccessToken, e::setAccessToken,
+                        aad(e.getTenantId(), e.getUserId(), "access_token"));
+                changed |= reencrypt(e::getRefreshToken, e::setRefreshToken,
+                        aad(e.getTenantId(), e.getUserId(), "refresh_token"));
+                changed |= reencrypt(e::getIdToken, e::setIdToken,
+                        aad(e.getTenantId(), e.getUserId(), "id_token"));
+                if (changed) {
+                    sessions.save(e);
+                    migrated++;
+                }
+            } catch (SessionCrypto.SessionInvalidException ex) {
+                unreadable++;
+            }
+        }
+        for (PendingLoginEntity e : pending.findAll()) {
+            try {
+                boolean changed = false;
+                changed |= reencrypt(e::getNonce, e::setNonce,
+                        aad(e.getTenantId(), e.getStateHash(), "nonce"));
+                changed |= reencrypt(e::getCodeVerifier, e::setCodeVerifier,
+                        aad(e.getTenantId(), e.getStateHash(),
+                                "code_verifier"));
+                if (changed) {
+                    pending.save(e);
+                    migrated++;
+                }
+            } catch (SessionCrypto.SessionInvalidException ex) {
+                unreadable++;
+            }
+        }
+        return new int[] {migrated, unreadable};
+    }
+
+    private boolean reencrypt(java.util.function.Supplier<String> getter,
+                              java.util.function.Consumer<String> setter,
+                              String aad) {
+        String stored = getter.get();
+        if (stored == null || crypto.isCurrentEnvelope(stored)) {
+            return false;
+        }
+        setter.accept(crypto.encrypt(crypto.decrypt(stored, aad), aad));
+        return true;
+    }
+
     private SessionRow toRow(BffSessionEntity e) {
         return new SessionRow(e.getIdHash(), e.getUserId(), e.getTenantId(),
                 e.getGroupsCsv() == null || e.getGroupsCsv().isBlank()
                         ? List.of() : List.of(e.getGroupsCsv().split(",")),
                 e.getName(), e.getEmail(), e.getSid(), e.getSubject(),
-                e.getAuthMethod(), e.getCsrfToken(),
-                crypto.decrypt(e.getAccessToken()),
-                crypto.decrypt(e.getRefreshToken()),
-                crypto.decrypt(e.getIdToken()),
+                e.getAuthMethod(),
+                crypto.decrypt(e.getCsrfToken(),
+                        aad(e.getTenantId(), e.getUserId(), "csrf_token")),
+                crypto.decrypt(e.getAccessToken(),
+                        aad(e.getTenantId(), e.getUserId(), "access_token")),
+                crypto.decrypt(e.getRefreshToken(),
+                        aad(e.getTenantId(), e.getUserId(), "refresh_token")),
+                crypto.decrypt(e.getIdToken(),
+                        aad(e.getTenantId(), e.getUserId(), "id_token")),
                 e.getAccessTokenExpiresAt(), e.getCreatedAt(),
                 e.getExpiresAt(), e.getAcr(),
                 e.getAmrCsv() == null || e.getAmrCsv().isBlank() ? List.of()

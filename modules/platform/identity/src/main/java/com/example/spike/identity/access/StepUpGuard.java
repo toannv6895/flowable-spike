@@ -22,10 +22,13 @@ import org.springframework.stereotype.Component;
  * redirects to (IdP re-auth with acr_values + prompt=login +
  * max_age=0).
  *
- * <p>Break-glass (own-decision): a caller with no OIDC/SAML session
- * or Bearer identity (dev-header / system operations) cannot step
- * up and is not gated, exactly as for the other sensitive actions.
- * That path is the recovery route when MFA is lost; a pwd-only
+ * <p>Break-glass (own-decision, narrowed by P0 DL-P0-03): a caller
+ * with no OIDC/SAML session or Bearer identity cannot step up and is
+ * not gated <b>only in the dev profile</b> (dev-header operations).
+ * Outside dev an unauthenticated caller reaching a sensitive action
+ * is rejected 401 {@code IDENTITY_UNAUTHENTICATED} — the filter chain
+ * should already have stopped it; this is the second layer, and
+ * there is no HTTP break-glass in production. A pwd-only
  * authenticated admin session is NOT break-glass and cannot weaken
  * an enabled policy.
  */
@@ -33,9 +36,22 @@ import org.springframework.stereotype.Component;
 public class StepUpGuard
         implements com.example.spike.identity.api.StepUpGuard {
     private final AppAccessService access;
+    private final org.springframework.core.env.Environment environment;
 
-    public StepUpGuard(AppAccessService access) {
+    public StepUpGuard(AppAccessService access,
+            org.springframework.core.env.Environment environment) {
         this.access = access;
+        this.environment = environment;
+    }
+
+    private boolean breakGlassAllowed() {
+        return com.example.spike.identity.application
+                .IdentityProperties.isDevProfile(environment);
+    }
+
+    private IdentityException unauthenticated() {
+        return new IdentityException(ErrorCodes.UNAUTHENTICATED, 401,
+                "Authentication required");
     }
 
     private record AuthContext(boolean authenticated, String acr,
@@ -75,9 +91,12 @@ public class StepUpGuard
             HttpServletRequest request, Double amount) {
         AuthContext auth = authContext(request);
         if (!auth.authenticated()) {
-            // Dev-header / system caller: policy cannot evaluate MFA;
-            // only enforce for real OIDC/SAML sessions and Bearers.
-            return;
+            // Dev-header caller in the dev profile: policy cannot
+            // evaluate MFA. Outside dev there is no break-glass.
+            if (breakGlassAllowed()) {
+                return;
+            }
+            throw unauthenticated();
         }
         var decision = access.evaluateStepUp(tenant, action, auth.acr(),
                 auth.amr(), auth.authTime(), amount);
@@ -97,7 +116,10 @@ public class StepUpGuard
             HttpServletRequest request) {
         AuthContext auth = authContext(request);
         if (!auth.authenticated()) {
-            return;
+            if (breakGlassAllowed()) {
+                return;
+            }
+            throw unauthenticated();
         }
         var decision = access.evaluateStepUpPolicyChange(tenant,
                 auth.acr(), auth.amr(), auth.authTime());

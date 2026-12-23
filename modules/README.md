@@ -178,7 +178,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 38 module, 213 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 38 module).
+Tổng: 38 module, 215 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 38 module).
 
 ```mermaid
 flowchart LR
@@ -246,6 +246,7 @@ flowchart LR
   assignment --> org
   assignment --> web
   audit --> engineshared
+  audit --> kernel
   comments --> audit
   comments --> identity
   comments --> kernel
@@ -342,6 +343,7 @@ flowchart LR
   search --> kernel
   search --> security
   search --> web
+  secrets --> kernel
   security --> assignment
   security --> engineshared
   security --> org
@@ -452,7 +454,7 @@ flowchart LR
 | `engineshared` | `kernel` |
 | `action` | `cmmn`, `engineshared`, `form`, `kernel`, `web` |
 | `assignment` | `audit`, `engineshared`, `identity`, `kernel`, `org`, `web` |
-| `audit` | `engineshared` |
+| `audit` | `engineshared`, `kernel` |
 | `comments` | `audit`, `identity`, `kernel`, `notification`, `web` |
 | `content` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `web` |
 | `dashboard` | `engineshared`, `form`, `kernel`, `page`, `security`, `web` |
@@ -469,7 +471,7 @@ flowchart LR
 | `page` | `audit`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
 | `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
-| `secrets` | — |
+| `secrets` | `kernel` |
 | `security` | `assignment`, `engineshared`, `org`, `web` |
 | `serviceregistry` | `engineshared`, `kernel`, `secrets`, `security`, `sla`, `web` |
 | `sla` | `assignment`, `audit`, `engineshared`, `kernel`, `notification`, `org`, `web` |

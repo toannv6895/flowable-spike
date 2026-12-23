@@ -17,9 +17,9 @@ public class PendingLoginEntity {
     @Id
     @Column(name = "state_hash", length = 64)
     private String stateHash;
-    @Column(nullable = false, length = 2000)
+    @Column(nullable = false, columnDefinition = "text")
     private String nonce;
-    @Column(name = "code_verifier", nullable = false, length = 2000)
+    @Column(name = "code_verifier", nullable = false, columnDefinition = "text")
     private String codeVerifier;
     @Column(name = "return_to", length = 2000)
     private String returnTo;

@@ -37,9 +37,10 @@ import com.example.spike.web.api.HeaderAccessService;
  *       {items:[{type, key, label, source, memberCount, empty}]}
  *       (form/design assignment picker)</li>
  * </ul>
- * Tenant/identity headers as in the other modules; a declared identity
- * needs one of the assignment permissions (declared groups union canonical
- * membership), the empty system identity bypasses in dev mode.
+ * Tenant/identity headers as in the other modules; every caller needs
+ * one of the assignment permissions (declared groups union canonical
+ * membership) — an empty identity is never system and is forbidden
+ * like any caller without the permission (P0 DL-P0-03).
  */
 @RestController
 @RequestMapping(ApiPaths.BASE)
@@ -121,9 +122,6 @@ public class AssignmentController {
         String effectiveTenant = tenantId != null && !tenantId.isBlank()
                 ? tenantId : tenant;
         var identity = accessControl.identity(user, effectiveTenant, groups);
-        if (identity.isSystem()) {
-            return identity;
-        }
         Set<String> effective = new LinkedHashSet<>(identity.groups());
         effective.addAll(membership.authoritiesForUser(
                 identity.effectiveTenant(), identity.userId()));

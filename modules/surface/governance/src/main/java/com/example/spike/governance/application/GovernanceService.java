@@ -84,10 +84,13 @@ public class GovernanceService implements GovernanceAccess {
     // --- app-level permission ---
 
     /**
-     * Effective app permissions. Global admin / dev-system caller keep
-     * full access. When no assignment exists for the app, legacy
-     * behavior applies (all permissions, gated by the global design
-     * permissions upstream). Once assignments exist, only assigned
+     * Effective app permissions. Global admin keeps full access; an
+     * empty identity is never dev/system (P0 DL-P0-03). When no
+     * assignment exists for the app, legacy bootstrap behavior applies
+     * (all permissions, gated by the global design permissions
+     * upstream) — kept deliberately in P0 (DL-P0-12, carry-over P0-1:
+     * removing it needs a creator/owner design so the app creator is
+     * not locked out). Once assignments exist, only assigned
      * users/groups hold their role permissions; admin implies all.
      */
     public Set<String> appPermissions(
@@ -96,7 +99,7 @@ public class GovernanceService implements GovernanceAccess {
         String tenant = identity.effectiveTenant();
         String workspace = packages.appWorkspace(tenant, appKey,
                 workspaceKey);
-        if (identity.isAdmin() || identity.isDevMode()) {
+        if (identity.isAdmin()) {
             return new LinkedHashSet<>(GovernanceConstants.PERMISSIONS);
         }
         List<GovAssignmentEntity> appAssignments = assignments
@@ -114,6 +117,7 @@ public class GovernanceService implements GovernanceAccess {
             boolean mine = ("user".equals(a.getSubjectType())
                     && a.getSubjectKey().equals(identity.effectiveUser()))
                     || ("group".equals(a.getSubjectType())
+                    && identity.groups() != null
                     && identity.groups().contains(a.getSubjectKey()));
             GovRoleEntity role = byKey.get(a.getRoleKey());
             if (mine && role != null) {
@@ -1031,7 +1035,7 @@ public class GovernanceService implements GovernanceAccess {
         // creator out of app admin; grant them an appAdmin role.
         if (assignments.findByTenantIdAndWorkspaceKeyAndAppKey(tenant,
                 workspace, appKey).isEmpty()
-                && !identity.isAdmin() && !identity.isDevMode()) {
+                && !identity.isAdmin()) {
             GovRoleEntity admin = roles
                     .findFirstByTenantIdAndWorkspaceKeyAndAppKeyAndRoleKey(
                             tenant, workspace, appKey, "appAdmin")

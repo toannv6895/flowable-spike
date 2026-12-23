@@ -1,14 +1,41 @@
 package com.example.spike.serviceregistry.application;
 
+import java.net.URI;
+import java.util.Locale;
+import java.util.Set;
+
 import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import com.example.spike.serviceregistry.api.ServiceTypes;
 import org.springframework.stereotype.Component;
 
-/** Validates a service definition before it is deployed. */
+/**
+ * Validates a service definition before it is deployed.
+ *
+ * <p>P0 (design §3.4 / adversarial P0-11): credential material must
+ * not be authored into a definition — definitions are versioned,
+ * exported and shown in Design. A credential-named operation header
+ * may only carry a {@code secret://} reference or a pure
+ * {@code {{template}}} (optionally behind an auth scheme word such as
+ * {@code Bearer {{token}}}); a literal credential is rejected.
+ * URLs (baseUrl, OAuth2 token URLs) must not embed userinfo.
+ * The proper path for a real credential is the auth profile's
+ * {@code secretRef} (resolved by AuthApplier at call time).
+ */
 @Component
 public class DefinitionValidator {
+
+    /** Header names that carry credentials by convention. */
+    private static final Set<String> CREDENTIAL_HEADERS = Set.of(
+            "authorization", "proxy-authorization", "x-api-key",
+            "api-key", "apikey", "x-auth-token", "x-access-token",
+            "x-amz-security-token", "private-token", "x-csrf-token",
+            "cookie", "set-cookie");
+    /** Name fragments that mark a header as credential-bearing. */
+    private static final Set<String> CREDENTIAL_FRAGMENTS = Set.of(
+            "password", "passwd", "secret", "credential", "apikey",
+            "accesstoken", "privatekey", "clientsecret", "authorization");
 
     public void validate(ServiceDefinition definition) {
         if (definition.key() == null || definition.key().isBlank()) {
@@ -21,13 +48,85 @@ public class DefinitionValidator {
                 && (definition.baseUrl() == null || definition.baseUrl().isBlank())) {
             throw invalid("REST service requires baseUrl");
         }
+        rejectUrlUserinfo(definition.baseUrl(), "baseUrl");
+        if (definition.auth() != null) {
+            rejectUrlUserinfo(definition.auth().tokenUrl(), "auth.tokenUrl");
+            rejectUrlUserinfo(definition.auth().tokenExchangeUrl(),
+                    "auth.tokenExchangeUrl");
+        }
         definition.operations().forEach((opKey, op) -> {
             for (ServiceDefinition.ParameterDef param : op.inputs()) {
                 if (param.name() == null || param.name().isBlank()) {
                     throw invalid("Input parameter name is required in operation " + opKey);
                 }
             }
+            if (op.headers() != null) {
+                op.headers().forEach((name, value) ->
+                        validateHeader(opKey, name, value));
+            }
         });
+    }
+
+    private void validateHeader(String opKey, String name, String value) {
+        if (name == null || value == null || value.isBlank()
+                || !isCredentialHeader(name)) {
+            return;
+        }
+        String trimmed = value.trim();
+        if (trimmed.startsWith("secret://")) {
+            return;
+        }
+        if (isPureTemplate(trimmed)) {
+            return;
+        }
+        throw invalid("Header '" + name + "' in operation " + opKey
+                + " must not carry a plain credential; use the auth "
+                + "profile secretRef (secret://...) or a {{template}}");
+    }
+
+    /**
+     * True when removing every {@code {{...}}} placeholder leaves only
+     * an optional auth scheme word and separators — i.e. no literal
+     * credential material remains in the authored value.
+     */
+    static boolean isPureTemplate(String value) {
+        if (!value.contains("{{")) {
+            return false;
+        }
+        String literal = value.replaceAll("\\{\\{[^}]*}}", "").trim();
+        return literal.matches("(?i)(bearer|basic|token)?[\\s:=]*");
+    }
+
+    static boolean isCredentialHeader(String name) {
+        String normalized = name.toLowerCase(Locale.ROOT).trim();
+        if (CREDENTIAL_HEADERS.contains(normalized)) {
+            return true;
+        }
+        String compact = normalized.replace("-", "").replace("_", "");
+        return CREDENTIAL_FRAGMENTS.stream().anyMatch(compact::contains);
+    }
+
+    private void rejectUrlUserinfo(String url, String field) {
+        if (url == null || url.isBlank()) {
+            return;
+        }
+        try {
+            if (URI.create(url.trim()).getUserInfo() != null) {
+                throw invalid(field + " must not embed credentials "
+                        + "(userinfo); use the auth profile secretRef");
+            }
+        } catch (IllegalArgumentException e) {
+            // Unparseable URL is the SSRF/egress layer's error to
+            // report; a literal user:pass@ still must not slip by.
+            String trimmed = url.trim();
+            int scheme = trimmed.indexOf("://");
+            int at = trimmed.indexOf('@');
+            int slash = scheme < 0 ? -1 : trimmed.indexOf('/', scheme + 3);
+            if (scheme >= 0 && at > scheme && (slash < 0 || at < slash)) {
+                throw invalid(field + " must not embed credentials "
+                        + "(userinfo); use the auth profile secretRef");
+            }
+        }
     }
 
     private ServiceRegistryException invalid(String message) {

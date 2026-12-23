@@ -1,3 +1,16 @@
+# P0 checkpoint (2026-12-23, integrator merge to main): egress/SSRF
+# guard is shared platform capability. kernel.net.AddressScope
+# admitted under architect-rules section 5 (pure vocabulary, no
+# policy/state/I/O, used by engineshared/web/secrets/audit;
+# java.net.InetAddress exact-allowlisted in ArchitectureRatchetTest,
+# java.net otherwise forbidden): kernelClasses 6 -> 7,
+# kernelPublicMembers 34 -> 43, kernelImports 97 -> 102.
+# web.api gains EgressGuard/EgressPolicy (EgressBlockedException is
+# excluded by the *Exception rule): apiSurfaceWeb 4/8 -> 6/33,
+# frameworkApiWeb 9 -> 13. Consumers grow existing ->web edges only
+# (eventregistry 1 -> 3, identity 8 -> 14, serviceregistry 5 -> 7),
+# no new module edge, no cycle: crossModuleImports 804 -> 814.
+# Measured exact, no buffer.
 # Step 8c checkpoint (2026-12-23, integrator): kernelClasses 5 -> 6
 # for the new kernel/package-info.java (step8-design.md section 8:
 # every module carries a package-info, check-index enforces it).
@@ -147,7 +160,7 @@
 # metrics are admission tripwires - raising one needs architect
 # review recorded here, not a silent baseline edit.
 metric.modules=38
-metric.crossModuleImports=804
+metric.crossModuleImports=814
 metric.moduleEdges=182
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -156,9 +169,9 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=97
-metric.kernelClasses=6
-metric.kernelPublicMembers=34
+metric.kernelImports=102
+metric.kernelClasses=7
+metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
@@ -177,9 +190,9 @@ metric.frameworkApiAudit=0
 metric.apiSurfaceSecretsClasses=2
 metric.apiSurfaceSecretsPublicMembers=0
 metric.frameworkApiSecrets=0
-metric.apiSurfaceWebClasses=4
-metric.apiSurfaceWebPublicMembers=8
-metric.frameworkApiWeb=9
+metric.apiSurfaceWebClasses=6
+metric.apiSurfaceWebPublicMembers=33
+metric.frameworkApiWeb=13
 metric.apiSurfaceSecurityClasses=6
 metric.apiSurfaceSecurityPublicMembers=24
 metric.frameworkApiSecurity=4
@@ -319,7 +332,7 @@ edge.eventregistry->audit=3
 edge.eventregistry->cmmn=1
 edge.eventregistry->form=1
 edge.eventregistry->secrets=1
-edge.eventregistry->web=1
+edge.eventregistry->web=3
 edge.form->assignment=2
 edge.form->audit=2
 edge.form->content=10
@@ -355,7 +368,7 @@ edge.hub->web=13
 edge.identity->audit=8
 edge.identity->org=9
 edge.identity->secrets=7
-edge.identity->web=8
+edge.identity->web=14
 edge.inspect->audit=5
 edge.inspect->bpmn=1
 edge.inspect->cmmn=2
@@ -398,7 +411,7 @@ edge.serviceregistry->engineshared=1
 edge.serviceregistry->secrets=4
 edge.serviceregistry->security=1
 edge.serviceregistry->sla=1
-edge.serviceregistry->web=5
+edge.serviceregistry->web=7
 edge.sla->assignment=3
 edge.sla->audit=19
 edge.sla->engineshared=2

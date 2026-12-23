@@ -85,8 +85,9 @@ public class EventRegistryController {
      * channel/event publish and the caller must be in its
      * permissionGroups. A ref-less management call is denied when some
      * component protects this publish with groups the caller lacks, so
-     * omitting the ref is not a bypass; unprotected publishes and the
-     * system identity pass as before.
+     * omitting the ref is not a bypass; unprotected publishes pass as
+     * before. A header-derived identity is never system (P0 DL-P0-03),
+     * so no caller skips this check by omitting identity headers.
      */
     private void requireComponentPermission(EventAccessControl.Identity identity,
                                             PublishRequest request) {

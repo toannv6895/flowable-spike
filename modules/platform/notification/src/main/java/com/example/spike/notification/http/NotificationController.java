@@ -20,8 +20,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Notification API: email queue inspection/test-send and approval links.
- * Queue and link creation use the identity headers the other modules use
- * and are tenant-scoped; the approval link status/action endpoints are
+ * Queue and link creation use the identity headers the other modules use,
+ * require a declared user (403 when missing, P0 DL-P0-11) and are
+ * tenant-scoped; the approval link status/action endpoints are
  * public — the single-use token is the credential (also allow-listed in
  * spike.identity.oidc.public-paths for oidc mode).
  */
@@ -50,6 +51,7 @@ public class NotificationController {
             @RequestParam(required = false) String caseInstanceId,
             @RequestParam(required = false, defaultValue = "100") int limit) {
         var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireDeclaredUser(identity);
         return notificationService.list(identity.effectiveTenant(), status,
                 caseInstanceId, limit);
     }
@@ -61,6 +63,7 @@ public class NotificationController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody TestEmailRequest request) {
         var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireDeclaredUser(identity);
         return NotificationService.view(notificationService.enqueue(
                 identity.effectiveTenant(),
                 request == null ? null : request.to(),
@@ -78,6 +81,7 @@ public class NotificationController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @PathVariable Long id) {
         var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireDeclaredUser(identity);
         return NotificationService.view(notificationService.retry(
                 identity.effectiveTenant(), id));
     }
@@ -90,6 +94,7 @@ public class NotificationController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
             @RequestBody CreateApprovalLinkRequest request) {
         var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireDeclaredUser(identity);
         return approvalLinkService.create(identity.effectiveTenant(),
                 identity.userId(),
                 request == null ? null : request.taskId(),

@@ -29,11 +29,14 @@ public interface EngineAccess {
         }
 
         /**
-         * No groups declared. Kept for callers that distinguish an
-         * unauthenticated caller; it grants no permission by itself.
+         * Header-derived identity is never dev/system (P0 DL-P0-03/04):
+         * no groups grants nothing and bypasses nothing. Kept returning
+         * {@code false} for signature compatibility (step 7 contract
+         * freeze, semantics changed by the P0 decision log); removing
+         * the method is phase 2.
          */
         public boolean isDevMode() {
-            return groups == null || groups.isEmpty();
+            return false;
         }
 
         public boolean isAdmin() {

@@ -102,19 +102,41 @@ public class SampleProcessService implements ApplicationRunner {
     private final RepositoryService repositoryService;
     private final FormDefinitions formDefinitionService;
     private final SlaDefinitions slaDefinitionService;
+    private final SampleGate sampleGate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @org.springframework.beans.factory.annotation.Autowired
     public SampleProcessService(RepositoryService repositoryService,
                                 FormDefinitions formDefinitionService,
-                                SlaDefinitions slaDefinitionService) {
+                                SlaDefinitions slaDefinitionService,
+                                SampleGate sampleGate) {
         this.repositoryService = repositoryService;
         this.formDefinitionService = formDefinitionService;
         this.slaDefinitionService = slaDefinitionService;
+        this.sampleGate = sampleGate;
     }
 
-    /** Startup seed for the default tenant; never fails application startup. */
+    /** Manual construction (tests): sample enabled. */
+    public SampleProcessService(RepositoryService repositoryService,
+                                FormDefinitions formDefinitionService,
+                                SlaDefinitions slaDefinitionService) {
+        this(repositoryService, formDefinitionService, slaDefinitionService,
+                new SampleGate(true));
+    }
+
+    public boolean sampleEnabled() {
+        return sampleGate.enabled();
+    }
+
+    /**
+     * Startup seed for the default tenant; no-op when the sample gate
+     * is off (outside dev, design §3.5); never fails startup.
+     */
     @Override
     public void run(ApplicationArguments args) {
+        if (!sampleGate.enabled()) {
+            return;
+        }
         try {
             deploySample(WorkDefaults.DEFAULT_TENANT, WorkDefaults.SYSTEM_ACTOR);
         } catch (RuntimeException e) {
@@ -127,6 +149,10 @@ public class SampleProcessService implements ApplicationRunner {
      * {@code deployed} telling whether this call created it.
      */
     public Map<String, Object> deploySample(String tenantId, String actor) {
+        if (!sampleGate.enabled()) {
+            throw new com.example.spike.work.api.WorkException(
+                    "NOT_FOUND", 404, "Not found");
+        }
         String tenant = tenantId == null || tenantId.isBlank()
                 ? WorkDefaults.DEFAULT_TENANT : tenantId;
         ProcessDefinition existing = existingDefinition(tenant);

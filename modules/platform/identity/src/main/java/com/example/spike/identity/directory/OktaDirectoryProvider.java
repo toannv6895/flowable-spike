@@ -10,10 +10,13 @@ import java.util.regex.Pattern;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryGroup;
 import com.example.spike.identity.directory.DirectoryModel.DirectorySnapshot;
 import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
+import com.example.spike.web.api.EgressBlockedException;
+import com.example.spike.web.api.EgressGuard;
 import com.example.spike.web.api.HttpTransport;
 import com.example.spike.secrets.api.SecretResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -37,13 +40,22 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
     private final DirectoryProperties properties;
     private final HttpTransport transport;
     private final SecretResolver secrets;
+    private final EgressGuard egressGuard;
     private final ObjectMapper mapper = new ObjectMapper();
 
+    @Autowired
     public OktaDirectoryProvider(DirectoryProperties properties, HttpTransport transport,
-                                 SecretResolver secrets) {
+                                 SecretResolver secrets, EgressGuard egressGuard) {
         this.properties = properties;
         this.transport = transport;
         this.secrets = secrets;
+        this.egressGuard = egressGuard;
+    }
+
+    public OktaDirectoryProvider(DirectoryProperties properties, HttpTransport transport,
+                                 SecretResolver secrets) {
+        this(properties, transport, secrets,
+                new EgressGuard(EgressGuard.defaultResolver()));
     }
 
     @Override public String source() { return DirectoryProperties.TYPE_OKTA; }
@@ -288,6 +300,13 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
     }
 
     private HttpTransport.Response get(DirectoryProperties.Okta cfg, String url) {
+        // OPERATOR guard on every URL, including server-supplied
+        // pagination next-links, before the SSWS token is resolved.
+        try {
+            egressGuard.checkOperator(url);
+        } catch (EgressBlockedException e) {
+            throw new DirectoryException(e.getMessage(), e);
+        }
         try {
             HttpTransport.Response response = transport.send("GET", url,
                     Map.of("Authorization", "SSWS " + apiToken(cfg),

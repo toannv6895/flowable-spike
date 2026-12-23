@@ -12,15 +12,17 @@ import com.example.spike.web.api.HeaderIdentity;
  * Permission checks for the Channel/Event API. Identity comes from the same
  * X-User/X-Tenant/X-Groups headers the other modules use (OIDC stand-in).
  * Event/mapping/runtime endpoints require access-events, channel endpoints
- * require access-channels; no identity headers at all means internal/system,
- * matching SlaAccessControl semantics.
+ * require access-channels. An empty identity is never internal/system
+ * (P0 DL-P0-03): it gets exactly the 403 a declared caller without the
+ * permission gets, matching SlaAccessControl semantics.
  */
 @Component
 public class EventAccessControl {
 
     public record Identity(String userId, String tenantId, Set<String> groups) {
+        /** Header-derived identity is never system (P0 DL-P0-03/04). */
         public boolean isSystem() {
-            return userId == null && tenantId == null && (groups == null || groups.isEmpty());
+            return false;
         }
 
         public String effectiveTenant() {
@@ -45,7 +47,7 @@ public class EventAccessControl {
     }
 
     private void require(Identity identity, String permission) {
-        if (identity.isSystem() || identity.groups().contains(permission)) {
+        if (identity.groups() != null && identity.groups().contains(permission)) {
             return;
         }
         throw new EventRegistryException(ErrorCodes.FORBIDDEN, 403,

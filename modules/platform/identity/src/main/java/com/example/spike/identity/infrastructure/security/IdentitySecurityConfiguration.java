@@ -36,10 +36,14 @@ import org.springframework.security.web.access.intercept.AuthorizationFilter;
  * Authentication for the whole API, selected by
  * {@code spike.identity.mode}:
  * <ul>
- *   <li>{@code dev-header} (default): permit all at the filter layer;
- *       identity comes from the X-User/X-Tenant/X-Groups header stand-in
- *       exactly as before OIDC. Local dev only — a startup warning says
- *       so.</li>
+ *   <li>{@code dev-header}: permit all at the filter layer; identity
+ *       comes from the X-User/X-Tenant/X-Groups header stand-in exactly
+ *       as before OIDC. <b>Dev profile only</b> — startup fails
+ *       (DL-P0-01) when dev-header is configured outside the dev
+ *       profile, when the mode is unknown (typo never falls back to
+ *       permit-all), or when production runs without a Secure session
+ *       cookie / with the dev seed directory. See
+ *       {@link IdentityProperties#validateStartup}.</li>
  *   <li>{@code oidc}: Spring Security OAuth2 resource server validates
  *       the Bearer JWT (signature via issuer discovery or explicit
  *       jwk-set-uri, expiry, issuer, and audience when configured);
@@ -89,6 +93,7 @@ public class IdentitySecurityConfiguration {
             "/scim/v2/**");
 
     private final IdentityProperties properties;
+    private final org.springframework.core.env.Environment environment;
     private final ObjectProvider<JwtDecoder> jwtDecoderProvider;
     private final BffSessionService sessions;
     private final OidcClientService oidcClient;
@@ -103,6 +108,7 @@ public class IdentitySecurityConfiguration {
 
     public IdentitySecurityConfiguration(
             IdentityProperties properties,
+            org.springframework.core.env.Environment environment,
             ObjectProvider<JwtDecoder> jwtDecoderProvider,
             BffSessionService sessions,
             OidcClientService oidcClient,
@@ -115,6 +121,7 @@ public class IdentitySecurityConfiguration {
                     com.example.spike.kernel.context
                             .CurrentUserContext> userContext) {
         this.properties = properties;
+        this.environment = environment;
         this.jwtDecoderProvider = jwtDecoderProvider;
         this.sessions = sessions;
         this.oidcClient = oidcClient;
@@ -128,6 +135,10 @@ public class IdentitySecurityConfiguration {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http)
             throws Exception {
+        // P0 fail-closed: unknown mode, dev-header outside the dev
+        // profile, production cookie/seed violations fail startup
+        // before any chain is built (never warn-and-permit-all).
+        properties.validateStartup(environment);
         http.csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
@@ -145,7 +156,8 @@ public class IdentitySecurityConfiguration {
                     .addFilterBefore(sessionFilter(),
                             AuthorizationFilter.class)
                     .addFilterBefore(
-                            new RuntimeIdentityGuardFilter(properties),
+                            new RuntimeIdentityGuardFilter(properties,
+                                    environment),
                             AuthorizationFilter.class);
             return http.build();
         }
@@ -197,7 +209,8 @@ public class IdentitySecurityConfiguration {
                 .addFilterAfter(jwtBridgeFilter(),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(
-                        new RuntimeIdentityGuardFilter(properties),
+                        new RuntimeIdentityGuardFilter(properties,
+                                environment),
                         BearerTokenAuthenticationFilter.class);
         LOG.info("spike.identity.mode=oidc — Bearer JWT required "
                 + "(issuer={}, jwkSetUri={}, userClaim={}, groupsClaim={}, "

@@ -53,13 +53,11 @@ import com.example.spike.audit.api.AuditTrail;
  * declared groups intersect {@code allowedGroups} (or {@code admin});
  * a referenced policy with NO definition in the caller's tenant
  * blocks the action with 422 {@code DESIGN_SECURITY_POLICY_UNDEFINED}
- * for everyone (including admin and the dev/system caller) until the
- * policy is defined — a dangling reference must never silently mean
- * "unrestricted". The one remaining dev allowance: in dev-header mode
- * a caller with no declared groups is the internal/system dev caller
- * and passes a defined policy with a warning; in oidc mode the bridge
- * always declares groups (sentinel when the token has none), so that
- * allowance cannot trigger there.
+ * for everyone (including admin) until the policy is defined — a
+ * dangling reference must never silently mean "unrestricted". An
+ * empty identity / caller with no declared groups is never a
+ * dev/system caller (P0 DL-P0-03): it is evaluated like any declared
+ * caller and denied unless a target/rule actually matches it.
  *
  * <p>Model type {@code security} [observed-demo shape
  * {@code {key,name,type:"security",validate*PermissionInParent,
@@ -322,10 +320,11 @@ public class SecurityPolicyService {
 
     /**
      * Enforces every referenced policy for one runtime action. Returns
-     * warnings (dev-mode bypass of a defined policy only); throws 422
-     * {@code DESIGN_SECURITY_POLICY_UNDEFINED} when a referenced policy
-     * has no definition in this tenant, and 403 when a defined policy
-     * does not allow the caller's declared groups.
+     * warnings (none are produced since the P0 dev-bypass removal);
+     * throws 422 {@code DESIGN_SECURITY_POLICY_UNDEFINED} when a
+     * referenced policy has no definition in this tenant, and 403
+     * when a defined policy does not allow the caller — including a
+     * caller with no declared groups (P0 DL-P0-03).
      */
     public List<String> enforce(String tenantId, Set<String> callerGroups,
                                 Set<String> policyKeys, String action) {
@@ -335,9 +334,8 @@ public class SecurityPolicyService {
     /**
      * As {@link #enforce(String, Set, Set, String)} plus the caller user:
      * matching one of a policy's assignmentTargets also allows the action.
-     * A policy with targets/rules is enforced against a declared user even
-     * when no groups are declared (the dev/system bypass only covers
-     * legacy-group policies, or a caller with neither user nor groups).
+     * Every policy is enforced against every caller, including one with
+     * neither user nor groups declared (P0 DL-P0-03).
      */
     public List<String> enforce(String tenantId, String callerUserId,
                                 Set<String> callerGroups,
@@ -358,12 +356,6 @@ public class SecurityPolicyService {
         for (String policyKey : policyKeys) {
             Decision decision = evaluate(tenantId, callerUserId,
                     callerGroups, policyKey, action, resource, true);
-            if (decision.devBypass()) {
-                warnings.add("Security policy '" + policyKey + "' not "
-                        + "enforced for " + action + ": caller declared no "
-                        + "groups (dev/system mode)");
-                continue;
-            }
             if (!decision.allowed()) {
                 throw new EngineException(
                         com.example.spike.engineshared.api.ErrorCodes
@@ -426,12 +418,6 @@ public class SecurityPolicyService {
         for (String policyKey : policyKeys) {
             Decision decision = evaluatePermission(tenantId, callerUserId,
                     callerGroups, policyKey, permissionKey, resource, true);
-            if (decision.devBypass()) {
-                warnings.add("Security policy '" + policyKey + "' not "
-                        + "enforced for " + permissionKey
-                        + ": caller declared no groups (dev/system mode)");
-                continue;
-            }
             if (!decision.allowed()) {
                 throw new EngineException(
                         com.example.spike.engineshared.api.ErrorCodes
@@ -520,15 +506,10 @@ public class SecurityPolicyService {
         List<Rule> rules = parseRulesJson(policy.get().getRulesJson());
         Map<String, Map<String, Boolean>> matrix =
                 matrixValues(policy.get().getPermissionMappingsJson());
-        boolean hasSubjectRules = !targets.isEmpty() || !rules.isEmpty()
-                || matrix != null;
-        boolean devBypass = groups.isEmpty()
-                && (!hasSubjectRules || callerUserId == null
-                        || callerUserId.isBlank());
-        if (devBypass) {
-            return new Decision(true, policyKey, normalized,
-                    "dev/system bypass", true);
-        }
+        // P0 DL-P0-03: no dev/system bypass. Empty groups/user are
+        // evaluated normally below and denied unless a legacy target
+        // or allow rule genuinely matches; Decision.devBypass stays
+        // false (field kept for API compatibility, DL-P0-04).
         ResourceContext ctx = resource == null
                 ? ResourceContext.empty(null, null) : resource;
         for (Rule rule : rules) {

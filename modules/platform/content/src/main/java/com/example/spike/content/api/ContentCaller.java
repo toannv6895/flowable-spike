@@ -4,9 +4,12 @@ import java.util.Set;
 
 /**
  * Who is calling the content API. Identity comes from the same
- * X-User/X-Tenant/X-Groups header stand-in as the other modules; a call
- * with no identity headers at all is the internal/system identity and
- * bypasses permission checks (tenant isolation still applies).
+ * X-User/X-Tenant/X-Groups header stand-in as the other modules; a
+ * header-derived caller is never system, including one with no
+ * identity headers at all (P0 DL-P0-03). {@code system=true} is set
+ * only explicitly by in-process callers (document generation,
+ * migration) and bypasses permission checks (tenant isolation still
+ * applies).
  */
 public record ContentCaller(String tenantId, String userId, Set<String> groups,
                             boolean system) {

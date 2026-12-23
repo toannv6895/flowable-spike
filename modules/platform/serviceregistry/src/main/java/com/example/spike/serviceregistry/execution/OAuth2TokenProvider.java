@@ -38,18 +38,28 @@ public class OAuth2TokenProvider {
     private final SecretResolver secretResolver;
     private final UrlCodec urlCodec;
     private final CurrentUserContext userContext;
+    private final SsrfGuard ssrfGuard;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Map<String, String> tokenCache = new ConcurrentHashMap<>();
 
     @org.springframework.beans.factory.annotation.Autowired
     public OAuth2TokenProvider(HttpTransport transport,
             SecretResolver secretResolver, UrlCodec urlCodec,
-            ObjectProvider<CurrentUserContext> userContext) {
+            ObjectProvider<CurrentUserContext> userContext,
+            SsrfGuard ssrfGuard) {
         this.transport = transport;
         this.secretResolver = secretResolver;
         this.urlCodec = urlCodec;
         this.userContext = userContext == null ? null
                 : userContext.getIfAvailable();
+        this.ssrfGuard = ssrfGuard;
+    }
+
+    public OAuth2TokenProvider(HttpTransport transport,
+            SecretResolver secretResolver, UrlCodec urlCodec,
+            ObjectProvider<CurrentUserContext> userContext) {
+        this(transport, secretResolver, urlCodec, userContext,
+                new SsrfGuard(""));
     }
 
     public OAuth2TokenProvider(HttpTransport transport,
@@ -78,6 +88,11 @@ public class OAuth2TokenProvider {
         if (AuthTypes.PROPAGATION_PASSTHROUGH.equals(mode)) {
             return requireUserToken(definition);
         }
+        // The token endpoint is designer-defined and receives the
+        // client secret and, in OBO/token-exchange modes, the real
+        // user token: guard it (USER_DEFINED) before the cache is
+        // consulted and before any secret is resolved (P0-05).
+        ssrfGuard.check(tokenEndpoint(auth));
         String userToken = AuthTypes.PROPAGATION_NONE.equals(mode)
                 ? null : requireUserToken(definition);
         String cacheKey = definition.effectiveTenant() + ":"
@@ -102,12 +117,20 @@ public class OAuth2TokenProvider {
         return token;
     }
 
+    private static String tokenEndpoint(
+            ServiceDefinition.AuthProfile auth) {
+        return auth.tokenExchangeUrl() != null
+                && !auth.tokenExchangeUrl().isBlank()
+                ? auth.tokenExchangeUrl() : auth.tokenUrl();
+    }
+
     private String fetchToken(ServiceDefinition definition,
             ServiceDefinition.AuthProfile auth, String mode,
             String userToken) {
-        String endpoint = auth.tokenExchangeUrl() != null
-                && !auth.tokenExchangeUrl().isBlank()
-                ? auth.tokenExchangeUrl() : auth.tokenUrl();
+        String endpoint = tokenEndpoint(auth);
+        // Defense in depth: re-check at the point of send, before
+        // the client secret is resolved into the form body.
+        ssrfGuard.check(endpoint);
         StringBuilder form = new StringBuilder();
         switch (mode) {
             case AuthTypes.PROPAGATION_ON_BEHALF_OF -> form
