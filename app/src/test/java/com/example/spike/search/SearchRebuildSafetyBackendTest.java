@@ -87,7 +87,8 @@ class SearchRebuildSafetyBackendTest {
         String token = "secrettoken" + suffix;
         var instance = startCase(caseKey, Map.of(
                 "customerName", "Dana Le", "secretNote", token));
-        assertThat(searchTotal(token)).isGreaterThanOrEqualTo(1);
+        assertThat(awaitSearchTotal(token, 1))
+                .isGreaterThanOrEqualTo(1);
 
         // Narrow: revoked variable gone before the response returns,
         // on the case and on its inheriting task, in search, in
@@ -145,7 +146,8 @@ class SearchRebuildSafetyBackendTest {
         ok(put("/api/search/variable-extractors/case/" + caseKey),
                 DESIGNER, "{\"variables\":[\"customerName\"]}");
         startCase(caseKey, Map.of("customerName", "Eve Pham"));
-        assertThat(searchTotal("eve")).isGreaterThanOrEqualTo(1);
+        assertThat(awaitSearchTotal("eve", 1))
+                .isGreaterThanOrEqualTo(1);
 
         // A ghost row the engine no longer has: rebuild purges it
         // after upserting the real rows; serving search never empties.
@@ -226,7 +228,8 @@ class SearchRebuildSafetyBackendTest {
         assertThat(job.path("kind").asText()).isEqualTo("purge");
         assertThat(job.path("purged").path("variableRows").asLong())
                 .isGreaterThanOrEqualTo(1);
-        assertThat(searchTotal("fay")).isGreaterThanOrEqualTo(1);
+        assertThat(awaitSearchTotal("fay", 1))
+                .isGreaterThanOrEqualTo(1);
         assertThat(searchTotal("orphan-secret")).isZero();
     }
 
@@ -256,10 +259,18 @@ class SearchRebuildSafetyBackendTest {
             cmmnRuntimeService.terminateCaseInstance(firstId);
             Map<String, Object> job = rebuild.get();
             assertThat(job.get("status")).isEqualTo("completed");
-            assertThat(searchTotal("latecomer" + suffix))
+            assertThat(awaitSearchTotal("latecomer" + suffix, 1))
                     .isGreaterThanOrEqualTo(1);
+            long deadline = System.currentTimeMillis() + 5000;
             SearchIndexItem terminated = index.find(tenant, "case",
                     firstId).orElseThrow();
+            while (!terminated.status().equals("terminated")
+                    && !terminated.status().equals("completed")
+                    && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50);
+                terminated = index.find(tenant, "case", firstId)
+                        .orElseThrow();
+            }
             assertThat(terminated.status())
                     .isIn("terminated", "completed");
             assertThat(index.find(tenant, "case", late.getId()))
@@ -273,6 +284,22 @@ class SearchRebuildSafetyBackendTest {
         JsonNode result = ok(get("/api/search/work").param("q", q),
                 WORK, null);
         return result.path("total").asLong();
+    }
+
+    // Live refresh runs on the bounded after-commit executor
+    // (prod-blocker 2026-12-23), so first visibility of a started
+    // case is polled briefly; rebuild/scrub/purge endpoints stay
+    // synchronous and are asserted immediately.
+    private long awaitSearchTotal(String q, long atLeast)
+            throws Exception {
+        long deadline = System.currentTimeMillis() + 5000;
+        long total = searchTotal(q);
+        while (total < atLeast
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50);
+            total = searchTotal(q);
+        }
+        return total;
     }
 
     private void deployCase(String key) {
