@@ -715,6 +715,12 @@ class ModelTypesBatchTest {
     void queryExecutionSubsetAndValidation() throws Exception {
         saveCmmn("queryCase", "{}");
         deployCmmn("queryCase");
+        // Extractor is opt-in (default deny): allowlist the variables
+        // the query template filters on before starting cases.
+        putJson("/api/search/variable-extractors/case/queryCase",
+                DESIGNER,
+                "{\"variables\":[\"customerName\",\"urgencyFlag\","
+                        + "\"businessStatus\"]}");
         JsonNode alice = startCase("queryCase", """
                 {"customerName":"Alice Nguyen","urgencyFlag":true,
                  "businessStatus":"APPROVED"}

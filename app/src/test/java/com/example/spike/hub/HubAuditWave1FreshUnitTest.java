@@ -58,8 +58,14 @@ class HubAuditWave1FreshUnitTest {
 
     @Test
     void instanceActionTaxonomyIsClosed() {
+        // Task-only assign/unassign/delegate joined the closed
+        // taxonomy with the Hub P0 merge; bulk stays the four below.
         assertThat(HubConstants.INSTANCE_ACTIONS).containsExactlyInAnyOrder(
-                "suspend", "activate", "terminate", "delete");
+                "suspend", "activate", "terminate", "delete",
+                "assign", "unassign", "delegate");
+        assertThat(HubConstants.BULK_INSTANCE_ACTIONS)
+                .containsExactlyInAnyOrder("suspend", "activate",
+                        "terminate", "delete");
         assertThat(HubConstants.INSTANCE_ACTIONS)
                 .doesNotContain("completed", "explode-qa3");
     }
