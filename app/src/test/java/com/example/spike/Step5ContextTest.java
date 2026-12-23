@@ -18,7 +18,10 @@ import org.springframework.context.ApplicationContext;
  * with exactly one {@link SlaReferencePort} bean (the sla adapter,
  * no bean cycle, no ambiguous second bean), and both production
  * validators are wired with that same non-null port — the CMMN
- * checker in its materialising (production) mode.
+ * checker in its materialising (production) mode
+ * ({@code materialiseSeed}: the Spring-wired checker materialises
+ * the SLA and form seeds, hand-built checkers read stored rows
+ * only).
  */
 @SpringBootTest
 class Step5ContextTest {
@@ -38,7 +41,7 @@ class Step5ContextTest {
                 .isSameAs(port);
         assertThat(field(cmmnReferenceChecker, "slaReferencePort"))
                 .isSameAs(port);
-        assertThat(field(cmmnReferenceChecker, "materialiseSlaSeed"))
+        assertThat(field(cmmnReferenceChecker, "materialiseSeed"))
                 .isEqualTo(true);
     }
 

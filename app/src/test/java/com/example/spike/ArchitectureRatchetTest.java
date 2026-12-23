@@ -190,6 +190,14 @@ import static org.junit.jupiter.api.Assertions.fail;
  * single-module {@code src/main/java} layout, so the same metrics run
  * before and after the pure move.
  *
+ * <p>Package ownership: the scan covers every package under each
+ * module's {@code src/main/java}, not only the module's own subtree.
+ * A file outside {@code com.example.spike.<module>}, or inside it
+ * while declaring a different package, is a hard boundary violation
+ * (split/shadow package: a second copy of another module's class in
+ * this jar, loaded by classpath order). {@link DependencyGraphTest}
+ * carries the same law plus duplicate-FQCN detection across jars.
+ *
  * <p>Scope and known limits: only main sources are scanned (test
  * code is white-box and its coupling is handled separately). Comments and
  * string/char/text-block literals are stripped before scanning, so an FQCN
@@ -211,6 +219,8 @@ class ArchitectureRatchetTest {
                     + "([\\w$]+(?:\\s*\\.\\s*[\\w$]+)*(?:\\s*\\.\\s*\\*)?)\\s*;");
     private static final Pattern PACKAGE_STATEMENT = Pattern.compile(
             "(?<![\\w$.])package\\s+[\\w$]+(?:\\s*\\.\\s*[\\w$]+)*\\s*;");
+    private static final Pattern PACKAGE_DECLARATION = Pattern.compile(
+            "(?<![\\w$.])package\\s+([\\w$]+(?:\\s*\\.\\s*[\\w$]+)*)\\s*;");
     private static final Pattern LEFTOVER_IMPORT = Pattern.compile(
             "(?<![\\w$.])import\\b");
     // At least module + one more segment after "spike": a reference to a
@@ -985,8 +995,41 @@ class ArchitectureRatchetTest {
         int kernelClasses = 0;
         int kernelPublicMembers = 0;
 
+        // Package ownership over the whole jar: in the multi-module
+        // layout each module has its own src/main/java, so every
+        // .java file there outside the module's package subtree is
+        // a split/shadow class. In the old single-module layout all
+        // modules share one java root; the outside walk would flag
+        // the other modules, so it only runs when the java root is
+        // unique to this module (the package-declaration check
+        // below still runs in both layouts).
+        Map<Path, Integer> javaRootOwners = new HashMap<>();
+        for (Path root : roots.values()) {
+            javaRootOwners.merge(javaRootOf(root), 1, Integer::sum);
+        }
         for (String module : modules) {
             Path moduleRoot = roots.get(module);
+            Path javaRoot = javaRootOf(moduleRoot);
+            if (javaRootOwners.getOrDefault(javaRoot, 0) == 1
+                    && Files.isDirectory(javaRoot)) {
+                try (Stream<Path> stream = Files.walk(javaRoot)) {
+                    for (Path file : stream
+                            .filter(p -> p.toString().endsWith(".java"))
+                            .filter(p -> !p.startsWith(moduleRoot))
+                            .filter(p -> !"module-info.java".equals(
+                                    p.getFileName().toString()))
+                            .toList()) {
+                        boundaryViolations.add("[shadow] "
+                                + javaRoot.relativize(file)
+                                + " in module '" + module
+                                + "' sources is outside its package "
+                                + "com.example.spike." + module
+                                + " (split/shadow package: another"
+                                + " module's package must not be"
+                                + " declared from this jar)");
+                    }
+                }
+            }
             try (Stream<Path> stream = Files.walk(moduleRoot)) {
                 for (Path file : stream.filter(p -> p.toString().endsWith(".java")).toList()) {
                     Path rel = Path.of(module).resolve(
@@ -1000,6 +1043,33 @@ class ArchitectureRatchetTest {
                     }
                     String stripped = stripCommentsAndStrings(
                             Files.readString(file, StandardCharsets.UTF_8));
+                    // The declared package must be the path package:
+                    // a file physically inside this module while
+                    // declaring another module's package still lands
+                    // in that package in the jar (shadow class).
+                    String expectedPackage = SPIKE_PREFIX + module
+                            + (rel.getNameCount() > 2
+                                    ? "." + rel.subpath(1,
+                                            rel.getNameCount() - 1)
+                                            .toString()
+                                            .replace('/', '.')
+                                            .replace('\\', '.')
+                                    : "");
+                    Matcher packageDeclaration =
+                            PACKAGE_DECLARATION.matcher(stripped);
+                    String declaredPackage = packageDeclaration.find()
+                            ? packageDeclaration.group(1)
+                                    .replaceAll("\\s+", "")
+                            : "";
+                    if (!expectedPackage.equals(declaredPackage)) {
+                        boundaryViolations.add("[shadow] " + rel
+                                + " declares package "
+                                + (declaredPackage.isEmpty()
+                                        ? "<none>" : declaredPackage)
+                                + ", expected " + expectedPackage
+                                + " (class file lands in the declared"
+                                + " package, outside this module)");
+                    }
                     Extraction extraction = extractReferences(stripped, module, layer);
                     for (String violation : extraction.violations()) {
                         boundaryViolations.add(rel + ": " + violation);
@@ -2074,6 +2144,18 @@ class ArchitectureRatchetTest {
      * never hard-coded tier paths. Old layout: subdirectories of
      * {@code src/main/java/com/example/spike}.
      */
+    /**
+     * {@code src/main/java} above a module package root
+     * ({@code .../com/example/spike/<module>} in both layouts).
+     */
+    private static Path javaRootOf(Path moduleRoot) {
+        Path root = moduleRoot;
+        for (int i = 0; i < 4 && root.getParent() != null; i++) {
+            root = root.getParent();
+        }
+        return root;
+    }
+
     private static Map<String, Path> moduleRoots() throws IOException {
         Path dir = Path.of(System.getProperty("user.dir")).toAbsolutePath();
         Pattern moduleEntry = Pattern.compile(

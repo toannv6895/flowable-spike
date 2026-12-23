@@ -15,9 +15,11 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,7 +47,26 @@ import static org.junit.jupiter.api.Assertions.fail;
  *   <li>layout: {@code app} + {@code modules/<tier>/<module>} entries,
  *       no intermediate pom in {@code modules/} or a tier folder,
  *       artifact ids {@code spike-<module>}, versions managed only in
- *       the root pom, no optional/provided/system dependencies;</li>
+ *       the root pom, no optional/provided/system dependencies.
+ *       Dependencies declared inside a Maven {@code <profile>} (active
+ *       by default or not) are declared edges like any other and face
+ *       the tier/allowlist/import law below; the places that would hide
+ *       an edge instead — {@code dependencyManagement}, plugin
+ *       dependencies, {@code build}/{@code properties} sections in a
+ *       module pom, profiles or inherited dependencies in the root
+ *       pom — are forbidden outright, so every dependency element in
+ *       every pom is either a declared edge this test reads or a
+ *       layout violation;</li>
+ *   <li>package ownership over the whole jar: every main source under
+ *       {@code src/main/java} of a module (not only its own package
+ *       subtree) must declare a package inside
+ *       {@code com.example.spike.<module>} matching its path, {@code app}
+ *       sources stay in the root package, and no fully qualified class
+ *       name may be declared by two modules — a split-package or
+ *       shadow class placed in another module's package (classpath
+ *       order would decide which copy loads) is a violation, as is a
+ *       precompiled {@code .class} in main sources/resources or an
+ *       extra main source root beside {@code java}/{@code resources};</li>
  *   <li>tier law kernel &lt; core &lt; platform &lt; surface: no edge to
  *       a higher tier, kernel internal fan-out 0 with a two-artifact
  *       framework allowlist, core-internal and surface-to-surface edges
@@ -150,8 +171,15 @@ class DependencyGraphTest {
             "\"(com\\.example\\.spike\\.[\\w$.]+)\"");
     private static final Pattern MODULE_ENTRY = Pattern.compile(
             "modules/(kernel|core|platform|surface)/([a-z][a-z0-9-]*)");
+    private static final Pattern PACKAGE_DECLARATION = Pattern.compile(
+            "(?m)^\\s*package\\s+([\\w$]+(?:\\.[\\w$]+)*)\\s*;");
+    private static final Pattern TOKEN = Pattern.compile(
+            "[A-Za-z_$][\\w$]*|[{}().@]");
+    private static final Set<String> TYPE_KEYWORDS = Set.of(
+            "class", "interface", "enum", "record");
 
-    private record Dependency(String artifact, String scope) {
+    private record Dependency(String artifact, String scope,
+                              String origin) {
         boolean internal() {
             return artifact.startsWith(GROUP_ID + ":spike-");
         }
@@ -165,7 +193,8 @@ class DependencyGraphTest {
                               List<Dependency> dependencies,
                               Set<String> importedInternal,
                               Set<String> importedExternal,
-                              List<String> scanViolations) {
+                              List<String> scanViolations,
+                              Map<String, String> declaredTypes) {
         Set<String> declaredInternal() {
             Set<String> declared = new TreeSet<>();
             for (Dependency dep : dependencies) {
@@ -639,6 +668,7 @@ class DependencyGraphTest {
         Path root = locateRoot();
         List<String> layout = new ArrayList<>();
         Element rootPom = parsePom(root.resolve("pom.xml"), layout);
+        checkRootPom(rootPom, layout);
         List<String> entries = new ArrayList<>();
         for (Element modules : children(rootPom, "modules")) {
             for (Element entry : children(modules, "module")) {
@@ -691,7 +721,28 @@ class DependencyGraphTest {
         if (app == null) {
             layout.add("[layout] root pom does not list app");
             app = new ModuleInfo(APP, APP, root.resolve(APP), List.of(),
-                    Set.of(), Set.of(), List.of());
+                    Set.of(), Set.of(), List.of(), Map.of());
+        }
+        // No FQCN may be declared by two jars: classpath order would
+        // decide which copy loads (shadow class). Package ownership
+        // per module already forbids the placement; this names the
+        // collision itself when both copies exist.
+        Map<String, String> typeOwners = new TreeMap<>();
+        List<ModuleInfo> allModules = new ArrayList<>(modules.values());
+        allModules.add(app);
+        for (ModuleInfo module : allModules) {
+            for (Map.Entry<String, String> type
+                    : module.declaredTypes().entrySet()) {
+                String previous = typeOwners.putIfAbsent(
+                        type.getKey(), type.getValue());
+                if (previous != null) {
+                    layout.add("[shadow] duplicate FQCN " + type.getKey()
+                            + " declared in " + previous + " and "
+                            + type.getValue()
+                            + " (shadow class: classpath order decides"
+                            + " which copy loads)");
+                }
+            }
         }
         // Disk <-> root pom drift, both directions.
         for (String tier : TIER_ORDER.keySet()) {
@@ -764,38 +815,124 @@ class DependencyGraphTest {
                 layout.add("[layout] " + root.relativize(pom)
                         + " artifactId " + artifactId + " != " + expected);
             }
-            Set<String> seen = new HashSet<>();
+            checkModulePomSections(name, project, layout);
+            // Declared edges: top-level <dependencies> plus every
+            // profile's <dependencies>. A profile edge (active by
+            // default or activated later) is a real Maven edge, so it
+            // faces the same tier/allowlist/import law; hiding it in
+            // a profile must not make it invisible to the gate.
+            // LinkedHashMap: DOM elements keep identity equality,
+            // insertion order keeps violation lists stable.
+            Map<Element, String> declared = new LinkedHashMap<>();
             for (Element deps : children(project, "dependencies")) {
                 for (Element dep : children(deps, "dependency")) {
-                    String artifact = text(dep, "groupId") + ":"
-                            + text(dep, "artifactId");
-                    String scope = text(dep, "scope");
-                    scope = scope.isBlank() ? "compile" : scope;
-                    if (!Set.of("compile", "runtime", "test")
-                            .contains(scope)) {
-                        layout.add("[layout] " + name + " dependency "
-                                + artifact + " has forbidden scope "
-                                + scope);
-                    }
-                    if (!text(dep, "version").isBlank()) {
-                        layout.add("[layout] " + name + " dependency "
-                                + artifact + " declares a version; "
-                                + "versions live in the root pom");
-                    }
-                    if ("true".equals(text(dep, "optional"))) {
-                        layout.add("[layout] " + name + " dependency "
-                                + artifact + " is optional; optional "
-                                + "dependencies hide coupling");
-                    }
-                    if (!seen.add(artifact + "|" + scope)) {
-                        layout.add("[layout] " + name
-                                + " declares duplicate dependency "
-                                + artifact + " (" + scope + ")");
-                    }
-                    dependencies.add(new Dependency(artifact, scope));
+                    declared.put(dep, "dependencies");
                 }
             }
+            for (Element profiles : children(project, "profiles")) {
+                for (Element profile : children(profiles, "profile")) {
+                    String id = text(profile, "id");
+                    for (Element section : childElements(profile)) {
+                        if (!Set.of("id", "activation", "dependencies")
+                                .contains(section.getTagName())) {
+                            layout.add("[layout] " + name
+                                    + " pom.xml profile '" + id
+                                    + "' section <"
+                                    + section.getTagName()
+                                    + "> is forbidden (only id/activation/"
+                                    + "dependencies; build/"
+                                    + "dependencyManagement/properties"
+                                    + " in a profile would hide edges"
+                                    + " from the dependency law)");
+                        }
+                    }
+                    for (Element deps
+                            : children(profile, "dependencies")) {
+                        for (Element dep
+                                : children(deps, "dependency")) {
+                            declared.put(dep, "profile '" + id + "'");
+                        }
+                    }
+                }
+            }
+            // Every other <dependency> element (plugin dependencies,
+            // dependencyManagement entries) is not a declared edge
+            // this law reads, so it is forbidden rather than ignored.
+            for (Element dep : descendants(project, "dependency")) {
+                if (!declared.containsKey(dep)) {
+                    layout.add("[layout] " + name + " pom.xml"
+                            + " <dependency> "
+                            + text(dep, "groupId") + ":"
+                            + text(dep, "artifactId")
+                            + " sits outside <dependencies>/profile"
+                            + " <dependencies> (plugin or"
+                            + " dependencyManagement dependencies hide"
+                            + " coupling and are forbidden here)");
+                }
+            }
+            Map<String, String> seen = new HashMap<>();
+            for (Map.Entry<Element, String> entry
+                    : declared.entrySet()) {
+                Element dep = entry.getKey();
+                String origin = entry.getValue();
+                String artifact = text(dep, "groupId") + ":"
+                        + text(dep, "artifactId");
+                String scope = text(dep, "scope");
+                scope = scope.isBlank() ? "compile" : scope;
+                String via = "dependencies".equals(origin)
+                        ? "" : " via " + origin;
+                if (artifact.contains("${") || scope.contains("${")) {
+                    layout.add("[layout] " + name + " dependency "
+                            + artifact + " (" + scope + ")" + via
+                            + " uses property interpolation in its"
+                            + " coordinates/scope; they must be literal"
+                            + " so the law can read the edge");
+                }
+                if (!Set.of("compile", "runtime", "test")
+                        .contains(scope)) {
+                    layout.add("[layout] " + name + " dependency "
+                            + artifact + " has forbidden scope "
+                            + scope + via);
+                }
+                if (!text(dep, "version").isBlank()) {
+                    layout.add("[layout] " + name + " dependency "
+                            + artifact + " declares a version; "
+                            + "versions live in the root pom" + via);
+                }
+                if ("true".equals(text(dep, "optional"))) {
+                    layout.add("[layout] " + name + " dependency "
+                            + artifact + " is optional; optional "
+                            + "dependencies hide coupling" + via);
+                }
+                String type = text(dep, "type");
+                if (!type.isBlank() && !"jar".equals(type)) {
+                    layout.add("[layout] " + name + " dependency "
+                            + artifact + " has forbidden type " + type
+                            + via + " (only plain jar edges)");
+                }
+                if (!text(dep, "classifier").isBlank()) {
+                    layout.add("[layout] " + name + " dependency "
+                            + artifact + " declares classifier "
+                            + text(dep, "classifier") + via
+                            + " (only plain jar edges)");
+                }
+                String previous = seen.putIfAbsent(artifact,
+                        scope + " via " + origin);
+                if (previous != null) {
+                    layout.add("[layout] " + name
+                            + " declares duplicate dependency "
+                            + artifact + " (" + previous + " and "
+                            + scope + " via " + origin
+                            + "); declare each artifact once, profile"
+                            + " or not, so the effective edge is"
+                            + " unambiguous");
+                    continue;
+                }
+                dependencies.add(
+                        new Dependency(artifact, scope, origin));
+            }
         }
+        Path javaRoot = dir.resolve("src/main/java");
         Path packageDir = APP.equals(name)
                 ? dir.resolve("src/main/java/com/example/spike")
                 : dir.resolve("src/main/java/com/example/spike/" + name);
@@ -803,31 +940,301 @@ class DependencyGraphTest {
             layout.add("[layout] missing package directory: "
                     + root.relativize(packageDir));
         }
-        Scan scan = scanSources(root, name, packageDir, table);
+        checkMainSourceRoots(root, name, dir, layout);
+        Scan scan = scanSources(root, name, javaRoot, table, layout);
         return new ModuleInfo(name, tier, dir, dependencies,
-                scan.internal(), scan.external(), scan.violations());
-    }
-
-    private record Scan(Set<String> internal, Set<String> external,
-                        List<String> violations) {
+                scan.internal(), scan.external(), scan.violations(),
+                scan.declaredTypes());
     }
 
     /**
-     * Same scan the pom generator uses: strip comments and literals,
-     * then every dotted FQCN reference counts, import or inline.
+     * Pom sections that could hide or reshape an edge are forbidden
+     * in module poms; the app pom additionally carries the one bare
+     * assembly plugin. Anything not listed needs architect review
+     * before it enters a generated pom.
+     */
+    private static void checkModulePomSections(String name,
+                                               Element project,
+                                               List<String> layout) {
+        Set<String> allowed = APP.equals(name)
+                ? Set.of("modelVersion", "parent", "artifactId",
+                        "name", "dependencies", "profiles", "build")
+                : Set.of("modelVersion", "parent", "artifactId",
+                        "name", "dependencies", "profiles");
+        for (Element section : childElements(project)) {
+            if (!allowed.contains(section.getTagName())) {
+                layout.add("[layout] " + name + " pom.xml section <"
+                        + section.getTagName() + "> is forbidden"
+                        + " (build/dependencyManagement/properties in"
+                        + " a module pom would hide or reshape edges;"
+                        + " versions and plugins live in the root pom,"
+                        + " the app build is the one exception)");
+            }
+        }
+        // The parent is the root pom and nothing else: another
+        // parent could inherit dependencies into this module
+        // outside the declared-edge law.
+        List<Element> parents = children(project, "parent");
+        String expectedRelativePath = APP.equals(name)
+                ? "../pom.xml" : "../../../pom.xml";
+        if (parents.size() != 1
+                || !GROUP_ID.equals(text(parents.get(0), "groupId"))
+                || !"flowable-spike".equals(
+                        text(parents.get(0), "artifactId"))
+                || !expectedRelativePath.equals(
+                        text(parents.get(0), "relativePath"))) {
+            layout.add("[layout] " + name + " pom.xml parent must be"
+                    + " " + GROUP_ID + ":flowable-spike via "
+                    + expectedRelativePath
+                    + " (another parent would inherit dependencies"
+                    + " outside the dependency law)");
+        }
+        for (Element plugin : descendants(project, "plugin")) {
+            String artifact = text(plugin, "artifactId");
+            if (!APP.equals(name)
+                    || !"spring-boot-maven-plugin".equals(artifact)) {
+                layout.add("[layout] " + name + " pom.xml declares"
+                        + " plugin " + artifact
+                        + "; only the bare spring-boot assembly"
+                        + " plugin in the app pom is allowed"
+                        + " (plugin dependencies/executions hide"
+                        + " coupling from the dependency law)");
+                continue;
+            }
+            for (Element child : childElements(plugin)) {
+                if (!Set.of("groupId", "artifactId")
+                        .contains(child.getTagName())) {
+                    layout.add("[layout] app pom.xml plugin "
+                            + artifact + " carries <"
+                            + child.getTagName()
+                            + ">; the assembly plugin stays bare");
+                }
+            }
+        }
+    }
+
+    /**
+     * The root pom is the parent of every module: a profile or a
+     * plain {@code <dependencies>} block there would be inherited by
+     * all modules outside the declared-edge law, and a
+     * dependencyManagement entry carrying scope/type would override
+     * the edge a module declares. Managed entries are version-only.
+     */
+    private static void checkRootPom(Element rootPom,
+                                     List<String> layout) {
+        Set<String> allowed = Set.of("modelVersion", "parent",
+                "groupId", "artifactId", "version", "packaging",
+                "name", "description", "properties", "modules",
+                "dependencyManagement", "build");
+        for (Element section : childElements(rootPom)) {
+            if (!allowed.contains(section.getTagName())) {
+                layout.add("[layout] root pom.xml section <"
+                        + section.getTagName() + "> is forbidden"
+                        + " (profiles/dependencies in the parent"
+                        + " would be inherited by every module"
+                        + " outside the dependency law)");
+            }
+        }
+        List<Element> parents = children(rootPom, "parent");
+        if (parents.size() != 1
+                || !"org.springframework.boot".equals(
+                        text(parents.get(0), "groupId"))
+                || !"spring-boot-starter-parent".equals(
+                        text(parents.get(0), "artifactId"))) {
+            layout.add("[layout] root pom.xml parent must be"
+                    + " org.springframework.boot:"
+                    + "spring-boot-starter-parent (another parent"
+                    + " would inherit dependencies into every module"
+                    + " outside the dependency law)");
+        }
+        Set<Element> managed = Collections.newSetFromMap(
+                new IdentityHashMap<>());
+        for (Element management
+                : children(rootPom, "dependencyManagement")) {
+            for (Element deps : children(management, "dependencies")) {
+                for (Element dep : children(deps, "dependency")) {
+                    managed.add(dep);
+                    for (Element child : childElements(dep)) {
+                        if (!Set.of("groupId", "artifactId", "version")
+                                .contains(child.getTagName())) {
+                            layout.add("[layout] root"
+                                    + " dependencyManagement entry "
+                                    + text(dep, "groupId") + ":"
+                                    + text(dep, "artifactId")
+                                    + " carries <"
+                                    + child.getTagName()
+                                    + ">; managed entries are"
+                                    + " version-only (scope/type there"
+                                    + " would override the declared"
+                                    + " edge)");
+                        }
+                    }
+                }
+            }
+        }
+        for (Element dep : descendants(rootPom, "dependency")) {
+            if (!managed.contains(dep)) {
+                layout.add("[layout] root pom.xml <dependency> "
+                        + text(dep, "groupId") + ":"
+                        + text(dep, "artifactId")
+                        + " sits outside dependencyManagement"
+                        + " (inherited/plugin dependencies hide"
+                        + " coupling and are forbidden here)");
+            }
+        }
+        for (Element plugin : descendants(rootPom, "plugin")) {
+            String artifact = text(plugin, "artifactId");
+            if (!Set.of("maven-surefire-plugin",
+                    "maven-enforcer-plugin").contains(artifact)) {
+                layout.add("[layout] root pom.xml declares plugin "
+                        + artifact + "; only surefire/enforcer are"
+                        + " allowed in the parent build");
+            }
+        }
+    }
+
+    /**
+     * Only {@code java} and {@code resources} may sit under
+     * {@code src/main}: another source root would compile classes
+     * outside the package scan, and a precompiled {@code .class}
+     * anywhere in main sources/resources would enter the jar as a
+     * shadow class no source scan can see.
+     */
+    private static void checkMainSourceRoots(Path root, String name,
+                                             Path dir,
+                                             List<String> layout)
+            throws IOException {
+        Path main = dir.resolve("src/main");
+        if (!Files.isDirectory(main)) {
+            layout.add("[layout] missing src/main in module " + name);
+            return;
+        }
+        try (Stream<Path> stream = Files.list(main)) {
+            for (Path child : stream.filter(Files::isDirectory)
+                    .toList()) {
+                String childName = child.getFileName().toString();
+                if (!Set.of("java", "resources").contains(childName)) {
+                    layout.add("[layout] " + name
+                            + " has extra main source root src/main/"
+                            + childName + " (only java/resources;"
+                            + " another root would compile classes"
+                            + " outside the package scan)");
+                }
+            }
+        }
+        try (Stream<Path> stream = Files.walk(main)) {
+            for (Path file : stream.filter(path -> path.getFileName()
+                    .toString().endsWith(".class")).toList()) {
+                layout.add("[shadow] " + root.relativize(file)
+                        + " is a precompiled class in main"
+                        + " sources/resources of module '" + name
+                        + "' (shadow class bypassing the source"
+                        + " scan)");
+            }
+        }
+    }
+
+    private record Scan(Set<String> internal, Set<String> external,
+                        List<String> violations,
+                        Map<String, String> declaredTypes) {
+    }
+
+    /**
+     * Scans <em>every</em> package under the module's
+     * {@code src/main/java}, not only its own package subtree: a
+     * class declaring another module's package from this jar
+     * (split package, or a shadow copy of that module's class) must
+     * be seen here, because the jar is what the classpath loads.
+     * Package ownership and duplicate-FQCN findings go to the layout
+     * violations; references in any scanned file count as this
+     * module's imports, same as the pom generator's scan: strip
+     * comments and literals, then every dotted FQCN reference
+     * counts, import or inline.
      */
     private static Scan scanSources(Path root, String module,
-                                    Path packageDir, List<String[]> table)
+                                    Path javaRoot,
+                                    List<String[]> table,
+                                    List<String> layout)
             throws IOException {
         Set<String> internal = new TreeSet<>();
         Set<String> external = new TreeSet<>();
         List<String> violations = new ArrayList<>();
-        if (!Files.isDirectory(packageDir)) {
-            return new Scan(internal, external, violations);
+        Map<String, String> declaredTypes = new TreeMap<>();
+        if (!Files.isDirectory(javaRoot)) {
+            return new Scan(internal, external, violations,
+                    declaredTypes);
         }
-        for (Path file : javaFiles(packageDir, APP.equals(module))) {
+        String ownPackage = APP.equals(module)
+                ? "com.example.spike"
+                : "com.example.spike." + module;
+        for (Path file : javaFiles(javaRoot, false)) {
+            String relative = root.relativize(file).toString();
+            Path inJavaRoot = javaRoot.relativize(file);
             String stripped = strip(Files.readString(file,
                     StandardCharsets.UTF_8));
+            if ("module-info.java".equals(
+                    file.getFileName().toString())) {
+                if (inJavaRoot.getNameCount() != 1) {
+                    layout.add("[shadow] " + relative
+                            + " module-info.java must sit at the"
+                            + " src/main/java root of module '"
+                            + module + "'");
+                }
+                continue;
+            }
+            String pathPackage = inJavaRoot.getParent() == null ? ""
+                    : inJavaRoot.getParent().toString()
+                            .replace('/', '.').replace('\\', '.');
+            Matcher packageMatcher =
+                    PACKAGE_DECLARATION.matcher(stripped);
+            String declaredPackage = packageMatcher.find()
+                    ? packageMatcher.group(1) : "";
+            if (declaredPackage.isEmpty()) {
+                layout.add("[shadow] " + relative
+                        + " has no package declaration"
+                        + " (default-package class in module '"
+                        + module + "' jar)");
+            } else {
+                if (!declaredPackage.equals(pathPackage)) {
+                    layout.add("[shadow] " + relative
+                            + " declares package " + declaredPackage
+                            + " but sits in path package "
+                            + (pathPackage.isEmpty() ? "<default>"
+                                    : pathPackage)
+                            + " (the class file lands in the"
+                            + " declared package, outside the"
+                            + " module package the scan owns)");
+                }
+                boolean owned = APP.equals(module)
+                        ? declaredPackage.equals(ownPackage)
+                        : declaredPackage.equals(ownPackage)
+                                || declaredPackage.startsWith(
+                                        ownPackage + ".");
+                if (!owned) {
+                    layout.add("[shadow] " + relative
+                            + " declares package " + declaredPackage
+                            + " outside module '" + module
+                            + "' package " + ownPackage
+                            + " (split/shadow package: another"
+                            + " module's package must not be"
+                            + " declared from this jar)");
+                }
+            }
+            String typePackage = declaredPackage.isEmpty()
+                    ? pathPackage : declaredPackage;
+            for (String type : declaredTopLevelTypes(stripped)) {
+                String fqcn = typePackage.isEmpty()
+                        ? type : typePackage + "." + type;
+                String previous = declaredTypes.putIfAbsent(
+                        fqcn, relative);
+                if (previous != null) {
+                    layout.add("[shadow] duplicate FQCN " + fqcn
+                            + " declared in " + previous + " and "
+                            + relative
+                            + " (shadow class: classpath order"
+                            + " decides which copy loads)");
+                }
+            }
             Matcher references = FQCN_REFERENCE.matcher(stripped);
             while (references.find()) {
                 String fqcn = references.group(1);
@@ -847,7 +1254,7 @@ class DependencyGraphTest {
                     external.add(artifact);
                 } else {
                     violations.add("[import-pom] " + module + " references "
-                            + fqcn + " (" + root.relativize(file)
+                            + fqcn + " (" + relative
                             + ") with no row in "
                             + "tools/arch/import-artifact.tsv; add the "
                             + "prefix row through architect review");
@@ -861,7 +1268,7 @@ class DependencyGraphTest {
                     if (!target.equals(module)) {
                         violations.add("[import-pom] " + module
                                 + " wildcard-imports module " + target
-                                + " (" + root.relativize(file)
+                                + " (" + relative
                                 + "); wildcard imports hide coupling");
                     }
                 } else if (JDK_PREFIXES.stream()
@@ -872,23 +1279,59 @@ class DependencyGraphTest {
                     } else {
                         violations.add("[import-pom] " + module
                                 + " wildcard-imports unmapped package "
-                                + pkg + " (" + root.relativize(file) + ")");
+                                + pkg + " (" + relative + ")");
                     }
                 }
             }
         }
         internal.remove(module);
-        return new Scan(internal, external, violations);
+        return new Scan(internal, external, violations, declaredTypes);
+    }
+
+    /**
+     * Top-level type names in stripped source: a type keyword at
+     * brace depth 0 whose previous token is not {@code .} (a
+     * {@code Foo.class} literal in an annotation). Nested types sit
+     * at depth 1+, so they never register as their own FQCN.
+     */
+    private static List<String> declaredTopLevelTypes(String stripped) {
+        List<String> types = new ArrayList<>();
+        Matcher tokens = TOKEN.matcher(stripped);
+        int depth = 0;
+        String previous = "";
+        String pendingKeyword = null;
+        while (tokens.find()) {
+            String token = tokens.group();
+            if (pendingKeyword != null) {
+                if (Character.isJavaIdentifierStart(token.charAt(0))) {
+                    types.add(token);
+                }
+                pendingKeyword = null;
+                previous = token;
+                continue;
+            }
+            switch (token) {
+                case "{" -> depth++;
+                case "}" -> depth = Math.max(0, depth - 1);
+                default -> {
+                    if (depth == 0 && TYPE_KEYWORDS.contains(token)
+                            && !".".equals(previous)) {
+                        pendingKeyword = token;
+                    }
+                }
+            }
+            previous = token;
+        }
+        return types;
     }
 
     private static List<Path> mainSources(Model model, ModuleInfo module)
             throws IOException {
-        Path packageDir = APP.equals(module.name())
-                ? module.dir().resolve("src/main/java/com/example/spike")
-                : module.dir().resolve(
-                        "src/main/java/com/example/spike/" + module.name());
-        return Files.isDirectory(packageDir)
-                ? javaFiles(packageDir, APP.equals(module.name()))
+        // Every package in the jar, not only the module's own
+        // subtree: a literal in a shadow/split-package file counts.
+        Path javaRoot = module.dir().resolve("src/main/java");
+        return Files.isDirectory(javaRoot)
+                ? javaFiles(javaRoot, false)
                 : List.of();
     }
 
@@ -1066,6 +1509,29 @@ class DependencyGraphTest {
                     + e.getMessage());
             return fail("cannot parse " + pom, e);
         }
+    }
+
+    private static List<Element> childElements(Element parent) {
+        List<Element> result = new ArrayList<>();
+        NodeList nodes = parent.getChildNodes();
+        for (int i = 0; i < nodes.getLength(); i++) {
+            if (nodes.item(i) instanceof Element element) {
+                result.add(element);
+            }
+        }
+        return result;
+    }
+
+    private static List<Element> descendants(Element parent,
+                                             String tag) {
+        List<Element> result = new ArrayList<>();
+        NodeList nodes = parent.getElementsByTagName(tag);
+        for (int i = 0; i < nodes.getLength(); i++) {
+            if (nodes.item(i) instanceof Element element) {
+                result.add(element);
+            }
+        }
+        return result;
     }
 
     private static List<Element> children(Element parent, String tag) {

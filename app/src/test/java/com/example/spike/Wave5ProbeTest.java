@@ -592,7 +592,9 @@ class Wave5ProbeTest {
     }
 
     // R5: audit dependency is constructor-required, never optional
-    // fail-open setter injection.
+    // fail-open setter injection. Since the audit port extraction
+    // the required type is the audit.api.AuditTrail port, not the
+    // concrete UnifiedAuditService.
     @Test
     void r5AuditDependencyIsRequired() throws Exception {
         Class<?> service = Class.forName(
@@ -603,9 +605,16 @@ class Wave5ProbeTest {
         assertThat(java.util.Arrays.stream(service.getDeclaredConstructors())
                 .flatMap(c -> java.util.Arrays.stream(
                         c.getParameterTypes()))
+                .anyMatch(t -> t.getName().equals(
+                        "com.example.spike.audit.api.AuditTrail")))
+                .as("constructor requires AuditTrail port").isTrue();
+        assertThat(java.util.Arrays.stream(service.getDeclaredConstructors())
+                .flatMap(c -> java.util.Arrays.stream(
+                        c.getParameterTypes()))
                 .anyMatch(t -> t.getSimpleName()
                         .equals("UnifiedAuditService")))
-                .as("constructor requires UnifiedAuditService").isTrue();
+                .as("constructor does not require the concrete"
+                        + " UnifiedAuditService").isFalse();
     }
 
     // R2B: multi DEPLOYED + FAILED on top: default rollback restores

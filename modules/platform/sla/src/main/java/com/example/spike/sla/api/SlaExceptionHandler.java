@@ -7,11 +7,24 @@ import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Maps SLA exceptions to stable error payloads without stack traces. */
+/**
+ * Maps SLA exceptions to stable error payloads without stack traces.
+ *
+ * <p>Malformed/ill-typed JSON deliberately has no handler here: it
+ * falls through to the global {@code ApiErrorHandler} (spike-web,
+ * which this module depends on) and answers 400
+ * {@code INVALID_REQUEST} — the freeze error contract. A module-level
+ * {@code HttpMessageNotReadableException} handler returning 422
+ * {@code SLA_REQUEST_INVALID} existed in freeze but was shadowed by
+ * the global advice there; after the module split the advice order
+ * flipped and it became live, breaking the contract (QA3-R1). Do not
+ * re-add one without a decision log changing the contract. The
+ * multilevel controller keeps its own controller-local 422
+ * {@code SLA_ML_INVALID} handler, unchanged in both trees.
+ */
 @RestControllerAdvice(basePackages = "com.example.spike.sla")
 public class SlaExceptionHandler {
 
@@ -41,16 +54,5 @@ public class SlaExceptionHandler {
         body.put("message",
                 "Concurrent update conflict; reload and retry");
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
-    }
-
-    /** Malformed/ill-typed JSON body: 422, never 500 (QA2-07). */
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, Object>> handleUnreadable(
-            HttpMessageNotReadableException e) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("errorCode", "SLA_REQUEST_INVALID");
-        body.put("message", "Request body is not valid for this endpoint");
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
-                .body(body);
     }
 }
