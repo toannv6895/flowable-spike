@@ -75,6 +75,14 @@ class SearchReportsBackendTest {
         String processKey = "srProc" + suffix;
         deployCase(caseKey);
         deployProcess(processKey);
+        // Extractor is opt-in (default deny): allowlist the variables
+        // this test searches/reports on before starting instances.
+        ok(put("/api/search/variable-extractors/case/" + caseKey),
+                "olivia", DESIGNER, tenant,
+                "{\"variables\":[\"customerName\",\"businessStatus\"]}");
+        ok(put("/api/search/variable-extractors/process/" + processKey),
+                "olivia", DESIGNER, tenant,
+                "{\"variables\":[\"customerName\"]}");
         var alice = startCase(caseKey, Map.of(
                 "customerName", "Alice Nguyen",
                 "businessStatus", "APPROVED"));
@@ -93,9 +101,11 @@ class SearchReportsBackendTest {
         assertThat(aliceSearch.path("total").asInt()).isEqualTo(1);
         assertThat(aliceSearch.path("items").get(0).path("id").asText())
                 .isEqualTo(alice.getId());
-        assertThat(aliceSearch.path("items").get(0)
-                .path("variables").path("customerName").asText())
-                .isEqualTo("Alice Nguyen");
+        // List view carries no extracted variables (bulk disclosure).
+        assertThat(aliceSearch.path("items").get(0).has("variables"))
+                .isFalse();
+        assertThat(aliceSearch.path("indexState").asText())
+                .isEqualTo("READY");
         JsonNode taskSearch = ok(get("/api/search/work")
                 .param("type", "task").param("assignee", "olivia"),
                 "olivia", WORK, tenant);
@@ -199,7 +209,7 @@ class SearchReportsBackendTest {
     }
 
     @Test
-    void extractorRebuildIdempotentAndBackfill() throws Exception {
+    void extractorRebuildIdempotentAndDefaultDeny() throws Exception {
         String caseKey = "srExt" + suffix;
         deployCase(caseKey);
         // Extractor limits indexed variables to customerName only.
@@ -216,8 +226,8 @@ class SearchReportsBackendTest {
                 .param("q", "dana").param("type", "case"),
                 "olivia", WORK, tenant);
         assertThat(byName.path("total").asInt()).isEqualTo(1);
-        assertThat(byName.path("items").get(0).path("variables")
-                .has("secretNote")).isFalse();
+        assertThat(byName.path("items").get(0).has("variables"))
+                .isFalse();
 
         // Wipe the tenant index, rebuild, verify + idempotence.
         index.deleteTenant(tenant);
@@ -248,7 +258,8 @@ class SearchReportsBackendTest {
         mvc.perform(as(post("/api/search/index/rebuild"), "olivia",
                         WORK, tenant))
                 .andExpect(status().isForbidden());
-        // Removing the extractor + rebuild extracts scalars again.
+        // Removing the extractor + rebuild extracts nothing again
+        // (default deny): neither the secret nor the name is indexed.
         mvc.perform(as(delete(
                         "/api/search/variable-extractors/case/"
                                 + caseKey),
@@ -258,8 +269,11 @@ class SearchReportsBackendTest {
                 tenant, null);
         JsonNode secretNow = ok(get("/api/search/work")
                 .param("q", secret), "olivia", WORK, tenant);
-        assertThat(secretNow.path("total").asInt())
-                .isGreaterThanOrEqualTo(1);
+        assertThat(secretNow.path("total").asInt()).isZero();
+        JsonNode nameNow = ok(get("/api/search/work")
+                .param("q", "dana").param("type", "case"),
+                "olivia", WORK, tenant);
+        assertThat(nameNow.path("total").asInt()).isZero();
     }
 
     @Test
@@ -273,6 +287,10 @@ class SearchReportsBackendTest {
                         + matrixEntry("case.view", true, false, false,
                                 false, false)
                         + "]}");
+        ok(put("/api/search/variable-extractors/case/" + caseKey),
+                "olivia", DESIGNER, tenant,
+                "{\"variables\":[\"customerName\",\"owner\","
+                        + "\"securityPolicyKey\"]}");
         startCase(caseKey, Map.of("customerName", "Eve Owner",
                 "owner", "alice", "securityPolicyKey", policyKey));
         JsonNode alice = ok(get("/api/search/work")
@@ -297,9 +315,12 @@ class SearchReportsBackendTest {
     }
 
     @Test
-    void queryModelExecutesOnIndexWithBackfill() throws Exception {
+    void queryModelExecutesOnIndexWithoutReadBackfill() throws Exception {
         String caseKey = "srQry" + suffix;
         deployCase(caseKey);
+        ok(put("/api/search/variable-extractors/case/" + caseKey),
+                "olivia", DESIGNER, tenant,
+                "{\"variables\":[\"customerName\",\"urgencyFlag\"]}");
         var done = startCase(caseKey, Map.of(
                 "customerName", "Frank Done", "urgencyFlag", true));
         startCase(caseKey, Map.of(
@@ -332,8 +353,14 @@ class SearchReportsBackendTest {
         JsonNode completed = ok(post(url), "olivia", WORK, tenant,
                 "{\"parameters\":{\"state\":\"completed\"}}");
         assertThat(completed.path("total").asInt()).isEqualTo(1);
-        // Empty index backfills from the engine on first query.
+        // Reads never backfill: an empty index yields no rows until
+        // an explicit admin rebuild runs.
         index.deleteTenant(tenant);
+        JsonNode stale = ok(post(url), "olivia", WORK, tenant,
+                "{\"parameters\":{\"state\":\"active\"}}");
+        assertThat(stale.path("total").asInt()).isZero();
+        ok(post("/api/search/index/rebuild"), "olivia", DESIGNER,
+                tenant, null);
         JsonNode backfilled = ok(post(url), "olivia", WORK, tenant,
                 "{\"parameters\":{\"state\":\"active\"}}");
         assertThat(backfilled.path("total").asInt()).isEqualTo(1);

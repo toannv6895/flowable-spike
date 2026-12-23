@@ -1,3 +1,9 @@
+# Hub/Inspect/Governance/Search checkpoint (2026-12-23, integrator
+# merge to main): HubInstanceService imports identity.api
+# IdentityDirectory so assign/unassign/delegate validate the target
+# user fail-closed instead of trusting the caller-supplied id.
+# Existing hub->identity edge only (2 -> 3), no new module edge,
+# no cycle: crossModuleImports 815 -> 816. Measured exact, no buffer.
 # P0 checkpoint (2026-12-23, integrator merge to main): egress/SSRF
 # guard is shared platform capability. kernel.net.AddressScope
 # admitted under architect-rules section 5 (pure vocabulary, no
@@ -169,7 +175,7 @@
 # metrics are admission tripwires - raising one needs architect
 # review recorded here, not a silent baseline edit.
 metric.modules=38
-metric.crossModuleImports=815
+metric.crossModuleImports=816
 metric.moduleEdges=182
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -369,7 +375,7 @@ edge.hub->dataobject=1
 edge.hub->eventregistry=1
 edge.hub->form=1
 edge.hub->history=4
-edge.hub->identity=2
+edge.hub->identity=3
 edge.hub->search=1
 edge.hub->security=2
 edge.hub->sla=1

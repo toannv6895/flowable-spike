@@ -60,3 +60,6 @@ hub	org.springframework.boot:spring-boot-starter-test	test	staying module tests 
 sla	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 web	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 sla	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
+governance	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+inspect	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+search	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)

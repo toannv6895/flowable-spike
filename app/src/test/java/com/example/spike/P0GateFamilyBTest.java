@@ -184,7 +184,8 @@ class P0GateFamilyBTest {
                 mock(GovPolicyRepository.class),
                 mock(GovApprovalRepository.class),
                 mock(GovApprovalCommentRepository.class),
-                roles, assignments, mock(AuditTrail.class));
+                roles, assignments, mock(AuditTrail.class),
+                "/tmp/flowable-governance-p0-test-git", "");
     }
 
     @Test

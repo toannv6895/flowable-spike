@@ -28,8 +28,10 @@ import org.springframework.web.context.WebApplicationContext;
  * self-approval blocked, app git (local bare), custom app roles,
  * tenant isolation and permission 403.
  */
-@SpringBootTest(properties =
-        "spike.governance.git-dir=/tmp/flowable-governance-test-git")
+@SpringBootTest(properties = {
+        "spike.governance.git-dir=/tmp/flowable-governance-test-git",
+        "spike.governance.git-remote-allowed-dir="
+                + "/tmp/flowable-governance-test-remotes"})
 class GovernanceTest {
 
     private static final String WRITE = "access-modeling-write";
@@ -222,6 +224,17 @@ class GovernanceTest {
                         tenant, WRITE)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Changed\",\"start\":7}"))
+                .andExpect(status().isOk());
+        // Restore deploys snapshots: approvalRequired blocks it 409
+        // (no bypass); turning the policy off lets it through.
+        mockMvc.perform(as(post(gov + "/git/commits/" + hash1
+                        + "/restore"), "alice", tenant, WRITE))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value(
+                        "GOVERNANCE_APPROVAL_REQUIRED"));
+        mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approvalRequired\":false}"))
                 .andExpect(status().isOk());
         mockMvc.perform(as(post(gov + "/git/commits/" + hash1
                         + "/restore"), "alice", tenant, WRITE))
@@ -420,9 +433,22 @@ class GovernanceTest {
                         .content("{\"name\":\"../evil\",\"create\":true}"))
                 .andExpect(status().isBadRequest());
 
-        // Pull from a real local-path remote with a newer commit.
+        // Local-path remote outside the allowed dir: fail-closed 400.
+        java.nio.file.Path outside = java.nio.file.Files
+                .createTempDirectory("gov-remote-outside-")
+                .resolve("remote.git");
+        mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"gitRemoteUrl\":\"" + outside
+                                + "\",\"gitBranch\":\"main\"}"))
+                .andExpect(status().isBadRequest());
+        // Pull from a real local-path remote (under the allowed dir)
+        // with a newer commit.
+        java.nio.file.Path allowedDir = java.nio.file.Path.of(
+                "/tmp/flowable-governance-test-remotes");
+        java.nio.file.Files.createDirectories(allowedDir);
         java.nio.file.Path remote = java.nio.file.Files
-                .createTempDirectory("gov-remote-")
+                .createTempDirectory(allowedDir, "gov-remote-")
                 .resolve("remote.git");
         git(null, "init", "--bare", "-b", "main", remote.toString());
         mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)
@@ -434,6 +460,16 @@ class GovernanceTest {
                         WRITE))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PUSHED"));
+        // Pull deploys snapshots: approvalRequired blocks it 409.
+        mockMvc.perform(as(post(gov + "/git/pull"), "alice", tenant,
+                        WRITE))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value(
+                        "GOVERNANCE_APPROVAL_REQUIRED"));
+        mockMvc.perform(as(put(gov + "/policy"), "alice", tenant, WRITE)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approvalRequired\":false}"))
+                .andExpect(status().isOk());
         mockMvc.perform(as(post(gov + "/git/pull"), "alice", tenant,
                         WRITE))
                 .andExpect(status().isOk())
