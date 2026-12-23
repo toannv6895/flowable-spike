@@ -178,7 +178,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 38 module, 215 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 38 module).
+Tổng: 38 module, 216 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 38 module).
 
 ```mermaid
 flowchart LR
@@ -405,6 +405,7 @@ flowchart LR
   hub --> identity
   hub --> kernel
   hub --> search
+  hub --> secrets
   hub --> security
   hub --> sla
   hub --> web
@@ -479,7 +480,7 @@ flowchart LR
 | `businessapimodel` | `action`, `bpmn`, `cmmn`, `design`, `kernel` |
 | `design` | `action`, `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `dmn`, `engineshared`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `notification`, `page`, `query`, `security`, `serviceregistry`, `sla`, `web` |
 | `governance` | `audit`, `design`, `engineshared`, `kernel` |
-| `hub` | `audit`, `content`, `dataobject`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `search`, `security`, `sla`, `web` |
+| `hub` | `audit`, `content`, `dataobject`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `search`, `secrets`, `security`, `sla`, `web` |
 | `inspect` | `audit`, `bpmn`, `cmmn`, `design`, `engineshared`, `kernel`, `testmodel`, `web` |
 | `testmodel` | `bpmn`, `cmmn`, `design`, `dmn`, `form`, `kernel` |
 | `usermodel` | `design`, `kernel` |

@@ -51,7 +51,7 @@ app	org.testcontainers:testcontainers-rabbitmq	test	app test suite dependency (d
 app	org.apache.qpid:qpid-broker-core	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
 app	org.apache.qpid:qpid-broker-plugins-amqp-0-8-protocol	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
 app	org.apache.qpid:qpid-broker-plugins-memory-store	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
-app	com.fasterxml.jackson.core:jackson-databind	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned
+app	com.fasterxml.jackson.core:jackson-databind	compile	Flyway core runtime needs Jackson 2 ObjectMapper (prod/postgres boot); main sources do not import it, one app test does
 audit	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 engineshared	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 eventregistry	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
@@ -63,3 +63,4 @@ governance	org.springframework.boot:spring-boot-starter-test	test	staying module
 inspect	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 search	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 secrets	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+secrets	com.h2database:h2	test	tenant secret store JDBC test only

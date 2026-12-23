@@ -8,6 +8,8 @@ public final class ApiPaths {
             "/api/search/index/rebuild";
     public static final String INDEX_REBUILD_JOB =
             "/api/search/index/rebuild/{jobId}";
+    public static final String INDEX_PURGE =
+            "/api/search/index/purge";
     public static final String EXTRACTORS =
             "/api/search/variable-extractors";
     public static final String EXTRACTOR =

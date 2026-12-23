@@ -5,10 +5,16 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
-/** Search index rebuild job row (Flyway V9). */
+/** Search index job row (Flyway V9, claim/dirty V30). */
 @Entity
-@Table(name = "search_rebuild_job")
+// Unique claim_key is the cross-node rebuild lock (V30 index in
+// postgres; this constraint lets the dev profile, where Flyway is
+// off and Hibernate owns DDL, enforce the same claim).
+@Table(name = "search_rebuild_job", uniqueConstraints =
+        @UniqueConstraint(name = "uq_search_rebuild_claim",
+                columnNames = "claim_key"))
 public class SearchRebuildJobEntity {
     @Id
     @Column(name = "id", nullable = false)
@@ -29,6 +35,21 @@ public class SearchRebuildJobEntity {
     private Instant startedAt;
     @Column(name = "finished_at")
     private Instant finishedAt;
+    @Column(name = "kind", nullable = false)
+    private String kind = "full";
+    @Column(name = "phase")
+    private String phase;
+    @Column(name = "heartbeat_at")
+    private Instant heartbeatAt;
+    /** Tenant id exactly while this job holds the index claim. */
+    @Column(name = "claim_key")
+    private String claimKey;
+    @Column(name = "scope_type")
+    private String scopeType;
+    @Column(name = "scope_definition_key")
+    private String scopeDefinitionKey;
+    @Column(name = "purged_count", nullable = false)
+    private long purgedCount;
 
     public SearchRebuildJobEntity() {
     }
@@ -51,4 +72,18 @@ public class SearchRebuildJobEntity {
     public void setStartedAt(Instant startedAt) { this.startedAt = startedAt; }
     public Instant getFinishedAt() { return finishedAt; }
     public void setFinishedAt(Instant finishedAt) { this.finishedAt = finishedAt; }
+    public String getKind() { return kind; }
+    public void setKind(String kind) { this.kind = kind; }
+    public String getPhase() { return phase; }
+    public void setPhase(String phase) { this.phase = phase; }
+    public Instant getHeartbeatAt() { return heartbeatAt; }
+    public void setHeartbeatAt(Instant heartbeatAt) { this.heartbeatAt = heartbeatAt; }
+    public String getClaimKey() { return claimKey; }
+    public void setClaimKey(String claimKey) { this.claimKey = claimKey; }
+    public String getScopeType() { return scopeType; }
+    public void setScopeType(String scopeType) { this.scopeType = scopeType; }
+    public String getScopeDefinitionKey() { return scopeDefinitionKey; }
+    public void setScopeDefinitionKey(String scopeDefinitionKey) { this.scopeDefinitionKey = scopeDefinitionKey; }
+    public long getPurgedCount() { return purgedCount; }
+    public void setPurgedCount(long purgedCount) { this.purgedCount = purgedCount; }
 }

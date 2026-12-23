@@ -80,7 +80,11 @@ public class EventAuditWriter {
                 row.getErrorMessage() == null ? null
                         : "error=" + AuditMirror.truncate(
                                 row.getErrorMessage(), 500));
-        return unifiedAudit.record(AuditTrail.AuditEvent.async(
+        // Mirror joins the caller's transaction (see AuditTrail):
+        // a rejected/failed mirror must not survive a silo rollback
+        // as a phantom, nor open a second pool connection.
+        return unifiedAudit.recordInCallerTransaction(
+                AuditTrail.AuditEvent.async(
                 row.getTenantId(), AuditMirror.CATEGORY_EVENT,
                 action(row), "event",
                 row.getEventKey() != null ? row.getEventKey()

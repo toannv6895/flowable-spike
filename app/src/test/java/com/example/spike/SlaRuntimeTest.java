@@ -152,7 +152,15 @@ class SlaRuntimeTest {
         Task task = startBpmnTask("slaStepsProcess", "slaSteps");
         assertThat(runtimeService.getVariable(task.getProcessInstanceId(), "slaInit")).isEqualTo("yes");
         taskService.complete(task.getId());
+        // SLA completion runs on the after-commit executor
+        // (prod-blocker 2026-12-23), so poll briefly for it.
         SlaInstanceEntity instance = instanceForTask(task.getId());
+        long deadline = System.currentTimeMillis() + 5000;
+        while (!InstanceStates.COMPLETED.equals(instance.getState())
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50);
+            instance = instanceForTask(task.getId());
+        }
         assertThat(instance.getState()).isEqualTo(InstanceStates.COMPLETED);
         assertThat(auditRepository.findBySlaInstanceIdOrderByIdAsc(instance.getId()))
                 .anyMatch(e -> "SKIPPED_NOT_IMPLEMENTED".equals(e.getEventType()));

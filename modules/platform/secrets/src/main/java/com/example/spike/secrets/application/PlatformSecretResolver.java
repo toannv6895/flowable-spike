@@ -146,6 +146,7 @@ public class PlatformSecretResolver implements SecretLookup {
                     "SPRING_DATASOURCE_USERNAME", "AWS_ACCESS_KEY_ID",
                     "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
                     "VAULT_TOKEN", "SESSION_ENCRYPTION_KEY",
+                    "TENANT_SECRET_ENCRYPTION_KEY",
                     "IDENTITY_SESSION_ENCRYPTION_KEY_REF",
                     "AZURE_CLIENT_SECRET", "GOOGLE_APPLICATION_CREDENTIALS");
     private static final java.util.List<String> PLATFORM_ENV_DENY_SUFFIXES =

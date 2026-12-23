@@ -12,6 +12,12 @@ public final class ApiPaths {
     public static final String INSTANCE_VARIABLE =
             INSTANCE_VARIABLES + "/{name}";
     public static final String INSTANCES_BULK = INSTANCES + "/bulk";
+    public static final String INSTANCE_MIGRATION =
+            INSTANCE + "/migration";
+    public static final String INSTANCE_MIGRATION_VALIDATE =
+            INSTANCE_MIGRATION + "/validate";
+    public static final String INSTANCES_MIGRATION_BULK =
+            INSTANCES + "/migration/bulk";
     public static final String JOBS = BASE + "/jobs";
     public static final String JOB = JOBS + "/{engine}/{kind}/{id}";
     public static final String JOB_ACTIONS = JOB + "/actions";
@@ -30,6 +36,7 @@ public final class ApiPaths {
     public static final String CONTENT_DELETE = CONTENT_ITEM + "/delete";
     public static final String INDEXES = BASE + "/indexes";
     public static final String INDEX_REBUILD = INDEXES + "/rebuild";
+    public static final String INDEX_PURGE = INDEXES + "/purge";
     public static final String IDENTITY = BASE + "/identity";
     public static final String AUDIT = BASE + "/audit";
 

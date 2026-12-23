@@ -11,6 +11,7 @@ import com.example.spike.search.application.SearchIndexingService;
 import com.example.spike.search.application.VariableExtractorService;
 import com.example.spike.search.application.WorkSearchService;
 import com.example.spike.search.api.SearchConstants;
+import com.example.spike.search.api.SearchException;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
@@ -138,7 +139,20 @@ public class SearchController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return indexing.rebuild(designWrite(user, tenant, groups));
+        return requireNotConflict(
+                indexing.rebuild(designWrite(user, tenant, groups)));
+    }
+
+    @PostMapping(ApiPaths.INDEX_PURGE)
+    public Map<String, Object> purge(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return requireNotConflict(
+                indexing.purge(designWrite(user, tenant, groups)));
     }
 
     @GetMapping(ApiPaths.INDEX_REBUILD_JOB)
@@ -179,8 +193,16 @@ public class SearchController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return extractors.upsert(designWrite(user, tenant, groups), type,
+        String tenantId = designWrite(user, tenant, groups);
+        // Narrowing already scrubbed the serving index inside the
+        // extractor transaction; the scoped reindex applies any
+        // widening before the response (or defers behind a running
+        // rebuild, reported as reindex.status=queued).
+        Map<String, Object> view = extractors.upsert(tenantId, type,
                 definitionKey, body);
+        view.put("reindex", indexing.reindexExtractorScope(tenantId,
+                type, definitionKey));
+        return view;
     }
 
     @DeleteMapping(ApiPaths.EXTRACTOR)
@@ -193,9 +215,22 @@ public class SearchController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        extractors.delete(designWrite(user, tenant, groups), type,
-                definitionKey);
+        String tenantId = designWrite(user, tenant, groups);
+        extractors.delete(tenantId, type, definitionKey);
+        // Scrub already removed every extracted variable; reindex
+        // restores parent-extractor variables for inheriting tasks
+        // (task extractor deleted) and document-name search text.
+        indexing.reindexExtractorScope(tenantId, type, definitionKey);
         return ResponseEntity.noContent().build();
+    }
+
+    private Map<String, Object> requireNotConflict(
+            Map<String, Object> job) {
+        if (SearchConstants.JOB_CONFLICT.equals(job.get("status"))) {
+            throw SearchException.rebuildInProgress(
+                    String.valueOf(job.get("error")));
+        }
+        return job;
     }
 
     private HeaderAccessService.Identity workIdentity(String user,

@@ -61,6 +61,22 @@ public class HubJobService {
                             HistoryJob historyJob) {
     }
 
+    /**
+     * Job list with tenant/kind/onlyException/engine=cmmn pushed
+     * to the engine and an engine {@code count()} total — no
+     * 2,000-row scan cap (hub-inspect-2 §3.3). Jobs live in shared
+     * tables, so one management-service source covers BPMN+CMMN;
+     * querying both engines and summing would double-count the
+     * same job ids (adversarial dissent). {@code engine=bpmn}
+     * (scopeType is not cmmn, including null) and {@code q}
+     * (substring over fields with only exact engine predicates)
+     * cannot be pushed exactly: rows are post-filtered and the
+     * total is flagged {@code totalIsLowerBound} unless the whole
+     * source fitted in the merge window. Tenant is re-checked on
+     * every row as a belt. Sort: dueDate asc (nulls last),
+     * createTime asc, id asc; history jobs sort by id asc (the
+     * engine query has no create-time ordering).
+     */
     public Map<String, Object> list(HeaderAccessService.Identity identity,
                                     ListRequest request) {
         String tenant = support.tenant(identity);
@@ -69,9 +85,12 @@ public class HubJobService {
         if (engine != null && !HubConstants.ENGINES.contains(engine)) {
             throw HubException.invalid("Unknown engine: " + engine);
         }
+        HubSupport.PageWindow window =
+                support.window(request.page(), request.perPage());
+        Source source = source(tenant, kind, engine,
+                request.onlyException(), window);
         List<Map<String, Object>> rows = new ArrayList<>();
-        var scanned = findAll(tenant, kind);
-        for (FoundJob found : scanned.items()) {
+        for (FoundJob found : source.jobs()) {
             Map<String, Object> row = row(found);
             if (engine != null && !engine.equals(row.get("engine"))) {
                 continue;
@@ -90,16 +109,133 @@ public class HubJobService {
             }
             rows.add(row);
         }
-        rows.sort(Comparator.comparing(
-                (Map<String, Object> row) -> str(row.get("dueDate")) == null
-                        ? str(row.get("createTime")) : str(row.get("dueDate")),
-                Comparator.nullsLast(Comparator.naturalOrder())));
-        Map<String, Object> body = support.page(rows, request.page(),
-                request.perPage(), scanned.truncated(),
-                HubConstants.MERGE_CAP);
+        if (HubConstants.JOB_HISTORY.equals(kind)) {
+            rows.sort(Comparator.comparing(
+                    (Map<String, Object> row) -> str(row.get("id")),
+                    Comparator.nullsLast(Comparator.naturalOrder())));
+        } else {
+            rows.sort(Comparator.comparing(
+                    (Map<String, Object> row) -> parseIso(
+                            str(row.get("dueDate"))),
+                    Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(row -> parseIso(
+                            str(row.get("createTime"))),
+                            Comparator.nullsLast(
+                                    Comparator.naturalOrder()))
+                    .thenComparing(row -> str(row.get("id")),
+                            Comparator.nullsLast(
+                                    Comparator.naturalOrder())));
+        }
+        boolean hasQuery = request.query() != null
+                && !request.query().isBlank();
+        boolean exact = !hasQuery
+                && !HubConstants.ENGINE_BPMN.equals(engine)
+                && rows.size() == source.jobs().size();
+        long total;
+        boolean lowerBound;
+        if (exact) {
+            total = source.count();
+            lowerBound = false;
+        } else if (source.count() <= window.window()) {
+            total = rows.size();
+            lowerBound = false;
+        } else {
+            total = rows.size();
+            lowerBound = true;
+        }
+        Map<String, Object> body = support.mergedPage(rows, total,
+                window, lowerBound);
         body.put("counts", counts(tenant));
         body.put("executorNote", "async-executor-off-by-default");
         return body;
+    }
+
+    private record Source(List<FoundJob> jobs, long count) {
+    }
+
+    private Source source(String tenant, String kind, String engine,
+                          boolean onlyException,
+                          HubSupport.PageWindow window) {
+        if (HubConstants.JOB_HISTORY.equals(kind)) {
+            var query = managementService.createHistoryJobQuery();
+            if (support.isDefaultTenant(tenant)) {
+                query.jobWithoutTenantId();
+            } else {
+                query.jobTenantId(tenant);
+            }
+            if (onlyException) {
+                query.withException();
+            }
+            if (HubConstants.ENGINE_CMMN.equals(engine)) {
+                query.scopeType(HubConstants.ENGINE_CMMN);
+            }
+            long count = query.count();
+            List<FoundJob> jobs = query.orderByJobId().asc()
+                    .listPage(0, window.window()).stream()
+                    .filter(job -> support.matchesTenant(tenant,
+                            job.getTenantId()))
+                    .map(job -> new FoundJob(kind,
+                            engineOf(job.getScopeType()), null, job))
+                    .toList();
+            return new Source(jobs, count);
+        }
+        var query = switch (kind) {
+            case HubConstants.JOB_TIMER ->
+                    managementService.createTimerJobQuery();
+            case HubConstants.JOB_SUSPENDED ->
+                    managementService.createSuspendedJobQuery();
+            case HubConstants.JOB_DEADLETTER ->
+                    managementService.createDeadLetterJobQuery();
+            default -> managementService.createJobQuery();
+        };
+        if (support.isDefaultTenant(tenant)) {
+            query.jobWithoutTenantId();
+        } else {
+            query.jobTenantId(tenant);
+        }
+        if (onlyException) {
+            query.withException();
+        }
+        if (HubConstants.ENGINE_CMMN.equals(engine)) {
+            query.scopeType(HubConstants.ENGINE_CMMN);
+        }
+        long count = query.count();
+        List<FoundJob> jobs = query.orderByJobDuedate().asc()
+                .orderByJobCreateTime().asc().orderByJobId().asc()
+                .listPage(0, window.window()).stream()
+                .filter(job -> support.matchesTenant(tenant,
+                        job.getTenantId()))
+                .map(job -> new FoundJob(kind, engineOf(job), job,
+                        null))
+                .toList();
+        return new Source(jobs, count);
+    }
+
+    private long countKind(String tenant, String kind) {
+        if (HubConstants.JOB_HISTORY.equals(kind)) {
+            var query = managementService.createHistoryJobQuery();
+            if (support.isDefaultTenant(tenant)) {
+                query.jobWithoutTenantId();
+            } else {
+                query.jobTenantId(tenant);
+            }
+            return query.count();
+        }
+        var query = switch (kind) {
+            case HubConstants.JOB_TIMER ->
+                    managementService.createTimerJobQuery();
+            case HubConstants.JOB_SUSPENDED ->
+                    managementService.createSuspendedJobQuery();
+            case HubConstants.JOB_DEADLETTER ->
+                    managementService.createDeadLetterJobQuery();
+            default -> managementService.createJobQuery();
+        };
+        if (support.isDefaultTenant(tenant)) {
+            query.jobWithoutTenantId();
+        } else {
+            query.jobTenantId(tenant);
+        }
+        return query.count();
     }
 
     public Map<String, Object> detail(HeaderAccessService.Identity identity,
@@ -206,25 +342,22 @@ public class HubJobService {
         return body;
     }
 
-    /** Per-kind counts from the merge-cap scan; {@code truncated}
-     * marks them as lower bounds when any source hit the cap. */
+    /**
+     * Per-kind counts by direct engine {@code count()} on the
+     * shared job tables (counted once, not per engine), tenant
+     * predicate included. {@code truncated:false} /
+     * {@code scanLimit:null} kept one release for older clients.
+     */
     public Map<String, Object> counts(String tenant) {
         Map<String, Object> counts = new LinkedHashMap<>();
-        boolean truncated = false;
-        long incidents = 0;
         for (String kind : List.of(HubConstants.JOB_EXECUTABLE,
                 HubConstants.JOB_TIMER, HubConstants.JOB_SUSPENDED,
                 HubConstants.JOB_DEADLETTER, HubConstants.JOB_HISTORY)) {
-            var scanned = findAll(tenant, kind);
-            counts.put(kind, scanned.items().size());
-            truncated |= scanned.truncated();
-            if (HubConstants.JOB_DEADLETTER.equals(kind)) {
-                incidents = scanned.items().size();
-            }
+            counts.put(kind, countKind(tenant, kind));
         }
-        counts.put("incidents", incidents);
-        counts.put("truncated", truncated);
-        counts.put("scanLimit", HubConstants.MERGE_CAP);
+        counts.put("incidents", counts.get(HubConstants.JOB_DEADLETTER));
+        counts.put("truncated", false);
+        counts.put("scanLimit", null);
         return counts;
     }
 
@@ -435,112 +568,50 @@ public class HubJobService {
 
     // --- lookup --------------------------------------------------------
 
+    /**
+     * Direct lookup by id + tenant predicate (adversarial H3):
+     * a job older than any list window is still found, so
+     * detail/retry/delete never 404 a real dead-letter job.
+     * Another tenant's job is 404, re-checked on the row.
+     */
     private FoundJob requireJob(String tenant, String kind, String id) {
-        return findAll(tenant, kind).items().stream()
-                .filter(found -> id.equals(found.job() != null
-                        ? found.job().getId() : found.historyJob().getId()))
-                .findFirst()
-                .orElseThrow(() -> HubException.notFound("Job"));
-    }
-
-    private HubSupport.Capped<FoundJob> findAll(String tenant,
-                                                String kind) {
-        Map<String, FoundJob> byId = new LinkedHashMap<>();
-        boolean truncated = false;
         if (HubConstants.JOB_HISTORY.equals(kind)) {
-            var bpmn = historyJobs(tenant, true);
-            truncated |= bpmn.truncated();
-            for (HistoryJob job : bpmn.items()) {
-                byId.put(job.getId(), new FoundJob(kind,
-                        engineOf(job.getScopeType()), null, job));
-            }
-            var cmmn = historyJobs(tenant, false);
-            truncated |= cmmn.truncated();
-            for (HistoryJob job : cmmn.items()) {
-                byId.putIfAbsent(job.getId(), new FoundJob(kind,
-                        engineOf(job.getScopeType()), null, job));
-            }
-            return new HubSupport.Capped<>(
-                    new ArrayList<>(byId.values()), truncated);
-        }
-        var bpmn = jobs(tenant, kind, true);
-        truncated |= bpmn.truncated();
-        for (Job job : bpmn.items()) {
-            byId.put(job.getId(),
-                    new FoundJob(kind, engineOf(job), job, null));
-        }
-        var cmmn = jobs(tenant, kind, false);
-        truncated |= cmmn.truncated();
-        for (Job job : cmmn.items()) {
-            byId.putIfAbsent(job.getId(),
-                    new FoundJob(kind, engineOf(job), job, null));
-        }
-        return new HubSupport.Capped<>(new ArrayList<>(byId.values()),
-                truncated);
-    }
-
-    private HubSupport.Capped<Job> jobs(String tenant, String kind,
-                                        boolean bpmn) {
-        List<Job> result;
-        if (bpmn) {
-            var query = switch (kind) {
-                case HubConstants.JOB_TIMER ->
-                        managementService.createTimerJobQuery();
-                case HubConstants.JOB_SUSPENDED ->
-                        managementService.createSuspendedJobQuery();
-                case HubConstants.JOB_DEADLETTER ->
-                        managementService.createDeadLetterJobQuery();
-                default -> managementService.createJobQuery();
-            };
+            var query = managementService.createHistoryJobQuery()
+                    .jobId(id);
             if (support.isDefaultTenant(tenant)) {
                 query.jobWithoutTenantId();
             } else {
                 query.jobTenantId(tenant);
             }
-            result = query.listPage(0, HubConstants.MERGE_CAP + 1);
-        } else {
-            var query = switch (kind) {
-                case HubConstants.JOB_TIMER ->
-                        cmmnManagementService.createTimerJobQuery();
-                case HubConstants.JOB_SUSPENDED ->
-                        cmmnManagementService.createSuspendedJobQuery();
-                case HubConstants.JOB_DEADLETTER ->
-                        cmmnManagementService.createDeadLetterJobQuery();
-                default -> cmmnManagementService.createJobQuery();
-            };
-            if (support.isDefaultTenant(tenant)) {
-                query.jobWithoutTenantId();
-            } else {
-                query.jobTenantId(tenant);
+            HistoryJob job = query.singleResult();
+            if (job == null || !support.matchesTenant(tenant,
+                    job.getTenantId())) {
+                throw HubException.notFound("Job");
             }
-            result = query.listPage(0, HubConstants.MERGE_CAP + 1);
+            return new FoundJob(kind, engineOf(job.getScopeType()),
+                    null, job);
         }
-        // Probe row included in the cap check, then tenant filter:
-        // a source beyond the cap is truncated even if the probe
-        // row itself is filtered out below.
-        var probed = HubSupport.capped(result, HubConstants.MERGE_CAP);
-        return new HubSupport.Capped<>(probed.items().stream()
-                .filter(job -> support.matchesTenant(tenant,
-                        job.getTenantId()))
-                .toList(), probed.truncated());
-    }
-
-    private HubSupport.Capped<HistoryJob> historyJobs(String tenant,
-                                                      boolean bpmn) {
-        var query = bpmn ? managementService.createHistoryJobQuery()
-                : cmmnManagementService.createHistoryJobQuery();
+        var query = switch (kind) {
+            case HubConstants.JOB_TIMER ->
+                    managementService.createTimerJobQuery();
+            case HubConstants.JOB_SUSPENDED ->
+                    managementService.createSuspendedJobQuery();
+            case HubConstants.JOB_DEADLETTER ->
+                    managementService.createDeadLetterJobQuery();
+            default -> managementService.createJobQuery();
+        };
+        query.jobId(id);
         if (support.isDefaultTenant(tenant)) {
             query.jobWithoutTenantId();
         } else {
             query.jobTenantId(tenant);
         }
-        var probed = HubSupport.capped(
-                query.listPage(0, HubConstants.MERGE_CAP + 1),
-                HubConstants.MERGE_CAP);
-        return new HubSupport.Capped<>(probed.items().stream()
-                .filter(job -> support.matchesTenant(tenant,
-                        job.getTenantId()))
-                .toList(), probed.truncated());
+        Job job = query.singleResult();
+        if (job == null
+                || !support.matchesTenant(tenant, job.getTenantId())) {
+            throw HubException.notFound("Job");
+        }
+        return new FoundJob(kind, engineOf(job), job, null);
     }
 
     private String engineOf(Job job) {
@@ -671,8 +742,14 @@ public class HubJobService {
         return null;
     }
 
-    @SuppressWarnings("unused")
-    private Instant unused(Instant instant) {
-        return instant;
+    private Instant parseIso(String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(value);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 }

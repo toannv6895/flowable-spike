@@ -1,5 +1,6 @@
 package com.example.spike.search.application;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
@@ -19,6 +20,8 @@ import com.example.spike.search.api.SearchIndexAdmin;
 import com.example.spike.search.api.SearchIndexing;
 import com.example.spike.search.api.SearchException;
 import com.example.spike.search.domain.SearchIndexItem;
+import com.example.spike.search.infrastructure.persistence.SearchIndexDirtyEntity;
+import com.example.spike.search.infrastructure.persistence.SearchIndexDirtyRepository;
 import com.example.spike.search.infrastructure.persistence.SearchRebuildJobEntity;
 import com.example.spike.search.infrastructure.persistence.SearchRebuildJobRepository;
 import com.example.spike.security.api.AbacModels.ResourceContext;
@@ -38,6 +41,7 @@ import org.flowable.identitylink.api.IdentityLinkType;
 import org.flowable.identitylink.api.history.HistoricIdentityLink;
 import org.flowable.task.api.Task;
 import org.flowable.task.api.history.HistoricTaskInstance;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -53,9 +57,26 @@ import com.example.spike.security.api.AbacAccess;
  * Engine event listeners call {@link #scheduleRefresh}: the refresh
  * runs after the engine transaction commits (deduplicated per item),
  * so variables/identity links are final and an indexing failure can
- * never roll back process execution. Latency is therefore
- * synchronous-after-commit within the originating request, not
- * real-time inside the engine transaction.
+ * never roll back process execution. The refresh runs on a bounded
+ * executor submitted from afterCommit, not synchronously in
+ * afterCommit: synchronous REQUIRES_NEW there held a second pool
+ * connection next to the committed caller connection and
+ * self-deadlocked the pool at pool-size concurrency (prod-blocker
+ * 2026-12-23). The index therefore lags the originating request by
+ * the executor queue time, normally milliseconds.
+ *
+ * <p>Rebuild (Hub/Inspect-2 cluster B, adversarial S1): no staging
+ * generation — the V9 unique keys admit one row per item across
+ * item/variable/participant, so a second generation cannot coexist
+ * without rewriting every read path. Instead: DB claim per tenant
+ * (V30 claim_key, heartbeat + stale reclaim), tenant-scoped paged
+ * engine scan, upsert-first into the serving tables, delete-stale
+ * afterwards by seen-ids (each candidate re-verified against the
+ * engine), and dirty replay of live refreshes that landed during
+ * the rebuild. A kill/failure at any point leaves the old index
+ * serving (old+new mixed), never empty. The contract stays
+ * synchronous: audit SUCCESS still means the rebuild really
+ * finished; async is a later, explicit contract change.
  */
 @Service
 public class SearchIndexingService implements SearchIndexing,
@@ -74,6 +95,7 @@ public class SearchIndexingService implements SearchIndexing,
     private final AbacAccess abacResources;
     private final EngineDefinitionReader modelingDefinitions;
     private final SearchRebuildJobRepository jobs;
+    private final SearchIndexDirtyRepository dirty;
     private final RuntimeService runtimeService;
     private final RepositoryService repositoryService;
     private final HistoryService historyService;
@@ -83,6 +105,49 @@ public class SearchIndexingService implements SearchIndexing,
     private final CmmnHistoryService cmmnHistoryService;
     private final CmmnTaskService cmmnTaskService;
     private final TransactionTemplate refreshTx;
+    /** Set while this thread drains dirty rows: replay must not
+     *  re-mark the rows it is replaying. */
+    private final ThreadLocal<Boolean> drainingDirty =
+            ThreadLocal.withInitial(() -> false);
+
+    /**
+     * Bounded executor for after-commit work (prod-blocker
+     * 2026-12-23): running it synchronously in afterCommit opened a
+     * REQUIRES_NEW transaction while the committed caller connection
+     * was still checked out (it returns to the pool only after the
+     * afterCommit synchronizations run), so at pool-size concurrency
+     * every request held one connection and waited for a second.
+     * Submitting to this executor releases the caller connection
+     * first. CallerRuns is the backpressure last resort when the
+     * queue is full: the work then runs inline again (and may wait
+     * for a connection, bounded by the pool connection-timeout)
+     * rather than being silently dropped.
+     */
+    private final java.util.concurrent.ThreadPoolExecutor afterCommitExecutor =
+            new java.util.concurrent.ThreadPoolExecutor(2, 4, 60,
+                    java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(512),
+                    runnable -> {
+                        Thread thread = new Thread(runnable,
+                                "search-after-commit");
+                        thread.setDaemon(true);
+                        return thread;
+                    },
+                    new java.util.concurrent.ThreadPoolExecutor
+                            .CallerRunsPolicy());
+
+    @jakarta.annotation.PreDestroy
+    void shutdownAfterCommitExecutor() {
+        // Drain queued refreshes on graceful shutdown; a dropped
+        // refresh would leave the index stale until a rebuild.
+        afterCommitExecutor.shutdown();
+        try {
+            afterCommitExecutor.awaitTermination(10,
+                    java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 
     public SearchIndexingService(SearchIndexPort index,
                                  ContentQuery contentItems,
@@ -90,6 +155,7 @@ public class SearchIndexingService implements SearchIndexing,
                                  AbacAccess abacResources,
                                  EngineDefinitionReader modelingDefinitions,
                                  SearchRebuildJobRepository jobs,
+                                 SearchIndexDirtyRepository dirty,
                                  RuntimeService runtimeService,
                                  RepositoryService repositoryService,
                                  HistoryService historyService,
@@ -105,6 +171,7 @@ public class SearchIndexingService implements SearchIndexing,
         this.abacResources = abacResources;
         this.modelingDefinitions = modelingDefinitions;
         this.jobs = jobs;
+        this.dirty = dirty;
         this.runtimeService = runtimeService;
         this.repositoryService = repositoryService;
         this.historyService = historyService;
@@ -173,7 +240,7 @@ public class SearchIndexingService implements SearchIndexing,
                 new TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
-                        refresh.run();
+                        afterCommitExecutor.execute(refresh);
                     }
 
                     @Override
@@ -212,9 +279,18 @@ public class SearchIndexingService implements SearchIndexing,
                                 hintStatus));
             }
             index.upsert(item);
+            markDirtyIfClaimed(item.tenantId(), type, itemId,
+                    hintStatus);
             return;
         }
         if (hintStatus == null) {
+            // Gone with no lifecycle hint (e.g. task entity deleted
+            // on termination): if a rebuild is running it may have
+            // scanned this id already, so record the change for
+            // dirty replay instead of leaving a resurrected row.
+            for (String tenant : knownTenants(tenantHint)) {
+                markDirtyIfClaimed(tenant, type, itemId, null);
+            }
             return;
         }
         // Gone from runtime and history (deleted) or history is off:
@@ -229,6 +305,37 @@ public class SearchIndexingService implements SearchIndexing,
                                     .equals(hintStatus),
                             SearchConstants.STATUS_DELETED
                                     .equals(hintStatus))));
+            markDirtyIfClaimed(tenant, type, itemId, hintStatus);
+        }
+    }
+
+    /**
+     * Record a live change for replay when an index job holds the
+     * tenant claim. Without a claim holder the refresh above is
+     * already the final state and no dirty row is needed.
+     */
+    private void markDirtyIfClaimed(String tenant, String type,
+                                    String itemId, String hintStatus) {
+        try {
+            if (Boolean.TRUE.equals(drainingDirty.get())
+                    || !jobs.existsByClaimKey(tenant)) {
+                return;
+            }
+            SearchIndexDirtyEntity row = new SearchIndexDirtyEntity();
+            row.setTenantId(tenant);
+            row.setItemType(type);
+            row.setItemId(itemId);
+            row.setHintStatus(hintStatus);
+            row.setChangedAt(Instant.now());
+            dirty.save(row);
+        } catch (RuntimeException e) {
+            // The live refresh already applied; a lost dirty row
+            // (e.g. concurrent mark of the same item) must never
+            // break the caller. The claim holder's stale
+            // re-verification + indexedAt guard still protect the
+            // final state.
+            log.warn("Dirty mark failed for {}/{} tenant {}: {}",
+                    type, itemId, tenant, e.getMessage());
         }
     }
 
@@ -262,55 +369,538 @@ public class SearchIndexingService implements SearchIndexing,
                                             .equals(status),
                                     SearchConstants.STATUS_DELETED
                                             .equals(status))));
+            markDirtyIfClaimed(effectiveTenant(tenantId), type, itemId,
+                    status);
         }
     }
 
-    // --- rebuild / status ---
+    // --- rebuild / purge / extractor reindex / status ---
 
     /**
-     * Full tenant rebuild from runtime + history. Idempotent: the
-     * tenant's rows are replaced wholesale. Synchronous for now; the
-     * job row records progress/result and is queryable afterwards.
+     * Full tenant rebuild from runtime + history, safe to kill at
+     * any point: claim first (409 when another job holds the
+     * tenant), scan tenant-scoped by page, upsert into the serving
+     * index, only then delete stale rows the scan did not see, then
+     * replay live changes recorded while rebuilding. Synchronous:
+     * the returned job is completed/failed, never queued.
      */
     @Override
-    public synchronized Map<String, Object> rebuild(String tenantId) {
+    public Map<String, Object> rebuild(String tenantId) {
         String tenant = effectiveTenant(tenantId);
-        SearchRebuildJobEntity job = new SearchRebuildJobEntity();
-        job.setId(UUID.randomUUID().toString());
-        job.setTenantId(tenant);
-        job.setStatus(SearchConstants.JOB_RUNNING);
-        job.setStartedAt(Instant.now());
-        jobs.save(job);
+        SearchRebuildJobEntity job;
         try {
-            index.deleteTenant(tenant);
-            long cases = rebuildCases(tenant);
-            long processes = rebuildProcesses(tenant);
-            long tasks = rebuildTasks(tenant);
+            job = claim(tenant, SearchConstants.JOB_KIND_FULL, null,
+                    null);
+        } catch (SearchException conflict) {
+            return conflictView(tenant, SearchConstants.JOB_KIND_FULL,
+                    conflict);
+        }
+        Instant startedAt = job.getStartedAt();
+        try {
+            Map<String, Set<String>> seen = new LinkedHashMap<>();
+            long cases = rebuildType(job, tenant,
+                    SearchConstants.TYPE_CASE, seen);
+            long processes = rebuildType(job, tenant,
+                    SearchConstants.TYPE_PROCESS, seen);
+            long tasks = rebuildType(job, tenant,
+                    SearchConstants.TYPE_TASK, seen);
             job.setCaseCount(cases);
             job.setProcessCount(processes);
             job.setTaskCount(tasks);
-            job.setStatus(SearchConstants.JOB_COMPLETED);
-            job.setFinishedAt(Instant.now());
-            jobs.save(job);
+            checkpoint(job, SearchConstants.PHASE_PURGE_STALE);
+            long purged = purgeStale(job, tenant, seen, startedAt);
+            job.setPurgedCount(purged);
+            checkpoint(job, SearchConstants.PHASE_DRAIN_DIRTY);
+            drainDirty(job, tenant);
+            // A full rebuild applied the current extractors to every
+            // row, so deferred extractor reindexes are superseded.
+            jobs.completeQueued(tenant,
+                    SearchConstants.JOB_KIND_EXTRACTOR,
+                    SearchConstants.JOB_QUEUED,
+                    SearchConstants.JOB_COMPLETED,
+                    "superseded-by-rebuild", Instant.now());
+            return finish(job, SearchConstants.JOB_COMPLETED, null);
         } catch (RuntimeException e) {
-            job.setStatus(SearchConstants.JOB_FAILED);
-            job.setErrorMessage(e.getMessage());
-            job.setFinishedAt(Instant.now());
-            jobs.save(job);
             log.error("Search index rebuild failed for tenant {}: {}",
                     tenant, e.getMessage(), e);
+            return finish(job, SearchConstants.JOB_FAILED,
+                    e.getMessage());
         }
+    }
+
+    /**
+     * Admin purge: replay dirty rows left by a killed rebuild and
+     * delete orphan variable/participant rows, under the same
+     * claim. Item rows are never purged here (retention policy).
+     */
+    @Override
+    public Map<String, Object> purge(String tenantId) {
+        String tenant = effectiveTenant(tenantId);
+        SearchRebuildJobEntity job;
+        try {
+            job = claim(tenant, SearchConstants.JOB_KIND_PURGE, null,
+                    null);
+        } catch (SearchException conflict) {
+            return conflictView(tenant, SearchConstants.JOB_KIND_PURGE,
+                    conflict);
+        }
+        try {
+            checkpoint(job, SearchConstants.PHASE_DRAIN_DIRTY);
+            long replayed = drainDirty(job, tenant);
+            checkpoint(job, SearchConstants.PHASE_PURGE_ORPHANS);
+            SearchIndexPort.PurgeResult orphans =
+                    index.purgeOrphans(tenant);
+            job.setPurgedCount(orphans.variableRows()
+                    + orphans.participantRows());
+            Map<String, Object> view = finish(job,
+                    SearchConstants.JOB_COMPLETED, null);
+            Map<String, Object> purged = new LinkedHashMap<>();
+            purged.put("variableRows", orphans.variableRows());
+            purged.put("participantRows", orphans.participantRows());
+            purged.put("dirtyReplayed", replayed);
+            view.put("purged", purged);
+            return view;
+        } catch (RuntimeException e) {
+            log.error("Search index purge failed for tenant {}: {}",
+                    tenant, e.getMessage(), e);
+            return finish(job, SearchConstants.JOB_FAILED,
+                    e.getMessage());
+        }
+    }
+
+    /**
+     * Scoped reindex after an extractor change: refresh every row
+     * in the extractor scope (own items + inheriting tasks) from
+     * the engine so a widened extractor takes effect, and delete
+     * scope rows whose item is gone from runtime and history.
+     * Narrowing was already scrubbed synchronously by
+     * {@link VariableExtractorService}; this runs under the tenant
+     * claim, or defers as a queued job (extractorStale in status)
+     * when a rebuild already holds it — that rebuild applies the
+     * new extractor and supersedes the queued job.
+     */
+    public Map<String, Object> reindexExtractorScope(String tenantId,
+                                                     String type,
+                                                     String definitionKey) {
+        String tenant = effectiveTenant(tenantId);
+        SearchRebuildJobEntity job;
+        try {
+            job = claim(tenant, SearchConstants.JOB_KIND_EXTRACTOR,
+                    type, definitionKey);
+        } catch (SearchException conflict) {
+            SearchRebuildJobEntity queued = newJob(tenant,
+                    SearchConstants.JOB_KIND_EXTRACTOR, type,
+                    definitionKey);
+            queued.setStatus(SearchConstants.JOB_QUEUED);
+            queued.setPhase("deferred-claim-held");
+            jobs.save(queued);
+            Map<String, Object> view = jobView(queued);
+            view.put("deferred", true);
+            return view;
+        }
+        try {
+            checkpoint(job, SearchConstants.PHASE_REINDEX);
+            List<SearchIndexItem> candidates = extractor
+                    .scopeCandidates(tenant, type, definitionKey);
+            long refreshed = 0;
+            long removed = 0;
+            int done = 0;
+            for (SearchIndexItem candidate : candidates) {
+                SearchIndexItem item = buildItem(candidate.type(),
+                        candidate.id());
+                if (item == null) {
+                    index.delete(tenant, candidate.type(),
+                            candidate.id());
+                    removed++;
+                } else if (tenant.equals(item.tenantId())) {
+                    index.upsert(item);
+                    refreshed++;
+                }
+                if (++done % SearchConstants.REBUILD_CHECKPOINT_ITEMS
+                        == 0) {
+                    checkpoint(job, SearchConstants.PHASE_REINDEX);
+                }
+            }
+            job.setPurgedCount(removed);
+            checkpoint(job, SearchConstants.PHASE_DRAIN_DIRTY);
+            drainDirty(job, tenant);
+            Map<String, Object> view = finish(job,
+                    SearchConstants.JOB_COMPLETED, null);
+            view.put("reindexed", refreshed);
+            view.put("removedStale", removed);
+            return view;
+        } catch (RuntimeException e) {
+            log.error("Extractor reindex failed for tenant {} {}/{}: {}",
+                    tenant, type, definitionKey, e.getMessage(), e);
+            return finish(job, SearchConstants.JOB_FAILED,
+                    e.getMessage());
+        }
+    }
+
+    /**
+     * Acquire the per-tenant index claim as a running job row.
+     * Stale holders (heartbeat expired: process killed) are
+     * reclaimed first; a live holder means 409 with its job id.
+     * The unique claim_key index is the cross-node lock — the old
+     * {@code synchronized} only ever locked one JVM.
+     */
+    private SearchRebuildJobEntity claim(String tenant, String kind,
+                                         String scopeType,
+                                         String scopeKey) {
+        Instant now = Instant.now();
+        jobs.reclaimStale(tenant, SearchConstants.JOB_RUNNING,
+                SearchConstants.JOB_FAILED,
+                now.minus(Duration.ofMinutes(
+                        SearchConstants.REBUILD_STALE_HEARTBEAT_MINUTES)),
+                now, "reclaimed: heartbeat expired, rebuild process"
+                        + " presumed killed; serving index untouched");
+        SearchRebuildJobEntity job = newJob(tenant, kind, scopeType,
+                scopeKey);
+        job.setStatus(SearchConstants.JOB_RUNNING);
+        job.setPhase(SearchConstants.PHASE_SCAN);
+        job.setHeartbeatAt(now);
+        job.setClaimKey(tenant);
+        try {
+            return jobs.saveAndFlush(job);
+        } catch (DataIntegrityViolationException race) {
+            String holder = jobs.findByClaimKey(tenant)
+                    .map(SearchRebuildJobEntity::getId)
+                    .orElse("unknown");
+            throw SearchException.rebuildInProgress(
+                    "Search index job " + holder + " already running"
+                            + " for tenant " + tenant);
+        }
+    }
+
+    private Map<String, Object> conflictView(String tenant,
+                                             String kind,
+                                             SearchException e) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("tenantId", tenant);
+        view.put("kind", kind);
+        view.put("status", SearchConstants.JOB_CONFLICT);
+        view.put("error", e.getMessage());
+        view.put("activeJob", jobs.findByClaimKey(tenant)
+                .map(this::jobView).orElse(null));
+        return view;
+    }
+
+    private SearchRebuildJobEntity newJob(String tenant, String kind,
+                                          String scopeType,
+                                          String scopeKey) {
+        SearchRebuildJobEntity job = new SearchRebuildJobEntity();
+        job.setId(UUID.randomUUID().toString());
+        job.setTenantId(tenant);
+        job.setKind(kind);
+        job.setScopeType(scopeType);
+        job.setScopeDefinitionKey(scopeKey);
+        job.setStartedAt(Instant.now());
+        return job;
+    }
+
+    private Map<String, Object> finish(SearchRebuildJobEntity job,
+                                       String status, String error) {
+        job.setStatus(status);
+        job.setErrorMessage(error);
+        job.setFinishedAt(Instant.now());
+        job.setHeartbeatAt(Instant.now());
+        job.setClaimKey(null);
+        jobs.save(job);
         return jobView(job);
+    }
+
+    /**
+     * Heartbeat + phase checkpoint. Also the fault-injection seam
+     * for kill-mid-rebuild tests (subclass and throw): production
+     * behaviour is only the job-row update.
+     */
+    protected void onRebuildCheckpoint(String phase, String tenant) {
+    }
+
+    private void checkpoint(SearchRebuildJobEntity job, String phase) {
+        job.setPhase(phase);
+        job.setHeartbeatAt(Instant.now());
+        jobs.save(job);
+        onRebuildCheckpoint(phase, job.getTenantId());
+    }
+
+    /**
+     * Scan + upsert one item type. Ids are collected tenant-scoped
+     * by page first (never {@code .list()} over all tenants), then
+     * each item is rebuilt from the engine and upserted; an item
+     * that vanished between scan and build is dropped from the
+     * seen set so the stale phase can purge its row.
+     */
+    private long rebuildType(SearchRebuildJobEntity job, String tenant,
+                             String type,
+                             Map<String, Set<String>> seenByType) {
+        checkpoint(job, SearchConstants.PHASE_SCAN + ":" + type);
+        Set<String> seen = scanIds(tenant, type);
+        checkpoint(job, SearchConstants.PHASE_UPSERT + ":" + type);
+        long count = 0;
+        int done = 0;
+        for (String id : new ArrayList<>(seen)) {
+            SearchIndexItem item = buildItem(type, id);
+            if (item == null || !tenant.equals(item.tenantId())) {
+                seen.remove(id);
+            } else {
+                index.upsert(item);
+                count++;
+            }
+            if (++done % SearchConstants.REBUILD_CHECKPOINT_ITEMS
+                    == 0) {
+                checkpoint(job,
+                        SearchConstants.PHASE_UPSERT + ":" + type);
+            }
+        }
+        seenByType.put(type, seen);
+        return count;
+    }
+
+    /**
+     * Delete rows the scan did not see and that no live refresh
+     * touched after the rebuild started. Every candidate is
+     * re-verified against the engine first: a scan skip (paging
+     * over a mutating set) re-upserts instead of deleting a live
+     * item.
+     */
+    private long purgeStale(SearchRebuildJobEntity job, String tenant,
+                            Map<String, Set<String>> seenByType,
+                            Instant indexedBefore) {
+        long purged = 0;
+        for (String type : SearchConstants.ITEM_TYPES) {
+            List<String> candidates = index.staleCandidates(tenant,
+                    type, seenByType.getOrDefault(type, Set.of()),
+                    indexedBefore);
+            int done = 0;
+            for (String id : candidates) {
+                SearchIndexItem item = buildItem(type, id);
+                if (item != null && tenant.equals(item.tenantId())) {
+                    index.upsert(item);
+                } else {
+                    index.delete(tenant, type, id);
+                    purged++;
+                }
+                if (++done % SearchConstants.REBUILD_CHECKPOINT_ITEMS
+                        == 0) {
+                    checkpoint(job,
+                            SearchConstants.PHASE_PURGE_STALE);
+                }
+            }
+        }
+        return purged;
+    }
+
+    /**
+     * Replay live changes recorded during the claim, from the
+     * engine, until the dirty table drains (bounded rounds; rows
+     * left by a continuously-written tenant stay for the next
+     * drain and are reported, never silently dropped — the live
+     * refresh already applied to the serving index either way).
+     */
+    private long drainDirty(SearchRebuildJobEntity job, String tenant) {
+        long replayed = 0;
+        drainingDirty.set(true);
+        try {
+            for (int round = 0;
+                    round < SearchConstants.DIRTY_DRAIN_MAX_ROUNDS;
+                    round++) {
+                List<SearchIndexDirtyEntity> rows = dirty
+                        .findByTenantIdOrderByChangedAtAsc(tenant);
+                if (rows.isEmpty()) {
+                    return replayed;
+                }
+                for (SearchIndexDirtyEntity row : rows) {
+                    SearchIndexItem item = buildItem(row.getItemType(),
+                            row.getItemId());
+                    if (item != null
+                            && tenant.equals(item.tenantId())) {
+                        refresh(row.getItemType(), row.getItemId(),
+                                row.getHintStatus(), tenant);
+                    } else if (row.getHintStatus() == null) {
+                        // Gone from runtime and history with no
+                        // lifecycle to keep: purge the row instead
+                        // of resurrecting it from the rebuild scan.
+                        index.delete(tenant, row.getItemType(),
+                                row.getItemId());
+                    } else {
+                        refresh(row.getItemType(), row.getItemId(),
+                                row.getHintStatus(), tenant);
+                    }
+                    dirty.deleteDirty(tenant, row.getItemType(),
+                            row.getItemId());
+                    replayed++;
+                }
+                checkpoint(job, SearchConstants.PHASE_DRAIN_DIRTY);
+            }
+            log.warn("Dirty drain for tenant {} left {} rows after {}"
+                    + " rounds; live refreshes already applied, next"
+                    + " rebuild/purge replays the rest", tenant,
+                    dirty.countByTenantId(tenant),
+                    SearchConstants.DIRTY_DRAIN_MAX_ROUNDS);
+            return replayed;
+        } finally {
+            drainingDirty.set(false);
+        }
+    }
+
+    private SearchIndexItem buildItem(String type, String id) {
+        return switch (type) {
+            case SearchConstants.TYPE_CASE -> caseItem(id);
+            case SearchConstants.TYPE_PROCESS -> processItem(id);
+            case SearchConstants.TYPE_TASK -> taskItem(id);
+            default -> null;
+        };
+    }
+
+    // --- tenant-scoped paged engine scan ---
+
+    private Set<String> scanIds(String tenant, String type) {
+        Set<String> seen = new LinkedHashSet<>();
+        switch (type) {
+            case SearchConstants.TYPE_CASE -> {
+                pageIds(first -> {
+                    var query = cmmnRuntimeService
+                            .createCaseInstanceQuery();
+                    if (isDefault(tenant)) {
+                        query.caseInstanceWithoutTenantId();
+                    } else {
+                        query.caseInstanceTenantId(tenant);
+                    }
+                    return query.orderByStartTime().asc()
+                            .listPage(first,
+                                    SearchConstants.REBUILD_PAGE_SIZE)
+                            .stream().map(CaseInstance::getId)
+                            .toList();
+                }, seen);
+                pageIds(first -> {
+                    var query = cmmnHistoryService
+                            .createHistoricCaseInstanceQuery()
+                            .finished();
+                    if (isDefault(tenant)) {
+                        query.caseInstanceWithoutTenantId();
+                    } else {
+                        query.caseInstanceTenantId(tenant);
+                    }
+                    return query.orderByStartTime().asc()
+                            .listPage(first,
+                                    SearchConstants.REBUILD_PAGE_SIZE)
+                            .stream()
+                            .map(HistoricCaseInstance::getId)
+                            .toList();
+                }, seen);
+            }
+            case SearchConstants.TYPE_PROCESS -> {
+                pageIds(first -> {
+                    var query = runtimeService
+                            .createProcessInstanceQuery();
+                    if (isDefault(tenant)) {
+                        query.processInstanceWithoutTenantId();
+                    } else {
+                        query.processInstanceTenantId(tenant);
+                    }
+                    return query.orderByStartTime().asc()
+                            .listPage(first,
+                                    SearchConstants.REBUILD_PAGE_SIZE)
+                            .stream().map(ProcessInstance::getId)
+                            .toList();
+                }, seen);
+                pageIds(first -> {
+                    var query = historyService
+                            .createHistoricProcessInstanceQuery()
+                            .finished();
+                    if (isDefault(tenant)) {
+                        query.processInstanceWithoutTenantId();
+                    } else {
+                        query.processInstanceTenantId(tenant);
+                    }
+                    return query.orderByProcessInstanceStartTime()
+                            .asc()
+                            .listPage(first,
+                                    SearchConstants.REBUILD_PAGE_SIZE)
+                            .stream()
+                            .map(HistoricProcessInstance::getId)
+                            .toList();
+                }, seen);
+            }
+            case SearchConstants.TYPE_TASK -> {
+                pageIds(first -> tenantTaskIds(tenant, true, first),
+                        seen);
+                pageIds(first -> tenantTaskIds(tenant, false, first),
+                        seen);
+                pageIds(first -> historicTaskIds(tenant, true, first),
+                        seen);
+                pageIds(first -> historicTaskIds(tenant, false, first),
+                        seen);
+            }
+            default -> {
+            }
+        }
+        return seen;
+    }
+
+    private List<String> tenantTaskIds(String tenant, boolean bpmn,
+                                       int first) {
+        var query = bpmn ? taskService.createTaskQuery()
+                : cmmnTaskService.createTaskQuery();
+        if (isDefault(tenant)) {
+            query.taskWithoutTenantId();
+        } else {
+            query.taskTenantId(tenant);
+        }
+        return query.orderByTaskCreateTime().asc()
+                .listPage(first, SearchConstants.REBUILD_PAGE_SIZE)
+                .stream().map(Task::getId).toList();
+    }
+
+    private List<String> historicTaskIds(String tenant, boolean bpmn,
+                                         int first) {
+        var query = bpmn ? historyService
+                .createHistoricTaskInstanceQuery()
+                : cmmnHistoryService.createHistoricTaskInstanceQuery();
+        query.finished();
+        if (isDefault(tenant)) {
+            query.taskWithoutTenantId();
+        } else {
+            query.taskTenantId(tenant);
+        }
+        return query.orderByHistoricTaskInstanceStartTime().asc()
+                .listPage(first, SearchConstants.REBUILD_PAGE_SIZE)
+                .stream().map(HistoricTaskInstance::getId).toList();
+    }
+
+    /**
+     * Page through one engine query until a short page. Ascending
+     * start order means items created during the scan append at
+     * the end instead of shifting earlier pages; duplicates are
+     * absorbed by the seen set and any skip is caught by stale
+     * candidate re-verification.
+     */
+    private void pageIds(java.util.function.Function<Integer,
+            List<String>> page, Set<String> seen) {
+        int first = 0;
+        while (true) {
+            List<String> ids = page.apply(first);
+            seen.addAll(ids);
+            if (ids.size() < SearchConstants.REBUILD_PAGE_SIZE) {
+                return;
+            }
+            first += ids.size();
+        }
+    }
+
+    private boolean isDefault(String tenant) {
+        return SearchConstants.DEFAULT_TENANT.equals(tenant);
     }
 
     /**
      * Index state for read responses, without writing on the read
      * path: READY when the tenant has indexed rows; EMPTY when the
      * index is empty and there is nothing to backfill (no engine
-     * data, or a completed rebuild already found nothing); STALE
-     * when the index is empty but the engine has data, i.e. an
-     * explicit admin rebuild is needed. Rebuilding is never
-     * triggered synchronously by search/report/query reads.
+     * data for this tenant, or a completed rebuild already found
+     * nothing); STALE when the index is empty but the engine has
+     * data, i.e. an explicit admin rebuild is needed. Rebuilding is
+     * never triggered synchronously by search/report/query reads.
      */
     public String indexState(String tenantId) {
         String tenant = effectiveTenant(tenantId);
@@ -318,28 +908,54 @@ public class SearchIndexingService implements SearchIndexing,
             return SearchConstants.INDEX_READY;
         }
         boolean rebuiltEmpty = jobs
-                .findFirstByTenantIdOrderByStartedAtDesc(tenant)
+                .findFirstByTenantIdAndKindOrderByStartedAtDesc(tenant,
+                        SearchConstants.JOB_KIND_FULL)
                 .filter(job -> SearchConstants.JOB_COMPLETED
                         .equals(job.getStatus()))
                 .filter(job -> job.getCaseCount() + job.getProcessCount()
                         + job.getTaskCount() == 0)
                 .isPresent();
-        if (rebuiltEmpty || !engineHasData()) {
+        if (rebuiltEmpty || !engineHasData(tenant)) {
             return SearchConstants.INDEX_EMPTY;
         }
         return SearchConstants.INDEX_STALE;
     }
 
-    private boolean engineHasData() {
+    /**
+     * Tenant-scoped engine presence. The old global count reported
+     * STALE for an empty tenant whenever any other tenant had data
+     * (wrong state + cross-tenant activity leak).
+     */
+    private boolean engineHasData(String tenant) {
         try {
-            return runtimeService.createProcessInstanceQuery().count() > 0
-                    || cmmnRuntimeService.createCaseInstanceQuery()
-                            .count() > 0
-                    || taskService.createTaskQuery().count() > 0
-                    || historyService.createHistoricProcessInstanceQuery()
-                            .count() > 0
-                    || cmmnHistoryService.createHistoricCaseInstanceQuery()
-                            .count() > 0;
+            var processes = runtimeService
+                    .createProcessInstanceQuery();
+            var cases = cmmnRuntimeService.createCaseInstanceQuery();
+            var bpmnTasks = taskService.createTaskQuery();
+            var cmmnTasks = cmmnTaskService.createTaskQuery();
+            var historicProcesses = historyService
+                    .createHistoricProcessInstanceQuery().finished();
+            var historicCases = cmmnHistoryService
+                    .createHistoricCaseInstanceQuery().finished();
+            if (isDefault(tenant)) {
+                processes.processInstanceWithoutTenantId();
+                cases.caseInstanceWithoutTenantId();
+                bpmnTasks.taskWithoutTenantId();
+                cmmnTasks.taskWithoutTenantId();
+                historicProcesses.processInstanceWithoutTenantId();
+                historicCases.caseInstanceWithoutTenantId();
+            } else {
+                processes.processInstanceTenantId(tenant);
+                cases.caseInstanceTenantId(tenant);
+                bpmnTasks.taskTenantId(tenant);
+                cmmnTasks.taskTenantId(tenant);
+                historicProcesses.processInstanceTenantId(tenant);
+                historicCases.caseInstanceTenantId(tenant);
+            }
+            return processes.count() > 0 || cases.count() > 0
+                    || bpmnTasks.count() > 0 || cmmnTasks.count() > 0
+                    || historicProcesses.count() > 0
+                    || historicCases.count() > 0;
         } catch (RuntimeException e) {
             return false;
         }
@@ -371,8 +987,17 @@ public class SearchIndexingService implements SearchIndexing,
         view.put("byType", byType);
         view.put("byStatus", byStatus);
         view.put("lastRebuild", jobs
-                .findFirstByTenantIdOrderByStartedAtDesc(tenant)
+                .findFirstByTenantIdAndKindOrderByStartedAtDesc(tenant,
+                        SearchConstants.JOB_KIND_FULL)
                 .map(this::jobView).orElse(null));
+        view.put("activeJob", jobs.findByClaimKey(tenant)
+                .map(this::jobView).orElse(null));
+        view.put("extractorStale", !jobs
+                .findByTenantIdAndKindAndStatusOrderByStartedAtAsc(
+                        tenant, SearchConstants.JOB_KIND_EXTRACTOR,
+                        SearchConstants.JOB_QUEUED)
+                .isEmpty());
+        view.put("dirtyPending", dirty.countByTenantId(tenant));
         return view;
     }
 
@@ -380,7 +1005,14 @@ public class SearchIndexingService implements SearchIndexing,
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("id", job.getId());
         view.put("tenantId", job.getTenantId());
+        view.put("kind", job.getKind());
         view.put("status", job.getStatus());
+        view.put("phase", job.getPhase());
+        if (job.getScopeType() != null) {
+            view.put("scopeType", job.getScopeType());
+            view.put("scopeDefinitionKey",
+                    job.getScopeDefinitionKey());
+        }
         Map<String, Object> indexed = new LinkedHashMap<>();
         indexed.put("case", job.getCaseCount());
         indexed.put("process", job.getProcessCount());
@@ -388,102 +1020,14 @@ public class SearchIndexingService implements SearchIndexing,
         indexed.put("total", job.getCaseCount() + job.getProcessCount()
                 + job.getTaskCount());
         view.put("indexed", indexed);
+        view.put("purgedStale", job.getPurgedCount());
         view.put("error", job.getErrorMessage());
         view.put("startedAt", String.valueOf(job.getStartedAt()));
+        view.put("heartbeatAt", job.getHeartbeatAt() == null ? null
+                : job.getHeartbeatAt().toString());
         view.put("finishedAt", job.getFinishedAt() == null ? null
                 : job.getFinishedAt().toString());
         return view;
-    }
-
-    private long rebuildCases(String tenant) {
-        Set<String> seen = new LinkedHashSet<>();
-        for (CaseInstance instance : cmmnRuntimeService
-                .createCaseInstanceQuery().list()) {
-            if (tenant.equals(effectiveTenant(instance.getTenantId()))) {
-                seen.add(instance.getId());
-            }
-        }
-        for (HistoricCaseInstance instance : cmmnHistoryService
-                .createHistoricCaseInstanceQuery().list()) {
-            if (instance.getEndTime() != null
-                    && tenant.equals(
-                            effectiveTenant(instance.getTenantId()))) {
-                seen.add(instance.getId());
-            }
-        }
-        long count = 0;
-        for (String id : seen) {
-            SearchIndexItem item = caseItem(id);
-            if (item != null) {
-                index.upsert(item);
-                count++;
-            }
-        }
-        return count;
-    }
-
-    private long rebuildProcesses(String tenant) {
-        Set<String> seen = new LinkedHashSet<>();
-        for (ProcessInstance instance : runtimeService
-                .createProcessInstanceQuery().list()) {
-            if (tenant.equals(effectiveTenant(instance.getTenantId()))) {
-                seen.add(instance.getId());
-            }
-        }
-        for (HistoricProcessInstance instance : historyService
-                .createHistoricProcessInstanceQuery().list()) {
-            if (instance.getEndTime() != null
-                    && tenant.equals(
-                            effectiveTenant(instance.getTenantId()))) {
-                seen.add(instance.getId());
-            }
-        }
-        long count = 0;
-        for (String id : seen) {
-            SearchIndexItem item = processItem(id);
-            if (item != null) {
-                index.upsert(item);
-                count++;
-            }
-        }
-        return count;
-    }
-
-    private long rebuildTasks(String tenant) {
-        Set<String> seen = new LinkedHashSet<>();
-        taskService.createTaskQuery().list().forEach(task -> {
-            if (tenant.equals(effectiveTenant(task.getTenantId()))) {
-                seen.add(task.getId());
-            }
-        });
-        cmmnTaskService.createTaskQuery().list().forEach(task -> {
-            if (tenant.equals(effectiveTenant(task.getTenantId()))) {
-                seen.add(task.getId());
-            }
-        });
-        historyService.createHistoricTaskInstanceQuery().list()
-                .forEach(task -> {
-                    if (task.getEndTime() != null && tenant.equals(
-                            effectiveTenant(task.getTenantId()))) {
-                        seen.add(task.getId());
-                    }
-                });
-        cmmnHistoryService.createHistoricTaskInstanceQuery().list()
-                .forEach(task -> {
-                    if (task.getEndTime() != null && tenant.equals(
-                            effectiveTenant(task.getTenantId()))) {
-                        seen.add(task.getId());
-                    }
-                });
-        long count = 0;
-        for (String id : seen) {
-            SearchIndexItem item = taskItem(id);
-            if (item != null) {
-                index.upsert(item);
-                count++;
-            }
-        }
-        return count;
     }
 
     // --- item builders ---
@@ -841,30 +1385,7 @@ public class SearchIndexingService implements SearchIndexing,
     }
 
     static String searchText(SearchIndexItem item) {
-        List<String> parts = new ArrayList<>();
-        for (Object part : new Object[] {item.id(), item.type(),
-                item.definitionKey(), item.definitionName(), item.name(),
-                item.businessKey(), item.businessStatus(), item.state(),
-                item.status(), item.assignee(), item.owner(),
-                item.startedBy()}) {
-            if (part != null) {
-                parts.add(String.valueOf(part));
-            }
-        }
-        parts.addAll(item.candidateUsers());
-        parts.addAll(item.candidateGroups());
-        parts.addAll(item.participants());
-        item.variables().forEach((key, value) -> {
-            parts.add(key);
-            if (value != null) {
-                parts.add(String.valueOf(value));
-            }
-        });
-        String text = String.join(" ", parts).toLowerCase();
-        return text.length() > SearchConstants.MAX_SEARCH_TEXT_LENGTH
-                ? text.substring(0,
-                        SearchConstants.MAX_SEARCH_TEXT_LENGTH)
-                : text;
+        return SearchText.of(item);
     }
 
     // --- historic helpers ---

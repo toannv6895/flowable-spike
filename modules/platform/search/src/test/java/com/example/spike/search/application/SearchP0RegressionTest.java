@@ -40,7 +40,9 @@ class SearchP0RegressionTest {
 
     private static SearchIndexPort indexOf(List<SearchIndexItem> items) {
         return new SearchIndexPort() {
-            @Override public void upsert(SearchIndexItem item) { }
+            @Override public boolean upsert(SearchIndexItem item) {
+                return true;
+            }
             @Override public void delete(String t, String y, String i) { }
             @Override public void deleteTenant(String t) { }
             @Override public Optional<SearchIndexItem> find(
@@ -53,6 +55,21 @@ class SearchP0RegressionTest {
             }
             @Override public long count(String tenantId) {
                 return items.size();
+            }
+            @Override public List<String> staleCandidates(
+                    String t, String y, Set<String> seen,
+                    Instant before) {
+                return List.of();
+            }
+            @Override public ScrubResult scrubVariables(
+                    String t, java.util.Collection<ItemRef> refs,
+                    Set<String> removed,
+                    java.util.function.Function<SearchIndexItem,
+                            String> textOf) {
+                return new ScrubResult(0, 0);
+            }
+            @Override public PurgeResult purgeOrphans(String t) {
+                return new PurgeResult(0, 0);
             }
         };
     }
@@ -72,7 +89,7 @@ class SearchP0RegressionTest {
     private static SearchIndexingService indexing(String state) {
         return new SearchIndexingService(null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null,
-                null) {
+                null, null) {
             @Override public String indexState(String tenantId) {
                 return state;
             }
@@ -93,7 +110,7 @@ class SearchP0RegressionTest {
         when(repo.findByTenantIdAndItemTypeAndDefinitionKey(
                 "t1", "case", "caseKey")).thenReturn(Optional.empty());
         VariableExtractorService extractor =
-                new VariableExtractorService(repo);
+                new VariableExtractorService(repo, indexOf(List.of()));
         Map<String, Object> variables = Map.of(
                 "customerName", "Alice", "secretNote", "s3cr3t",
                 "salary", 123);
@@ -118,7 +135,7 @@ class SearchP0RegressionTest {
         when(repo.findByTenantIdAndItemTypeAndDefinitionKey(
                 "t1", "case", "caseKey")).thenReturn(Optional.of(entity));
         VariableExtractorService extractor =
-                new VariableExtractorService(repo);
+                new VariableExtractorService(repo, indexOf(List.of()));
         assertThat(extractor.extract("t1", "case", "caseKey",
                 Map.of("customerName", "Alice", "secretNote", "s3cr3t",
                         "nested", Map.of("a", 1))))

@@ -96,7 +96,7 @@ class HubAuditWave1bDevRound2UnitTest {
     void variableVersionTokens() {
         HubSupport support = new HubSupport(null);
         String token = support.variableVersion("newer");
-        assertThat(token).startsWith("v1:");
+        assertThat(token).startsWith("v2:");
         assertThat(support.variableVersion("newer"))
                 .isEqualTo(token);
         assertThat(support.variableVersion("stale"))

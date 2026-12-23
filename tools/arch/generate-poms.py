@@ -114,6 +114,10 @@ APP_RUNTIME = [
     ("org.postgresql:postgresql", "runtime"),
     ("org.springframework.boot:spring-boot-starter-flyway", None),
     ("org.flywaydb:flyway-database-postgresql", None),
+    # Flyway core needs Jackson 2 ObjectMapper at runtime; a test-scope
+    # declaration here would shadow its transitive compile dependency
+    # (nearest definition) and prod/postgres would fail to boot.
+    ("com.fasterxml.jackson.core:jackson-databind", None),
     ("org.springframework.boot:spring-boot-starter-actuator", None),
     ("org.eclipse.angus:angus-mail", "runtime"),
     ("software.amazon.awssdk:url-connection-client", None),
@@ -128,8 +132,6 @@ APP_TEST = [
     "org.apache.qpid:qpid-broker-core",
     "org.apache.qpid:qpid-broker-plugins-amqp-0-8-protocol",
     "org.apache.qpid:qpid-broker-plugins-memory-store",
-    # One app test imports Jackson 2 databind directly.
-    "com.fasterxml.jackson.core:jackson-databind",
 ]
 TEST_FRAMEWORK_PREFIXES = (
     "org.junit", "org.assertj", "org.mockito", "org.hamcrest",

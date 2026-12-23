@@ -48,6 +48,7 @@ public class WorkTaskHistoryEntity {
         this.createdAt = createdAt;
     }
 
+    public String getTaskId() { return taskId; }
     public String getEventType() { return eventType; }
     public String getUserId() { return userId; }
     public String getDetail() { return detail; }

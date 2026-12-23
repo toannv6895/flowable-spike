@@ -201,9 +201,19 @@
 # kernelClasses/kernelPublicMembers and the apiSurface/frameworkApi
 # metrics are admission tripwires - raising one needs architect
 # review recorded here, not a silent baseline edit.
+# Hub/Inspect-2 integrator review (2026-12-23, merged onto main
+# 93efa1d on 2026-12-24 after the P0 residual merge): tenant secret
+# store raises crossModuleImports 861->863 / moduleEdges 182->183
+# for the single new edge hub->secrets (HubSecretService ->
+# TenantSecrets api only) plus hub->web 13->14 (HubSecretController
+# identity header type, same pattern as HubController);
+# kernelImports 103->104 (ApiHeaders in HubSecretController) and
+# apiSurfaceSecrets 4->5 classes / 21->24 members (TenantSecrets
+# interface). Hub/Search/Migration clusters add no new edge.
+# Numbers below are the merged-tree measurement, locked once.
 metric.modules=38
-metric.crossModuleImports=861
-metric.moduleEdges=182
+metric.crossModuleImports=863
+metric.moduleEdges=183
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -211,7 +221,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=103
+metric.kernelImports=104
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
@@ -229,8 +239,8 @@ metric.frameworkApiWork=0
 metric.apiSurfaceAuditClasses=5
 metric.apiSurfaceAuditPublicMembers=54
 metric.frameworkApiAudit=0
-metric.apiSurfaceSecretsClasses=4
-metric.apiSurfaceSecretsPublicMembers=21
+metric.apiSurfaceSecretsClasses=5
+metric.apiSurfaceSecretsPublicMembers=24
 metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=41
@@ -404,9 +414,10 @@ edge.hub->form=1
 edge.hub->history=4
 edge.hub->identity=3
 edge.hub->search=1
+edge.hub->secrets=1
 edge.hub->security=2
 edge.hub->sla=1
-edge.hub->web=13
+edge.hub->web=14
 edge.identity->audit=8
 edge.identity->org=9
 edge.identity->secrets=17

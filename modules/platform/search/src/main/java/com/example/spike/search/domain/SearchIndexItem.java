@@ -58,4 +58,16 @@ public record SearchIndexItem(
                 newEndTime != null ? newEndTime : endTime, dueDate,
                 newCompleted, newDeleted, Instant.now());
     }
+
+    /** Copy with replaced extracted variables + search text (scrub). */
+    public SearchIndexItem withVariables(Map<String, Object> newVariables,
+                                         String newSearchText) {
+        return new SearchIndexItem(tenantId, type, id, definitionKey,
+                definitionName, name, businessKey, businessStatus,
+                state, status, assignee, owner, startedBy, parentId,
+                scopeType, candidateUsers, candidateGroups, participants,
+                watchers, policyKeys, newVariables, newSearchText,
+                startTime, endTime, dueDate, completed, deleted,
+                Instant.now());
+    }
 }

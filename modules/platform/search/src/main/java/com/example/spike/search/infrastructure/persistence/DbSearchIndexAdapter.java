@@ -1,6 +1,9 @@
 package com.example.spike.search.infrastructure.persistence;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,7 +48,7 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
 
     @Override
     @Transactional
-    public void upsert(SearchIndexItem item) {
+    public boolean upsert(SearchIndexItem item) {
         WorkIndexItemEntity entity = items
                 .findByTenantIdAndItemTypeAndItemId(item.tenantId(),
                         item.type(), item.id())
@@ -55,6 +58,14 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
                     created.setId(UUID.randomUUID().toString());
                     return created;
                 });
+        // Newer-row guard: a snapshot built before a live refresh
+        // or an extractor scrub (both bump indexedAt) must not
+        // overwrite the newer row — that is how a rebuild used to
+        // resurrect deleted items and scrubbed variables.
+        if (entity.getIndexedAt() != null && item.indexedAt() != null
+                && entity.getIndexedAt().isAfter(item.indexedAt())) {
+            return false;
+        }
         entity.setTenantId(item.tenantId());
         entity.setItemType(item.type());
         entity.setItemId(item.id());
@@ -86,6 +97,7 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
         items.save(entity);
         replaceVariables(item);
         replaceParticipants(item);
+        return true;
     }
 
     @Override
@@ -237,6 +249,69 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
             row.setPrincipal(principal);
             participants.save(row);
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.List<String> staleCandidates(
+            String tenantId, String type, Set<String> seenIds,
+            Instant indexedBefore) {
+        return items.findByTenantIdAndItemType(tenantId, type).stream()
+                .filter(e -> !seenIds.contains(e.getItemId()))
+                .filter(e -> e.getIndexedAt() == null
+                        || e.getIndexedAt().isBefore(indexedBefore))
+                .map(WorkIndexItemEntity::getItemId)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public ScrubResult scrubVariables(
+            String tenantId, Collection<ItemRef> refs,
+            Set<String> removedNames,
+            java.util.function.Function<SearchIndexItem, String>
+                    searchTextOf) {
+        if (removedNames.isEmpty() || refs.isEmpty()) {
+            return new ScrubResult(0, 0);
+        }
+        long itemsChanged = 0;
+        long variablesRemoved = 0;
+        for (ItemRef ref : refs) {
+            var found = items.findByTenantIdAndItemTypeAndItemId(
+                    tenantId, ref.type(), ref.itemId());
+            if (found.isEmpty()) {
+                continue;
+            }
+            WorkIndexItemEntity entity = found.get();
+            Map<String, Object> kept = new LinkedHashMap<>(
+                    variablesMap(entity.getVariablesJson()));
+            long before = kept.size();
+            kept.keySet().removeAll(removedNames);
+            int tableRows = variables.deleteByItemAndNames(tenantId,
+                    ref.type(), ref.itemId(), removedNames);
+            if (kept.size() == before && tableRows == 0) {
+                continue;
+            }
+            SearchIndexItem scrubbed = toItem(entity)
+                    .withVariables(kept, null);
+            entity.setVariablesJson(json(kept));
+            entity.setSearchText(searchTextOf.apply(scrubbed));
+            // Bump indexedAt: pre-scrub snapshots lose the upsert
+            // guard against this row from now on.
+            entity.setIndexedAt(scrubbed.indexedAt());
+            items.save(entity);
+            itemsChanged++;
+            variablesRemoved += Math.max(before - kept.size(),
+                    tableRows);
+        }
+        return new ScrubResult(itemsChanged, variablesRemoved);
+    }
+
+    @Override
+    @Transactional
+    public PurgeResult purgeOrphans(String tenantId) {
+        return new PurgeResult(variables.deleteOrphans(tenantId),
+                participants.deleteOrphans(tenantId));
     }
 
     private SearchIndexItem toItem(WorkIndexItemEntity e) {
