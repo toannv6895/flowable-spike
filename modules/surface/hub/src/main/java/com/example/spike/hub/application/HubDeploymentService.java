@@ -1,6 +1,7 @@
 package com.example.spike.hub.application;
 
 import java.io.InputStream;
+import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -51,34 +52,178 @@ public class HubDeploymentService {
         this.cmmnRuntimeService = cmmnRuntimeService;
     }
 
+    /**
+     * Deployment list with tenant/engine/definitionKey pushed to
+     * the engine and {@code count()} totals — no scan cap
+     * (hub-inspect-2 §3.3). {@code q} is narrowed to name/key/id
+     * substring [own-decision; it no longer matches definition
+     * text — use {@code definitionKey} exact for that] and is
+     * post-filtered, so its total is flagged
+     * {@code totalIsLowerBound} unless every source fitted in
+     * the merge window. Definition rows are only built for the
+     * returned page, not the whole window.
+     */
     public Map<String, Object> list(HeaderAccessService.Identity identity,
                                     String engine, String query,
+                                    int page, int perPage) {
+        return list(identity, engine, query, null, page, perPage);
+    }
+
+    public Map<String, Object> list(HeaderAccessService.Identity identity,
+                                    String engine, String query,
+                                    String definitionKey,
                                     int page, int perPage) {
         String tenant = support.tenant(identity);
         String kind = blank(engine);
         if (kind != null && !HubConstants.ENGINES.contains(kind)) {
             throw HubException.invalid("Unknown engine: " + engine);
         }
-        List<Map<String, Object>> rows = new ArrayList<>();
-        boolean truncated = false;
+        HubSupport.PageWindow window = support.window(page, perPage);
+        String key = definitionKey == null
+                || definitionKey.isBlank() ? null
+                : definitionKey.trim();
+        List<Source> sources = new ArrayList<>();
         if (kind == null || HubConstants.ENGINE_BPMN.equals(kind)) {
-            var scanned = bpmnDeployments(tenant);
-            rows.addAll(scanned.items());
-            truncated |= scanned.truncated();
+            sources.add(bpmnSource(tenant, key, window));
         }
         if (kind == null || HubConstants.ENGINE_CMMN.equals(kind)) {
-            var scanned = cmmnDeployments(tenant);
-            rows.addAll(scanned.items());
-            truncated |= scanned.truncated();
+            sources.add(cmmnSource(tenant, key, window));
         }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Source source : sources) {
+            rows.addAll(source.rows());
+        }
+        int fetched = rows.size();
+        String effectiveTenant = support.isDefaultTenant(tenant)
+                ? HubConstants.DEFAULT_TENANT : tenant;
+        rows.removeIf(row -> !effectiveTenant.equals(
+                row.get("tenantId")));
         rows.removeIf(row -> !support.matchesQuery(query,
                 str(row.get("name")), str(row.get("key")),
-                definitionsText(row), str(row.get("id"))));
+                str(row.get("id"))));
         rows.sort(Comparator.comparing(
-                (Map<String, Object> row) -> str(row.get("deploymentTime")),
-                Comparator.nullsLast(Comparator.naturalOrder())).reversed());
-        return support.page(rows, page, perPage, truncated,
-                HubConstants.MERGE_CAP);
+                (Map<String, Object> row) -> parseIso(str(
+                        row.get("deploymentTime"))),
+                Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(row -> str(row.get("id")),
+                        Comparator.nullsLast(
+                                Comparator.reverseOrder())));
+        boolean hasQuery = query != null && !query.isBlank();
+        boolean exact = !hasQuery && rows.size() == fetched;
+        boolean allFetched = sources.stream()
+                .allMatch(source -> source.count() <= window.window());
+        long total;
+        boolean lowerBound;
+        if (exact) {
+            total = sources.stream().mapToLong(Source::count).sum();
+            lowerBound = false;
+        } else if (allFetched) {
+            total = rows.size();
+            lowerBound = false;
+        } else {
+            total = rows.size();
+            lowerBound = true;
+        }
+        Map<String, Object> body = support.mergedPage(rows, total,
+                window, lowerBound);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items =
+                (List<Map<String, Object>>) body.get("items");
+        List<Map<String, Object>> enriched = new ArrayList<>();
+        for (Map<String, Object> row : items) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            copy.put("definitions", HubConstants.ENGINE_BPMN.equals(
+                    row.get("engine"))
+                    ? bpmnDefinitions(str(row.get("id")))
+                    : cmmnDefinitions(str(row.get("id"))));
+            // Label falls back to the first definition name, as
+            // before, when the deployment itself is unnamed.
+            if (copy.get("name") == null) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> definitions =
+                        (List<Map<String, Object>>) copy
+                                .get("definitions");
+                if (!definitions.isEmpty()) {
+                    copy.put("name", definitions.get(0).get("name"));
+                }
+            }
+            enriched.add(copy);
+        }
+        body.put("items", enriched);
+        return body;
+    }
+
+    private record Source(List<Map<String, Object>> rows,
+                          long count) {
+    }
+
+    private Source bpmnSource(String tenant, String definitionKey,
+                              HubSupport.PageWindow window) {
+        var query = repositoryService.createDeploymentQuery();
+        if (support.isDefaultTenant(tenant)) {
+            query.deploymentWithoutTenantId();
+        } else {
+            query.deploymentTenantId(tenant);
+        }
+        if (definitionKey != null) {
+            query.processDefinitionKey(definitionKey);
+        }
+        long count = query.count();
+        List<Map<String, Object>> rows = query
+                .orderByDeploymentTime().desc().orderByDeploymentId()
+                .desc().listPage(0, window.window()).stream()
+                .map(deployment -> deploymentRow(
+                        HubConstants.ENGINE_BPMN, deployment.getId(),
+                        deployment.getName(), deployment.getKey(),
+                        deployment.getCategory(),
+                        deployment.getTenantId(),
+                        support.iso(deployment.getDeploymentTime()),
+                        null))
+                .toList();
+        return new Source(rows, count);
+    }
+
+    private Source cmmnSource(String tenant, String definitionKey,
+                              HubSupport.PageWindow window) {
+        var query = cmmnRepositoryService.createDeploymentQuery();
+        if (support.isDefaultTenant(tenant)) {
+            query.deploymentWithoutTenantId();
+        } else {
+            query.deploymentTenantId(tenant);
+        }
+        if (definitionKey != null) {
+            // No definitionKey predicate on the CMMN deployment
+            // query: resolve the key's deployment ids in this
+            // tenant first, then filter by id set.
+            var definitionQuery = cmmnRepositoryService
+                    .createCaseDefinitionQuery()
+                    .caseDefinitionKey(definitionKey);
+            if (support.isDefaultTenant(tenant)) {
+                definitionQuery.caseDefinitionWithoutTenantId();
+            } else {
+                definitionQuery.caseDefinitionTenantId(tenant);
+            }
+            List<String> deploymentIds = definitionQuery.list()
+                    .stream().map(CaseDefinition::getDeploymentId)
+                    .distinct().toList();
+            if (deploymentIds.isEmpty()) {
+                return new Source(List.of(), 0);
+            }
+            query.deploymentIds(deploymentIds);
+        }
+        long count = query.count();
+        List<Map<String, Object>> rows = query
+                .orderByDeploymentTime().desc().orderByDeploymentId()
+                .desc().listPage(0, window.window()).stream()
+                .map(deployment -> deploymentRow(
+                        HubConstants.ENGINE_CMMN, deployment.getId(),
+                        deployment.getName(), deployment.getKey(),
+                        deployment.getCategory(),
+                        deployment.getTenantId(),
+                        support.iso(deployment.getDeploymentTime()),
+                        null))
+                .toList();
+        return new Source(rows, count);
     }
 
     public Map<String, Object> detail(HeaderAccessService.Identity identity,
@@ -211,57 +356,30 @@ public class HubDeploymentService {
         return countScanned(tenant).count();
     }
 
-    /** Deployment count from one merge-cap scan per engine;
-     * {@code truncated} marks it as a lower bound. */
+    /** Deployment count by engine {@code count()} per engine,
+     * tenant predicate included; never truncated. The record
+     * shape is kept for the overview caller. */
     public record DeploymentCount(long count, boolean truncated) {
     }
 
     public DeploymentCount countScanned(String tenant) {
-        var bpmn = bpmnDeployments(tenant);
-        var cmmn = cmmnDeployments(tenant);
-        return new DeploymentCount(
-                (long) bpmn.items().size() + cmmn.items().size(),
-                bpmn.truncated() || cmmn.truncated());
+        var bpmn = repositoryService.createDeploymentQuery();
+        if (support.isDefaultTenant(tenant)) {
+            bpmn.deploymentWithoutTenantId();
+        } else {
+            bpmn.deploymentTenantId(tenant);
+        }
+        var cmmn = cmmnRepositoryService.createDeploymentQuery();
+        if (support.isDefaultTenant(tenant)) {
+            cmmn.deploymentWithoutTenantId();
+        } else {
+            cmmn.deploymentTenantId(tenant);
+        }
+        return new DeploymentCount(bpmn.count() + cmmn.count(),
+                false);
     }
 
     // --- rows ----------------------------------------------------------
-
-    private HubSupport.Capped<Map<String, Object>> bpmnDeployments(
-            String tenant) {
-        var query = repositoryService.createDeploymentQuery();
-        if (support.isDefaultTenant(tenant)) {
-            query.deploymentWithoutTenantId();
-        } else {
-            query.deploymentTenantId(tenant);
-        }
-        var scanned = HubSupport.capped(
-                query.orderByDeploymentTime().desc()
-                        .listPage(0, HubConstants.MERGE_CAP + 1),
-                HubConstants.MERGE_CAP);
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (Deployment deployment : scanned.items()) {
-            rows.add(bpmnRow(deployment));
-        }
-        return new HubSupport.Capped<>(rows, scanned.truncated());
-    }
-
-    private HubSupport.Capped<Map<String, Object>> cmmnDeployments(
-            String tenant) {
-        var query = cmmnRepositoryService.createDeploymentQuery();
-        if (support.isDefaultTenant(tenant)) {
-            query.deploymentWithoutTenantId();
-        } else {
-            query.deploymentTenantId(tenant);
-        }
-        var scanned = HubSupport.capped(query.orderByDeploymentTime()
-                .desc().listPage(0, HubConstants.MERGE_CAP + 1),
-                HubConstants.MERGE_CAP);
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (CmmnDeployment deployment : scanned.items()) {
-            rows.add(cmmnRow(deployment));
-        }
-        return new HubSupport.Capped<>(rows, scanned.truncated());
-    }
 
     private Map<String, Object> bpmnDeployment(String tenant, String id) {
         Deployment deployment = repositoryService.createDeploymentQuery()
@@ -277,10 +395,10 @@ public class HubDeploymentService {
                 deployment.getTenantId()) ? cmmnRow(deployment) : null;
     }
 
-    private Map<String, Object> bpmnRow(Deployment deployment) {
-        List<Map<String, Object>> definitions = repositoryService
-                .createProcessDefinitionQuery()
-                .deploymentId(deployment.getId())
+    private List<Map<String, Object>> bpmnDefinitions(
+            String deploymentId) {
+        return repositoryService.createProcessDefinitionQuery()
+                .deploymentId(deploymentId)
                 .orderByProcessDefinitionKey().asc().list().stream()
                 .map(definition -> support.map(
                         "id", definition.getId(),
@@ -291,16 +409,21 @@ public class HubDeploymentService {
                         "resourceName", definition.getResourceName(),
                         "suspended", definition.isSuspended()))
                 .toList();
+    }
+
+    private Map<String, Object> bpmnRow(Deployment deployment) {
+        List<Map<String, Object>> definitions =
+                bpmnDefinitions(deployment.getId());
         return deploymentRow(HubConstants.ENGINE_BPMN, deployment.getId(),
                 deployment.getName(), deployment.getKey(),
                 deployment.getCategory(), deployment.getTenantId(),
                 support.iso(deployment.getDeploymentTime()), definitions);
     }
 
-    private Map<String, Object> cmmnRow(CmmnDeployment deployment) {
-        List<Map<String, Object>> definitions = cmmnRepositoryService
-                .createCaseDefinitionQuery()
-                .deploymentId(deployment.getId())
+    private List<Map<String, Object>> cmmnDefinitions(
+            String deploymentId) {
+        return cmmnRepositoryService.createCaseDefinitionQuery()
+                .deploymentId(deploymentId)
                 .orderByCaseDefinitionKey().asc().list().stream()
                 .map(definition -> support.map(
                         "id", definition.getId(),
@@ -311,6 +434,11 @@ public class HubDeploymentService {
                         "resourceName", definition.getResourceName(),
                         "suspended", false))
                 .toList();
+    }
+
+    private Map<String, Object> cmmnRow(CmmnDeployment deployment) {
+        List<Map<String, Object>> definitions =
+                cmmnDefinitions(deployment.getId());
         return deploymentRow(HubConstants.ENGINE_CMMN, deployment.getId(),
                 deployment.getName(), deployment.getKey(),
                 deployment.getCategory(), deployment.getTenantId(),
@@ -322,7 +450,7 @@ public class HubDeploymentService {
             String category, String tenantId, String deploymentTime,
             List<Map<String, Object>> definitions) {
         String label = first(name, key,
-                definitions.isEmpty() ? null
+                definitions == null || definitions.isEmpty() ? null
                         : str(definitions.get(0).get("name")));
         return support.map("id", id, "engine", engine, "name", label,
                 "key", key, "category", category,
@@ -363,9 +491,15 @@ public class HubDeploymentService {
         return total;
     }
 
-    private String definitionsText(Map<String, Object> row) {
-        Object definitions = row.get("definitions");
-        return definitions == null ? null : String.valueOf(definitions);
+    private Instant parseIso(String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(value);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private String requireEngine(String engine) {

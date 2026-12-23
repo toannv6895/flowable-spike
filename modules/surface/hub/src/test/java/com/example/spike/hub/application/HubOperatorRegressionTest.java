@@ -14,7 +14,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,7 +50,7 @@ import org.mockito.ArgumentCaptor;
 
 /**
  * Permanent regression pins for the 2026-12-23 hub-inspect-gov
- * architect/scout-hub P0/P1 slice: merge-cap truncation honesty,
+ * architect/scout-hub P0/P1 slice: exact engine counts beyond the old merge cap,
  * bulk error sanitising, unknown job verb rejection without audit
  * pollution, definition suspend/activate repeat 409, audit export
  * truncation flags, and task assign/unassign/delegate.
@@ -97,20 +96,22 @@ class HubOperatorRegressionTest {
     }
 
     @Test
-    void instanceListReportsTruncatedWhenSourceExceedsCap() {
+    void instanceListTotalIsEngineCountBeyondOldCap() {
+        // hub-inspect-2: no 2,000 scan cap; the window fetch is
+        // (page+1)*perPage and total is the engine count().
         var runtime = mock(RuntimeService.class);
         var history = mock(HistoryService.class);
         var query = mock(ProcessInstanceQuery.class, RETURNS_SELF);
         var instance = mock(ProcessInstance.class);
         when(instance.getId()).thenReturn("proc-1");
         when(runtime.createProcessInstanceQuery()).thenReturn(query);
-        when(query.listPage(0, HubConstants.MERGE_CAP + 1)).thenReturn(
-                Collections.nCopies(HubConstants.MERGE_CAP + 1,
-                        instance));
+        when(query.count()).thenReturn(2501L);
+        when(query.listPage(0, 20)).thenReturn(List.of(instance));
         var historicQuery = mock(HistoricProcessInstanceQuery.class,
                 RETURNS_SELF);
         when(history.createHistoricProcessInstanceQuery())
                 .thenReturn(historicQuery);
+        when(historicQuery.count()).thenReturn(0L);
         when(historicQuery.listPage(anyInt(), anyInt()))
                 .thenReturn(List.of());
         var service = instances(runtime, history, mock(TaskService.class),
@@ -120,9 +121,11 @@ class HubOperatorRegressionTest {
                 new HubInstanceService.ListRequest("process", null, null,
                         null, null, null, 0, 20));
 
-        assertThat(body).containsEntry("truncated", true)
-                .containsEntry("totalIsLowerBound", true)
-                .containsEntry("scanLimit", HubConstants.MERGE_CAP);
+        assertThat(body).containsEntry("total", 2501L)
+                .containsEntry("truncated", false)
+                .containsEntry("totalIsLowerBound", false)
+                .containsEntry("scanLimit", null);
+        verify(query).listPage(0, 20);
     }
 
     // --- bulk error sanitising -------------------------------------
@@ -153,7 +156,7 @@ class HubOperatorRegressionTest {
         var management = mock(ManagementService.class);
         var query = mock(DeadLetterJobQuery.class, RETURNS_SELF);
         when(management.createDeadLetterJobQuery()).thenReturn(query);
-        when(query.listPage(anyInt(), anyInt())).thenThrow(
+        when(query.singleResult()).thenThrow(
                 new RuntimeException("db.internal secret-detail"));
         var service = new HubJobService(support, management,
                 mock(CmmnManagementService.class));

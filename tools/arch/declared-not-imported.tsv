@@ -63,3 +63,4 @@ governance	org.springframework.boot:spring-boot-starter-test	test	staying module
 inspect	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 search	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 secrets	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+secrets	com.h2database:h2	test	tenant secret store JDBC test only

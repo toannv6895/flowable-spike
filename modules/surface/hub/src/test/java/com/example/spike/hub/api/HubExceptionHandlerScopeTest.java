@@ -16,7 +16,10 @@ import org.springframework.web.method.ControllerAdviceBean;
  * FlowableException on {@code /api/audit/**} is not rewritten to
  * 400 HUB_INVALID by the hub handler. {@code basePackageClasses} scopes
  * by package and would capture them; only {@code assignableTypes}
- * naming the two pre-6a hub controllers keeps the boundary.
+ * naming the hub controllers explicitly keeps the boundary.
+ * HubSecretController must stay listed (QA hub-inspect-2 §6.1: its
+ * 403/404/400/503 errors escaped as 500 while it was missing; the
+ * HTTP statuses themselves are pinned by HubSecretHttpTest).
  */
 class HubExceptionHandlerScopeTest {
 
@@ -40,6 +43,8 @@ class HubExceptionHandlerScopeTest {
                 .isTrue();
         assertThat(advice.isApplicableToBeanType(
                 AuditSiloBackfillController.class)).isTrue();
+        assertThat(advice.isApplicableToBeanType(
+                HubSecretController.class)).isTrue();
     }
 
     @Test
@@ -58,7 +63,8 @@ class HubExceptionHandlerScopeTest {
                 .getAnnotation(RestControllerAdvice.class);
         assertThat(annotation).isNotNull();
         assertThat(annotation.assignableTypes()).containsExactlyInAnyOrder(
-                HubController.class, AuditSiloBackfillController.class);
+                HubController.class, AuditSiloBackfillController.class,
+                HubSecretController.class);
         assertThat(annotation.basePackages()).isEmpty();
         assertThat(annotation.basePackageClasses()).isEmpty();
     }

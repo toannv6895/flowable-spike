@@ -11,6 +11,7 @@ import com.example.spike.hub.application.HubIdentityService;
 import com.example.spike.hub.application.HubIndexService;
 import com.example.spike.hub.application.HubInstanceService;
 import com.example.spike.hub.application.HubJobService;
+import com.example.spike.hub.application.HubMigrationService;
 import com.example.spike.hub.application.HubSupport;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
@@ -47,12 +48,14 @@ public class HubController {
     private final HubContentService content;
     private final HubIndexService indexes;
     private final HubIdentityService identityView;
+    private final HubMigrationService migration;
 
     public HubController(HubAccessControl access, HubSupport support,
                          HubInstanceService instances, HubJobService jobs,
                          HubDeploymentService deployments,
                          HubContentService content, HubIndexService indexes,
-                         HubIdentityService identityView) {
+                         HubIdentityService identityView,
+                         HubMigrationService migration) {
         this.access = access;
         this.support = support;
         this.instances = instances;
@@ -61,6 +64,7 @@ public class HubController {
         this.content = content;
         this.indexes = indexes;
         this.identityView = identityView;
+        this.migration = migration;
     }
 
     @GetMapping(ApiPaths.OVERVIEW)
@@ -212,6 +216,134 @@ public class HubController {
                 text(body, "action"), text(body, "reason"), items);
     }
 
+    /** Dry-run migration validate; needs the migrate write
+     * permission like the migration itself (reader is 403). */
+    @PostMapping(ApiPaths.INSTANCE_MIGRATION_VALIDATE)
+    public Map<String, Object> instanceMigrationValidate(
+            @PathVariable String type, @PathVariable String id,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = access.requireWrite(user, tenant, groups,
+                HubMigrationService.PERMISSION_MIGRATE);
+        return migration.validate(migrationCaller(identity), type, id,
+                migrationRequest(body));
+    }
+
+    @PostMapping(ApiPaths.INSTANCE_MIGRATION)
+    public Map<String, Object> instanceMigration(
+            @PathVariable String type, @PathVariable String id,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = access.requireWrite(user, tenant, groups,
+                HubMigrationService.PERMISSION_MIGRATE);
+        return migration.migrate(migrationCaller(identity), type, id,
+                migrationRequest(body));
+    }
+
+    @PostMapping(ApiPaths.INSTANCES_MIGRATION_BULK)
+    public Map<String, Object> instancesMigrationBulk(
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        java.util.List<HubMigrationService.BulkItem> items =
+                new java.util.ArrayList<>();
+        JsonNode array = body == null ? null : body.get("items");
+        if (array != null && array.isArray()) {
+            for (JsonNode node : array) {
+                items.add(new HubMigrationService.BulkItem(
+                        text(node, "type"), text(node, "id")));
+            }
+        }
+        var identity = access.requireWrite(user, tenant, groups,
+                HubMigrationService.PERMISSION_MIGRATE);
+        return migration.bulk(migrationCaller(identity),
+                migrationRequest(body), items);
+    }
+
+    private HubMigrationService.Caller migrationCaller(
+            HeaderAccessService.Identity identity) {
+        return new HubMigrationService.Caller(support.tenant(identity),
+                identity.userId());
+    }
+
+    private HubMigrationService.Request migrationRequest(JsonNode body) {
+        return new HubMigrationService.Request(
+                text(body, "toDefinitionId"),
+                migrationMappings(body, "activityMappings"),
+                migrationMappings(body, "planItemMappings"),
+                migrationVariables(body == null ? null
+                        : body.get("variables")),
+                text(body, "reason"));
+    }
+
+    private java.util.List<HubMigrationService.Mapping>
+            migrationMappings(JsonNode body, String field) {
+        JsonNode array = body == null ? null : body.get(field);
+        if (array == null || array.isNull()) {
+            return java.util.List.of();
+        }
+        if (!array.isArray()) {
+            throw HubException.invalid(field + " must be a list");
+        }
+        java.util.List<HubMigrationService.Mapping> mappings =
+                new java.util.ArrayList<>();
+        for (JsonNode node : array) {
+            mappings.add(new HubMigrationService.Mapping(
+                    firstText(node, "from", "fromActivityId",
+                            "fromPlanItemDefinitionId", "definitionId",
+                            "planItemDefinitionId"),
+                    firstText(node, "to", "toActivityId",
+                            "toPlanItemDefinitionId"),
+                    text(node, "toPlanItemId"),
+                    text(node, "action")));
+        }
+        return mappings;
+    }
+
+    /** First present alias wins; aliases that disagree are a
+     * caller error, never a silent pick. */
+    private String firstText(JsonNode node, String... fields) {
+        String value = null;
+        for (String field : fields) {
+            String candidate = text(node, field);
+            if (candidate != null) {
+                if (value != null && !value.equals(candidate)) {
+                    throw HubException.invalid(
+                            "mapping aliases must agree");
+                }
+                value = candidate;
+            }
+        }
+        return value;
+    }
+
+    private Map<String, Object> migrationVariables(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return Map.of();
+        }
+        if (!node.isObject()) {
+            throw HubException.invalid("variables must be an object");
+        }
+        Map<String, Object> variables = new LinkedHashMap<>();
+        node.properties().forEach(entry -> variables.put(
+                entry.getKey(), jsonValue(entry.getValue())));
+        return variables;
+    }
+
     @PostMapping(ApiPaths.JOBS_BULK)
     public Map<String, Object> jobsBulk(
             @RequestBody(required = false) JsonNode body,
@@ -296,6 +428,7 @@ public class HubController {
     public Map<String, Object> listDeployments(
             @RequestParam(required = false) String engine,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String definitionKey,
             @RequestParam(required = false, defaultValue = "0") int page,
             @RequestParam(required = false, defaultValue = "20") int perPage,
             @RequestHeader(value = ApiHeaders.USER, required = false)
@@ -306,7 +439,7 @@ public class HubController {
             String groups) {
         return deployments.list(access.require(user, tenant, groups,
                 HubAccessControl.PERM_DEPLOYMENT_READ), engine,
-                q, page, perPage);
+                q, definitionKey, page, perPage);
     }
 
     @GetMapping(ApiPaths.DEPLOYMENT)
@@ -476,6 +609,21 @@ public class HubController {
                 HubAccessControl.PERM_INDEX_REBUILD));
     }
 
+    /** Admin purge: orphan variable/participant rows + dirty
+     *  replay under the same per-tenant claim and write gate as
+     *  rebuild (reader 403, claim held 409 audited FAILURE). */
+    @PostMapping(ApiPaths.INDEX_PURGE)
+    public Map<String, Object> indexPurge(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return indexes.purge(access.requireWrite(user, tenant, groups,
+                HubAccessControl.PERM_INDEX_REBUILD));
+    }
+
     @GetMapping(ApiPaths.IDENTITY)
     public Map<String, Object> identity(
             @RequestHeader(value = ApiHeaders.USER, required = false)
@@ -525,8 +673,19 @@ public class HubController {
                 .body(bytes);
     }
 
-    /** Scalar JSON value for a variable set (string/number/bool/null). */
+    /**
+     * JSON value for a variable set: scalar, object or array,
+     * converted recursively to LinkedHashMap/ArrayList with
+     * scalar leaves. Depth/node/key/size caps are enforced by
+     * the service normaliser (design §3.5); conversion itself is
+     * depth-capped here so a pathological payload cannot blow
+     * the stack before validation.
+     */
     private Object jsonValue(JsonNode node) {
+        return jsonValue(node, 0);
+    }
+
+    private Object jsonValue(JsonNode node, int depth) {
         if (node == null || node.isNull()) {
             return null;
         }
@@ -547,8 +706,24 @@ public class HubController {
         if (node.isString()) {
             return node.asText();
         }
-        throw HubException.invalid(
-                "variable value must be text, number or boolean");
+        if (depth > 16) {
+            throw HubException.invalid(
+                    "variable value is nested too deep");
+        }
+        if (node.isObject()) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            node.properties().forEach(entry -> map.put(
+                    entry.getKey(),
+                    jsonValue(entry.getValue(), depth + 1)));
+            return map;
+        }
+        if (node.isArray()) {
+            java.util.List<Object> list = new java.util.ArrayList<>();
+            node.forEach(item -> list.add(jsonValue(item, depth + 1)));
+            return list;
+        }
+        throw HubException.invalid("variable value must be text,"
+                + " number, boolean, object or array");
     }
 
     /** expectedVersion, with {@code version} as accepted alias;

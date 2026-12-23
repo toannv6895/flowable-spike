@@ -21,6 +21,7 @@ org.springframework.data	org.springframework.boot:spring-boot-starter-data-jpa	d
 jakarta.persistence	org.springframework.boot:spring-boot-starter-data-jpa	design table row starter-data-jpa
 org.springframework.orm	org.springframework:spring-orm
 org.springframework.jdbc	org.springframework:spring-jdbc
+org.h2	com.h2database:h2	tenant secret store JDBC test only
 org.springframework.boot.autoconfigure	org.springframework.boot:spring-boot-autoconfigure	jar-verified modular Boot 4
 org.springframework.boot.webmvc	org.springframework.boot:spring-boot-webmvc	jar-verified; design table said starter-web for web
 org.springframework.boot.tomcat	org.springframework.boot:spring-boot-tomcat	jar-verified modular Boot 4

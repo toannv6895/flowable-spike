@@ -2,11 +2,16 @@ package com.example.spike.search.application;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+
+import com.example.spike.search.domain.SearchIndexItem;
 
 import com.example.spike.search.api.SearchConstants;
 import com.example.spike.search.api.SearchException;
@@ -25,16 +30,27 @@ import org.springframework.transaction.annotation.Transactional;
  * values into the index, search text or list views. Non-scalar
  * values (maps, lists, binary) are never extracted — the observed
  * nested-variable query subset only addresses scalar typed values.
+ *
+ * <p>Narrowing or deleting an extractor scrubs the removed
+ * variables from the serving index in the same transaction
+ * (variables_json, variable table, search_text, including tasks
+ * inheriting the parent extractor), so a revoked variable is not
+ * findable after the response — revocation must not wait for a
+ * rebuild. Widening is applied by the scoped reindex the caller
+ * runs next ({@code SearchIndexingService.reindexExtractorScope}).
  */
 @Service
 public class VariableExtractorService {
 
     private final SearchVariableExtractorRepository repository;
+    private final SearchIndexPort index;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public VariableExtractorService(
-            SearchVariableExtractorRepository repository) {
+            SearchVariableExtractorRepository repository,
+            SearchIndexPort index) {
         this.repository = repository;
+        this.index = index;
     }
 
     /** Extracted scalar variables for one item being indexed. */
@@ -113,9 +129,13 @@ public class VariableExtractorService {
             throw SearchException.invalid("definitionKey is required");
         }
         List<String> names = parseNames(body);
-        SearchVariableExtractorEntity entity = repository
+        Optional<SearchVariableExtractorEntity> existing = repository
                 .findByTenantIdAndItemTypeAndDefinitionKey(tenantId, type,
-                        definitionKey)
+                        definitionKey);
+        List<String> oldNames = existing
+                .map(e -> names(e.getVariableNamesJson()))
+                .orElse(List.of());
+        SearchVariableExtractorEntity entity = existing
                 .orElseGet(() -> {
                     SearchVariableExtractorEntity created =
                             new SearchVariableExtractorEntity();
@@ -133,12 +153,20 @@ public class VariableExtractorService {
                     "variables must be a list of names");
         }
         entity.setUpdatedAt(Instant.now());
-        return view(repository.save(entity));
+        Map<String, Object> view = view(repository.save(entity));
+        Set<String> removed = new LinkedHashSet<>(oldNames);
+        removed.removeAll(names);
+        SearchIndexPort.ScrubResult scrub = scrub(tenantId, type,
+                definitionKey, removed);
+        view.put("removedVariables", new ArrayList<>(removed));
+        view.put("scrubbedItems", scrub.itemsChanged());
+        view.put("scrubbedVariables", scrub.variablesRemoved());
+        return view;
     }
 
     @Transactional
-    public void delete(String tenantId, String type,
-                       String definitionKey) {
+    public Map<String, Object> delete(String tenantId, String type,
+                                      String definitionKey) {
         validateType(type);
         SearchVariableExtractorEntity entity = repository
                 .findByTenantIdAndItemTypeAndDefinitionKey(tenantId, type,
@@ -146,7 +174,57 @@ public class VariableExtractorService {
                 .orElseThrow(() -> SearchException.notFound(
                         "Variable extractor " + type + "/"
                                 + definitionKey + " not found"));
+        Set<String> removed = new LinkedHashSet<>(
+                names(entity.getVariableNamesJson()));
         repository.delete(entity);
+        SearchIndexPort.ScrubResult scrub = scrub(tenantId, type,
+                definitionKey, removed);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("type", type);
+        view.put("definitionKey", definitionKey);
+        view.put("removedVariables", new ArrayList<>(removed));
+        view.put("scrubbedItems", scrub.itemsChanged());
+        view.put("scrubbedVariables", scrub.variablesRemoved());
+        return view;
+    }
+
+    /**
+     * Rows an extractor change touches (own items + inheriting
+     * tasks), for scrub and for the scoped reindex that follows.
+     * Deleted rows are included: their variables_json/search_text
+     * must not keep a revoked variable either.
+     */
+    @Transactional(readOnly = true)
+    public List<SearchIndexItem> scopeCandidates(String tenantId,
+                                                 String type,
+                                                 String definitionKey) {
+        List<SearchIndexItem> tenantItems = index.query(
+                new SearchIndexPort.Criteria(tenantId, null, null, null,
+                        null, null, null, null, null, true));
+        Map<String, Boolean> taskExtractorCache = new HashMap<>();
+        return ExtractorScope.candidates(tenantItems, type,
+                definitionKey, taskKey -> taskExtractorCache
+                        .computeIfAbsent(taskKey, key -> repository
+                                .findByTenantIdAndItemTypeAndDefinitionKey(
+                                        tenantId,
+                                        SearchConstants.TYPE_TASK, key)
+                                .isPresent()));
+    }
+
+    private SearchIndexPort.ScrubResult scrub(String tenantId,
+                                              String type,
+                                              String definitionKey,
+                                              Set<String> removed) {
+        if (removed.isEmpty()) {
+            return new SearchIndexPort.ScrubResult(0, 0);
+        }
+        List<SearchIndexPort.ItemRef> refs = scopeCandidates(tenantId,
+                type, definitionKey).stream()
+                .map(item -> new SearchIndexPort.ItemRef(item.type(),
+                        item.id()))
+                .toList();
+        return index.scrubVariables(tenantId, refs, removed,
+                SearchText::of);
     }
 
     private void validateType(String type) {

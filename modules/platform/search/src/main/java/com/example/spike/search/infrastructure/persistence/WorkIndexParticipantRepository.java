@@ -20,4 +20,14 @@ public interface WorkIndexParticipantRepository
     @Query("delete from WorkIndexParticipantEntity e"
             + " where e.tenantId = :tenant")
     void deleteByTenantId(@Param("tenant") String tenantId);
+
+    /** Orphan purge: participant rows whose item row is gone. */
+    @Modifying
+    @Query("delete from WorkIndexParticipantEntity e"
+            + " where e.tenantId = :tenant and not exists"
+            + " (select i.id from WorkIndexItemEntity i"
+            + "  where i.tenantId = e.tenantId"
+            + "  and i.itemType = e.itemType"
+            + "  and i.itemId = e.itemId)")
+    int deleteOrphans(@Param("tenant") String tenantId);
 }

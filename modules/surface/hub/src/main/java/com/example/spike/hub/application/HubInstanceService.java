@@ -96,12 +96,48 @@ public class HubInstanceService {
                               int page, int perPage) {
     }
 
+    /**
+     * Unified instance list with filters/counts pushed to the
+     * engine (hub-inspect-2 §3.2 + adversarial dissent): tenant
+     * (default = blank engine tenant), definitionKey and the
+     * from/to start-time range are engine predicates on every
+     * source; status selects sources and pushes the closest
+     * engine predicate. Each source fetches at most the merge
+     * window {@code (page+1)*perPage} rows sorted startTime desc,
+     * id desc, then rows merge-sort in RAM — correct paging
+     * without the old 2,000-row scan cap.
+     *
+     * <p>Exactness is not faked: {@code total} is the sum of
+     * engine {@code count()} only when every predicate was exact
+     * (no {@code q}, no derived status), the tenant/status
+     * post-filter dropped nothing, and runtime/historic dedupe
+     * dropped nothing — a transient instance present in both a
+     * runtime and a historic source would otherwise be counted
+     * twice by the count sum while appearing once in the rows
+     * (verifier V-1); any dedupe drop makes the total the
+     * deduplicated window size flagged
+     * {@code totalIsLowerBound}. With {@code q} or a derived
+     * status (assigned/unassigned/completed/terminated, task
+     * suspended) the pushed predicate is a superset and rows are
+     * post-filtered; the total is then exact only when every
+     * source fitted in the window, otherwise it is the filtered
+     * window size flagged {@code totalIsLowerBound}. Tasks come
+     * from one shared task table, so a single BPMN task-service
+     * source covers BPMN+CMMN tasks — querying both engines and
+     * summing counts would double-count (dissent).
+     */
     public Map<String, Object> list(HeaderAccessService.Identity identity,
                                     ListRequest request) {
         String tenant = support.tenant(identity);
         String type = blank(request.type());
         if (type != null && !HubConstants.INSTANCE_TYPES.contains(type)) {
             throw HubException.invalid("Unknown instance type: " + type);
+        }
+        String status = blank(request.status());
+        if (status != null
+                && !HubConstants.INSTANCE_STATUSES.contains(status)) {
+            throw HubException.invalid("Unknown instance status: "
+                    + status);
         }
         Instant from = support.parseBound(request.from(), false);
         Instant to = support.parseBound(request.to(), true);
@@ -111,32 +147,77 @@ public class HubInstanceService {
             // to-bound is exclusive, so from == to is empty too.
             throw HubException.invalid("from must not be after to");
         }
-        List<Map<String, Object>> rows = new ArrayList<>();
-        boolean truncated = false;
-        if (type == null || HubConstants.TYPE_CASE.equals(type)) {
-            var scanned = caseRows(tenant);
-            rows.addAll(scanned.items());
-            truncated |= scanned.truncated();
-        }
-        if (type == null || HubConstants.TYPE_PROCESS.equals(type)) {
-            var scanned = processRows(tenant);
-            rows.addAll(scanned.items());
-            truncated |= scanned.truncated();
-        }
-        if (type == null || HubConstants.TYPE_TASK.equals(type)) {
-            var scanned = taskRows(tenant);
-            rows.addAll(scanned.items());
-            truncated |= scanned.truncated();
-        }
-        String status = blank(request.status());
-        if (status != null
-                && !HubConstants.INSTANCE_STATUSES.contains(status)) {
-            throw HubException.invalid("Unknown instance status: "
-                    + status);
-        }
+        HubSupport.PageWindow window =
+                support.window(request.page(), request.perPage());
         String definitionKey = request.definitionKey() == null
                 || request.definitionKey().isBlank() ? null
                 : request.definitionKey().trim();
+        Filter filter = new Filter(status, definitionKey,
+                request.query(), from, to);
+        List<Source> sources = new ArrayList<>();
+        if (type == null || HubConstants.TYPE_CASE.equals(type)) {
+            if (status == null
+                    || HubConstants.STATUS_RUNNING.equals(status)) {
+                sources.add(caseSource(tenant, filter, window, false));
+            }
+            if (status == null
+                    || HubConstants.STATUS_COMPLETED.equals(status)
+                    || HubConstants.STATUS_TERMINATED.equals(status)) {
+                sources.add(caseSource(tenant, filter, window, true));
+            }
+        }
+        if (type == null || HubConstants.TYPE_PROCESS.equals(type)) {
+            if (status == null
+                    || HubConstants.STATUS_RUNNING.equals(status)
+                    || HubConstants.STATUS_SUSPENDED.equals(status)) {
+                sources.add(processSource(tenant, filter, window,
+                        false));
+            }
+            if (status == null
+                    || HubConstants.STATUS_COMPLETED.equals(status)
+                    || HubConstants.STATUS_TERMINATED.equals(status)) {
+                sources.add(processSource(tenant, filter, window,
+                        true));
+            }
+        }
+        if (type == null || HubConstants.TYPE_TASK.equals(type)) {
+            if (status == null
+                    || HubConstants.STATUS_ASSIGNED.equals(status)
+                    || HubConstants.STATUS_UNASSIGNED.equals(status)
+                    || HubConstants.STATUS_SUSPENDED.equals(status)) {
+                sources.add(taskSource(tenant, filter, window, false));
+            }
+            if (status == null
+                    || HubConstants.STATUS_COMPLETED.equals(status)
+                    || HubConstants.STATUS_TERMINATED.equals(status)) {
+                sources.add(taskSource(tenant, filter, window, true));
+            }
+        }
+        // Merge: runtime sources were added before historic ones,
+        // so a transient runtime+historic duplicate keeps the
+        // running row (design §3.2). Count the drops: the engine
+        // count() sum counts such an instance once per source, so
+        // a drop voids exactness below (verifier V-1).
+        Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
+        int dedupeDropped = 0;
+        for (Source source : sources) {
+            for (Map<String, Object> row : source.rows()) {
+                if (byId.putIfAbsent(
+                        row.get("type") + ":" + row.get("id"),
+                        row) != null) {
+                    dedupeDropped++;
+                }
+            }
+        }
+        List<Map<String, Object>> rows = new ArrayList<>(byId.values());
+        int fetched = rows.size();
+        // Post-filter belt: tenant first (a count/row must never
+        // leak across tenants even if an engine predicate is
+        // wrong), then every caller filter re-checked on the row.
+        String effectiveTenant = support.isDefaultTenant(tenant)
+                ? HubConstants.DEFAULT_TENANT : tenant;
+        rows.removeIf(row -> !effectiveTenant.equals(
+                row.get("tenantId")));
         rows.removeIf(row -> status != null
                 && !status.equals(row.get("status")));
         rows.removeIf(row -> definitionKey != null
@@ -147,11 +228,56 @@ public class HubInstanceService {
                 str(row.get("assignee")), str(row.get("id"))));
         rows.removeIf(row -> !support.inRange(
                 parseIso(str(row.get("startTime"))), from, to));
+        // Sort by parsed instant, not the ISO string: Instant
+        // text omits zero millis, so lexicographic order would
+        // place ".123Z" before "Z" and duplicate rows across
+        // pages (seed-test finding).
         rows.sort(Comparator.comparing(
-                (Map<String, Object> row) -> str(row.get("startTime")),
-                Comparator.nullsLast(Comparator.naturalOrder())).reversed());
-        return support.page(rows, request.page(), request.perPage(),
-                truncated, HubConstants.MERGE_CAP);
+                (Map<String, Object> row) -> parseIso(
+                        str(row.get("startTime"))),
+                Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(row -> str(row.get("id")),
+                        Comparator.nullsLast(
+                                Comparator.reverseOrder())));
+        boolean exact = sources.stream().allMatch(Source::exact)
+                && rows.size() == fetched && dedupeDropped == 0;
+        boolean allFetched = sources.stream()
+                .allMatch(source -> source.count() <= window.window());
+        long total;
+        boolean lowerBound;
+        if (exact) {
+            total = sources.stream().mapToLong(Source::count).sum();
+            lowerBound = false;
+        } else if (dedupeDropped > 0) {
+            // The count() sum double-counts the deduplicated
+            // instance(s) and duplicates outside the window are
+            // unknowable, so the deduplicated window size is the
+            // honest total and it is only a lower bound — even
+            // when every source fitted in the window.
+            total = rows.size();
+            lowerBound = true;
+        } else if (allFetched) {
+            total = rows.size();
+            lowerBound = false;
+        } else {
+            total = rows.size();
+            lowerBound = true;
+        }
+        return support.mergedPage(rows, total, window, lowerBound);
+    }
+
+    /** Caller filters shared by every list source. */
+    private record Filter(String status, String definitionKey,
+                          String query, Instant from, Instant to) {
+        boolean hasQuery() {
+            return query != null && !query.isBlank();
+        }
+    }
+
+    /** One engine source: window rows, engine count, and whether
+     * the pushed predicates exactly match the caller filters. */
+    private record Source(List<Map<String, Object>> rows, long count,
+                          boolean exact) {
     }
 
     public Map<String, Object> detail(HeaderAccessService.Identity identity,
@@ -271,17 +397,20 @@ public class HubInstanceService {
             throw HubException.invalid(
                     "variable name must not start with flowable");
         }
-        if ("set".equals(verb) && value != null
-                && !(value instanceof String || value instanceof Number
-                        || value instanceof Boolean)) {
-            throw HubException.invalid(
-                    "variable value must be text, number or boolean");
-        }
+        // Object/list values are validated + normalised here
+        // (depth/node/key/size caps, design §3.5) so a rejected
+        // value never reaches the engine as a partial write.
+        Object normalized = "set".equals(verb)
+                ? support.normalizeVariableValue(value) : null;
         String variable = name.trim();
         String[] scope = trailScope(tenant, kind, id);
         return support.auditedScoped(identity, "variable." + verb,
                 HubConstants.RES_INSTANCE, id,
-                "type=" + kind + " variable=" + variable,
+                "type=" + kind + " variable=" + variable
+                        + ("set".equals(verb)
+                                ? " kind=" + HubSupport
+                                        .variableKind(normalized)
+                                : ""),
                 scope[0], scope[1], scope[2], "variable", verb, () -> {
             // Response/effect invariants (style guide 7.2/7.3):
             // deleting a variable that does not exist is a 404,
@@ -296,7 +425,7 @@ public class HubInstanceService {
             Map<String, Object> visible =
                     visibleVariables(tenant, kind, id);
             if ("set".equals(verb) && HubSupport.isTruncatedWriteBack(
-                    visible.get(variable), value)) {
+                    visible.get(variable), normalized)) {
                 throw new HubException(
                         HubConstants.ERR_VARIABLE_TRUNCATED, 400,
                         "Variable value is longer than the display"
@@ -321,7 +450,7 @@ public class HubInstanceService {
                     requireRunningCase(tenant, id);
                     if ("set".equals(verb)) {
                         cmmnRuntimeService.setVariable(id, variable,
-                                value);
+                                normalized);
                     } else {
                         cmmnRuntimeService.removeVariable(id, variable);
                     }
@@ -329,7 +458,7 @@ public class HubInstanceService {
                 case HubConstants.TYPE_PROCESS -> {
                     requireRunningProcess(tenant, id);
                     if ("set".equals(verb)) {
-                        runtimeService.setVariable(id, variable, value);
+                        runtimeService.setVariable(id, variable, normalized);
                     } else {
                         runtimeService.removeVariable(id, variable);
                     }
@@ -338,7 +467,7 @@ public class HubInstanceService {
                     Task task = requireTask(tenant, id);
                     if ("set".equals(verb)) {
                         taskService.setVariable(task.getId(), variable,
-                                value);
+                                normalized);
                     } else {
                         taskService.removeVariable(task.getId(),
                                 variable);
@@ -525,18 +654,14 @@ public class HubInstanceService {
             return body;
         }
         body.put("masked", false);
-        if (value instanceof byte[] bytes) {
-            body.put("value", "<binary " + bytes.length + " bytes>");
-        } else if (value instanceof Date date) {
-            body.put("value", support.iso(date));
-        } else if (value == null || value instanceof Number
-                || value instanceof Boolean) {
-            body.put("value", value);
-        } else {
-            String text = String.valueOf(value);
-            body.put("value", text);
+        // Recursive JSON view (nested secret keys masked); scalar
+        // text stays whole, length reported for text only.
+        Object rendered = support.fullVariableValue(value);
+        body.put("value", rendered);
+        if (value instanceof String text) {
             body.put("length", text.length());
         }
+        body.put("kind", HubSupport.variableKind(value));
         return body;
     }
 
@@ -619,156 +744,234 @@ public class HubInstanceService {
         return task;
     }
 
-    /** Running counts for the Hub overview. Counts come from the
-     * merge-cap scan, so {@code truncated} marks them as lower
-     * bounds when any source hit the cap (scout-hub P0-1). */
+    /**
+     * Running counts for the Hub overview: direct engine
+     * {@code count()} per tenant, no historic scan and no cap
+     * (adversarial H1). Tasks are counted once on the shared task
+     * table. {@code truncated:false} is kept one release for
+     * older frontends; {@code scanLimit} is now null.
+     */
     public Map<String, Object> counts(String tenant) {
-        var caseScan = caseRows(tenant);
-        var processScan = processRows(tenant);
-        var taskScan = taskRows(tenant);
-        long cases = caseScan.items().stream()
-                .filter(r -> HubConstants.STATUS_RUNNING.equals(r.get("status")))
-                .count();
-        long processes = processScan.items().stream()
-                .filter(r -> !HubConstants.STATUS_COMPLETED.equals(r.get("status"))
-                        && !HubConstants.STATUS_TERMINATED.equals(r.get("status")))
-                .count();
-        long tasks = taskScan.items().stream()
-                .filter(r -> !HubConstants.STATUS_COMPLETED.equals(r.get("status"))
-                        && !HubConstants.STATUS_TERMINATED.equals(r.get("status")))
-                .count();
-        return support.map("cases", cases, "processes", processes,
-                "tasks", tasks, "truncated",
-                caseScan.truncated() || processScan.truncated()
-                        || taskScan.truncated(),
-                "scanLimit", HubConstants.MERGE_CAP);
+        var caseQuery = cmmnRuntimeService.createCaseInstanceQuery();
+        if (support.isDefaultTenant(tenant)) {
+            caseQuery.caseInstanceWithoutTenantId();
+        } else {
+            caseQuery.caseInstanceTenantId(tenant);
+        }
+        var processQuery = runtimeService.createProcessInstanceQuery();
+        if (support.isDefaultTenant(tenant)) {
+            processQuery.processInstanceWithoutTenantId();
+        } else {
+            processQuery.processInstanceTenantId(tenant);
+        }
+        var taskQuery = taskService.createTaskQuery();
+        if (support.isDefaultTenant(tenant)) {
+            taskQuery.taskWithoutTenantId();
+        } else {
+            taskQuery.taskTenantId(tenant);
+        }
+        return support.map("cases", caseQuery.count(),
+                "processes", processQuery.count(),
+                "tasks", taskQuery.count(),
+                "truncated", false, "scanLimit", null);
     }
 
     // --- list rows -----------------------------------------------------
 
-    private HubSupport.Capped<Map<String, Object>> caseRows(
-            String tenant) {
-        Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
-        var query = cmmnRuntimeService.createCaseInstanceQuery();
+    private Source caseSource(String tenant, Filter filter,
+                              HubSupport.PageWindow window,
+                              boolean historic) {
+        boolean derivedStatus = historic && filter.status() != null;
+        if (!historic) {
+            var query = cmmnRuntimeService.createCaseInstanceQuery();
+            if (support.isDefaultTenant(tenant)) {
+                query.caseInstanceWithoutTenantId();
+            } else {
+                query.caseInstanceTenantId(tenant);
+            }
+            if (filter.definitionKey() != null) {
+                query.caseDefinitionKey(filter.definitionKey());
+            }
+            if (filter.from() != null) {
+                query.caseInstanceStartedAfter(Date.from(filter.from()));
+            }
+            if (filter.to() != null) {
+                // Engine startedBefore is <=; row range is [from,to).
+                query.caseInstanceStartedBefore(Date.from(
+                        filter.to().minusMillis(1)));
+            }
+            long count = query.count();
+            List<Map<String, Object>> rows = query.orderByStartTime()
+                    .desc().orderByCaseInstanceId().desc()
+                    .listPage(0, window.window()).stream()
+                    .map(this::caseRow).toList();
+            return new Source(rows, count, !filter.hasQuery());
+        }
+        var query = cmmnHistoryService
+                .createHistoricCaseInstanceQuery().finished();
         if (support.isDefaultTenant(tenant)) {
             query.caseInstanceWithoutTenantId();
         } else {
             query.caseInstanceTenantId(tenant);
         }
-        var running = HubSupport.capped(query.orderByStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP + 1),
-                HubConstants.MERGE_CAP);
-        for (CaseInstance instance : running.items()) {
-            byId.put(instance.getId(), caseRow(instance));
+        if (filter.definitionKey() != null) {
+            query.caseDefinitionKey(filter.definitionKey());
         }
-        var historicQuery = cmmnHistoryService
-                .createHistoricCaseInstanceQuery().finished();
-        if (support.isDefaultTenant(tenant)) {
-            historicQuery.caseInstanceWithoutTenantId();
-        } else {
-            historicQuery.caseInstanceTenantId(tenant);
+        if (filter.from() != null) {
+            query.startedAfter(Date.from(filter.from()));
         }
-        var historic = HubSupport.capped(historicQuery
-                .orderByStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP + 1),
-                HubConstants.MERGE_CAP);
-        for (HistoricCaseInstance instance : historic.items()) {
-            byId.putIfAbsent(instance.getId(), historicCaseRow(instance));
+        if (filter.to() != null) {
+            query.startedBefore(Date.from(filter.to().minusMillis(1)));
         }
-        return new HubSupport.Capped<>(new ArrayList<>(byId.values()),
-                running.truncated() || historic.truncated());
+        // No engine predicate for terminated-vs-completed case
+        // state substring: finished() is the superset, the row
+        // status post-filter decides (derived status).
+        long count = query.count();
+        List<Map<String, Object>> rows = query.orderByStartTime()
+                .desc().orderByCaseInstanceId().desc()
+                .listPage(0, window.window()).stream()
+                .map(this::historicCaseRow).toList();
+        return new Source(rows, count,
+                !filter.hasQuery() && !derivedStatus);
     }
 
-    private HubSupport.Capped<Map<String, Object>> processRows(
-            String tenant) {
-        Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
-        var query = runtimeService.createProcessInstanceQuery();
+    private Source processSource(String tenant, Filter filter,
+                                 HubSupport.PageWindow window,
+                                 boolean historic) {
+        if (!historic) {
+            var query = runtimeService.createProcessInstanceQuery();
+            if (support.isDefaultTenant(tenant)) {
+                query.processInstanceWithoutTenantId();
+            } else {
+                query.processInstanceTenantId(tenant);
+            }
+            if (HubConstants.STATUS_RUNNING.equals(filter.status())) {
+                query.active();
+            } else if (HubConstants.STATUS_SUSPENDED
+                    .equals(filter.status())) {
+                query.suspended();
+            }
+            if (filter.definitionKey() != null) {
+                query.processDefinitionKey(filter.definitionKey());
+            }
+            if (filter.from() != null) {
+                query.startedAfter(Date.from(filter.from()));
+            }
+            if (filter.to() != null) {
+                query.startedBefore(Date.from(
+                        filter.to().minusMillis(1)));
+            }
+            long count = query.count();
+            List<Map<String, Object>> rows = query.orderByStartTime()
+                    .desc().orderByProcessInstanceId().desc()
+                    .listPage(0, window.window()).stream()
+                    .map(this::processRow).toList();
+            return new Source(rows, count, !filter.hasQuery());
+        }
+        var query = historyService
+                .createHistoricProcessInstanceQuery().finished();
         if (support.isDefaultTenant(tenant)) {
             query.processInstanceWithoutTenantId();
         } else {
             query.processInstanceTenantId(tenant);
         }
-        var running = HubSupport.capped(query.orderByStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP + 1),
-                HubConstants.MERGE_CAP);
-        for (ProcessInstance instance : running.items()) {
-            byId.put(instance.getId(), processRow(instance));
+        if (HubConstants.STATUS_TERMINATED.equals(filter.status())) {
+            query.deleted();
+        } else if (HubConstants.STATUS_COMPLETED
+                .equals(filter.status())) {
+            query.notDeleted();
         }
-        var historicQuery = historyService
-                .createHistoricProcessInstanceQuery().finished();
-        if (support.isDefaultTenant(tenant)) {
-            historicQuery.processInstanceWithoutTenantId();
-        } else {
-            historicQuery.processInstanceTenantId(tenant);
+        if (filter.definitionKey() != null) {
+            query.processDefinitionKey(filter.definitionKey());
         }
-        var historic = HubSupport.capped(historicQuery
+        if (filter.from() != null) {
+            query.startedAfter(Date.from(filter.from()));
+        }
+        if (filter.to() != null) {
+            query.startedBefore(Date.from(filter.to().minusMillis(1)));
+        }
+        long count = query.count();
+        List<Map<String, Object>> rows = query
                 .orderByProcessInstanceStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP + 1),
-                HubConstants.MERGE_CAP);
-        for (HistoricProcessInstance instance : historic.items()) {
-            byId.putIfAbsent(instance.getId(),
-                    historicProcessRow(instance));
-        }
-        return new HubSupport.Capped<>(new ArrayList<>(byId.values()),
-                running.truncated() || historic.truncated());
+                .orderByProcessInstanceId().desc()
+                .listPage(0, window.window()).stream()
+                .map(this::historicProcessRow).toList();
+        // deleted()/notDeleted() split on deleteReason null-ness;
+        // the row status also requires non-blank, so a derived
+        // status stays a superset predicate (dissent).
+        return new Source(rows, count, !filter.hasQuery()
+                && filter.status() == null);
     }
 
-    private HubSupport.Capped<Map<String, Object>> taskRows(
-            String tenant) {
-        Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
-        boolean truncated = false;
-        var bpmnRunning = tenantTasks(tenant, true);
-        truncated |= bpmnRunning.truncated();
-        for (Task task : bpmnRunning.items()) {
-            byId.put(task.getId(), taskRow(task));
+    private Source taskSource(String tenant, Filter filter,
+                              HubSupport.PageWindow window,
+                              boolean historic) {
+        // One source on the shared task table (BPMN task service
+        // sees CMMN tasks too); a second CMMN source would
+        // double-count the same task ids.
+        if (!historic) {
+            var query = taskService.createTaskQuery();
+            if (support.isDefaultTenant(tenant)) {
+                query.taskWithoutTenantId();
+            } else {
+                query.taskTenantId(tenant);
+            }
+            if (HubConstants.STATUS_SUSPENDED.equals(filter.status())) {
+                query.suspended();
+            } else if (HubConstants.STATUS_ASSIGNED
+                    .equals(filter.status())) {
+                query.active().taskAssigned();
+            } else if (HubConstants.STATUS_UNASSIGNED
+                    .equals(filter.status())) {
+                query.active().taskUnassigned();
+            }
+            if (filter.definitionKey() != null) {
+                query.taskDefinitionKey(filter.definitionKey());
+            }
+            if (filter.from() != null) {
+                // Engine taskCreatedAfter is strict >; row range
+                // starts at from, so step 1ms back (superset,
+                // post-filter decides; count exactness drops if
+                // the belt drops a row).
+                query.taskCreatedAfter(Date.from(
+                        filter.from().minusMillis(1)));
+            }
+            if (filter.to() != null) {
+                query.taskCreatedBefore(Date.from(filter.to()));
+            }
+            long count = query.count();
+            List<Map<String, Object>> rows = query
+                    .orderByTaskCreateTime().desc().orderByTaskId()
+                    .desc().listPage(0, window.window()).stream()
+                    .map(this::taskRow).toList();
+            return new Source(rows, count, !filter.hasQuery()
+                    && filter.status() == null);
         }
-        var cmmnRunning = tenantTasks(tenant, false);
-        truncated |= cmmnRunning.truncated();
-        for (Task task : cmmnRunning.items()) {
-            byId.putIfAbsent(task.getId(), taskRow(task));
-        }
-        var bpmnHistoric = historicTasks(tenant, true);
-        truncated |= bpmnHistoric.truncated();
-        for (HistoricTaskInstance task : bpmnHistoric.items()) {
-            byId.putIfAbsent(task.getId(), historicTaskRow(task));
-        }
-        var cmmnHistoric = historicTasks(tenant, false);
-        truncated |= cmmnHistoric.truncated();
-        for (HistoricTaskInstance task : cmmnHistoric.items()) {
-            byId.putIfAbsent(task.getId(), historicTaskRow(task));
-        }
-        return new HubSupport.Capped<>(new ArrayList<>(byId.values()),
-                truncated);
-    }
-
-    private HubSupport.Capped<Task> tenantTasks(String tenant,
-                                                boolean bpmn) {
-        var query = bpmn ? taskService.createTaskQuery()
-                : cmmnTaskService.createTaskQuery();
+        var query = historyService.createHistoricTaskInstanceQuery()
+                .finished();
         if (support.isDefaultTenant(tenant)) {
             query.taskWithoutTenantId();
         } else {
             query.taskTenantId(tenant);
         }
-        return HubSupport.capped(query.orderByTaskCreateTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP + 1),
-                HubConstants.MERGE_CAP);
-    }
-
-    private HubSupport.Capped<HistoricTaskInstance> historicTasks(
-            String tenant, boolean bpmn) {
-        var query = bpmn ? historyService.createHistoricTaskInstanceQuery()
-                : cmmnHistoryService.createHistoricTaskInstanceQuery();
-        query.finished();
-        if (support.isDefaultTenant(tenant)) {
-            query.taskWithoutTenantId();
-        } else {
-            query.taskTenantId(tenant);
+        if (filter.definitionKey() != null) {
+            query.taskDefinitionKey(filter.definitionKey());
         }
-        return HubSupport.capped(query
+        if (filter.from() != null) {
+            query.taskCreatedAfter(Date.from(
+                    filter.from().minusMillis(1)));
+        }
+        if (filter.to() != null) {
+            query.taskCreatedBefore(Date.from(filter.to()));
+        }
+        long count = query.count();
+        List<Map<String, Object>> rows = query
                 .orderByHistoricTaskInstanceStartTime().desc()
-                .listPage(0, HubConstants.MERGE_CAP + 1),
-                HubConstants.MERGE_CAP);
+                .orderByTaskId().desc()
+                .listPage(0, window.window()).stream()
+                .map(this::historicTaskRow).toList();
+        return new Source(rows, count, !filter.hasQuery()
+                && filter.status() == null);
     }
 
     private Map<String, Object> caseRow(CaseInstance instance) {
@@ -939,10 +1142,14 @@ public class HubInstanceService {
         body.put("variableVersions",
                 support.variableVersions(variables));
         List<Map<String, Object>> planItems = new ArrayList<>();
+        boolean activitiesTruncated = false;
         if (instance != null) {
-            for (PlanItemInstance item : cmmnRuntimeService
+            var probed = HubSupport.capped(cmmnRuntimeService
                     .createPlanItemInstanceQuery().caseInstanceId(id)
-                    .listPage(0, HubConstants.MERGE_CAP)) {
+                    .listPage(0, HubConstants.DETAIL_CAP + 1),
+                    HubConstants.DETAIL_CAP);
+            activitiesTruncated = probed.truncated();
+            for (PlanItemInstance item : probed.items()) {
                 planItems.add(support.map("id", item.getId(),
                         "name", first(item.getName(), item.getElementId()),
                         "elementId", item.getElementId(),
@@ -959,10 +1166,13 @@ public class HubInstanceService {
                         || "enabled".equalsIgnoreCase(str(item.get("state"))))
                 .map(item -> item.get("name")).toList());
         List<Map<String, Object>> history = new ArrayList<>();
-        for (HistoricPlanItemInstance item : cmmnHistoryService
-                .createHistoricPlanItemInstanceQuery().planItemInstanceCaseInstanceId(id)
+        var historyProbed = HubSupport.capped(cmmnHistoryService
+                .createHistoricPlanItemInstanceQuery()
+                .planItemInstanceCaseInstanceId(id)
                 .orderByCreateTime().asc()
-                .listPage(0, HubConstants.MERGE_CAP)) {
+                .listPage(0, HubConstants.DETAIL_CAP + 1),
+                HubConstants.DETAIL_CAP);
+        for (HistoricPlanItemInstance item : historyProbed.items()) {
             history.add(support.map("id", item.getId(),
                     "name", first(item.getName(), item.getElementId()),
                     "elementId", item.getElementId(),
@@ -972,7 +1182,11 @@ public class HubInstanceService {
                     "endTime", support.iso(item.getEndedTime())));
         }
         body.put("history", history);
-        body.put("tasks", relatedTasks(tenant, id));
+        body.put("activitiesTruncated", activitiesTruncated);
+        body.put("historyTruncated", historyProbed.truncated());
+        var caseTasks = relatedTasks(tenant, id);
+        body.put("tasks", caseTasks.items());
+        body.put("tasksTruncated", caseTasks.truncated());
         body.put("documents", documents(tenant, id, null,
                 relatedTaskIds(id, false)));
         body.put("canSuspend", false);
@@ -1000,9 +1214,13 @@ public class HubInstanceService {
                 : safeList(() -> runtimeService.getActiveActivityIds(id));
         body.put("currentActivities", active);
         List<Map<String, Object>> history = new ArrayList<>();
-        historyService.createHistoricActivityInstanceQuery()
-                .processInstanceId(id).orderByHistoricActivityInstanceStartTime()
-                .asc().listPage(0, HubConstants.MERGE_CAP)
+        var historyProbed = HubSupport.capped(historyService
+                .createHistoricActivityInstanceQuery()
+                .processInstanceId(id)
+                .orderByHistoricActivityInstanceStartTime()
+                .asc().listPage(0, HubConstants.DETAIL_CAP + 1),
+                HubConstants.DETAIL_CAP);
+        historyProbed.items()
                 .forEach(activity -> history.add(support.map(
                         "id", activity.getId(),
                         "name", first(activity.getActivityName(),
@@ -1014,7 +1232,11 @@ public class HubInstanceService {
                         "endTime", support.iso(activity.getEndTime()))));
         body.put("activities", history);
         body.put("history", history);
-        body.put("tasks", relatedTasks(tenant, id));
+        body.put("activitiesTruncated", historyProbed.truncated());
+        body.put("historyTruncated", historyProbed.truncated());
+        var processTasks = relatedTasks(tenant, id);
+        body.put("tasks", processTasks.items());
+        body.put("tasksTruncated", processTasks.truncated());
         body.put("documents", documents(tenant, id, id,
                 relatedTaskIds(id, true)));
         body.put("canSuspend", instance != null);
@@ -1047,17 +1269,63 @@ public class HubInstanceService {
         body.put("activities", List.of());
         body.put("history", List.of());
         body.put("tasks", List.of());
+        body.put("activitiesTruncated", false);
+        body.put("historyTruncated", false);
+        body.put("tasksTruncated", false);
         body.put("documents", documents(tenant, null, null,
                 List.of(id)));
         body.put("canSuspend", false);
         return body;
     }
 
-    private List<Map<String, Object>> relatedTasks(String tenant,
-                                                   String parentId) {
-        return taskRows(tenant).items().stream()
-                .filter(row -> parentId.equals(row.get("parentId")))
-                .toList();
+    /**
+     * Tasks of one case/process by direct parent predicate
+     * (running + historic), capped at DETAIL_CAP with the cap
+     * surfaced by the caller as {@code tasksTruncated}. The old
+     * implementation scanned the whole tenant task list.
+     */
+    private HubSupport.Capped<Map<String, Object>> relatedTasks(
+            String tenant, String parentId) {
+        Map<String, Map<String, Object>> byId = new LinkedHashMap<>();
+        boolean truncated = false;
+        for (boolean bpmn : new boolean[] {true, false}) {
+            var query = taskService.createTaskQuery();
+            if (bpmn) {
+                query.processInstanceId(parentId);
+            } else {
+                query.caseInstanceId(parentId);
+            }
+            var probed = HubSupport.capped(query
+                    .orderByTaskCreateTime().desc()
+                    .listPage(0, HubConstants.DETAIL_CAP + 1),
+                    HubConstants.DETAIL_CAP);
+            truncated |= probed.truncated();
+            for (Task task : probed.items()) {
+                if (support.matchesTenant(tenant, task.getTenantId())) {
+                    byId.putIfAbsent(task.getId(), taskRow(task));
+                }
+            }
+            var historicQuery = historyService
+                    .createHistoricTaskInstanceQuery().finished();
+            if (bpmn) {
+                historicQuery.processInstanceId(parentId);
+            } else {
+                historicQuery.caseInstanceId(parentId);
+            }
+            var historicProbed = HubSupport.capped(historicQuery
+                    .orderByHistoricTaskInstanceStartTime().desc()
+                    .listPage(0, HubConstants.DETAIL_CAP + 1),
+                    HubConstants.DETAIL_CAP);
+            truncated |= historicProbed.truncated();
+            for (HistoricTaskInstance task : historicProbed.items()) {
+                if (support.matchesTenant(tenant, task.getTenantId())) {
+                    byId.putIfAbsent(task.getId(),
+                            historicTaskRow(task));
+                }
+            }
+        }
+        return new HubSupport.Capped<>(
+                new ArrayList<>(byId.values()), truncated);
     }
 
     /** Task ids (running + historic) belonging to a case/process,
@@ -1070,7 +1338,7 @@ public class HubInstanceService {
                             .processInstanceId(parentId)
                     : cmmnHistoryService.createHistoricTaskInstanceQuery()
                             .caseInstanceId(parentId);
-            return query.listPage(0, HubConstants.MERGE_CAP).stream()
+            return query.listPage(0, HubConstants.DETAIL_CAP).stream()
                     .map(HistoricTaskInstance::getId).toList();
         } catch (RuntimeException e) {
             return List.of();

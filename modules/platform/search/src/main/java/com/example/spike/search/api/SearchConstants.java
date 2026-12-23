@@ -74,6 +74,36 @@ public final class SearchConstants {
     public static final String JOB_RUNNING = "running";
     public static final String JOB_COMPLETED = "completed";
     public static final String JOB_FAILED = "failed";
+    /** Extractor reindex deferred behind a running rebuild. */
+    public static final String JOB_QUEUED = "queued";
+    /** Claim held by another job; caller maps this to HTTP 409. */
+    public static final String JOB_CONFLICT = "conflict";
+
+    /** Index job kinds sharing the per-tenant DB claim (V30). */
+    public static final String JOB_KIND_FULL = "full";
+    public static final String JOB_KIND_EXTRACTOR = "extractor";
+    public static final String JOB_KIND_PURGE = "purge";
+
+    /** Rebuild phases, recorded on the job row with the heartbeat. */
+    public static final String PHASE_SCAN = "scan";
+    public static final String PHASE_UPSERT = "upsert";
+    public static final String PHASE_PURGE_STALE = "purge-stale";
+    public static final String PHASE_DRAIN_DIRTY = "drain-dirty";
+    public static final String PHASE_REINDEX = "reindex";
+    public static final String PHASE_PURGE_ORPHANS = "purge-orphans";
+
+    /** Engine scan page size for rebuild (tenant-scoped listPage). */
+    public static final int REBUILD_PAGE_SIZE = 500;
+    /** Heartbeat/checkpoint cadence inside a rebuild batch. */
+    public static final int REBUILD_CHECKPOINT_ITEMS = 100;
+    /**
+     * A running job whose heartbeat is older than this is reclaimable
+     * as failed: its process died mid-rebuild. The serving index is
+     * untouched by the reclaim (upsert-first), only the claim frees.
+     */
+    public static final long REBUILD_STALE_HEARTBEAT_MINUTES = 5;
+    /** Dirty-replay rounds before the job completes with rows left. */
+    public static final int DIRTY_DRAIN_MAX_ROUNDS = 10;
 
     public static final String ERR_INVALID = "SEARCH_INVALID";
     public static final String ERR_NOT_FOUND = "SEARCH_NOT_FOUND";
@@ -81,6 +111,8 @@ public final class SearchConstants {
             "SEARCH_REPORT_INVALID";
     public static final String ERR_REPORT_NOT_FOUND =
             "SEARCH_REPORT_NOT_FOUND";
+    public static final String ERR_REBUILD_IN_PROGRESS =
+            "SEARCH_REBUILD_IN_PROGRESS";
 
     private SearchConstants() {
     }

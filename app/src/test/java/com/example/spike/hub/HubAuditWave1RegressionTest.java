@@ -68,9 +68,13 @@ class HubAuditWave1RegressionTest {
                 "{\"action\":\"set\",\"name\":\"amount\",\"value\":42}");
         assertThat(afterSet.path("variables").path("amount").asLong())
                 .isEqualTo(42);
+        String amountVersion = afterSet.path("variableVersions")
+                .path("amount").asText();
         JsonNode afterDelete = ok(post("/api/hub/instances/process/"
                 + process.getId() + "/variables"), HUB,
-                "{\"action\":\"delete\",\"name\":\"amount\"}");
+                "{\"action\":\"delete\",\"name\":\"amount\","
+                        + "\"expectedVersion\":\"" + amountVersion
+                        + "\"}");
         assertThat(afterDelete.path("variables").has("amount")).isFalse();
         trail = ok(get("/api/work/audit-trail")
                 .param("scopeType", "bpmn")
@@ -84,7 +88,7 @@ class HubAuditWave1RegressionTest {
         trail = ok(get("/api/work/audit-trail")
                 .param("scopeType", "bpmn")
                 .param("scopeId", process.getId()), HUB);
-        assertThat(trail.toString()).contains("\"subType\":\"terminate\"");
+        assertThat(trail.toString()).contains("\"subType\":\"terminated\"");
 
         // adversarial-1: empty identity cannot read/export audit.
         mvc.perform(get("/api/audit/search"))

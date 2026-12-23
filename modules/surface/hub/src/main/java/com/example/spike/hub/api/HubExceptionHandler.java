@@ -16,8 +16,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 // assignableTypes, not basePackageClasses: the latter scopes by the
 // package of the listed classes and would also capture the audit
 // controllers sharing hub.api (pinned by HubExceptionHandlerScopeTest).
+// HubSecretController is listed explicitly: without it every secret
+// error (403 reader/empty identity, 404 cross-tenant, 400 invalid,
+// 503 store disabled) escaped as a 500 instead of its HubException
+// status (QA hub-inspect-2 §6.1; pinned by HubSecretHttpTest).
 @RestControllerAdvice(assignableTypes = {HubController.class,
-        AuditSiloBackfillController.class})
+        AuditSiloBackfillController.class,
+        HubSecretController.class})
 public class HubExceptionHandler {
 
     /** Engine rejection (e.g. suspended instance) is a clean 400. */
@@ -30,6 +35,22 @@ public class HubExceptionHandler {
         body.put("message",
                 "The operation is not allowed in the current state");
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
+    /** Migration validation failure: 422 with the engine
+     * {@code errors} list, same {errorCode, message} shape. */
+    @ExceptionHandler(
+            com.example.spike.hub.application.HubMigrationService
+                    .MigrationInvalidException.class)
+    public ResponseEntity<Map<String, Object>> migrationInvalid(
+            com.example.spike.hub.application.HubMigrationService
+                    .MigrationInvalidException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode", e.getErrorCode());
+        body.put("message", e.getMessage());
+        body.put("errors", e.errors());
+        return ResponseEntity
+                .status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
     }
 
     @ExceptionHandler(HubException.class)

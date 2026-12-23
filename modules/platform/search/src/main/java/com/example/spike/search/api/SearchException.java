@@ -19,6 +19,12 @@ public class SearchException extends ApiException {
                 message);
     }
 
+    /** Another node/request already holds the tenant index claim. */
+    public static SearchException rebuildInProgress(String message) {
+        return new SearchException(
+                SearchConstants.ERR_REBUILD_IN_PROGRESS, 409, message);
+    }
+
     public static SearchException reportInvalid(String message) {
         return new SearchException(
                 SearchConstants.ERR_REPORT_INVALID, 400, message);

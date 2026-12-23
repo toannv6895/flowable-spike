@@ -16,6 +16,9 @@ public interface WorkIndexItemRepository
 
     List<WorkIndexItemEntity> findByTenantId(String tenantId);
 
+    List<WorkIndexItemEntity> findByTenantIdAndItemType(
+            String tenantId, String itemType);
+
     long countByTenantId(String tenantId);
 
     @Modifying

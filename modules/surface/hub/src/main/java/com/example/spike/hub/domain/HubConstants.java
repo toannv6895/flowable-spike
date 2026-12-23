@@ -99,20 +99,33 @@ public final class HubConstants {
     public static final int DEFAULT_PAGE_SIZE = 20;
     public static final int MAX_PAGE_SIZE = 200;
     /**
-     * Merge cap per engine source for unified lists (case+process+task,
-     * BPMN+CMMN jobs, deployments). Phase 1 partial: a tenant beyond
-     * the cap sees the newest rows; narrowing filters is the
-     * workaround. Sources are probed with {@code MERGE_CAP + 1} rows
-     * so hitting the cap is detectable: list/count responses then
-     * carry {@code truncated=true} and {@code total} is only the
-     * scanned lower bound, never presented as the real total
-     * (architect P0-3 / scout-hub P0-1).
+     * Deepest merged-list window: {@code (page + 1) * perPage} must
+     * not exceed this, so a k-source merge fetches at most this many
+     * rows per source (hub-inspect-2 design §2.2 [own-decision]).
+     * Beyond it the caller gets a 400 "page too deep" instead of a
+     * silently wrong page; cursor paging is future work.
      */
-    public static final int MERGE_CAP = 2000;
+    public static final int MAX_MERGE_WINDOW = 10000;
+    /**
+     * Cap for detail sub-lists only (plan items, activities,
+     * related tasks). List/count endpoints no longer scan-cap:
+     * filters and counts go to the engine. Detail responses carry
+     * {@code activitiesTruncated}/{@code tasksTruncated} when this
+     * cap is hit (carry-over, design §3.3).
+     */
+    public static final int DETAIL_CAP = 2000;
+    /** @deprecated alias kept for detail sub-lists; see DETAIL_CAP. */
+    @Deprecated
+    public static final int MERGE_CAP = DETAIL_CAP;
     public static final int DEFAULT_JOB_RETRIES = 3;
     public static final int MAX_VARIABLES = 200;
     public static final int MAX_VARIABLE_TEXT = 2000;
     public static final int MAX_VARIABLE_NAME = 255;
+    /** Object/list variable rendering + write caps (design §3.5). */
+    public static final int MAX_VARIABLE_DEPTH = 5;
+    public static final int MAX_VARIABLE_NODES = 500;
+    public static final int MAX_VARIABLE_NODES_FULL = 5000;
+    public static final int MAX_VARIABLE_SERIALIZED = 64 * 1024;
     public static final String MASKED_VALUE = "••••••••";
     public static final String PERMISSION_HUB_READONLY =
             "access-hub-readonly";
