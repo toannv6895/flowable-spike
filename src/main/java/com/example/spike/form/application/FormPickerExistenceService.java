@@ -8,13 +8,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.example.spike.assignment.application.AssignmentTargetService;
+import com.example.spike.assignment.api.AssignmentTargets;
 import com.example.spike.form.api.DatasourceTypes;
 import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.api.FormException;
 import com.example.spike.form.api.FormFields;
-import com.example.spike.identity.application.IdentityService;
-import com.example.spike.org.infrastructure.persistence.UserProfileRepository;
+import com.example.spike.identity.api.IdentityDirectory;
+import com.example.spike.org.api.OrgDirectory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -36,15 +36,15 @@ import org.springframework.stereotype.Service;
 @Service
 public class FormPickerExistenceService implements PickerExistenceLookup {
 
-    private final IdentityService identityService;
-    private final UserProfileRepository orgUsers;
-    private final AssignmentTargetService assignmentTargets;
+    private final IdentityDirectory identityService;
+    private final OrgDirectory orgUsers;
+    private final AssignmentTargets assignmentTargets;
     private final FormDatasourceService datasourceService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public FormPickerExistenceService(IdentityService identityService,
-                                      UserProfileRepository orgUsers,
-                                      AssignmentTargetService assignmentTargets,
+    public FormPickerExistenceService(IdentityDirectory identityService,
+                                      OrgDirectory orgUsers,
+                                      AssignmentTargets assignmentTargets,
                                       FormDatasourceService datasourceService) {
         this.identityService = identityService;
         this.orgUsers = orgUsers;
@@ -71,10 +71,9 @@ public class FormPickerExistenceService implements PickerExistenceLookup {
         // Org overlay: a user created in the org directory is a real
         // assignee even before/without an identity-directory entry.
         try {
-            return orgUsers.findByTenantIdAndUserId(tenant, userId)
-                    .filter(profile -> profile.isActive())
-                    .map(profile -> Verdict.EXISTS)
-                    .orElse(Verdict.NOT_FOUND);
+            var profile = orgUsers.profileByUserId(tenant, userId);
+            return profile != null && profile.active()
+                    ? Verdict.EXISTS : Verdict.NOT_FOUND;
         } catch (RuntimeException e) {
             return Verdict.UNVERIFIABLE;
         }

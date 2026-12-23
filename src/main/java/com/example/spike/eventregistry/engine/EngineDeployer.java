@@ -2,7 +2,7 @@ package com.example.spike.eventregistry.engine;
 
 import com.example.spike.eventregistry.domain.ChannelDefinition;
 import com.example.spike.eventregistry.domain.ChannelTypes;
-import com.example.spike.eventregistry.domain.EventDefaults;
+import com.example.spike.eventregistry.api.EventDefaults;
 import com.example.spike.eventregistry.domain.EventDefinition;
 import org.flowable.eventregistry.api.EventRepositoryService;
 import org.springframework.amqp.core.BindingBuilder;

@@ -7,7 +7,7 @@ import java.util.Set;
 
 import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.kernel.context.CurrentUserContext;
-import com.example.spike.kernel.access.ManagementAccessControl;
+import com.example.spike.security.api.ManagementAccessControl;
 import tools.jackson.databind.JsonNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;

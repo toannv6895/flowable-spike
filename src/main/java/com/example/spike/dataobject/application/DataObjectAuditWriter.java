@@ -2,12 +2,12 @@ package com.example.spike.dataobject.application;
 
 import java.util.Locale;
 
-import com.example.spike.auditmirror.AuditMirror;
+import com.example.spike.audit.api.AuditMirror;
 import com.example.spike.dataobject.infrastructure.persistence.AuditLogEntity;
 import com.example.spike.dataobject.infrastructure.persistence.AuditLogRepository;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import org.springframework.stereotype.Service;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Single write point for data-object audit rows: saves the silo row
@@ -28,10 +28,10 @@ import org.springframework.stereotype.Service;
 public class DataObjectAuditWriter {
 
     private final AuditLogRepository auditRepository;
-    private final UnifiedAuditService unifiedAudit;
+    private final AuditTrail unifiedAudit;
 
     public DataObjectAuditWriter(AuditLogRepository auditRepository,
-                                 UnifiedAuditService unifiedAudit) {
+                                 AuditTrail unifiedAudit) {
         this.auditRepository = auditRepository;
         this.unifiedAudit = unifiedAudit;
     }
@@ -64,7 +64,7 @@ public class DataObjectAuditWriter {
                 AuditMirror.kv("instanceId", row.getInstanceId()),
                 row.getSummary() == null ? null
                         : AuditMirror.truncate(row.getSummary(), 1000));
-        return unifiedAudit.record(UnifiedAuditService.AuditEvent.user(
+        return unifiedAudit.record(AuditTrail.AuditEvent.user(
                 row.getTenantId(), AuditMirror.CATEGORY_DATA_OBJECT,
                 action(row), row.getActor(), "dataObject",
                 row.getInstanceId() == null ? row.getDefinitionKey()

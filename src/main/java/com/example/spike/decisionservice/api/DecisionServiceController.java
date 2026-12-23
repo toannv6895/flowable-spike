@@ -9,8 +9,7 @@ import com.example.spike.decisionservice.application.DecisionServiceDefinitionSe
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService.DecisionServiceModel;
 import com.example.spike.decisionservice.application.DecisionAuditScopeVerifier;
 import com.example.spike.decisionservice.application.DecisionServiceExecutionService;
-import com.example.spike.form.application.FormAccessControl;
-import com.example.spike.history.application.DecisionAuditRecorder;
+import com.example.spike.history.api.DecisionAudit;
 import com.example.spike.modeling.application.ModelingAccessControl;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
@@ -24,6 +23,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.form.api.FormAccessService;
 
 /**
  * Decision service authoring (Design gate) + evaluate (Work gate).
@@ -43,7 +43,7 @@ public class DecisionServiceController {
     private final DecisionServiceExecutionService execution;
     private final DecisionAuditScopeVerifier scopeVerifier;
     private final ModelingAccessControl designAccess;
-    private final FormAccessControl workAccess;
+    private final FormAccessService workAccess;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DecisionServiceController(
@@ -51,7 +51,7 @@ public class DecisionServiceController {
             DecisionServiceExecutionService execution,
             DecisionAuditScopeVerifier scopeVerifier,
             ModelingAccessControl designAccess,
-            FormAccessControl workAccess) {
+            FormAccessService workAccess) {
         this.definitions = definitions;
         this.execution = execution;
         this.scopeVerifier = scopeVerifier;
@@ -141,7 +141,7 @@ public class DecisionServiceController {
         // forged scope is rejected before anything is recorded.
         scopeVerifier.verify(identity.effectiveTenant(),
                 processInstanceId, caseInstanceId, text(body, "taskId"));
-        var auditScope = new DecisionAuditRecorder.Scope(
+        var auditScope = new DecisionAudit.Scope(
                 processInstanceId != null ? "bpmn"
                         : caseInstanceId != null ? "cmmn" : null,
                 processInstanceId != null ? processInstanceId

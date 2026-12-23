@@ -15,7 +15,7 @@ import com.example.spike.eventregistry.application.EventRuntimeService;
 import com.example.spike.eventregistry.domain.ChannelDefinition;
 import com.example.spike.eventregistry.domain.ChannelTypes;
 import com.example.spike.eventregistry.domain.ErrorCodes;
-import com.example.spike.eventregistry.domain.EventRegistryException;
+import com.example.spike.eventregistry.api.EventRegistryException;
 import com.example.spike.eventregistry.engine.BrokerProperties;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;

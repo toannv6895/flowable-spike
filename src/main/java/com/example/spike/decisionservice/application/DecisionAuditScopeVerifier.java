@@ -1,7 +1,7 @@
 package com.example.spike.decisionservice.application;
 
-import com.example.spike.decisionservice.domain.DecisionServiceConstants;
-import com.example.spike.decisionservice.domain.DecisionServiceException;
+import com.example.spike.decisionservice.api.DecisionServiceConstants;
+import com.example.spike.decisionservice.api.DecisionServiceException;
 import com.example.spike.modeling.domain.ModelingDefaults;
 import org.flowable.cmmn.api.CmmnHistoryService;
 import org.flowable.cmmn.api.CmmnRuntimeService;

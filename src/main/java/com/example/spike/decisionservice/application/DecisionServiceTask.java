@@ -3,10 +3,10 @@ package com.example.spike.decisionservice.application;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.history.application.DecisionAuditRecorder;
-import com.example.spike.notification.application.SrReference;
-import com.example.spike.notification.application.SrReferenceKeyResolver;
-import com.example.spike.notification.domain.SrReferenceKeys;
+import com.example.spike.history.api.DecisionAudit;
+import com.example.spike.notification.api.SrReference;
+import com.example.spike.notification.api.SrReferenceKeyResolver;
+import com.example.spike.notification.api.SrReferenceKeys;
 import org.flowable.cmmn.api.delegate.DelegatePlanItemInstance;
 import org.flowable.cmmn.api.delegate.PlanItemJavaDelegate;
 import org.flowable.engine.delegate.DelegateExecution;
@@ -44,7 +44,7 @@ public class DecisionServiceTask implements JavaDelegate,
                 new LinkedHashMap<>(execution.getVariables());
         Map<String, Object> outputs = run(reference,
                 tenant(execution.getTenantId()), variables, execution,
-                new DecisionAuditRecorder.Scope("bpmn",
+                new DecisionAudit.Scope("bpmn",
                         execution.getProcessInstanceId(),
                         execution.getProcessInstanceId(), null, null,
                         execution.getCurrentActivityId(), null));
@@ -61,7 +61,7 @@ public class DecisionServiceTask implements JavaDelegate,
         Map<String, Object> outputs = run(reference,
                 tenant(planItemInstance.getTenantId()), variables,
                 planItemInstance,
-                new DecisionAuditRecorder.Scope("cmmn",
+                new DecisionAudit.Scope("cmmn",
                         planItemInstance.getCaseInstanceId(), null,
                         planItemInstance.getCaseInstanceId(), null,
                         planItemInstance.getPlanItemDefinitionId(), null));
@@ -72,7 +72,7 @@ public class DecisionServiceTask implements JavaDelegate,
     private Map<String, Object> run(SrReference reference, String tenant,
                                     Map<String, Object> variables,
                                     org.flowable.common.engine.api.variable.VariableContainer variableScope,
-                                    DecisionAuditRecorder.Scope scope) {
+                                    DecisionAudit.Scope scope) {
         String key = keyResolver.resolve(
                 reference == null ? null
                         : reference.get(

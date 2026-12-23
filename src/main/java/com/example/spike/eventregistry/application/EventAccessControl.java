@@ -3,9 +3,10 @@ package com.example.spike.eventregistry.application;
 import java.util.Set;
 
 import com.example.spike.eventregistry.domain.ErrorCodes;
-import com.example.spike.eventregistry.domain.EventDefaults;
-import com.example.spike.eventregistry.domain.EventRegistryException;
+import com.example.spike.eventregistry.api.EventDefaults;
+import com.example.spike.eventregistry.api.EventRegistryException;
 import org.springframework.stereotype.Component;
+import com.example.spike.web.api.HeaderIdentity;
 
 /**
  * Permission checks for the Channel/Event API. Identity comes from the same
@@ -29,10 +30,10 @@ public class EventAccessControl {
     }
 
     public Identity identity(String user, String tenant, String groupsHeader) {
-        Set<String> groups = groupsHeader == null || groupsHeader.isBlank()
-                ? Set.of()
-                : Set.of(groupsHeader.split("\\s*,\\s*"));
-        return new Identity(blankToNull(user), blankToNull(tenant), groups);
+        HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
+                groupsHeader, HeaderIdentity.Policy.LEGACY_SET_OF);
+        return new Identity(parsed.userId(), parsed.tenantId(),
+                parsed.groups());
     }
 
     public void requireAccessEvents(Identity identity) {
@@ -51,7 +52,4 @@ public class EventAccessControl {
                 "Permission " + permission + " is required");
     }
 
-    private String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
-    }
 }

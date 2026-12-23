@@ -1,7 +1,7 @@
 package com.example.spike.eventregistry.application;
 
 import com.example.spike.eventregistry.domain.ErrorCodes;
-import com.example.spike.eventregistry.domain.EventRegistryException;
+import com.example.spike.eventregistry.api.EventRegistryException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;

@@ -5,9 +5,9 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.design.domain.DesignDefaults;
-import com.example.spike.design.domain.DesignException;
+import com.example.spike.design.api.DesignException;
 import com.example.spike.design.domain.ErrorCodes;
-import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.design.api.ModelTypes;
 import com.example.spike.design.infrastructure.persistence.DesignSequenceEntity;
 import com.example.spike.design.infrastructure.persistence.DesignSequenceRepository;
 import tools.jackson.databind.JsonNode;

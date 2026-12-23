@@ -11,10 +11,10 @@ import java.util.function.Function;
 import java.text.Normalizer;
 
 import com.example.spike.design.domain.DesignDefaults;
-import com.example.spike.design.domain.DesignException;
+import com.example.spike.design.api.DesignException;
 import com.example.spike.design.domain.DesignFields;
 import com.example.spike.design.domain.ErrorCodes;
-import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.design.api.ModelTypes;
 import com.example.spike.design.infrastructure.persistence.DesignAppEntity;
 import com.example.spike.design.infrastructure.persistence.DesignAppRepository;
 import com.example.spike.design.infrastructure.persistence.DesignModelEntity;

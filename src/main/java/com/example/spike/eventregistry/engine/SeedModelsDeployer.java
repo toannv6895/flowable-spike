@@ -2,7 +2,7 @@ package com.example.spike.eventregistry.engine;
 
 import com.example.spike.eventregistry.application.ChannelDefinitionService;
 import com.example.spike.eventregistry.application.EventDefinitionService;
-import com.example.spike.eventregistry.domain.EventDefaults;
+import com.example.spike.eventregistry.api.EventDefaults;
 import org.flowable.cmmn.api.CmmnRepositoryService;
 import org.flowable.engine.RepositoryService;
 import org.slf4j.Logger;

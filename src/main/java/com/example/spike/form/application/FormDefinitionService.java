@@ -16,9 +16,8 @@ import com.example.spike.form.infrastructure.persistence.FormDefinitionEntity;
 import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
 import com.example.spike.form.api.FormDefinitions;
 import com.example.spike.form.api.ModelRegistryPort;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
-import com.example.spike.platform.seed.SeedDefinitionSync;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.form.api.SeedDefinitionSync;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -26,6 +25,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Versioned form definition management. The stored document is the submitted
@@ -56,7 +56,7 @@ public class FormDefinitionService implements FormDefinitions {
 
     private final FormDefinitionRepository repository;
     private final FormDefinitionValidator validator;
-    private final UnifiedAuditService unifiedAudit;
+    private final AuditTrail unifiedAudit;
     private final ModelRegistryPort designRegistry;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -64,6 +64,12 @@ public class FormDefinitionService implements FormDefinitions {
      *  when the caller is a read-only read; null in hand-built tests. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ObjectProvider<FormDefinitionService> selfProvider;
+
+    /** Submission validator for the test-set contract (step 6b B4);
+     *  optional so hand-built services keep constructing. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ObjectProvider<FormSubmissionValidator>
+            submissionValidatorProvider;
 
     public FormDefinitionService(FormDefinitionRepository repository,
                                  FormDefinitionValidator validator) {
@@ -73,7 +79,7 @@ public class FormDefinitionService implements FormDefinitions {
     @org.springframework.beans.factory.annotation.Autowired
     public FormDefinitionService(FormDefinitionRepository repository,
                                  FormDefinitionValidator validator,
-                                 UnifiedAuditService unifiedAudit,
+                                 AuditTrail unifiedAudit,
                                  ModelRegistryPort designRegistry) {
         this.repository = repository;
         this.validator = validator;
@@ -338,7 +344,7 @@ public class FormDefinitionService implements FormDefinitions {
     private void audit(String tenant, String actor, String action,
                        String key, String detail) {
         if (unifiedAudit != null) {
-            unifiedAudit.record(UnifiedAuditService.AuditEvent.user(
+            unifiedAudit.record(AuditTrail.AuditEvent.user(
                     tenant, AuditDefaults.CONFIG, action, actor,
                     "form", key, AuditDefaults.SUCCESS, detail));
         }
@@ -364,6 +370,26 @@ public class FormDefinitionService implements FormDefinitions {
     public JsonNode deployForKeyInternal(String tenantId, String key,
                                          JsonNode content, String actor) {
         return deployForKey(tenantId, key, content, actor, false);
+    }
+
+    @Override
+    public java.util.List<DefinitionRow> rows(String tenantId) {
+        return repository
+                .findByTenantIdOrderByFormKeyAscVersionDesc(tenantId)
+                .stream()
+                .map(row -> new DefinitionRow(row.getFormKey(),
+                        row.getVersion(), row.getDefinitionJson()))
+                .toList();
+    }
+
+    @Override
+    public SubmissionResult validateSubmission(JsonNode definition,
+                                               String outcome,
+                                               JsonNode variables) {
+        var validated = submissionValidatorProvider.getObject()
+                .validate(definition, outcome, variables);
+        return new SubmissionResult(validated.outcome(),
+                validated.variables(), validated.problems().size());
     }
 
     private JsonNode deployForKey(String tenantId, String key, JsonNode content,

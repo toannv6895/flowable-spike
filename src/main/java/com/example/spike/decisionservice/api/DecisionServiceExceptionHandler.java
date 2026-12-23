@@ -3,11 +3,10 @@ package com.example.spike.decisionservice.api;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.spike.decisionservice.domain.DecisionServiceException;
-import com.example.spike.design.domain.DesignException;
+import com.example.spike.decisionservice.api.DecisionServiceException;
 import com.example.spike.form.api.FormException;
-import com.example.spike.modeling.domain.ModelingException;
-import com.example.spike.page.domain.PageException;
+import com.example.spike.modeling.api.ModelingException;
+import com.example.spike.page.api.PageException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -23,7 +22,7 @@ public class DecisionServiceExceptionHandler {
         return body(e.getErrorCode(), e.getMessage(), e.getStatus());
     }
 
-    @ExceptionHandler({ModelingException.class, DesignException.class,
+    @ExceptionHandler({ModelingException.class, ModelReferencePort.PortException.class,
             FormException.class, PageException.class})
     public ResponseEntity<Map<String, Object>> handleShared(
             RuntimeException e) {
@@ -31,7 +30,7 @@ public class DecisionServiceExceptionHandler {
             return body(modeling.getErrorCode(), modeling.getMessage(),
                     modeling.getStatus());
         }
-        if (e instanceof DesignException design) {
+        if (e instanceof ModelReferencePort.PortException design) {
             return body(design.getErrorCode(), design.getMessage(),
                     design.getStatus());
         }

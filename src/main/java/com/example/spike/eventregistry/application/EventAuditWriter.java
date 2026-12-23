@@ -6,20 +6,20 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import com.example.spike.auditmirror.AuditMirror;
+import com.example.spike.audit.api.AuditMirror;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditEntity;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Single write point for event-registry audit rows: saves the silo row
  * ({@code event_instance_audit}, kept as-is) and mirrors it into the
  * unified audit trail in the same call, so the Quickwit projection
- * (transactional outbox inside {@link UnifiedAuditService#record})
+ * (transactional outbox inside {@link AuditTrail#record})
  * sees every event instance. The payload is never mirrored — only
  * keys, status, correlation and a truncated error.
  *
@@ -39,11 +39,11 @@ public class EventAuditWriter {
             "correlationId", "correlation_id", "correlation");
 
     private final EventAuditRepository auditRepository;
-    private final UnifiedAuditService unifiedAudit;
+    private final AuditTrail unifiedAudit;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public EventAuditWriter(EventAuditRepository auditRepository,
-                            UnifiedAuditService unifiedAudit) {
+                            AuditTrail unifiedAudit) {
         this.auditRepository = auditRepository;
         this.unifiedAudit = unifiedAudit;
     }
@@ -61,7 +61,7 @@ public class EventAuditWriter {
      * before dual-write existed.
      *
      * @return unified audit row id, or null if the unified write failed
-     *         (already logged by UnifiedAuditService)
+     *         (already logged by AuditTrail)
      */
     public Long mirror(EventAuditEntity row, boolean backfill) {
         String correlation = correlationOf(row.getCorrelationValuesJson());
@@ -80,7 +80,7 @@ public class EventAuditWriter {
                 row.getErrorMessage() == null ? null
                         : "error=" + AuditMirror.truncate(
                                 row.getErrorMessage(), 500));
-        return unifiedAudit.record(UnifiedAuditService.AuditEvent.async(
+        return unifiedAudit.record(AuditTrail.AuditEvent.async(
                 row.getTenantId(), AuditMirror.CATEGORY_EVENT,
                 action(row), "event",
                 row.getEventKey() != null ? row.getEventKey()

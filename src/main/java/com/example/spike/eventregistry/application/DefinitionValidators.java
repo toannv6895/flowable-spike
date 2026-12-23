@@ -9,13 +9,13 @@ import java.util.regex.Pattern;
 
 import com.example.spike.eventregistry.domain.ChannelDefinition;
 import com.example.spike.eventregistry.domain.ChannelTypes;
-import com.example.spike.eventregistry.domain.EventDefaults;
+import com.example.spike.eventregistry.api.EventDefaults;
 import com.example.spike.eventregistry.domain.EventDefinition;
 import com.example.spike.eventregistry.domain.MappingDefinition;
 import com.example.spike.eventregistry.domain.PayloadField;
 import com.example.spike.eventregistry.domain.PayloadTypes;
 import com.example.spike.eventregistry.domain.ProblemIds;
-import com.example.spike.eventregistry.domain.ValidationProblem;
+import com.example.spike.eventregistry.api.ValidationProblem;
 import org.springframework.stereotype.Component;
 
 /**

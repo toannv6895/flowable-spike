@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 import com.example.spike.eventregistry.application.EventRuntimeService;
-import com.example.spike.eventregistry.domain.EventDefaults;
+import com.example.spike.eventregistry.api.EventDefaults;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import org.flowable.bpmn.model.ExtensionElement;

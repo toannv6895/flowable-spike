@@ -40,17 +40,17 @@ public class DesignController {
     private final SecurityPolicyService securityPolicies;
     private final SequenceService sequences;
     private final ModelingAccessControl accessControl;
-    private com.example.spike.identity.access.StepUpGuard stepUp;
-    private com.example.spike.governance.application.GovernanceService governance;
+    private com.example.spike.identity.api.StepUpGuard stepUp;
+    private com.example.spike.design.api.AppPermissionPort governance;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setGovernance(
-            com.example.spike.governance.application.GovernanceService governance) {
+            com.example.spike.design.api.AppPermissionPort governance) {
         this.governance = governance;
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    void setStepUp(com.example.spike.identity.access.StepUpGuard stepUp) {
+    void setStepUp(com.example.spike.identity.api.StepUpGuard stepUp) {
         this.stepUp = stepUp;
     }
 
@@ -124,12 +124,12 @@ public class DesignController {
             try {
                 Map<String, Object> existing = registry.getApp(
                         identity.effectiveTenant(), text(body, "key"));
-                governance.requireAppPermission(identity,
+                governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
                         String.valueOf(existing.get("workspaceKey")),
                         text(body, "key"),
-                        com.example.spike.governance.domain
-                                .GovernanceConstants.EDIT);
-            } catch (com.example.spike.design.domain.DesignException e) {
+                        com.example.spike.design.api.AppPermissionPort.EDIT);
+            } catch (com.example.spike.design.api.DesignException e) {
                 if (e.getStatus() != 404) {
                     throw e;
                 }
@@ -148,10 +148,10 @@ public class DesignController {
         Map<String, Object> app = registry.getApp(
                 identity.effectiveTenant(), key);
         if (governance != null) {
-            governance.requireAppPermission(identity,
+            governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
                     String.valueOf(app.get("workspaceKey")), key,
-                    com.example.spike.governance.domain
-                            .GovernanceConstants.VIEW);
+                    com.example.spike.design.api.AppPermissionPort.VIEW);
         }
         return app;
     }
@@ -168,11 +168,11 @@ public class DesignController {
         var identity = read(user, tenant, groups);
         if (governance != null && appKey != null && !appKey.isBlank()) {
             try {
-                governance.requireAppPermission(identity, workspaceKey,
+                governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(), workspaceKey,
                         appKey,
-                        com.example.spike.governance.domain
-                                .GovernanceConstants.VIEW);
-            } catch (com.example.spike.design.domain.DesignException e) {
+                        com.example.spike.design.api.AppPermissionPort.VIEW);
+            } catch (com.example.spike.design.api.DesignException e) {
                 // Unknown app in this tenant: list stays empty (tenant
                 // isolation), only a real app enforces view permission.
                 if (e.getStatus() != 404) {
@@ -203,13 +203,13 @@ public class DesignController {
             // Effective app, defaults included: omitting appKey must not
             // bypass the edit gate for the default app.
             String appKey = text(body, "appKey");
-            governance.requireAppPermission(identity,
+            governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
                     text(body, "workspaceKey"),
                     appKey == null
                             ? com.example.spike.design.domain.DesignDefaults
                                     .SEED_APP_KEY : appKey,
-                    com.example.spike.governance.domain
-                            .GovernanceConstants.EDIT);
+                    com.example.spike.design.api.AppPermissionPort.EDIT);
         }
         return registry.saveModel(identity.effectiveTenant(), body,
                 identity.effectiveUser());
@@ -226,8 +226,7 @@ public class DesignController {
         Map<String, Object> model = registry.getModel(
                 identity.effectiveTenant(), key, type);
         requireModelPermission(identity, model,
-                com.example.spike.governance.domain
-                        .GovernanceConstants.VIEW);
+                com.example.spike.design.api.AppPermissionPort.VIEW);
         return model;
     }
 
@@ -242,8 +241,7 @@ public class DesignController {
         Map<String, Object> model = registry.getModel(
                 identity.effectiveTenant(), key, text(body, "type"));
         requireModelPermission(identity, model,
-                com.example.spike.governance.domain
-                        .GovernanceConstants.EDIT);
+                com.example.spike.design.api.AppPermissionPort.EDIT);
         return registry.setStarred(identity.effectiveTenant(),
                 String.valueOf(model.get("type")), key,
                 body != null && body.path("starred").asBoolean(false));
@@ -260,8 +258,7 @@ public class DesignController {
         Map<String, Object> model = registry.getModel(
                 identity.effectiveTenant(), key, text(body, "type"));
         requireModelPermission(identity, model,
-                com.example.spike.governance.domain
-                        .GovernanceConstants.EDIT);
+                com.example.spike.design.api.AppPermissionPort.EDIT);
         return registry.setLocked(identity.effectiveTenant(),
                 String.valueOf(model.get("type")), key,
                 identity.effectiveUser(),
@@ -288,18 +285,15 @@ public class DesignController {
                         request);
             }
             if (governance != null) {
-                governance.requireAppPermission(identity,
+                governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
                         text(body, "workspaceKey"), appKey,
-                        com.example.spike.governance.domain
-                                .GovernanceConstants.DEPLOY);
+                        com.example.spike.design.api.AppPermissionPort.DEPLOY);
                 if (governance.approvalRequired(
                         identity.effectiveTenant(),
                         text(body, "workspaceKey"), appKey)) {
-                    throw new com.example.spike.design.domain
-                            .DesignException(
-                            com.example.spike.governance.domain
-                                    .GovernanceConstants
-                                    .ERR_APPROVAL_REQUIRED,
+                    throw new com.example.spike.design.api.DesignException(
+                            com.example.spike.design.api.AppPermissionPort.ERR_APPROVAL_REQUIRED,
                             409, "Deployment approval is required for "
                             + "app '" + appKey + "'; submit an approval "
                             + "request and deploy runs after another "
@@ -326,8 +320,7 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = read(user, tenant, groups);
         requirePackagePermission(identity, workspaceKey, appKey,
-                com.example.spike.governance.domain
-                        .GovernanceConstants.VIEW);
+                com.example.spike.design.api.AppPermissionPort.VIEW);
         return packages.status(identity.effectiveTenant(),
                 appKey, workspaceKey);
     }
@@ -342,8 +335,7 @@ public class DesignController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
         var identity = read(user, tenant, groups);
         requirePackagePermission(identity, workspaceKey, appKey,
-                com.example.spike.governance.domain
-                        .GovernanceConstants.VIEW);
+                com.example.spike.design.api.AppPermissionPort.VIEW);
         return packages.versions(identity.effectiveTenant(),
                 appKey, workspaceKey);
     }
@@ -361,8 +353,7 @@ public class DesignController {
         try {
             identity = write(user, tenant, groups);
             requirePackagePermission(identity, text(body, "workspaceKey"),
-                    appKey, com.example.spike.governance.domain
-                            .GovernanceConstants.DEPLOY);
+                    appKey, com.example.spike.design.api.AppPermissionPort.DEPLOY);
             // STEPUP R1: rollback deploys an old snapshot, the same
             // consequence class as deploy, so it carries the same
             // MFA gate (action rollback, aliased from deploy for
@@ -400,8 +391,7 @@ public class DesignController {
         try {
             identity = read(user, tenant, groups);
             requirePackagePermission(identity, workspaceKey, appKey,
-                    com.example.spike.governance.domain
-                            .GovernanceConstants.VIEW);
+                    com.example.spike.design.api.AppPermissionPort.VIEW);
         } catch (RuntimeException gate) {
             auditGateRejection(user, tenant, appKey, "EXPORT", gate);
             throw gate;
@@ -447,22 +437,19 @@ public class DesignController {
                 zipBytes, workspaceKey, overwrite,
                 identity.effectiveUser(), target -> {
                     if (governance != null && target.appExists()) {
-                        governance.requireAppPermission(identity,
+                        governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
                                 target.workspaceKey(), target.appKey(),
-                                com.example.spike.governance.domain
-                                        .GovernanceConstants.EDIT);
-                        governance.requireAppPermission(identity,
+                                com.example.spike.design.api.AppPermissionPort.EDIT);
+                        governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
                                 target.workspaceKey(), target.appKey(),
-                                com.example.spike.governance.domain
-                                        .GovernanceConstants.DEPLOY);
+                                com.example.spike.design.api.AppPermissionPort.DEPLOY);
                         if (governance.approvalRequired(
                                 identity.effectiveTenant(),
                                 target.workspaceKey(), target.appKey())) {
-                            throw new com.example.spike.design.domain
-                                    .DesignException(
-                                    com.example.spike.governance.domain
-                                            .GovernanceConstants
-                                            .ERR_APPROVAL_REQUIRED,
+                            throw new com.example.spike.design.api.DesignException(
+                                    com.example.spike.design.api.AppPermissionPort.ERR_APPROVAL_REQUIRED,
                                     409, "Deployment approval is "
                                     + "required for app '"
                                     + target.appKey()
@@ -490,8 +477,7 @@ public class DesignController {
         try {
             identity = write(user, tenant, groups);
             requirePackagePermission(identity, text(body, "workspaceKey"),
-                    appKey, com.example.spike.governance.domain
-                            .GovernanceConstants.DEPLOY);
+                    appKey, com.example.spike.design.api.AppPermissionPort.DEPLOY);
             if (stepUp != null) {
                 stepUp.require(identity.effectiveTenant(), "deploy",
                         request);
@@ -544,7 +530,7 @@ public class DesignController {
      * action. Audited like a real decision.
      */
     @PostMapping(ApiPaths.SECURITY_POLICY_EVALUATE)
-    public com.example.spike.security.abac.AbacModels.Decision evaluateSecurityPolicy(
+    public com.example.spike.security.api.AbacModels.Decision evaluateSecurityPolicy(
             @RequestHeader(value = ApiHeaders.USER, required = false) String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
@@ -556,11 +542,11 @@ public class DesignController {
                 ? body.get("action").asText() : "view";
         JsonNode resourceNode = body == null ? null : body.get("resource");
         var resource = resourceNode == null || !resourceNode.isObject()
-                ? com.example.spike.security.abac.AbacModels.ResourceContext
+                ? com.example.spike.security.api.AbacModels.ResourceContext
                         .empty("preview", null)
                 : new tools.jackson.databind.ObjectMapper()
                         .treeToValue(resourceNode,
-                                com.example.spike.security.abac.AbacModels
+                                com.example.spike.security.api.AbacModels
                                         .ResourceContext.class);
         String permission = body != null && body.hasNonNull("permission")
                 ? body.get("permission").asText() : null;
@@ -648,7 +634,8 @@ public class DesignController {
         if (governance == null) {
             return;
         }
-        governance.requireAppPermission(identity,
+        governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(),
                 String.valueOf(model.get("workspaceKey")),
                 String.valueOf(model.get("appKey")), permission);
     }
@@ -673,9 +660,10 @@ public class DesignController {
             return;
         }
         try {
-            governance.requireAppPermission(identity, workspaceKey,
+            governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(), workspaceKey,
                     appKey, permission);
-        } catch (com.example.spike.design.domain.DesignException e) {
+        } catch (com.example.spike.design.api.DesignException e) {
             // Unknown app keeps its 404 from the package service.
             if (e.getStatus() != 404) {
                 throw e;
@@ -686,11 +674,11 @@ public class DesignController {
     private boolean canViewApp(ModelingAccessControl.Identity identity,
                                String workspaceKey, String appKey) {
         try {
-            governance.requireAppPermission(identity, workspaceKey, appKey,
-                    com.example.spike.governance.domain
-                            .GovernanceConstants.VIEW);
+            governance.requireAppPermission(identity.effectiveTenant(),
+                        identity.userId(), identity.groups(), workspaceKey, appKey,
+                    com.example.spike.design.api.AppPermissionPort.VIEW);
             return true;
-        } catch (com.example.spike.design.domain.DesignException e) {
+        } catch (com.example.spike.design.api.DesignException e) {
             return e.getStatus() == 404;
         }
     }

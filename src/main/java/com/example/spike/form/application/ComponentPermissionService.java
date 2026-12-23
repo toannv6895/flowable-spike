@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.example.spike.form.api.ComponentPermissions;
 import com.example.spike.form.api.ComponentTypes;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.api.FormDefaults;
@@ -59,11 +60,7 @@ import org.springframework.stereotype.Service;
  * </ul>
  */
 @Service
-public class ComponentPermissionService {
-
-    /** A rejected component-permission check (status + stable problem id). */
-    public record Denial(int status, String problemId, String message) {
-    }
+public class ComponentPermissionService implements ComponentPermissions {
 
     private final FormDefinitionRepository formRepository;
     private final PageDefinitionPort pageDefinitions;
@@ -91,46 +88,6 @@ public class ComponentPermissionService {
         }
     }
 
-    /** The concrete action a caller asks an endpoint to perform. */
-    public record ActionRequest(Kind kind, String key, String instanceKind,
-                                String planItemDefinitionId,
-                                String serviceKey, String operationKey,
-                                String actionKey) {
-
-        public enum Kind { CREATE_INSTANCE, USER_EVENT, SERVICE, WORK_ACTION,
-                EVENT_PUBLISH }
-
-        public static ActionRequest createInstance(String key, String instanceKind) {
-            return new ActionRequest(Kind.CREATE_INSTANCE, key,
-                    instanceKind == null || instanceKind.isBlank()
-                            ? "process" : instanceKind,
-                    null, null, null, null);
-        }
-
-        public static ActionRequest userEvent(String planItemDefinitionId) {
-            return new ActionRequest(Kind.USER_EVENT, null, null,
-                    planItemDefinitionId, null, null, null);
-        }
-
-        public static ActionRequest service(String serviceKey, String operationKey) {
-            return new ActionRequest(Kind.SERVICE, null, null, null,
-                    serviceKey, operationKey, null);
-        }
-
-        /** adv-1: event publish/send declared by a button action. */
-        public static ActionRequest eventPublish(String channelKey,
-                                                 String eventKey) {
-            return new ActionRequest(Kind.EVENT_PUBLISH, null, null, null,
-                    channelKey, eventKey, null);
-        }
-
-        /** adv-14: work-action component permission, for the execute endpoint. */
-        public static ActionRequest workAction(String actionKey) {
-            return new ActionRequest(Kind.WORK_ACTION, null, null, null,
-                    null, null, actionKey);
-        }
-    }
-
     /**
      * Fail-closed check for a form action endpoint (adv-1). With a
      * ref: the component must resolve, the caller must be in its
@@ -141,6 +98,7 @@ public class ComponentPermissionService {
      * with groups the caller lacks (dual-use datasource endpoint).
      * System identity bypasses, as elsewhere in the form module.
      */
+    @Override
     public void requireAction(String tenantId, Set<String> groups, boolean system,
                               JsonNode componentRef, ActionRequest request,
                               boolean refRequired) {
@@ -159,6 +117,7 @@ public class ComponentPermissionService {
      * outside the form module (event publish, action execute), which map
      * the denial onto their own error type. Null means allowed.
      */
+    @Override
     public Denial checkAction(String tenantId, Set<String> groups,
                               boolean system, JsonNode componentRef,
                               ActionRequest request, boolean refRequired) {

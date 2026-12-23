@@ -6,7 +6,7 @@ import java.util.Map;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.api.FormException;
 import com.example.spike.form.domain.ProblemIds;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.modeling.api.ModelingException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;

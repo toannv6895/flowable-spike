@@ -10,29 +10,29 @@ import java.util.Set;
 
 import com.example.spike.assignment.api.AssignmentModels.AssignmentContext;
 import com.example.spike.assignment.api.AssignmentModels.AssignmentTarget;
-import com.example.spike.assignment.application.AssignmentTargetService;
+import com.example.spike.assignment.api.AssignmentTargets;
 import com.example.spike.design.domain.DesignDefaults;
-import com.example.spike.design.domain.DesignException;
+import com.example.spike.design.api.DesignException;
 import com.example.spike.design.domain.ErrorCodes;
-import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.design.api.ModelTypes;
 import com.example.spike.design.domain.SecurityPermissions;
 import com.example.spike.design.infrastructure.persistence.DesignSecurityPolicyEntity;
 import com.example.spike.design.infrastructure.persistence.DesignSecurityPolicyRepository;
 import com.example.spike.modeling.domain.ModelingDefaults;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
-import com.example.spike.security.abac.AbacEvaluator;
-import com.example.spike.security.abac.AbacModels;
-import com.example.spike.security.abac.AbacModels.Decision;
-import com.example.spike.security.abac.AbacModels.ResourceContext;
-import com.example.spike.security.abac.AbacModels.Rule;
-import com.example.spike.modeling.domain.ModelingException;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.security.api.AbacEvaluator;
+import com.example.spike.security.api.AbacModels;
+import com.example.spike.security.api.AbacModels.Decision;
+import com.example.spike.security.api.AbacModels.ResourceContext;
+import com.example.spike.security.api.AbacModels.Rule;
+import com.example.spike.modeling.api.ModelingException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * Simple security-policy registry: policy key to allowed groups and/or
@@ -97,16 +97,16 @@ public class SecurityPolicyService {
     public static final String SEED_NAME = "Default Security Policy";
 
     private final DesignSecurityPolicyRepository policies;
-    private final AssignmentTargetService assignmentTargets;
+    private final AssignmentTargets assignmentTargets;
     private final AbacEvaluator abacEvaluator;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
     private final ModelReferenceScanner references;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public SecurityPolicyService(DesignSecurityPolicyRepository policies,
-                                 AssignmentTargetService assignmentTargets,
+                                 AssignmentTargets assignmentTargets,
                                  AbacEvaluator abacEvaluator,
-                                 UnifiedAuditService audit,
+                                 AuditTrail audit,
                                  ModelReferenceScanner references) {
         this.policies = policies;
         this.assignmentTargets = assignmentTargets;

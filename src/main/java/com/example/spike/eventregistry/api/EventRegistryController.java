@@ -12,13 +12,13 @@ import com.example.spike.eventregistry.application.MappingDefinitionService;
 import com.example.spike.eventregistry.domain.ChannelDefinition;
 import com.example.spike.eventregistry.domain.EventDefinition;
 import com.example.spike.eventregistry.domain.MappingDefinition;
-import com.example.spike.eventregistry.domain.ValidationProblem;
+import com.example.spike.eventregistry.api.ValidationProblem;
 import com.example.spike.eventregistry.engine.EngineJsonGenerator;
 import com.example.spike.eventregistry.engine.MappingXmlGenerator;
 import com.example.spike.eventregistry.external.ChannelPollService;
 import com.example.spike.eventregistry.domain.ErrorCodes;
-import com.example.spike.eventregistry.domain.EventRegistryException;
-import com.example.spike.form.application.ComponentPermissionService;
+import com.example.spike.eventregistry.api.EventRegistryException;
+import com.example.spike.form.api.ComponentPermissions;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.flowable.eventregistry.api.EventRepositoryService;
@@ -54,7 +54,7 @@ public class EventRegistryController {
     private final MappingXmlGenerator xmlGenerator;
     private final EventRepositoryService eventRepositoryService;
     private final ChannelPollService channelPollService;
-    private final ComponentPermissionService componentPermissions;
+    private final ComponentPermissions componentPermissions;
 
     public EventRegistryController(EventDefinitionService eventService,
                                    ChannelDefinitionService channelService,
@@ -65,7 +65,7 @@ public class EventRegistryController {
                                    MappingXmlGenerator xmlGenerator,
                                    EventRepositoryService eventRepositoryService,
                                    ChannelPollService channelPollService,
-                                   ComponentPermissionService componentPermissions) {
+                                   ComponentPermissions componentPermissions) {
         this.eventService = eventService;
         this.channelService = channelService;
         this.mappingService = mappingService;
@@ -98,7 +98,7 @@ public class EventRegistryController {
         var denial = componentPermissions.checkAction(
                 identity.effectiveTenant(), identity.groups(),
                 identity.isSystem(), refNode,
-                ComponentPermissionService.ActionRequest.eventPublish(
+                ComponentPermissions.ActionRequest.eventPublish(
                         request.channelKey(), request.eventKey()),
                 false);
         if (denial != null) {

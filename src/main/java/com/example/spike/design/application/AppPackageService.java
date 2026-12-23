@@ -8,24 +8,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.example.spike.action.application.ActionDefinitionService;
-import com.example.spike.dashboardcomponent.application.DashboardComponentDefinitionService;
-import com.example.spike.decisionservice.application.DecisionServiceDefinitionService;
-import com.example.spike.modeltypes3.application.BusinessApiDefinitionService;
-import com.example.spike.modeltypes3.application.TestModelDefinitionService;
-import com.example.spike.modeltypes3.application.UserModelDefinitionService;
-import com.example.spike.notification.application.NotificationDefinitionService;
-import com.example.spike.content.application.ContentDefinitionService;
-import com.example.spike.query.application.QueryDefinitionService;
-import com.example.spike.content.application.TemplateService;
+import com.example.spike.action.api.ActionDefinitions;
+import com.example.spike.dashboard.api.DashboardComponentDefinitions;
+import com.example.spike.decisionservice.api.DecisionDefinitions;
+import com.example.spike.design.api.VersionedModelDeployContribution;
+import com.example.spike.notification.api.NotificationDefinitions;
+import com.example.spike.content.api.ContentDefinitions;
+import com.example.spike.query.api.QueryDefinitions;
+import com.example.spike.content.api.ContentTemplates;
 import com.example.spike.datadictionary.api.DataDictionaryService;
 import com.example.spike.datadictionary.api.DataDictionaryDefinition;
 import com.example.spike.dataobject.api.DataObjectDefinitionService;
 import com.example.spike.dataobject.api.DataObjectDefinition;
 import com.example.spike.design.domain.DesignDefaults;
-import com.example.spike.design.domain.DesignException;
+import com.example.spike.design.api.DesignException;
 import com.example.spike.design.domain.ErrorCodes;
-import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.design.api.ModelTypes;
 import com.example.spike.design.infrastructure.persistence.DesignAppEntity;
 import com.example.spike.design.infrastructure.persistence.DesignAppRepository;
 import com.example.spike.design.infrastructure.persistence.DesignModelEntity;
@@ -34,12 +32,11 @@ import com.example.spike.design.infrastructure.persistence.DesignPackageEntity;
 import com.example.spike.design.infrastructure.persistence.DesignPackageRepository;
 import com.example.spike.design.infrastructure.persistence.DesignWorkspaceEntity;
 import com.example.spike.design.infrastructure.persistence.DesignWorkspaceRepository;
-import com.example.spike.eventregistry.application.ChannelDefinitionService;
-import com.example.spike.workspaceapp.application.WorkspaceAppConfigService;
-import com.example.spike.eventregistry.application.EventDefinitionService;
-import com.example.spike.eventregistry.domain.ChannelDefinition;
-import com.example.spike.eventregistry.domain.EventDefinition;
-import com.example.spike.form.application.FormDefinitionService;
+import com.example.spike.eventregistry.api.ChannelDefinitions;
+import com.example.spike.design.api.AppPackages;
+import com.example.spike.design.api.WorkspaceAppConfigPort;
+import com.example.spike.eventregistry.api.EventDefinitions;
+import com.example.spike.form.api.FormDefinitions;
 import com.example.spike.masterdata.api.MasterDataService;
 import com.example.spike.masterdata.api.MasterDataCollection;
 import com.example.spike.masterdata.api.MasterDataDefaults;
@@ -48,16 +45,16 @@ import com.example.spike.modeling.application.CmmnRuntimeService;
 import com.example.spike.modeling.application.DmnRuntimeService;
 import com.example.spike.modeling.application.ModelingDefinitionService;
 import com.example.spike.modeling.domain.ModelingDefinition;
-import com.example.spike.page.application.PageDefinitionService;
+import com.example.spike.page.api.PageDefinitions;
 import com.example.spike.serviceregistry.api.ServiceDefinitionService;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
-import com.example.spike.sla.application.SlaDefinitionService;
-import com.example.spike.sla.domain.SlaDefinition;
+import com.example.spike.sla.api.SlaDefinitions;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * App package deploy/rollback, atomic by compensation: packages every
@@ -88,7 +85,7 @@ import org.springframework.stereotype.Service;
  * above, stated in the manifest rather than hidden.
  */
 @Service
-public class AppPackageService {
+public class AppPackageService implements AppPackages {
 
     public static final String STATUS_DEPLOYED = "DEPLOYED";
     public static final String STATUS_ROLLED_BACK = "ROLLED_BACK";
@@ -138,33 +135,32 @@ public class AppPackageService {
     private final BpmnRuntimeService bpmnRuntime;
     private final CmmnRuntimeService cmmnRuntime;
     private final DmnRuntimeService dmnRuntime;
-    private final FormDefinitionService formDefinitions;
-    private final PageDefinitionService pageDefinitions;
+    private final FormDefinitions formDefinitions;
+    private final PageDefinitions pageDefinitions;
     private final ServiceDefinitionService serviceDefinitions;
     private final DataDictionaryService dataDictionaries;
     private final DataObjectDefinitionService dataObjects;
     private final MasterDataService masterData;
-    private final SlaDefinitionService slaDefinitions;
-    private final EventDefinitionService eventDefinitions;
-    private final ChannelDefinitionService channelDefinitions;
-    private final WorkspaceAppConfigService workspaceAppConfigs;
-    private final ContentDefinitionService contentDefinitions;
-    private final TemplateService templateDefinitions;
-    private final ActionDefinitionService actionDefinitions;
-    private final QueryDefinitionService queryDefinitions;
+    private final SlaDefinitions slaDefinitions;
+    private final EventDefinitions eventDefinitions;
+    private final ChannelDefinitions channelDefinitions;
+    private final WorkspaceAppConfigPort workspaceAppConfigs;
+    private final ContentDefinitions contentDefinitions;
+    private final ContentTemplates templateDefinitions;
+    private final ActionDefinitions actionDefinitions;
+    private final QueryDefinitions queryDefinitions;
     private final SecurityPolicyService securityPolicies;
     private final SequenceService sequenceDefinitions;
-    private final DashboardComponentDefinitionService dashboardComponents;
-    private final NotificationDefinitionService notifications;
-    private final DecisionServiceDefinitionService decisionServices;
-    private final UserModelDefinitionService userModels;
-    private final BusinessApiDefinitionService businessApis;
-    private final TestModelDefinitionService testModels;
+    private final DashboardComponentDefinitions dashboardComponents;
+    private final NotificationDefinitions notifications;
+    private final DecisionDefinitions decisionServices;
+    private final Map<String, VersionedModelDeployContribution>
+            versionedModels;
     private final ObjectMapper objectMapper = new ObjectMapper();
     // R5: audit is a required dependency (constructor injection like
     // every other collaborator). Optional setter injection failed
     // open: a missing bean silently skipped deploy/rollback audit.
-    private final com.example.spike.platform.audit.UnifiedAuditService audit;
+    private final AuditTrail audit;
 
     public AppPackageService(DesignAppRepository apps,
                              DesignModelRepository models,
@@ -174,30 +170,28 @@ public class AppPackageService {
                              BpmnRuntimeService bpmnRuntime,
                              CmmnRuntimeService cmmnRuntime,
                              DmnRuntimeService dmnRuntime,
-                             FormDefinitionService formDefinitions,
-                             PageDefinitionService pageDefinitions,
+                             FormDefinitions formDefinitions,
+                             PageDefinitions pageDefinitions,
                              ServiceDefinitionService serviceDefinitions,
                              DataDictionaryService dataDictionaries,
                              DataObjectDefinitionService dataObjects,
                              MasterDataService masterData,
-                             SlaDefinitionService slaDefinitions,
-                             EventDefinitionService eventDefinitions,
-                             ChannelDefinitionService channelDefinitions,
-                             WorkspaceAppConfigService workspaceAppConfigs,
-                             ContentDefinitionService contentDefinitions,
-                             TemplateService templateDefinitions,
-                             ActionDefinitionService actionDefinitions,
-                             QueryDefinitionService queryDefinitions,
+                             SlaDefinitions slaDefinitions,
+                             EventDefinitions eventDefinitions,
+                             ChannelDefinitions channelDefinitions,
+                             WorkspaceAppConfigPort workspaceAppConfigs,
+                             ContentDefinitions contentDefinitions,
+                             ContentTemplates templateDefinitions,
+                             ActionDefinitions actionDefinitions,
+                             QueryDefinitions queryDefinitions,
                              SecurityPolicyService securityPolicies,
                              SequenceService sequenceDefinitions,
-                             DashboardComponentDefinitionService dashboardComponents,
-                             NotificationDefinitionService notifications,
-                             DecisionServiceDefinitionService decisionServices,
-                             UserModelDefinitionService userModels,
-                             BusinessApiDefinitionService businessApis,
-                             TestModelDefinitionService testModels,
-                             com.example.spike.platform.audit
-                                     .UnifiedAuditService audit) {
+                             DashboardComponentDefinitions dashboardComponents,
+                             NotificationDefinitions notifications,
+                             DecisionDefinitions decisionServices,
+                             List<VersionedModelDeployContribution>
+                                     versionedContributions,
+                             com.example.spike.audit.api.AuditTrail audit) {
         this.apps = apps;
         this.models = models;
         this.packages = packages;
@@ -225,9 +219,27 @@ public class AppPackageService {
         this.dashboardComponents = dashboardComponents;
         this.notifications = notifications;
         this.decisionServices = decisionServices;
-        this.userModels = userModels;
-        this.businessApis = businessApis;
-        this.testModels = testModels;
+        // Hard type set (step 6b B2): missing/duplicated deploy
+        // contribution fails startup; DEPLOY_ORDER stays the order.
+        Map<String, VersionedModelDeployContribution> byType =
+                new java.util.LinkedHashMap<>();
+        for (VersionedModelDeployContribution contribution
+                : versionedContributions) {
+            if (byType.putIfAbsent(contribution.type(), contribution)
+                    != null) {
+                throw new IllegalStateException(
+                        "Duplicate versioned-model deploy contribution"
+                                + " for type " + contribution.type());
+            }
+        }
+        if (!byType.keySet().equals(java.util.Set.of(ModelTypes.USER,
+                ModelTypes.BUSINESS_API, ModelTypes.TEST))) {
+            throw new IllegalStateException(
+                    "Versioned-model deploy contributions must be"
+                            + " exactly user/businessApi/test, got "
+                            + byType.keySet());
+        }
+        this.versionedModels = byType;
         this.audit = audit;
     }
 
@@ -242,10 +254,10 @@ public class AppPackageService {
                                      String action, String actor,
                                      String reason) {
         audit.record(tenant(tenantId),
-                com.example.spike.platform.audit.AuditDefaults.CONFIG,
+                com.example.spike.audit.api.AuditDefaults.CONFIG,
                 "app-package." + action.toLowerCase(), actor,
                 "appPackage", appKey,
-                com.example.spike.platform.audit.AuditDefaults.FAILURE,
+                com.example.spike.audit.api.AuditDefaults.FAILURE,
                 "rejected: " + reason);
     }
 
@@ -317,10 +329,6 @@ public class AppPackageService {
     // --- governance seams (revision diff / approval / git) ---
 
     /** One app model reference for governance snapshots. */
-    public record ModelRef(String type, String key, String refKey,
-                           String name, int registryVersion,
-                           String workspaceKey, String appKey) {
-    }
 
     /** Latest models of an app (404 when the app is not in tenant). */
     public List<ModelRef> appModelRefs(String tenantId, String appKey,
@@ -633,9 +641,9 @@ public class AppPackageService {
         byte[] content = AppPackageArchive.encode(manifest,
                 archiveModels, workspaceApp);
         audit.record(tenant,
-                com.example.spike.platform.audit.AuditDefaults.CONFIG,
+                com.example.spike.audit.api.AuditDefaults.CONFIG,
                 "app-package.export", actor, "appPackage", appKey,
-                com.example.spike.platform.audit.AuditDefaults.SUCCESS,
+                com.example.spike.audit.api.AuditDefaults.SUCCESS,
                 "workspace=" + app.getWorkspaceKey()
                         + " packageVersion=" + packageVersion
                         + " models=" + archiveModels.size()
@@ -1250,14 +1258,20 @@ public class AppPackageService {
                         node.path("expectedVersion").asInt());
             }
             case ModelTypes.USER -> new Snapshot(
-                    userModels.modelSnapshot(tenant, refKey),
-                    userModels.modelVersion(tenant, refKey));
+                    versionedModels.get(ModelTypes.USER)
+                            .modelSnapshot(tenant, refKey),
+                    versionedModels.get(ModelTypes.USER)
+                            .modelVersion(tenant, refKey));
             case ModelTypes.BUSINESS_API -> new Snapshot(
-                    businessApis.modelSnapshot(tenant, refKey),
-                    businessApis.modelVersion(tenant, refKey));
+                    versionedModels.get(ModelTypes.BUSINESS_API)
+                            .modelSnapshot(tenant, refKey),
+                    versionedModels.get(ModelTypes.BUSINESS_API)
+                            .modelVersion(tenant, refKey));
             case ModelTypes.TEST -> new Snapshot(
-                    testModels.modelSnapshot(tenant, refKey),
-                    testModels.modelVersion(tenant, refKey));
+                    versionedModels.get(ModelTypes.TEST)
+                            .modelSnapshot(tenant, refKey),
+                    versionedModels.get(ModelTypes.TEST)
+                            .modelVersion(tenant, refKey));
             case ModelTypes.SERVICE -> {
                 ServiceDefinition definition =
                         serviceDefinitions.getRequired(tenant, refKey);
@@ -1283,21 +1297,20 @@ public class AppPackageService {
                         collection.version());
             }
             case ModelTypes.SLA -> {
-                SlaDefinition definition =
-                        slaDefinitions.getRequired(tenant, refKey, null);
-                yield new Snapshot(objectMapper.valueToTree(definition),
+                var definition = slaDefinitions.snapshot(tenant, refKey);
+                yield new Snapshot(definition.content(),
                         definition.version());
             }
             case ModelTypes.EVENT -> {
-                EventDefinition definition =
-                        eventDefinitions.getRequired(tenant, refKey, null);
-                yield new Snapshot(objectMapper.valueToTree(definition),
+                var definition =
+                        eventDefinitions.snapshot(tenant, refKey);
+                yield new Snapshot(definition.content(),
                         definition.version());
             }
             case ModelTypes.CHANNEL -> {
-                ChannelDefinition definition =
-                        channelDefinitions.getRequired(tenant, refKey, null);
-                yield new Snapshot(objectMapper.valueToTree(definition),
+                var definition =
+                        channelDefinitions.snapshot(tenant, refKey);
+                yield new Snapshot(definition.content(),
                         definition.version());
             }
             default -> throw new DesignException(ErrorCodes.INVALID, 400,
@@ -1365,16 +1378,16 @@ public class AppPackageService {
                             snapshot.deepCopy(), actor)), null);
             case ModelTypes.DOCUMENT -> new DeployOutcome(
                     contentDefinitions.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+                            snapshot.deepCopy()), null);
             case ModelTypes.TEMPLATE -> new DeployOutcome(
                     templateDefinitions.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+                            snapshot.deepCopy()), null);
             case ModelTypes.ACTION -> new DeployOutcome(
                     actionDefinitions.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+                            snapshot.deepCopy()), null);
             case ModelTypes.QUERY -> new DeployOutcome(
                     queryDefinitions.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+                            snapshot.deepCopy()), null);
             case ModelTypes.SECURITY -> new DeployOutcome(
                     securityPolicies.deployModel(tenant, refKey,
                             snapshot.deepCopy(), actor).version(), null);
@@ -1383,10 +1396,10 @@ public class AppPackageService {
                             snapshot.deepCopy()).version(), null);
             case ModelTypes.DASHBOARD_COMPONENT -> new DeployOutcome(
                     dashboardComponents.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+                            snapshot.deepCopy()), null);
             case ModelTypes.NOTIFICATION -> new DeployOutcome(
                     notifications.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+                            snapshot.deepCopy()), null);
             case ModelTypes.DECISION_SERVICE -> {
                 JsonNode copy = snapshot.deepCopy();
                 if (!respectSnapshotVersion && copy.isObject()) {
@@ -1395,17 +1408,20 @@ public class AppPackageService {
                 }
                 yield new DeployOutcome(
                         decisionServices.deploySnapshot(tenant, refKey,
-                                copy).version(), null);
+                                copy), null);
             }
             case ModelTypes.USER -> new DeployOutcome(
-                    userModels.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+                    versionedModels.get(ModelTypes.USER)
+                            .deployModel(tenant, refKey,
+                                    snapshot.deepCopy()), null);
             case ModelTypes.BUSINESS_API -> new DeployOutcome(
-                    businessApis.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+                    versionedModels.get(ModelTypes.BUSINESS_API)
+                            .deployModel(tenant, refKey,
+                                    snapshot.deepCopy()), null);
             case ModelTypes.TEST -> new DeployOutcome(
-                    testModels.deployModel(tenant, refKey,
-                            snapshot.deepCopy()).version(), null);
+                    versionedModels.get(ModelTypes.TEST)
+                            .deployModel(tenant, refKey,
+                                    snapshot.deepCopy()), null);
             case ModelTypes.SERVICE -> new DeployOutcome(serviceDefinitions
                     .deploy(objectMapper.convertValue(
                             snapshot, ServiceDefinition.class)).version(), null);
@@ -1420,16 +1436,16 @@ public class AppPackageService {
                                     snapshot, MasterDataCollection.class),
                             MasterDataDefaults.IMPORT_REPLACE).version(), null);
             case ModelTypes.SLA -> new DeployOutcome(slaDefinitions
-                    .deploy(tenant, snapshot.deepCopy(), actor).version(), null);
+                    .deployDefinition(tenant, snapshot.deepCopy(), actor),
+                    null);
             case ModelTypes.EVENT -> {
-                EventDefinition deployed = eventDefinitions.deploy(tenant,
-                        objectMapper.convertValue(snapshot, EventDefinition.class));
+                var deployed = eventDefinitions.deploy(tenant, snapshot);
                 yield new DeployOutcome(deployed.version(),
                         deployed.engineDeploymentId());
             }
             case ModelTypes.CHANNEL -> {
-                ChannelDefinition deployed = channelDefinitions.deploy(tenant,
-                        objectMapper.convertValue(snapshot, ChannelDefinition.class));
+                var deployed =
+                        channelDefinitions.deploy(tenant, snapshot);
                 yield new DeployOutcome(deployed.version(),
                         deployed.engineDeploymentId());
             }
@@ -1493,13 +1509,13 @@ public class AppPackageService {
         // (wave-5 EXP-W5-3).
         {
             audit.record(tenant,
-                    com.example.spike.platform.audit.AuditDefaults.CONFIG,
+                    com.example.spike.audit.api.AuditDefaults.CONFIG,
                     "app-package." + action.toLowerCase(),
                     actor, "appPackage", app.getAppKey(),
                     STATUS_DEPLOYED.equals(status)
                             || STATUS_UNDEPLOYED.equals(status)
-                            ? com.example.spike.platform.audit.AuditDefaults.SUCCESS
-                            : com.example.spike.platform.audit.AuditDefaults.FAILURE,
+                            ? com.example.spike.audit.api.AuditDefaults.SUCCESS
+                            : com.example.spike.audit.api.AuditDefaults.FAILURE,
                     "workspace=" + app.getWorkspaceKey()
                             + " version=" + version + " status=" + status
                             + (sourceVersion != null

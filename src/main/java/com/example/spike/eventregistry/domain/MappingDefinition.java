@@ -1,5 +1,7 @@
 package com.example.spike.eventregistry.domain;
 
+import com.example.spike.eventregistry.api.EventDefaults;
+
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;

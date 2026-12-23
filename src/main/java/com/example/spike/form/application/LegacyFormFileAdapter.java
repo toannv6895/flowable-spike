@@ -11,8 +11,8 @@ import org.springframework.stereotype.Component;
 /**
  * Adapter for content's {@link LegacyFormFilePort} over the legacy
  * {@code form_file} repository: exact-tenant lookups, list order
- * createdAt desc / fileId desc, delete by primary key — all identical
- * to the queries content ran before step 4. No transaction annotation
+ * createdAt desc / fileId desc, tenant-bound delete (step 6a). No
+ * transaction annotation
  * of its own; repository calls join the caller's transaction, so the
  * delete keeps its position in the content delete order.
  */
@@ -38,8 +38,9 @@ public class LegacyFormFileAdapter implements LegacyFormFilePort {
     }
 
     @Override
-    public void deleteById(String legacyId) {
-        formFiles.findById(legacyId).ifPresent(formFiles::delete);
+    public void deleteById(String tenantId, String legacyId) {
+        formFiles.findByFileIdAndTenantId(legacyId, tenantId)
+                .ifPresent(formFiles::delete);
     }
 
     private static LegacyFile toLegacyFile(FormFileEntity entity) {

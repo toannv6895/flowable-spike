@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.example.spike.eventregistry.domain.ChannelTypes;
-import com.example.spike.eventregistry.domain.EventDefaults;
+import com.example.spike.eventregistry.api.EventDefaults;
 import com.example.spike.eventregistry.infrastructure.persistence.ChannelDefinitionRepository;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditEntity;
 import com.example.spike.eventregistry.application.EventAuditWriter;

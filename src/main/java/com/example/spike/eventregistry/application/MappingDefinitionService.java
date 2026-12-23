@@ -6,10 +6,10 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.eventregistry.domain.ErrorCodes;
-import com.example.spike.eventregistry.domain.EventDefaults;
-import com.example.spike.eventregistry.domain.EventRegistryException;
+import com.example.spike.eventregistry.api.EventDefaults;
+import com.example.spike.eventregistry.api.EventRegistryException;
 import com.example.spike.eventregistry.domain.MappingDefinition;
-import com.example.spike.eventregistry.domain.ValidationProblem;
+import com.example.spike.eventregistry.api.ValidationProblem;
 import com.example.spike.eventregistry.infrastructure.persistence.MappingDefinitionEntity;
 import com.example.spike.eventregistry.infrastructure.persistence.MappingDefinitionRepository;
 import tools.jackson.databind.JsonNode;

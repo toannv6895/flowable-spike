@@ -7,6 +7,7 @@ import com.example.spike.form.api.FormAccessService;
 import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.api.FormException;
 import org.springframework.stereotype.Component;
+import com.example.spike.web.api.HeaderIdentity;
 
 /**
  * Permission checks for the Form API. Identity comes from the same headers the
@@ -46,13 +47,10 @@ public class FormAccessControl implements FormAccessService {
 
     @Override
     public Identity identity(String user, String tenant, String groupsHeader) {
-        Set<String> groups = groupsHeader == null || groupsHeader.isBlank()
-                ? Set.of()
-                : java.util.Arrays.stream(groupsHeader.split(","))
-                        .map(String::trim).filter(g -> !g.isEmpty())
-                        .collect(java.util.stream.Collectors.toCollection(
-                                java.util.LinkedHashSet::new));
-        return new Identity(blankToNull(user), blankToNull(tenant), groups);
+        HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
+                groupsHeader, HeaderIdentity.Policy.DEDUPE_TRIM);
+        return new Identity(parsed.userId(), parsed.tenantId(),
+                parsed.groups());
     }
 
     /**
@@ -80,7 +78,4 @@ public class FormAccessControl implements FormAccessService {
                 FormDefaults.FORBIDDEN_MESSAGE);
     }
 
-    private String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
-    }
 }

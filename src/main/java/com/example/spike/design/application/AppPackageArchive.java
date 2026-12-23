@@ -16,9 +16,9 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import com.example.spike.design.domain.DesignDefaults;
-import com.example.spike.design.domain.DesignException;
+import com.example.spike.design.api.DesignException;
 import com.example.spike.design.domain.ErrorCodes;
-import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.design.api.ModelTypes;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;

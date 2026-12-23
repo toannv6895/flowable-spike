@@ -4,22 +4,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.dashboard.infrastructure.persistence.DashboardEntity;
-import com.example.spike.dashboard.infrastructure.persistence.DashboardRepository;
+import com.example.spike.dashboard.api.DashboardReferenceRows;
 import com.example.spike.design.infrastructure.persistence.DesignModelEntity;
 import com.example.spike.design.infrastructure.persistence.DesignModelRepository;
-import com.example.spike.form.infrastructure.persistence.FormDefinitionEntity;
-import com.example.spike.form.infrastructure.persistence.FormDefinitionRepository;
+import com.example.spike.form.api.FormDefinitions;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionEntity;
 import com.example.spike.modeling.infrastructure.persistence.ModelingDefinitionRepository;
-import com.example.spike.page.infrastructure.persistence.PageDefinitionEntity;
-import com.example.spike.page.infrastructure.persistence.PageDefinitionRepository;
-import com.example.spike.sla.infrastructure.persistence.SlaDefinitionEntity;
-import com.example.spike.modeltypes3.infrastructure.persistence.BusinessApiDefinitionRepository;
-import com.example.spike.modeltypes3.infrastructure.persistence.TestModelDefinitionRepository;
-import com.example.spike.modeltypes3.infrastructure.persistence.UserModelDefinitionRepository;
-import com.example.spike.modeltypes3.infrastructure.persistence.VersionedModelEntity;
-import com.example.spike.sla.infrastructure.persistence.SlaDefinitionRepository;
+import com.example.spike.page.api.PageDefinitions;
+import com.example.spike.design.api.ModelReferences;
+import com.example.spike.design.api.ModelTypes;
+import com.example.spike.design.api.VersionedModelReadContribution;
+import com.example.spike.design.api.VersionedModelReadContribution.VersionedRow;
+import com.example.spike.sla.api.SlaDefinitions;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,39 +31,56 @@ dashboardComponent/notification/decisionService). Scans the
  * same approach the document/template usage counters already use.
  */
 @Component
-public class ModelReferenceScanner {
+public class ModelReferenceScanner implements ModelReferences {
 
     private final DesignModelRepository designModels;
     private final ModelingDefinitionRepository modelingDefinitions;
-    private final FormDefinitionRepository formDefinitions;
-    private final PageDefinitionRepository pageDefinitions;
-    private final DashboardRepository dashboards;
-    private final SlaDefinitionRepository slaDefinitions;
-    private final UserModelDefinitionRepository userModels;
-    private final BusinessApiDefinitionRepository businessApis;
-    private final TestModelDefinitionRepository testModels;
+    private final FormDefinitions formDefinitions;
+    private final PageDefinitions pageDefinitions;
+    private final DashboardReferenceRows dashboards;
+    private final SlaDefinitions slaDefinitions;
+    private final Map<String, VersionedModelReadContribution> versioned;
 
     public ModelReferenceScanner(DesignModelRepository designModels,
                                  ModelingDefinitionRepository modelingDefinitions,
-                                 FormDefinitionRepository formDefinitions,
-                                 PageDefinitionRepository pageDefinitions,
-                                 DashboardRepository dashboards,
-                                 SlaDefinitionRepository slaDefinitions,
-                                 UserModelDefinitionRepository userModels,
-                                 BusinessApiDefinitionRepository businessApis,
-                                 TestModelDefinitionRepository testModels) {
+                                 FormDefinitions formDefinitions,
+                                 PageDefinitions pageDefinitions,
+                                 DashboardReferenceRows dashboards,
+                                 SlaDefinitions slaDefinitions,
+                                 List<VersionedModelReadContribution>
+                                         contributions) {
         this.designModels = designModels;
         this.modelingDefinitions = modelingDefinitions;
         this.formDefinitions = formDefinitions;
         this.pageDefinitions = pageDefinitions;
         this.dashboards = dashboards;
         this.slaDefinitions = slaDefinitions;
-        this.userModels = userModels;
-        this.businessApis = businessApis;
-        this.testModels = testModels;
+        // Hard type set (step 6b B2): a missing or duplicated
+        // contribution is a wiring error and fails startup instead
+        // of silently dropping a model type from reference scans.
+        Map<String, VersionedModelReadContribution> byType =
+                new LinkedHashMap<>();
+        for (VersionedModelReadContribution contribution
+                : contributions) {
+            if (byType.putIfAbsent(contribution.type(), contribution)
+                    != null) {
+                throw new IllegalStateException(
+                        "Duplicate versioned-model read contribution"
+                                + " for type " + contribution.type());
+            }
+        }
+        if (!byType.keySet().equals(java.util.Set.of(ModelTypes.USER,
+                ModelTypes.BUSINESS_API, ModelTypes.TEST))) {
+            throw new IllegalStateException(
+                    "Versioned-model read contributions must be exactly"
+                            + " user/businessApi/test, got "
+                            + byType.keySet());
+        }
+        this.versioned = byType;
     }
 
     /** Referencing models as "type/key" labels, latest versions only. */
+    @Override
     public List<String> references(String tenant, String ownType,
                                    String key) {
         String quoted = "\"" + key + "\"";
@@ -106,85 +119,80 @@ public class ModelReferenceScanner {
                 found.put(label, label);
             }
         }
-        Map<String, FormDefinitionEntity> latestForms =
+        Map<String, FormDefinitions.DefinitionRow> latestForms =
                 new LinkedHashMap<>();
-        for (FormDefinitionEntity row : formDefinitions
-                .findByTenantIdOrderByFormKeyAscVersionDesc(tenant)) {
-            latestForms.putIfAbsent(row.getFormKey(), row);
+        for (FormDefinitions.DefinitionRow row
+                : formDefinitions.rows(tenant)) {
+            latestForms.putIfAbsent(row.key(), row);
         }
-        for (FormDefinitionEntity row : latestForms.values()) {
-            if (contains(row.getDefinitionJson(), quoted)) {
-                found.put("form/" + row.getFormKey(),
-                        "form/" + row.getFormKey());
+        for (FormDefinitions.DefinitionRow row
+                : latestForms.values()) {
+            if (contains(row.definitionJson(), quoted)) {
+                found.put("form/" + row.key(), "form/" + row.key());
             }
         }
-        Map<String, PageDefinitionEntity> latestPages =
+        Map<String, PageDefinitions.DefinitionRow> latestPages =
                 new LinkedHashMap<>();
-        for (PageDefinitionEntity row : pageDefinitions
-                .findByTenantIdOrderByPageKeyAscVersionDesc(tenant)) {
-            latestPages.putIfAbsent(row.getPageKey(), row);
+        for (PageDefinitions.DefinitionRow row
+                : pageDefinitions.rows(tenant)) {
+            latestPages.putIfAbsent(row.key(), row);
         }
-        for (PageDefinitionEntity row : latestPages.values()) {
-            if (contains(row.getDefinitionJson(), quoted)) {
-                found.put("page/" + row.getPageKey(),
-                        "page/" + row.getPageKey());
+        for (PageDefinitions.DefinitionRow row
+                : latestPages.values()) {
+            if (contains(row.definitionJson(), quoted)) {
+                found.put("page/" + row.key(), "page/" + row.key());
             }
         }
         // Đợt 2 sources: dashboard widgets_json (dashboardComponent
         // instances live there) and SLA definitions (notificationKey /
         // bodyTemplateModel in email actions).
-        for (DashboardEntity row : dashboards
-                .findByTenantIdOrderByFavoriteDescUpdatedAtDesc(tenant)) {
-            if (contains(row.getWidgetsJson(), quoted)) {
-                String label = "dashboard/" + row.getDashboardKey();
+        for (DashboardReferenceRows.Row row : dashboards.rows(tenant)) {
+            if (contains(row.widgetsJson(), quoted)) {
+                String label = "dashboard/" + row.key();
                 found.put(label, label);
             }
         }
-        Map<String, SlaDefinitionEntity> latestSla = new LinkedHashMap<>();
-        for (SlaDefinitionEntity row : slaDefinitions
-                .findByTenantIdOrderBySlaKeyAscVersionDesc(tenant)) {
-            latestSla.putIfAbsent(row.getSlaKey(), row);
-        }
-        for (SlaDefinitionEntity row : latestSla.values()) {
-            if (contains(row.getDefinitionJson(), quoted)) {
-                String label = "sla/" + row.getSlaKey();
+        for (SlaDefinitions.DefinitionRow row : slaDefinitions
+                .rows(tenant)) {
+            if (contains(row.definitionJson(), quoted)) {
+                String label = "sla/" + row.key();
                 found.put(label, label);
             }
         }
         // Đợt 3 sources: user/businessApi/test contents reference
         // forms, actions, bpmn/cmmn/dmn targets and each other.
-        scanVersioned(found, "user", ownType, key, quoted,
-                userModels.findByTenantIdOrderByNameAsc(tenant));
-        scanVersioned(found, "businessApi", ownType, key, quoted,
-                businessApis.findByTenantIdOrderByNameAsc(tenant));
-        scanVersioned(found, "test", ownType, key, quoted,
-                testModels.findByTenantIdOrderByNameAsc(tenant));
+        // Hard scan order user -> businessApi -> test (result order
+        // is observable); contributions only look up by type.
+        for (String type : List.of(ModelTypes.USER,
+                ModelTypes.BUSINESS_API, ModelTypes.TEST)) {
+            scanVersioned(found, type, ownType, key, quoted,
+                    versioned.get(type).rows(tenant));
+        }
         return List.copyOf(found.values());
     }
 
     private void scanVersioned(Map<String, String> found, String type,
             String ownType, String ownKey, String quoted,
-            List<? extends VersionedModelEntity> rows) {
-        Map<String, VersionedModelEntity> latest =
-                new LinkedHashMap<>();
-        for (VersionedModelEntity row : rows) {
-            latest.merge(row.getModelKey(), row,
-                    (a, b) -> a.getVersion() >= b.getVersion()
-                            ? a : b);
+            List<VersionedRow> rows) {
+        Map<String, VersionedRow> latest = new LinkedHashMap<>();
+        for (VersionedRow row : rows) {
+            latest.merge(row.modelKey(), row,
+                    (a, b) -> a.version() >= b.version() ? a : b);
         }
-        for (VersionedModelEntity row : latest.values()) {
-            if (row.isDeleted()
+        for (VersionedRow row : latest.values()) {
+            if (row.deleted()
                     || (type.equals(ownType)
-                            && row.getModelKey().equals(ownKey))) {
+                            && row.modelKey().equals(ownKey))) {
                 continue;
             }
-            if (contains(row.getContentJson(), quoted)) {
-                String label = type + "/" + row.getModelKey();
+            if (contains(row.contentJson(), quoted)) {
+                String label = type + "/" + row.modelKey();
                 found.put(label, label);
             }
         }
     }
 
+    @Override
     public long usageCount(String tenant, String ownType, String key) {
         return references(tenant, ownType, key).size();
     }

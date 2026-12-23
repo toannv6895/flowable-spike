@@ -9,10 +9,10 @@ import java.util.Set;
 
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService.Entry;
 import com.example.spike.decisionservice.application.DecisionServiceDefinitionService.Mapping;
-import com.example.spike.decisionservice.domain.DecisionServiceConstants;
-import com.example.spike.decisionservice.domain.DecisionServiceException;
-import com.example.spike.history.application.DecisionAuditRecorder;
-import com.example.spike.history.domain.HistoryConstants;
+import com.example.spike.decisionservice.api.DecisionServiceConstants;
+import com.example.spike.decisionservice.api.DecisionServiceException;
+import com.example.spike.history.api.DecisionAudit;
+import com.example.spike.history.api.HistoryConstants;
 import com.example.spike.modeling.application.DmnRuntimeService;
 import org.springframework.stereotype.Service;
 
@@ -45,12 +45,12 @@ public class DecisionServiceExecutionService {
 
     private final DecisionServiceDefinitionService definitions;
     private final DmnRuntimeService dmnRuntime;
-    private final DecisionAuditRecorder decisionAudit;
+    private final DecisionAudit decisionAudit;
 
     public DecisionServiceExecutionService(
             DecisionServiceDefinitionService definitions,
             DmnRuntimeService dmnRuntime,
-            DecisionAuditRecorder decisionAudit) {
+            DecisionAudit decisionAudit) {
         this.definitions = definitions;
         this.dmnRuntime = dmnRuntime;
         this.decisionAudit = decisionAudit;
@@ -59,7 +59,7 @@ public class DecisionServiceExecutionService {
     public Result evaluate(String tenant, String key,
                            Map<String, Object> variables) {
         return evaluate(tenant, key, variables,
-                DecisionAuditRecorder.Scope.NONE);
+                DecisionAudit.Scope.NONE);
     }
 
     /**
@@ -158,7 +158,7 @@ public class DecisionServiceExecutionService {
      */
     public Result evaluate(String tenant, String key,
                            Map<String, Object> variables,
-                           DecisionAuditRecorder.Scope auditScope) {
+                           DecisionAudit.Scope auditScope) {
         return evaluate(tenant, key, variables, auditScope, true);
     }
 
@@ -169,13 +169,13 @@ public class DecisionServiceExecutionService {
      */
     public Result evaluateDeployed(String tenant, String key,
                            Map<String, Object> variables,
-                           DecisionAuditRecorder.Scope auditScope) {
+                           DecisionAudit.Scope auditScope) {
         return evaluate(tenant, key, variables, auditScope, false);
     }
 
     private Result evaluate(String tenant, String key,
                            Map<String, Object> variables,
-                           DecisionAuditRecorder.Scope auditScope,
+                           DecisionAudit.Scope auditScope,
                            boolean refreshDraft) {
         var model = definitions.getModel(tenant, key);
         List<Entry> entries = DecisionServiceDefinitionService.entries(
@@ -225,8 +225,7 @@ public class DecisionServiceExecutionService {
                 // tenant: a blocked probe leaves no history row
                 // (dmn-qa-adversarial-5).
                 boolean notFound = e instanceof
-                        com.example.spike.modeling.domain
-                                .ModelingException me
+                        com.example.spike.modeling.api.ModelingException me
                         && me.getStatus() == 404;
                 if (!notFound) {
                     decisionAudit.record(tenant,

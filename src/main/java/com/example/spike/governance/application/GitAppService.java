@@ -11,17 +11,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-import com.example.spike.design.application.AppPackageService;
-import com.example.spike.design.domain.DesignException;
-import com.example.spike.governance.domain.GovernanceConstants;
+import com.example.spike.design.api.AppPackages;
+import com.example.spike.design.api.DesignException;
+import com.example.spike.governance.api.GovernanceConstants;
 import com.example.spike.governance.infrastructure.persistence.GovPolicyEntity;
 import com.example.spike.modeling.application.ModelingAccessControl;
-import com.example.spike.platform.audit.AuditDefaults;
-import com.example.spike.platform.audit.UnifiedAuditService;
+import com.example.spike.audit.api.AuditDefaults;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.example.spike.audit.api.AuditTrail;
 
 /**
  * App-level git [own-decision]: each app owns a local bare repository
@@ -36,15 +36,15 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class GitAppService {
 
-    private final AppPackageService packages;
+    private final AppPackages packages;
     private final GovernanceService governance;
-    private final UnifiedAuditService audit;
+    private final AuditTrail audit;
     private final ObjectMapper mapper = new ObjectMapper();
     private final Path baseDir;
 
-    public GitAppService(AppPackageService packages,
+    public GitAppService(AppPackages packages,
                          GovernanceService governance,
-                         UnifiedAuditService audit,
+                         AuditTrail audit,
                          @Value("${spike.governance.git-dir:"
                                  + "${java.io.tmpdir}"
                                  + "/flowable-governance-git}")
@@ -99,7 +99,7 @@ public class GitAppService {
             deleteTree(modelsDir);
             Files.createDirectories(modelsDir);
             int files = 0;
-            for (AppPackageService.ModelRef ref : packages.appModelRefs(
+            for (AppPackages.ModelRef ref : packages.appModelRefs(
                     tenant, appKey, workspaceKey)) {
                 JsonNode snapshot;
                 try {

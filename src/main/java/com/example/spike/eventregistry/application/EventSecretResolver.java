@@ -1,8 +1,8 @@
 package com.example.spike.eventregistry.application;
 
-import com.example.spike.eventregistry.domain.EventDefaults;
+import com.example.spike.eventregistry.api.EventDefaults;
 import org.springframework.core.env.Environment;
-import com.example.spike.platform.secrets.PlatformSecretResolver;
+import com.example.spike.secrets.api.SecretLookup;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 public class EventSecretResolver {
 
     private final Environment environment;
-    private final PlatformSecretResolver platform;
+    private final SecretLookup platform;
 
     public EventSecretResolver(Environment environment) {
         this(environment, null);
@@ -25,7 +25,7 @@ public class EventSecretResolver {
 
     @Autowired
     public EventSecretResolver(Environment environment,
-                               PlatformSecretResolver platform) {
+                               SecretLookup platform) {
         this.environment = environment;
         this.platform = platform;
     }

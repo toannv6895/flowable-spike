@@ -8,13 +8,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import com.example.spike.decisionservice.domain.DecisionServiceConstants;
-import com.example.spike.decisionservice.domain.DecisionServiceException;
+import com.example.spike.decisionservice.api.DecisionServiceConstants;
+import com.example.spike.decisionservice.api.DecisionServiceException;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionEntity;
 import com.example.spike.decisionservice.infrastructure.persistence.DecisionServiceDefinitionRepository;
-import com.example.spike.design.application.ModelContentGuard;
-import com.example.spike.design.application.ModelReferenceScanner;
-import com.example.spike.design.domain.ModelTypes;
+import com.example.spike.security.api.ModelContentGuard;
+import com.example.spike.decisionservice.api.ModelReferencePort;
 import com.example.spike.modeling.application.DmnRuntimeService;
 import com.example.spike.modeling.application.ModelingDefinitionService;
 import com.example.spike.modeling.domain.ModelingTypes;
@@ -41,14 +40,14 @@ public class DecisionServiceDefinitionService {
             DecisionServiceConstants.MODEL_KEY_PATTERN);
 
     private final DecisionServiceDefinitionRepository repository;
-    private final ModelReferenceScanner references;
+    private final ModelReferencePort references;
     private final ModelingDefinitionService modelingDefinitions;
     private final DmnRuntimeService dmnRuntime;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DecisionServiceDefinitionService(
             DecisionServiceDefinitionRepository repository,
-            ModelReferenceScanner references,
+            ModelReferencePort references,
             ModelingDefinitionService modelingDefinitions,
             DmnRuntimeService dmnRuntime) {
         this.repository = repository;
@@ -252,8 +251,7 @@ public class DecisionServiceDefinitionService {
         if (versions.isEmpty() || versions.get(0).isDeleted()) {
             throw DecisionServiceException.notFound(key);
         }
-        List<String> refs = references.references(tenant,
-                ModelTypes.DECISION_SERVICE, key);
+        List<String> refs = references.references(tenant, key);
         if (!refs.isEmpty()) {
             throw DecisionServiceException.conflict(
                     "Decision service " + key
@@ -397,9 +395,7 @@ public class DecisionServiceDefinitionService {
         return new DecisionServiceModel(definition.getId(),
                 definition.getDecisionServiceKey(), definition.getName(),
                 definition.getVersion(), content,
-                references.usageCount(tenant,
-                        ModelTypes.DECISION_SERVICE,
-                        definition.getDecisionServiceKey()),
+                references.usageCount(tenant, definition.getDecisionServiceKey()),
                 definition.getUpdatedAt());
     }
 

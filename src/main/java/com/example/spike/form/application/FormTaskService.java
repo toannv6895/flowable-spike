@@ -4,12 +4,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.example.spike.assignment.application.AuthorityEnforcementService;
+import com.example.spike.assignment.api.AuthorityEnforcement;
 import com.example.spike.form.api.FormTasks;
 import com.example.spike.form.api.SecurityPolicyPort;
 import com.example.spike.form.api.TaskHistoryPort;
-import com.example.spike.security.abac.AbacModels;
-import com.example.spike.security.abac.AbacResourceService;
+import com.example.spike.security.api.AbacModels;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.api.FormException;
@@ -34,6 +33,7 @@ import org.flowable.engine.TaskService;
 import org.flowable.task.api.Task;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.spike.security.api.AbacAccess;
 
 /**
  * Form attached to a runtime task. The form is resolved from a
@@ -52,18 +52,18 @@ public class FormTaskService implements FormTasks {
     private final CmmnRepositoryService cmmnRepositoryService;
     private final FormDefinitionService definitionService;
     private final FormSubmissionService submissionService;
-    private final AuthorityEnforcementService authorityEnforcement;
+    private final AuthorityEnforcement authorityEnforcement;
     private final SecurityPolicyPort securityPolicies;
-    private final AbacResourceService abacResources;
+    private final AbacAccess abacResources;
     private final TaskHistoryPort taskHistory;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormTaskService(TaskService taskService, RepositoryService repositoryService,
                            CmmnTaskService cmmnTaskService, CmmnRepositoryService cmmnRepositoryService,
                            FormDefinitionService definitionService, FormSubmissionService submissionService,
-                           AuthorityEnforcementService authorityEnforcement,
+                           AuthorityEnforcement authorityEnforcement,
                            SecurityPolicyPort securityPolicies,
-                           AbacResourceService abacResources,
+                           AbacAccess abacResources,
                            TaskHistoryPort taskHistory) {
         this.taskService = taskService;
         this.repositoryService = repositoryService;

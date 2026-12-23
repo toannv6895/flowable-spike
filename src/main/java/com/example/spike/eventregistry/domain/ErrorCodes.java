@@ -1,5 +1,6 @@
 package com.example.spike.eventregistry.domain;
 
+
 /** Stable error codes returned by the Channel/Event API. */
 public final class ErrorCodes {
     public static final String FORBIDDEN = "EVENT_FORBIDDEN";

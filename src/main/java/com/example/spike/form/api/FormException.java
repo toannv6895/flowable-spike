@@ -1,12 +1,12 @@
 package com.example.spike.form.api;
 
+import com.example.spike.kernel.error.ApiException;
+
 import java.util.List;
 
 /** Form module exception carrying a stable error code and HTTP status. */
-public class FormException extends RuntimeException {
+public class FormException extends ApiException {
 
-    private final String errorCode;
-    private final int status;
     private final String problemId;
     private final transient List<ValidationProblem> problems;
 
@@ -25,23 +25,13 @@ public class FormException extends RuntimeException {
 
     private FormException(String errorCode, int status, String problemId, String message,
                           List<ValidationProblem> problems) {
-        super(message);
-        this.errorCode = errorCode;
-        this.status = status;
+        super(errorCode, status, message);
         this.problemId = problemId;
         this.problems = problems == null ? List.of() : problems;
     }
 
     public String getProblemId() {
         return problemId;
-    }
-
-    public String getErrorCode() {
-        return errorCode;
-    }
-
-    public int getStatus() {
-        return status;
     }
 
     public List<ValidationProblem> getProblems() {
