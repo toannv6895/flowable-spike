@@ -537,7 +537,8 @@ public class EventRuntimeService {
             egressGuard.checkUserDefined(channel.option("url"));
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("Content-Type", "application/json");
-            String authValue = authenticator.outboundAuthValue(channel, rawBody);
+            String authValue = authenticator.outboundAuthValue(channel, rawBody,
+                    channel.option("url"));
             if (authValue != null) {
                 headers.put(channel.authHeader() == null ? "X-Signature" : channel.authHeader(),
                         authValue);

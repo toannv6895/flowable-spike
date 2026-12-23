@@ -13,6 +13,7 @@ import com.example.spike.identity.directory.DirectoryModel.DirectoryUser;
 import com.example.spike.web.api.EgressBlockedException;
 import com.example.spike.web.api.EgressGuard;
 import com.example.spike.web.api.HttpTransport;
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -340,7 +341,9 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
         if (!ref.startsWith("secret://")) {
             throw new DirectoryException("Directory secrets must be secret:// references, not raw values");
         }
-        return secrets.resolve(ref);
+        return secrets.resolve(SecretContext.operator(
+                SecretContext.Purpose.OPERATOR,
+                SecretContext.Destination.fromUrl(base(cfg))), ref);
     }
 
     private String base(DirectoryProperties.Okta cfg) {

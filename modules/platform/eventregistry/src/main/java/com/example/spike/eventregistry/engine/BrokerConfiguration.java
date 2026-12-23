@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.example.spike.eventregistry.application.EventSecretResolver;
+import com.example.spike.secrets.api.SecretContext;
 import jakarta.jms.ConnectionFactory;
 import org.apache.activemq.artemis.jms.client.ActiveMQConnectionFactory;
 import org.apache.kafka.clients.CommonClientConfigs;
@@ -140,7 +141,9 @@ public class BrokerConfiguration {
         }
         if (kafka.getSaslMechanism() != null && !kafka.getSaslMechanism().isBlank()) {
             config.put(SaslConfigs.SASL_MECHANISM, kafka.getSaslMechanism());
-            String password = secrets.resolve(kafka.getPasswordSecret());
+            String password = secrets.resolve(operatorContext(
+                    kafkaDestination(kafka.getBootstrapServers())),
+                    kafka.getPasswordSecret());
             if (password != null && kafka.getUsername() != null) {
                 // Login module follows the mechanism: PLAIN vs SCRAM (MSK).
                 config.put(SaslConfigs.SASL_JAAS_CONFIG, KafkaSaslJaas.jaasConfig(
@@ -148,6 +151,22 @@ public class BrokerConfiguration {
             }
         }
         return config;
+    }
+
+    /** Broker passwords are operator config, never tenant-authored. */
+    private static SecretContext operatorContext(
+            SecretContext.Destination destination) {
+        return SecretContext.operator(SecretContext.Purpose.OPERATOR,
+                destination);
+    }
+
+    private static SecretContext.Destination kafkaDestination(
+            String bootstrapServers) {
+        if (bootstrapServers == null || bootstrapServers.isBlank()) {
+            return null;
+        }
+        String first = bootstrapServers.split(",")[0].trim();
+        return SecretContext.Destination.fromUrl("kafka://" + first);
     }
 
     // --------------------------------------------------------------- Rabbit
@@ -162,7 +181,11 @@ public class BrokerConfiguration {
         CachingConnectionFactory factory =
                 new CachingConnectionFactory(rabbit.getHost(), rabbit.getPort());
         factory.setUsername(rabbit.getUsername());
-        String password = secrets.resolve(rabbit.getPasswordSecret());
+        String password = secrets.resolve(operatorContext(
+                SecretContext.Destination.of(
+                        rabbit.isSsl() ? "amqps" : "amqp",
+                        rabbit.getHost(), rabbit.getPort())),
+                rabbit.getPasswordSecret());
         // RabbitMQ local default only when the default guest user is used;
         // real deployments set password-secret (secret://...).
         factory.setPassword(password == null && "guest".equals(rabbit.getUsername())
@@ -242,7 +265,10 @@ public class BrokerConfiguration {
         ActiveMQConnectionFactory factory = new ActiveMQConnectionFactory(jms.getBrokerUrl());
         if (jms.getUsername() != null && !jms.getUsername().isBlank()) {
             factory.setUser(jms.getUsername());
-            String password = secrets.resolve(jms.getPasswordSecret());
+            String password = secrets.resolve(operatorContext(
+                        SecretContext.Destination.fromUrl(
+                                jms.getBrokerUrl())),
+                        jms.getPasswordSecret());
             if (password != null) {
                 factory.setPassword(password);
             }

@@ -1,5 +1,8 @@
 package com.example.spike.secrets.infrastructure;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -14,6 +17,19 @@ import org.springframework.stereotype.Component;
 public class SecretVaultProperties {
 
     private long cacheTtlSeconds = 300;
+    private final TenantScope tenantScope = new TenantScope();
+    /**
+     * Operator-registered bindings for tenant-authored references:
+     * {@code spike.secrets.bindings.<tenant>.<purpose>.<name>.ref}
+     * plus {@code .destinations} (comma-separated exact
+     * scheme://host[:port] list; empty only for channel-inbound).
+     * Purpose is written kebab-case ({@code service-auth},
+     * {@code channel-outbound}, ...). A tenant-authored
+     * {@code secret://<name>} with no matching binding fails closed
+     * outside dev.
+     */
+    private Map<String, Map<String, Map<String, Binding>>> bindings =
+            new LinkedHashMap<>();
     private final Vault vault = new Vault();
     private final Aws aws = new Aws();
     private final Azure azure = new Azure();
@@ -83,7 +99,33 @@ public class SecretVaultProperties {
         public void setAccessTokenRef(String v) { accessTokenRef = v; }
     }
 
+    /** Tenant-scope enforcement switch (see PlatformSecretResolver). */
+    public static class TenantScope {
+        /** Null = by profile (dev off, everywhere else on). */
+        private Boolean enforce;
+        public Boolean getEnforce() { return enforce; }
+        public void setEnforce(Boolean v) { enforce = v; }
+    }
+
+    /** One operator binding: backend ref + exact destinations. */
+    public static class Binding {
+        private String ref;
+        private String destinations;
+        public String getRef() { return ref; }
+        public void setRef(String v) { ref = v; }
+        public String getDestinations() { return destinations; }
+        public void setDestinations(String v) { destinations = v; }
+    }
+
     public long getCacheTtlSeconds() { return cacheTtlSeconds; }
+    public TenantScope getTenantScope() { return tenantScope; }
+    public Map<String, Map<String, Map<String, Binding>>> getBindings() {
+        return bindings;
+    }
+    public void setBindings(
+            Map<String, Map<String, Map<String, Binding>>> v) {
+        bindings = v == null ? new LinkedHashMap<>() : v;
+    }
     public void setCacheTtlSeconds(long v) { cacheTtlSeconds = v; }
     public Vault getVault() { return vault; }
     public Aws getAws() { return aws; }

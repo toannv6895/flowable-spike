@@ -65,7 +65,7 @@ class EgressSsrfP0Test {
             return new HttpTransport.Response(200,
                     "{\"access_token\":\"x\"}");
         };
-        SecretResolver secrets = ref -> {
+        SecretResolver secrets = (ctx, ref) -> {
             secretResolves.incrementAndGet();
             return "client-secret-value";
         };
@@ -94,7 +94,7 @@ class EgressSsrfP0Test {
                 new HttpTransport.Response(200,
                         "{\"access_token\":\"tok\"}");
         OAuth2TokenProvider provider = new OAuth2TokenProvider(
-                transport, ref -> "client-secret-value",
+                transport, (ctx, ref) -> "client-secret-value",
                 new UrlCodec(), null, new SsrfGuard(guard(), ""));
         ServiceDefinition definition = new ServiceDefinition(
                 "svc", "Svc", "REST", "default", 1,
@@ -119,7 +119,7 @@ class EgressSsrfP0Test {
                 };
         return new OidcClientService(properties,
                 new IdentityClaimMapper(properties),
-                ref -> "secret-value", transport,
+                (ctx, ref) -> "secret-value", transport,
                 new ClusterSessionStore(), null, guard());
     }
 

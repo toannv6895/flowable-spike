@@ -15,6 +15,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 import com.example.spike.eventregistry.application.DemoWebhookKeyGuard;
 import com.example.spike.identity.session.SessionCrypto;
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretLookup;
 import com.example.spike.secrets.application.PlatformSecretResolver;
 import com.example.spike.secrets.infrastructure.SecretHttpTransport;
@@ -38,10 +39,12 @@ import org.springframework.mock.env.MockEnvironment;
  */
 class P0SecretSampleDevDTest {
 
+    private static final SecretContext OPERATOR =
+            SecretContext.operator(SecretContext.Purpose.OPERATOR);
     private static final String MATERIAL =
             "test-material-at-least-32-bytes-long!!";
     private static final SecretLookup NO_SECRETS = new SecretLookup() {
-        public String resolveOrNull(String ref) { return null; }
+        public String resolveOrNull(SecretContext ctx, String ref) { return null; }
         public boolean isReference(String value) {
             return value != null && value.startsWith("secret://");
         }
@@ -107,7 +110,7 @@ class P0SecretSampleDevDTest {
         prodRef.setProperty("spike.identity.session.encryption-key-ref",
                 "secret://session-key");
         SecretLookup lookup = new SecretLookup() {
-            public String resolveOrNull(String ref) { return MATERIAL; }
+            public String resolveOrNull(SecretContext ctx, String ref) { return MATERIAL; }
             public boolean isReference(String v) { return true; }
         };
         SessionCrypto crypto = new SessionCrypto(prodRef, lookup);
@@ -153,7 +156,7 @@ class P0SecretSampleDevDTest {
         MockEnvironment prodEnv = new MockEnvironment();
         prodEnv.setActiveProfiles("prod");
         prodEnv.setProperty("sr.secrets.api-key", "from-env");
-        assertThat(resolver(prodEnv).resolveOrNull("secret://api-key"))
+        assertThat(resolver(prodEnv).resolveOrNull(OPERATOR, "secret://api-key"))
                 .isEqualTo("from-env");
         MockEnvironment prodPlaceholder = new MockEnvironment();
         prodPlaceholder.setActiveProfiles("prod");
@@ -169,13 +172,12 @@ class P0SecretSampleDevDTest {
         env.setProperty("SPRING_DATASOURCE_PASSWORD", "db-pass");
         env.setProperty("MY_SERVICE_TOKEN", "svc-token");
         PlatformSecretResolver resolver = resolver(env);
-        assertThat(resolver.resolveOrNull(
-                "secret://env/SPRING_DATASOURCE_PASSWORD")).isNull();
-        assertThat(resolver.resolveOrNull("secret://env/MY_SERVICE_TOKEN"))
+        assertThat(resolver.resolveOrNull(OPERATOR, "secret://env/SPRING_DATASOURCE_PASSWORD")).isNull();
+        assertThat(resolver.resolveOrNull(OPERATOR, "secret://env/MY_SERVICE_TOKEN"))
                 .isEqualTo("svc-token");
-        assertThat(resolver.resolveOrNull("secret://file/etc/passwd"))
+        assertThat(resolver.resolveOrNull(OPERATOR, "secret://file/etc/passwd"))
                 .isNull();
-        assertThat(resolver.resolveOrNull("secret://vault/../etc")).isNull();
+        assertThat(resolver.resolveOrNull(OPERATOR, "secret://vault/../etc")).isNull();
         // Operator allowlist: only listed names resolve.
         MockEnvironment allow = new MockEnvironment();
         allow.setProperty("spike.secrets.env-allowlist",
@@ -183,10 +185,8 @@ class P0SecretSampleDevDTest {
         allow.setProperty("SESSION_ENCRYPTION_KEY", MATERIAL);
         allow.setProperty("MY_SERVICE_TOKEN", "svc-token");
         PlatformSecretResolver allowResolver = resolver(allow);
-        assertThat(allowResolver.resolveOrNull(
-                "secret://env/SESSION_ENCRYPTION_KEY")).isEqualTo(MATERIAL);
-        assertThat(allowResolver.resolveOrNull(
-                "secret://env/MY_SERVICE_TOKEN")).isNull();
+        assertThat(allowResolver.resolveOrNull(OPERATOR, "secret://env/SESSION_ENCRYPTION_KEY")).isEqualTo(MATERIAL);
+        assertThat(allowResolver.resolveOrNull(OPERATOR, "secret://env/MY_SERVICE_TOKEN")).isNull();
     }
 
     // ------------------------------------------------- SR header guard

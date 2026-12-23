@@ -11,6 +11,7 @@ import com.example.spike.identity.directory.DirectoryProperties;
 import com.example.spike.identity.directory.LocalConfigDirectoryProvider;
 import com.example.spike.org.api.OrgProfileSync;
 import com.example.spike.kernel.http.ApiHeaders;
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretResolver;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -135,7 +136,9 @@ public class IdentitySyncAdminController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                     "Sync event trigger is not configured");
         }
-        String expected = secrets.resolve(ref);
+        String expected = secrets.resolve(
+                SecretContext.operator(SecretContext.Purpose.OPERATOR),
+                ref);
         if (token == null || expected == null || !constantTimeEquals(expected, token)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
                     "Invalid sync event token");

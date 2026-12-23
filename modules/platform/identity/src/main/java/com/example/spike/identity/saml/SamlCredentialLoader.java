@@ -15,7 +15,9 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretLookup;
+import com.example.spike.secrets.api.SecretRefs;
 import org.springframework.stereotype.Component;
 
 /**
@@ -68,20 +70,29 @@ public class SamlCredentialLoader {
         }
         String ref = reference.trim();
         if (isSecretReference(ref)) {
-            String name = ref.substring(SECRET_REF_PREFIX.length());
-            String value = environment == null
-                    ? null : environment.getProperty(CONFIG_PREFIX + name);
-            if (value == null) {
-                value = System.getenv(ENV_PREFIX + name.toUpperCase()
-                        .replace('-', '_').replace('.', '_'));
+            // SAML credentials are operator config. External-store
+            // schemes go straight to the platform; only legacy names
+            // use the module config/env namespace (no shadowing).
+            SecretRefs.BackendRef backend = SecretRefs.parseBackend(ref);
+            String value = null;
+            if (backend != null && backend.isLegacy()) {
+                String name = backend.path();
+                value = environment == null ? null
+                        : environment.getProperty(CONFIG_PREFIX + name);
+                if (value == null) {
+                    value = System.getenv(ENV_PREFIX + name.toUpperCase()
+                            .replace('-', '_').replace('.', '_'));
+                }
             }
-            if ((value == null || value.isBlank()) && platform != null) {
-                value = platform.resolveOrNull(ref);
+            if ((value == null || value.isBlank()) && platform != null
+                    && backend != null) {
+                value = platform.resolveOrNull(
+                        SecretContext.operator(
+                                SecretContext.Purpose.OPERATOR), ref);
             }
             if (value == null || value.isBlank()) {
                 throw new SamlException(SamlConstants.ERR_NOT_CONFIGURED, 503,
-                        "No secret configured for reference " + ref
-                                + " (" + configKey + ")");
+                        "No secret configured (" + configKey + ")");
             }
             return value.getBytes(StandardCharsets.UTF_8);
         }
