@@ -39,6 +39,7 @@ import com.example.spike.identity.saml.SamlXml;
 import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.execution.OAuth2TokenProvider;
+import com.example.spike.serviceregistry.execution.SsrfGuard;
 import com.example.spike.serviceregistry.execution.UrlCodec;
 import com.example.spike.web.api.HttpTransport;
 import com.example.spike.secrets.api.SecretResolver;
@@ -362,7 +363,9 @@ class IdentityBatch4Test {
         SecretResolver secrets = new SecretResolverImpl(
                 new org.springframework.mock.env.MockEnvironment());
         var tokens = new OAuth2TokenProvider(transport, secrets,
-                new UrlCodec(), provider);
+                new UrlCodec(), provider,
+                new SsrfGuard(IdentityStubEgress.guard(
+                        "idp.example.com"), ""));
         var definition = new ServiceDefinition("svc", "Svc", "REST", TENANT,
                 1, "https://api.example.com", null, List.of(), Map.of());
         var obo = new ServiceDefinition.AuthProfile("OAUTH2", null, null,

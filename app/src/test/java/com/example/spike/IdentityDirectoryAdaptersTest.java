@@ -135,7 +135,9 @@ class IdentityDirectoryAdaptersTest {
         List<String> authorizations = new ArrayList<>();
         HttpTransport transport = keycloakTransport(keycloakRoutes(), tokenBodies, authorizations);
         KeycloakDirectoryProvider provider = new KeycloakDirectoryProvider(props,
-                new DirectoryHttp(transport, secrets()), transport);
+                new DirectoryHttp(transport, secrets(),
+                        IdentityStubEgress.guard("kc.example")),
+                transport);
 
         assertEquals(DirectoryProperties.TYPE_KEYCLOAK, provider.source());
         DirectorySnapshot snapshot = provider.snapshot("default", null, true);
@@ -180,7 +182,9 @@ class IdentityDirectoryAdaptersTest {
                 Map.of("/users", List.of(), "/roles", List.of()),
                 tokenBodies, new ArrayList<>());
         KeycloakDirectoryProvider provider = new KeycloakDirectoryProvider(props,
-                new DirectoryHttp(transport, secrets()), transport);
+                new DirectoryHttp(transport, secrets(),
+                        IdentityStubEgress.guard("kc.example")),
+                transport);
 
         assertEquals(List.of(), provider.listUsers("default"));
         String form = tokenBodies.get(0);
@@ -236,7 +240,8 @@ class IdentityDirectoryAdaptersTest {
             }
             return new HttpTransport.Response(404, "{}");
         };
-        OktaDirectoryProvider provider = new OktaDirectoryProvider(props, transport, secrets());
+        OktaDirectoryProvider provider = new OktaDirectoryProvider(props, transport, secrets(),
+                IdentityStubEgress.guard("corp.okta.com"));
 
         assertEquals(DirectoryProperties.TYPE_OKTA, provider.source());
         DirectorySnapshot snapshot = provider.snapshot("default", null, true);

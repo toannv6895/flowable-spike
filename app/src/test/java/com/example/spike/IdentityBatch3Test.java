@@ -63,7 +63,10 @@ class IdentityBatch3Test {
     private DirectoryHttp http(HttpTransport transport) {
         Environment env = mock(Environment.class);
         when(env.getProperty(anyString())).thenReturn("test-secret");
-        return new DirectoryHttp(transport, new SecretResolverImpl(env));
+        return new DirectoryHttp(transport, new SecretResolverImpl(env),
+                IdentityStubEgress.guard("login.microsoftonline.com",
+                        "graph.microsoft.com", "graph", "kc.example",
+                        "wso2"));
     }
 
     private <T> ObjectProvider<T> providerOf(T value) {
@@ -216,6 +219,10 @@ class IdentityBatch3Test {
                 "_claim_sources", Map.of("src1",
                         Map.of("endpoint", "https://graph.microsoft.com/v1.0/users/oid-123/getMemberObjects"))));
         assertFalse(mapped.groupsOverage(), "overage resolved");
+        // Unmapped Entra tid falls back to the configured default
+        // tenant, so canonical membership (synced under "default")
+        // is found instead of a GUID-named tenant.
+        assertEquals("default", mapped.tenant());
         assertTrue(mapped.groups().containsAll(
                 List.of("approvers", "admin", "synced-group")), mapped.groups().toString());
         assertEquals("oid-123", mapped.oid());
@@ -432,7 +439,8 @@ class IdentityBatch3Test {
         Environment env = mock(Environment.class);
         when(env.getProperty(anyString())).thenReturn("ssws-token");
         var provider = new OktaDirectoryProvider(props, transport,
-                new SecretResolverImpl(env));
+                new SecretResolverImpl(env),
+                IdentityStubEgress.guard("acme.okta.example"));
         var snapshot = provider.snapshot("acme", "2026-12-17T00:00:00Z", false);
         assertFalse(snapshot.complete());
         assertEquals(List.of("u9"), snapshot.deletedUserExternalIds());

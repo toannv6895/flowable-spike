@@ -286,16 +286,36 @@ public class IdentityClaimMapper {
                 return mapped.trim();
             }
         }
-        // A tenant claim present in the token wins over the
-        // configured default; the default is only a fallback for
-        // deployments whose IdP issues no tenant claim. Otherwise
-        // every user collapses into the default tenant and tenant
-        // isolation silently breaks (found live with Cognito
-        // custom:tenant_id=tenant-b resolving to default).
+        // An application tenant claim present in the token wins
+        // over the configured default; the default is only a
+        // fallback for deployments whose IdP issues no tenant
+        // claim. Otherwise every user collapses into the default
+        // tenant and tenant isolation silently breaks (found live
+        // with Cognito custom:tenant_id=tenant-b resolving to
+        // default).
+        //
+        // IdP-scoped tenant identifiers (Entra tid, WSO2 org_id)
+        // are not application tenant ids, though: unmapped, they
+        // fall back to the configured default tenant
+        // (single-tenant deployment, or a per-tenant provider
+        // whose default is its own tenant) instead of landing the
+        // user in a GUID-named tenant where canonical synced
+        // membership never matches. With no default configured
+        // the raw identifier stays the tenant, keeping isolation
+        // per IdP organisation.
         if (raw != null && !raw.isBlank()) {
+            if (isIdpScopedTenantClaim(names.tenant())) {
+                String fallback = blankToNull(oidc.getDefaultTenant());
+                return fallback != null ? fallback : raw.trim();
+            }
             return raw.trim();
         }
         return blankToNull(oidc.getDefaultTenant());
+    }
+
+    /** Tenant claims whose value identifies the IdP-side org. */
+    private static boolean isIdpScopedTenantClaim(String claim) {
+        return "tid".equals(claim) || "org_id".equals(claim);
     }
 
     private void addAuthority(IdentityProperties.Oidc oidc, Set<String> groups,
