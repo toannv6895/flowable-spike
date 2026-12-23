@@ -48,10 +48,6 @@ export function clockTone(clock: SlaClock, now = new Date()): ClockTone {
   return 'neutral';
 }
 
-export const clockBadgeClass = (clock: SlaClock, now = new Date()): string => {
-  const tone = clockTone(clock, now);
-  return tone === 'neutral' ? 'badge' : `badge ${tone}`;
-};
 
 const at = (value?: string | null): number | null => {
   if (!value) return null;

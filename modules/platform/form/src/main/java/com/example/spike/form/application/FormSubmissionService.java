@@ -1,0 +1,283 @@
+package com.example.spike.form.application;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.example.spike.form.api.ComponentTypes;
+import com.example.spike.form.domain.ErrorCodes;
+import com.example.spike.form.api.FormDefaults;
+import com.example.spike.form.api.FormException;
+import com.example.spike.form.api.FormFields;
+import com.example.spike.form.domain.ScopeTypes;
+import com.example.spike.form.infrastructure.persistence.FormSubmissionEntity;
+import com.example.spike.form.infrastructure.persistence.FormSubmissionRepository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Runtime form submission: validate against the latest (or pinned) definition
+ * version in the caller's tenant, persist the cleaned variables as the audit
+ * record, and list past submissions.
+ */
+@Service
+public class FormSubmissionService {
+
+    /** Outcome of an accepted submission. */
+    public record Submission(long submissionId, String formKey, int definitionVersion, String outcome,
+                             ObjectNode variables, String actor, String taskId,
+                             String scopeType, String scopeId, Instant createdAt,
+                             boolean resolved) {
+        public Submission(long submissionId, String formKey,
+                          int definitionVersion, String outcome,
+                          ObjectNode variables, String actor, String taskId,
+                          String scopeType, String scopeId,
+                          Instant createdAt) {
+            this(submissionId, formKey, definitionVersion, outcome,
+                    variables, actor, taskId, scopeType, scopeId,
+                    createdAt, false);
+        }
+
+        public Submission withResolved(boolean value) {
+            return new Submission(submissionId, formKey,
+                    definitionVersion, outcome, variables, actor, taskId,
+                    scopeType, scopeId, createdAt, value);
+        }
+    }
+
+    private final FormDefinitionService definitionService;
+    private final FormSubmissionValidator submissionValidator;
+    private final FormSubmissionRepository submissionRepository;
+    private final AttachmentFileLookup attachmentLookup;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public FormSubmissionService(FormDefinitionService definitionService,
+                                 FormSubmissionValidator submissionValidator,
+                                 FormSubmissionRepository submissionRepository,
+                                 AttachmentFileLookup attachmentLookup) {
+        this.definitionService = definitionService;
+        this.submissionValidator = submissionValidator;
+        this.submissionRepository = submissionRepository;
+        this.attachmentLookup = attachmentLookup;
+    }
+
+    @Transactional
+    public Submission submit(String tenantId, String formKey, String outcome, JsonNode variables, String actor) {
+        return submit(tenantId, formKey, outcome, variables, actor, null);
+    }
+
+    /** As above, with the caller's groups for datasource existence checks. */
+    @Transactional
+    public Submission submit(String tenantId, String formKey, String outcome,
+                             JsonNode variables, String actor,
+                             java.util.Set<String> groups) {
+        JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
+        return submitAgainst(tenantId, definition, outcome, variables, actor, null,
+                null, null, groups);
+    }
+
+    /**
+     * Validates and persists a submission against an already-resolved
+     * definition (task flow pins the version from form:reference).
+     * Throws 422 with problems when validation fails; nothing is persisted.
+     */
+    @Transactional
+    public Submission submitAgainst(String tenantId, JsonNode definition, String outcome,
+                                    JsonNode variables, String actor, String taskId) {
+        return submitAgainst(tenantId, definition, outcome, variables, actor, taskId,
+                taskId == null ? null : ScopeTypes.TASK, taskId);
+    }
+
+    /**
+     * As above, recording the scope the form was submitted against
+     * (task/process/case + scope id) on the audit record.
+     */
+    @Transactional
+    public Submission submitAgainst(String tenantId, JsonNode definition, String outcome,
+                                    JsonNode variables, String actor, String taskId,
+                                    String scopeType, String scopeId) {
+        return submitAgainst(tenantId, definition, outcome, variables, actor,
+                taskId, scopeType, scopeId, null);
+    }
+
+    /** As above, with the caller's groups for datasource existence checks. */
+    @Transactional
+    public Submission submitAgainst(String tenantId, JsonNode definition, String outcome,
+                                    JsonNode variables, String actor, String taskId,
+                                    String scopeType, String scopeId,
+                                    java.util.Set<String> groups) {
+        String formKey = definition.path(FormFields.KEY).asString();
+        int version = definition.path(FormFields.VERSION).asInt(0);
+        String tenant = tenantId == null || tenantId.isBlank()
+                ? FormDefaults.DEFAULT_TENANT : tenantId;
+        boolean system = actor == null || actor.isBlank()
+                || FormDefaults.SYSTEM_ACTOR.equals(actor);
+        var result = submissionValidator.validate(definition, outcome, variables,
+                new AttachmentSubmissionValidator.Context(tenant, actor, system,
+                        scopeType, scopeId, groups));
+        if (!result.problems().isEmpty()) {
+            throw new FormException(ErrorCodes.SUBMISSION_INVALID, 422,
+                    "Form submission is invalid", result.problems());
+        }
+        // DOC-06: referenced files stop being "new" for the newOnly
+        // delete policy once a submission succeeds.
+        attachmentLookup.markSubmitted(tenant, result.attachmentFileIds(),
+                actor == null || actor.isBlank()
+                        ? FormDefaults.SYSTEM_ACTOR : actor);
+        ObjectNode cleaned = result.variables();
+        // Keep a hidden "outcome" component (seed schema) in sync with the outcome.
+        if (hasComponentVariable(definition, FormDefaults.OUTCOME_VARIABLE)) {
+            cleaned.put(FormDefaults.OUTCOME_VARIABLE, outcome);
+        }
+        String effectiveActor = actor == null || actor.isBlank() ? FormDefaults.SYSTEM_ACTOR : actor;
+        Instant createdAt = Instant.now();
+        FormSubmissionEntity entity = submissionRepository.save(new FormSubmissionEntity(
+                tenant, formKey, version, outcome, toJson(cleaned), effectiveActor, taskId,
+                scopeType, scopeId, createdAt));
+        return new Submission(entity.getId(), formKey, version, outcome, cleaned,
+                effectiveActor, taskId, scopeType, scopeId, createdAt);
+    }
+
+    public List<Map<String, Object>> submissions(String tenantId, String formKey) {
+        // 404 when the form does not exist in this tenant (isolation).
+        JsonNode definition = definitionService.getRequired(tenantId, formKey, null);
+        String tenant = tenantId == null || tenantId.isBlank() ? FormDefaults.DEFAULT_TENANT : tenantId;
+        return submissionRepository.findByTenantIdAndFormKeyOrderByIdDesc(tenant, formKey).stream()
+                .map(entity -> toView(entity, definition))
+                .toList();
+    }
+
+    private Map<String, Object> toView(FormSubmissionEntity entity, JsonNode definition) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("submissionId", entity.getId());
+        view.put("formKey", entity.getFormKey());
+        view.put("definitionVersion", entity.getDefinitionVersion());
+        view.put("outcome", entity.getOutcome());
+        JsonNode variables = fromJson(entity.getVariablesJson());
+        // Password values are never read back in plaintext: mask every
+        // password-typed variable (containers and subform rows included)
+        // in the submissions view, using the definition version the
+        // submission was made against. The stored audit record and the
+        // process variables are unchanged.
+        if (variables.isObject()) {
+            JsonNode pinned = definition;
+            try {
+                pinned = definitionService.getRequired(entity.getTenantId(),
+                        entity.getFormKey(), entity.getDefinitionVersion());
+            } catch (RuntimeException ignored) {
+                // Pinned version gone: fall back to the latest definition.
+            }
+            maskPasswords(pinned.get(FormFields.COMPONENTS),
+                    (ObjectNode) variables);
+        }
+        view.put("variables", variables);
+        view.put("actor", entity.getActor());
+        view.put("taskId", entity.getTaskId());
+        view.put("scopeType", entity.getScopeType());
+        view.put("scopeId", entity.getScopeId());
+        view.put("createdAt", entity.getCreatedAt().toString());
+        return view;
+    }
+
+    /** Mask shown instead of a stored password value. */
+    static final String PASSWORD_MASK = "••••••";
+
+    private void maskPasswords(JsonNode components, ObjectNode variables) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            if (component == null || !component.isObject()) {
+                continue;
+            }
+            String type = component.path(FormFields.TYPE).asString("");
+            String variable = component.path(FormFields.VARIABLE).asString("");
+            if (ComponentTypes.PASSWORD.equals(type) && !variable.isBlank()
+                    && variables.hasNonNull(variable)) {
+                variables.put(variable, PASSWORD_MASK);
+            } else if (ComponentTypes.isContainer(type)) {
+                maskPasswords(component.get(FormFields.COMPONENTS), variables);
+                for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                        FormFields.SECTIONS)) {
+                    JsonNode groups = component.get(field);
+                    if (groups != null && groups.isArray()) {
+                        for (JsonNode group : groups) {
+                            if (group != null && group.isObject()) {
+                                maskPasswords(group.get(FormFields.COMPONENTS),
+                                        variables);
+                            }
+                        }
+                    }
+                }
+            } else if (ComponentTypes.SUBFORM.equals(type) && !variable.isBlank()) {
+                JsonNode nested = component.get(FormFields.COMPONENTS);
+                JsonNode value = variables.get(variable);
+                if (value != null && value.isArray()) {
+                    for (JsonNode row : value) {
+                        if (row != null && row.isObject()) {
+                            maskPasswords(nested, (ObjectNode) row);
+                        }
+                    }
+                } else if (value != null && value.isObject()) {
+                    maskPasswords(nested, (ObjectNode) value);
+                }
+            }
+        }
+    }
+
+    private boolean hasComponentVariable(JsonNode definition, String variable) {
+        return hasComponentVariableIn(definition.get(FormFields.COMPONENTS), variable);
+    }
+
+    /** Top-level and panel/tabs children bind flat; subform rows do not. */
+    private boolean hasComponentVariableIn(JsonNode components, String variable) {
+        if (components == null || !components.isArray()) {
+            return false;
+        }
+        for (JsonNode component : components) {
+            JsonNode componentVariable = component.get(FormFields.VARIABLE);
+            if (componentVariable != null && componentVariable.isString()
+                    && variable.equals(componentVariable.asString())) {
+                return true;
+            }
+            String type = component.path(FormFields.TYPE).asString("");
+            if (ComponentTypes.PANEL.equals(type)
+                    && hasComponentVariableIn(component.get(FormFields.COMPONENTS), variable)) {
+                return true;
+            }
+            if (ComponentTypes.TABS.equals(type)) {
+                JsonNode tabs = component.get(FormFields.TABS);
+                if (tabs != null && tabs.isArray()) {
+                    for (JsonNode tab : tabs) {
+                        if (hasComponentVariableIn(tab.get(FormFields.COMPONENTS), variable)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private JsonNode fromJson(String json) {
+        try {
+            return objectMapper.readTree(json);
+        } catch (Exception e) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 500,
+                    "Stored submission cannot be parsed: " + e.getMessage());
+        }
+    }
+
+    private String toJson(JsonNode node) {
+        try {
+            return objectMapper.writeValueAsString(node);
+        } catch (Exception e) {
+            throw new FormException(ErrorCodes.DEFINITION_INVALID, 500,
+                    "Submission cannot be serialized: " + e.getMessage());
+        }
+    }
+}

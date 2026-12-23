@@ -1,0 +1,31 @@
+# Index groups for platform modules (step8-design.md section 7).
+# Machine-readable source for tools/arch (list-modules, new-module);
+# modules/README.md is the human index, check-index cross-checks both.
+# A group is a reading aid only: no dependency right, no sub-tier, no
+# intermediate pom. Columns: module <TAB> group-slug.
+# Slugs: identity-security-audit | data-content-query |
+#        integration-channel | presentation-form | business-operations
+action	business-operations
+assignment	business-operations
+audit	identity-security-audit
+comments	business-operations
+content	data-content-query
+dashboard	presentation-form
+datadictionary	data-content-query
+dataobject	data-content-query
+decisionservice	business-operations
+eventregistry	integration-channel
+form	presentation-form
+history	data-content-query
+identity	identity-security-audit
+masterdata	data-content-query
+notification	integration-channel
+org	identity-security-audit
+page	presentation-form
+query	data-content-query
+search	data-content-query
+secrets	identity-security-audit
+security	identity-security-audit
+serviceregistry	integration-channel
+sla	business-operations
+web	integration-channel

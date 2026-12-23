@@ -14,9 +14,6 @@ export const TASK_FILTERS: { value: TaskFilter; label: string }[] = [
   { value: 'all', get label() { return tr('common.all'); } },
 ];
 
-/** Chip hiện trực tiếp; Completed/All nằm trong chevron như demo. */
-export const TASK_FILTER_CHIPS = TASK_FILTERS.slice(0, 3);
-export const TASK_FILTER_MORE = TASK_FILTERS.slice(3);
 
 export function isTaskFilter(value: string): value is TaskFilter {
   return TASK_FILTERS.some((f) => f.value === value);

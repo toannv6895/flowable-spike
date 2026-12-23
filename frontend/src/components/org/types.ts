@@ -104,5 +104,3 @@ export type OrgResource = 'units' | 'positions' | 'users' | 'delegates';
 export const RESOLVE_RULES = [
   'assigneeManager', 'orgUnitManager', 'position', 'authority',
 ] as const;
-
-export type ResolveRule = typeof RESOLVE_RULES[number];

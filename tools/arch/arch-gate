@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# arch-gate: the named local/EC2 architecture gate (step8-design.md
+# section 6, DL8-6). GitHub Actions stays off until the owner decides;
+# this gate is the drift protection in the meantime. The integrator
+# must run it when closing every work batch and paste the output into
+# the batch report: no arch-gate run, batch not closed.
+#
+#   tools/arch/arch-gate              full gate (default, strict)
+#   tools/arch/arch-gate --skip-index partial run without check-index
+#                                     (report it as partial, never as
+#                                     a passed gate)
+#
+# MVN overrides the Maven binary (EC2 uses /usr/local/bin/mvn39).
+set -u
+cd "$(dirname "$0")/../.." || exit 2
+MVN="${MVN:-mvn}"
+skip_index=0
+[ "${1:-}" = "--skip-index" ] && skip_index=1
+
+echo "== arch-gate: ratchet + dependency graph (mvn verify) =="
+"$MVN" -B -pl app -am verify \
+  -Dtest=ArchitectureRatchetTest,DependencyGraphTest \
+  -Dsurefire.useFile=false
+mvn_status=$?
+if [ "$mvn_status" -ne 0 ]; then
+  echo "arch-gate: FAIL (mvn verify exit $mvn_status)"
+  exit "$mvn_status"
+fi
+
+if [ "$skip_index" -eq 1 ]; then
+  echo "arch-gate: PARTIAL (--skip-index; check-index not run)"
+  exit 0
+fi
+echo "== arch-gate: module index =="
+if [ ! -x tools/arch/check-index ]; then
+  echo "arch-gate: BLOCKED tools/arch/check-index missing or not executable"
+  exit 2
+fi
+tools/arch/check-index --check
+index_status=$?
+if [ "$index_status" -ne 0 ]; then
+  echo "arch-gate: FAIL (check-index exit $index_status)"
+  exit "$index_status"
+fi
+echo "arch-gate: PASS"

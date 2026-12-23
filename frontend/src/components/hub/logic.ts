@@ -278,12 +278,6 @@ export function groupLabel(group: string): string {
     ?? (group.startsWith('access-') ? tr('common.groups') : group);
 }
 
-/** Id kỹ thuật thu gọn cho panel chi tiết admin (không UUID thô). */
-export function shortId(value?: string | null): string {
-  if (!value) return '—';
-  const text = value.trim();
-  return text.length > 13 ? `${text.slice(0, 8)}…` : text;
-}
 
 export function statusColor(status?: string | null): string {
   switch (status) {

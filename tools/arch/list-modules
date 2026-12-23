@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""List modules from the root pom (step 8c, step8-design.md section 7).
+
+Usage:
+  tools/arch/list-modules [--tier kernel|core|platform|surface]
+                          [--group <slug>] [--json | --tsv]
+
+Columns: module, tier, index group, path, artifact, main java files,
+internal dependencies, dependents. The module list is derived from the
+root pom <modules>; groups come from tools/arch/groups.tsv.
+"""
+import argparse
+import json
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import _arch
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tier", choices=_arch.TIERS)
+    parser.add_argument("--group", choices=sorted(_arch.GROUPS))
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--tsv", action="store_true")
+    args = parser.parse_args()
+
+    deps = _arch.dependencies()
+    used_by = _arch.dependents(deps)
+    group_map = _arch.groups()
+    rows = []
+    for module in _arch.modules():
+        group = _arch.group_of(module, group_map)
+        if args.tier and module.tier != args.tier:
+            continue
+        if args.group and group != args.group:
+            continue
+        rows.append({
+            "module": module.name,
+            "tier": module.tier,
+            "group": group,
+            "path": module.path,
+            "artifact": module.artifact,
+            "package": module.package,
+            "javaFiles": len(module.java_files()),
+            "dependencies": sorted(deps[module.name]),
+            "dependents": sorted(used_by[module.name]),
+        })
+
+    if args.json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return 0
+    header = ["MODULE", "TIER", "GROUP", "PATH", "FILES", "DEPS", "USED-BY"]
+    table = [header] + [[
+        r["module"], r["tier"], r["group"], r["path"],
+        str(r["javaFiles"]), str(len(r["dependencies"])),
+        str(len(r["dependents"])),
+    ] for r in rows]
+    if args.tsv:
+        for row in table:
+            print("\t".join(row))
+        return 0
+    widths = [max(len(row[i]) for row in table) for i in range(len(header))]
+    for row in table:
+        print("  ".join(cell.ljust(widths[i])
+                         for i, cell in enumerate(row)).rstrip())
+    print(f"\n{len(rows)} module(s); app is the assembly module "
+          f"(app/, spike-app).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

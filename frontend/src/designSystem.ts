@@ -8,7 +8,6 @@
 export const DS_PRIMARY = '#0e7490';
 export const DS_PRIMARY_HOVER = '#155e75';
 export const DS_PRIMARY_ACTIVE = '#164e63';
-export const DS_PRIMARY_TINT = '#e6f2f5';
 export const DS_DANGER = '#b42318';
 export const DS_TEXT = '#24313a';
 export const DS_MUTED = '#52616c';
@@ -22,11 +21,9 @@ export const DS_CONTROL_HEIGHT_SM = 28;
 export const DS_CONTROL_HEIGHT_LG = 36;
 // Thang chữ chốt (DC-6): chú thích 11, phụ 12, chính 13, nhấn 14,
 // tiêu đề 16. Không còn 12.5/15 chen thang.
-export const DS_FONT_XS = 11;
 export const DS_FONT_SM = 12;
 export const DS_FONT = 13;
 export const DS_FONT_MD = 14;
-export const DS_FONT_LG = 16;
 
 export const DS_ANTD_THEME = {
   token: {

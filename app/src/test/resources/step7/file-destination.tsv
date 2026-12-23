@@ -1,0 +1,177 @@
+# step7d checkpoint 2026-12-23 (integrator): final core homes after
+# the physical split. 106 rows = 99 moved from the 121 modeling
+# files at the 7c checkpoint + 7 added (ModelElementCatalog,
+# ModelTaskCompiler, DeployValidationSupport, DecisionEnsurer,
+# Bpmn/Cmmn/DmnDeployValidationGuard); 15 adapters folded into
+# their impls, 6 domain vocabulary shells deleted and
+# DeployValidationGuard split per standard are not rows.
+# bpmn 17 + cmmn 19 + dmn 12 + engineshared 58 (DL7-13 exact).
+# step7e checkpoint 2026-12-23 (DL7-14): +8 package-private
+# compiler helpers in engineshared.application split out of
+# ModelTypeTaskCompiler (facade 80 lines); 114 rows =
+# bpmn 17 + cmmn 19 + dmn 12 + engineshared 66. Graph
+# ceilings unchanged (same module/package).
+# User columns are the 7c-checkpoint measured users, kept as
+# history; the first column is the ratchet (exact core file set).
+# columns: final-file<TAB>destination<TAB>name<TAB>external-user-modules:files<TAB>core-internal-user-files
+# step7f checkpoint 2026-12-23 (integrator, DL7-15): +24
+# package-private validator rule-family helpers split out of
+# BpmnValidator (+11), CmmnValidator (+7), DmnValidator (+6),
+# each in its standard's application package; 138 rows =
+# bpmn 28 + cmmn 26 + dmn 18 + engineshared 66. Cross ceiling
+# 715 -> 793 exact (file->class pairs on existing
+# standard->engineshared edges; no new edge/pair/tier/nonApi).
+# step8c checkpoint 2026-12-23 (integrator): 138 -> 141 at the
+# 8a checkpoint (+3 engineshared: SrReference + SrReferenceKeys
+# moved from notification.api, EngineSrReferenceKeyResolver impl
+# of SrReferenceResolverPort; freeze table update deferred from
+# 8a/8b to this checkpoint), then 141 -> 145 at 8c (+4 core
+# package-info.java, step8-design.md section 8). 145 rows =
+# bpmn 29 + cmmn 27 + dmn 19 + engineshared 70. User columns of
+# the 3 SrReference rows measured on the 8c tree; package-info
+# rows have no users (documentation only).
+bpmn/api/BpmnDeployment.java	bpmn.api	BpmnDeployment	design:2	1
+bpmn/api/BpmnExecution.java	bpmn.api	BpmnExecution	businessapimodel:1,design:2,inspect:1,testmodel:1,work:1	1
+bpmn/api/BpmnValidation.java	bpmn.api	BpmnValidation	design:1	1
+bpmn/application/AdhocSubProcessCompiler.java	bpmn.application	AdhocSubProcessCompiler	-	1
+bpmn/application/BpmnContentXmlAgreementRules.java	bpmn.application	BpmnContentXmlAgreementRules	-	5
+bpmn/application/BpmnDeployValidationGuard.java	bpmn.application	BpmnDeployValidationGuard	-	1
+bpmn/application/BpmnGraphExtendedRules.java	bpmn.application	BpmnGraphExtendedRules	-	4
+bpmn/application/BpmnGraphRules.java	bpmn.application	BpmnGraphRules	-	5
+bpmn/application/BpmnRuntimeService.java	bpmn.application	BpmnRuntimeService	-	2
+bpmn/application/BpmnSrReferenceRules.java	bpmn.application	BpmnSrReferenceRules	-	2
+bpmn/application/BpmnTimerRules.java	bpmn.application	BpmnTimerRules	-	4
+bpmn/application/BpmnValidationContext.java	bpmn.application	BpmnValidationContext	-	11
+bpmn/application/BpmnValidationRegistry.java	bpmn.application	BpmnValidationRegistry	-	1
+bpmn/application/BpmnValidator.java	bpmn.application	BpmnValidator	-	5
+bpmn/application/BpmnXmlDocumentRules.java	bpmn.application	BpmnXmlDocumentRules	-	3
+bpmn/application/BpmnXmlEventRules.java	bpmn.application	BpmnXmlEventRules	-	1
+bpmn/application/BpmnXmlReferenceRules.java	bpmn.application	BpmnXmlReferenceRules	-	4
+bpmn/application/BpmnXmlStructureRules.java	bpmn.application	BpmnXmlStructureRules	-	5
+bpmn/application/ChoreographyCompiler.java	bpmn.application	ChoreographyCompiler	-	2
+bpmn/application/ChoreographyMessageSender.java	bpmn.application	ChoreographyMessageSender	-	1
+bpmn/application/ComplexGatewayCompiler.java	bpmn.application	ComplexGatewayCompiler	-	3
+bpmn/application/ComplexGatewayCounter.java	bpmn.application	ComplexGatewayCounter	-	1
+bpmn/application/ConversationCompiler.java	bpmn.application	ConversationCompiler	-	4
+bpmn/application/LinkEventCompiler.java	bpmn.application	LinkEventCompiler	-	2
+bpmn/application/MultipleEventCompiler.java	bpmn.application	MultipleEventCompiler	-	2
+bpmn/application/ScriptSafetyChecker.java	bpmn.application	ScriptSafetyChecker	-	1
+bpmn/application/StandardLoopCompiler.java	bpmn.application	StandardLoopCompiler	-	3
+bpmn/application/StandardLoopCounter.java	bpmn.application	StandardLoopCounter	-	1
+bpmn/package-info.java	bpmn	package-info	-	0
+cmmn/api/CmmnCaseView.java	cmmn.api	CmmnCaseView	design:1	2
+cmmn/api/CmmnDeployment.java	cmmn.api	CmmnDeployment	design:2,inspect:1	2
+cmmn/api/CmmnExecution.java	cmmn.api	CmmnExecution	action:2,businessapimodel:1,design:2,inspect:1,testmodel:1,work:1	1
+cmmn/api/CmmnValidation.java	cmmn.api	CmmnValidation	design:1	1
+cmmn/api/EventListenerPort.java	cmmn.api	EventListenerPort	eventregistry:1	1
+cmmn/application/CaseDataContractEnforcer.java	cmmn.application	CaseDataContractEnforcer	-	1
+cmmn/application/CaseFileCompiler.java	cmmn.application	CaseFileCompiler	-	5
+cmmn/application/CaseFileEnforcer.java	cmmn.application	CaseFileEnforcer	-	1
+cmmn/application/CaseRoleEnforcer.java	cmmn.application	CaseRoleEnforcer	-	2
+cmmn/application/CmmnCaseRules.java	cmmn.application	CmmnCaseRules	-	1
+cmmn/application/CmmnConditionEvaluator.java	cmmn.application	CmmnConditionEvaluator	-	2
+cmmn/application/CmmnDeployCompiler.java	cmmn.application	CmmnDeployCompiler	-	2
+cmmn/application/CmmnDeployValidationGuard.java	cmmn.application	CmmnDeployValidationGuard	-	1
+cmmn/application/CmmnGraphRules.java	cmmn.application	CmmnGraphRules	-	1
+cmmn/application/CmmnNodeReferenceRules.java	cmmn.application	CmmnNodeReferenceRules	-	3
+cmmn/application/CmmnReferenceChecker.java	cmmn.application	CmmnReferenceChecker	-	2
+cmmn/application/CmmnRuntimeService.java	cmmn.application	CmmnRuntimeService	-	2
+cmmn/application/CmmnSentryRules.java	cmmn.application	CmmnSentryRules	-	2
+cmmn/application/CmmnSrReferenceRules.java	cmmn.application	CmmnSrReferenceRules	-	2
+cmmn/application/CmmnValidationContext.java	cmmn.application	CmmnValidationContext	-	7
+cmmn/application/CmmnValidator.java	cmmn.application	CmmnValidator	-	3
+cmmn/application/CmmnXmlRules.java	cmmn.application	CmmnXmlRules	-	1
+cmmn/application/CmmnXmlSchemaChecker.java	cmmn.application	CmmnXmlSchemaChecker	-	1
+cmmn/application/DiscretionaryItemCompiler.java	cmmn.application	DiscretionaryItemCompiler	-	2
+cmmn/application/GenericEventListenerRegistrar.java	cmmn.application	GenericEventListenerRegistrar	-	1
+cmmn/application/SentryVariableSeeder.java	cmmn.application	SentryVariableSeeder	-	2
+cmmn/package-info.java	cmmn	package-info	-	0
+dmn/api/DecisionEnsurer.java	dmn.api	DecisionEnsurer	bpmn:1,cmmn:1	1
+dmn/api/DmnDeployment.java	dmn.api	DmnDeployment	decisionservice:2,design:2	2
+dmn/api/DmnEvaluation.java	dmn.api	DmnEvaluation	decisionservice:1,design:2,testmodel:1	1
+dmn/api/DmnValidation.java	dmn.api	DmnValidation	design:1	1
+dmn/application/DmnComparisonRules.java	dmn.application	DmnComparisonRules	-	2
+dmn/application/DmnContentRules.java	dmn.application	DmnContentRules	-	1
+dmn/application/DmnContentXmlCompiler.java	dmn.application	DmnContentXmlCompiler	-	4
+dmn/application/DmnDecisionServiceCompiler.java	dmn.application	DmnDecisionServiceCompiler	-	1
+dmn/application/DmnDeployValidationGuard.java	dmn.application	DmnDeployValidationGuard	-	1
+dmn/application/DmnEntrySyntax.java	dmn.application	DmnEntrySyntax	-	2
+dmn/application/DmnRuntimeService.java	dmn.application	DmnRuntimeService	-	3
+dmn/application/DmnTableRules.java	dmn.application	DmnTableRules	-	2
+dmn/application/DmnValidationContext.java	dmn.application	DmnValidationContext	-	6
+dmn/application/DmnValidationRegistry.java	dmn.application	DmnValidationRegistry	-	1
+dmn/application/DmnValidator.java	dmn.application	DmnValidator	-	2
+dmn/application/DmnXmlModel.java	dmn.application	DmnXmlModel	-	3
+dmn/application/DmnXmlRules.java	dmn.application	DmnXmlRules	-	1
+dmn/application/ReferencedDecisionDmnEnsurer.java	dmn.application	ReferencedDecisionDmnEnsurer	-	2
+dmn/package-info.java	dmn	package-info	-	0
+engineshared/api/AbacPort.java	engineshared.api	AbacPort	security:1	2
+engineshared/api/AssignmentValidationPort.java	engineshared.api	AssignmentValidationPort	assignment:1,design:1	1
+engineshared/api/AuditPort.java	engineshared.api	AuditPort	audit:1	1
+engineshared/api/AuthorityPort.java	engineshared.api	AuthorityPort	assignment:1	1
+engineshared/api/DecisionEnsurancePort.java	engineshared.api	DecisionEnsurancePort	decisionservice:1	1
+engineshared/api/DecisionServiceCatalogPort.java	engineshared.api	DecisionServiceCatalogPort	decisionservice:1	2
+engineshared/api/DeployValidationSupport.java	engineshared.api	DeployValidationSupport	bpmn:1,cmmn:1,dmn:1	0
+engineshared/api/DesignSecurityPolicyPort.java	engineshared.api	DesignSecurityPolicyPort	design:1	1
+engineshared/api/EngineAccess.java	engineshared.api	EngineAccess	action:1,content:1,dashboard:1,decisionservice:1,design:4,governance:4,history:1,notification:1,query:1,search:1,workspaceapp:1	1
+engineshared/api/EngineDefaults.java	engineshared.api	EngineDefaults	decisionservice:1,design:1	3
+engineshared/api/EngineDefinition.java	engineshared.api	EngineDefinition	content:1,decisionservice:1,design:5,inspect:1,search:1,security:1,work:1	3
+engineshared/api/EngineDefinitionJson.java	engineshared.api	EngineDefinitionJson	design:1	1
+engineshared/api/EngineDefinitionLocks.java	engineshared.api	EngineDefinitionLocks	design:1	1
+engineshared/api/EngineDefinitionReader.java	engineshared.api	EngineDefinitionReader	content:1,decisionservice:1,design:5,inspect:1,search:1,security:1,work:1	1
+engineshared/api/EngineDefinitionWriter.java	engineshared.api	EngineDefinitionWriter	design:3	1
+engineshared/api/EngineErrorMessages.java	engineshared.api	EngineErrorMessages	-	3
+engineshared/api/EngineException.java	engineshared.api	EngineException	action:1,content:1,dashboard:1,decisionservice:2,design:7,form:1,governance:1,inspect:1,notification:1,query:1,search:1,work:2,workspaceapp:1	22
+engineshared/api/EngineLock.java	engineshared.api	EngineLock	design:1	2
+engineshared/api/EngineModelTypes.java	engineshared.api	EngineModelTypes	decisionservice:1,design:2,work:1	1
+engineshared/api/EngineTenant.java	engineshared.api	EngineTenant	design:1	3
+engineshared/api/ErrorCodes.java	engineshared.api	ErrorCodes	design:3,inspect:1	18
+engineshared/api/ExpressionEvaluation.java	engineshared.api	ExpressionEvaluation	design:1,notification:1	1
+engineshared/api/ExpressionSyntaxChecker.java	engineshared.api	ExpressionSyntaxChecker	design:1	5
+engineshared/api/HistoryLevelPort.java	engineshared.api	HistoryLevelPort	history:1	2
+engineshared/api/HttpTaskCompiler.java	engineshared.api	HttpTaskCompiler	-	4
+engineshared/api/HttpTaskExecution.java	engineshared.api	HttpTaskExecution	design:1	1
+engineshared/api/JsonNodes.java	engineshared.api	JsonNodes	design:1	11
+engineshared/api/ModelElementCatalog.java	engineshared.api	ModelElementCatalog	bpmn:1,cmmn:1,dmn:1	1
+engineshared/api/ModelRegistryPort.java	engineshared.api	ModelRegistryPort	design:2	0
+engineshared/api/ModelTaskCompiler.java	engineshared.api	ModelTaskCompiler	bpmn:1,cmmn:1	1
+engineshared/api/ProblemIds.java	engineshared.api	ProblemIds	-	10
+engineshared/api/ReferenceCatalogPort.java	engineshared.api	ReferenceCatalogPort	decisionservice:1,form:1,notification:1,page:1	4
+engineshared/api/SecurityPolicyKeys.java	engineshared.api	SecurityPolicyKeys	-	2
+engineshared/api/SequencePort.java	engineshared.api	SequencePort	design:1	1
+engineshared/api/ServiceReferencePort.java	engineshared.api	ServiceReferencePort	serviceregistry:1	1
+engineshared/api/SlaReferencePort.java	engineshared.api	SlaReferencePort	sla:1	2
+engineshared/api/SlaReferenceSyntax.java	engineshared.api	SlaReferenceSyntax	sla:1	2
+engineshared/api/SrReference.java	engineshared.api	SrReference	assignment:1,audit:1,decisionservice:1,notification:2	2
+engineshared/api/SrReferenceKeySyntax.java	engineshared.api	SrReferenceKeySyntax	-	5
+engineshared/api/SrReferenceKeys.java	engineshared.api	SrReferenceKeys	audit:1,decisionservice:1,notification:2	2
+engineshared/api/SrReferenceResolverPort.java	engineshared.api	SrReferenceResolverPort	notification:1	1
+engineshared/api/TenantDeployLock.java	engineshared.api	TenantDeployLock	-	3
+engineshared/api/ValidationProblem.java	engineshared.api	ValidationProblem	design:2	11
+engineshared/api/XmlDom.java	engineshared.api	XmlDom	-	14
+engineshared/api/XmlInspector.java	engineshared.api	XmlInspector	-	4
+engineshared/application/BpmnTaskCompiler.java	engineshared.application	BpmnTaskCompiler(7e)	-	3
+engineshared/application/CmmnTaskCompiler.java	engineshared.application	CmmnTaskCompiler(7e)	-	3
+engineshared/application/DefinitionsNormalization.java	engineshared.application	DefinitionsNormalization(7e)	-	2
+engineshared/application/DiNormalization.java	engineshared.application	DiNormalization(7e)	-	6
+engineshared/application/EngineSrReferenceKeyResolver.java	engineshared.application	EngineSrReferenceKeyResolver	-	1
+engineshared/application/ExtensionNormalization.java	engineshared.application	ExtensionNormalization(7e)	-	4
+engineshared/application/JdkModelingHttpTransport.java	engineshared.application	JdkModelingHttpTransport	-	1
+engineshared/application/ModelTypeTaskCompiler.java	engineshared.application	ModelTypeTaskCompiler(facade-7e)	-	10
+engineshared/application/ModelingAccessControl.java	engineshared.application	ModelingAccessControl	-	3
+engineshared/application/ModelingDefinitionService.java	engineshared.application	ModelingDefinitionService	-	7
+engineshared/application/ModelingHttpTask.java	engineshared.application	ModelingHttpTask	-	2
+engineshared/application/ModelingHttpTransport.java	engineshared.application	ModelingHttpTransport	-	2
+engineshared/application/ModelingJsonCodec.java	engineshared.application	ModelingJsonCodec	-	3
+engineshared/application/ModelingLockService.java	engineshared.application	ModelingLockService	-	2
+engineshared/application/ModelingSeedService.java	engineshared.application	ModelingSeedService	-	0
+engineshared/application/PlainAttributeNormalization.java	engineshared.application	PlainAttributeNormalization(7e)	-	3
+engineshared/application/SafeExpressionEvaluator.java	engineshared.application	SafeExpressionEvaluator	-	1
+engineshared/application/SrReferenceCompiler.java	engineshared.application	SrReferenceCompiler(7e)	-	4
+engineshared/application/XmlNormalizationPipeline.java	engineshared.application	XmlNormalizationPipeline(7e)	-	1
+engineshared/domain/ModelingSeedDefinitions.java	engineshared.domain	ModelingSeedDefinitions	-	2
+engineshared/infrastructure/persistence/ModelingDefinitionEntity.java	engineshared.infrastructure.persistence	ModelingDefinitionEntity	-	2
+engineshared/infrastructure/persistence/ModelingDefinitionRepository.java	engineshared.infrastructure.persistence	ModelingDefinitionRepository	-	4
+engineshared/infrastructure/persistence/ModelingLockEntity.java	engineshared.infrastructure.persistence	ModelingLockEntity	-	2
+engineshared/infrastructure/persistence/ModelingLockRepository.java	engineshared.infrastructure.persistence	ModelingLockRepository	-	1
+engineshared/package-info.java	engineshared	package-info	-	0

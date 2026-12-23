@@ -1,0 +1,188 @@
+package com.example.spike.audit.api;
+
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Write contract of the unified audit trail (step 6a): system audit
+ * via {@link #record(AuditEvent)} and scoped business audit via
+ * {@link #recordScoped(ScopedAudit)}. Writes run in their own
+ * transaction so a denied action that rolls back still leaves a row;
+ * audit failures never break the business action (logged instead,
+ * null id returned). Entries are immutable: no update/delete path.
+ *
+ * <p>Consumer allowlist is frozen in the architecture ratchet
+ * (PORT_CONSUMERS): the existing writer modules only. A new writer
+ * module needs architect review, not a baseline edit.
+ */
+public interface AuditTrail {
+
+    /** Scoped-trail placement for an operational audit row. */
+    public record Scope(String scopeType, String scopeId,
+                        String subScopeId, String auditType,
+                        String subType) {
+    }
+
+    public record AuditEvent(String tenantId, String category, String action,
+                             String actorType, String actor,
+                             String resourceType, String resourceId,
+                             String outcome, String detail,
+                             String correlationId, Scope scope) {
+        /** Pre-correlation constructor; existing callers unchanged. */
+        public AuditEvent(String tenantId, String category, String action,
+                          String actorType, String actor,
+                          String resourceType, String resourceId,
+                          String outcome, String detail) {
+            this(tenantId, category, action, actorType, actor, resourceType,
+                    resourceId, outcome, detail, null, null);
+        }
+
+        public AuditEvent(String tenantId, String category, String action,
+                          String actorType, String actor,
+                          String resourceType, String resourceId,
+                          String outcome, String detail,
+                          String correlationId) {
+            this(tenantId, category, action, actorType, actor, resourceType,
+                    resourceId, outcome, detail, correlationId, null);
+        }
+
+        public AuditEvent withCorrelationId(String correlation) {
+            return new AuditEvent(tenantId, category, action, actorType,
+                    actor, resourceType, resourceId, outcome, detail,
+                    correlation, scope);
+        }
+
+        /** Same row, also placed on the instance scoped trail. */
+        public AuditEvent withScope(String scopeType, String scopeId,
+                                    String subScopeId, String auditType,
+                                    String subType) {
+            return new AuditEvent(tenantId, category, action, actorType,
+                    actor, resourceType, resourceId, outcome, detail,
+                    correlationId, scopeType == null || scopeId == null
+                            ? null
+                            : new Scope(scopeType, scopeId, subScopeId,
+                                    auditType, subType));
+        }
+
+        public static AuditEvent user(String tenant, String category,
+                                      String action, String actor,
+                                      String resourceType, String resourceId,
+                                      String outcome, String detail) {
+            return new AuditEvent(tenant, category, action,
+                    actor == null || actor.isBlank()
+                            ? AuditDefaults.ACTOR_SYSTEM
+                            : AuditDefaults.ACTOR_USER,
+                    actor, resourceType, resourceId, outcome, detail);
+        }
+
+        public static AuditEvent system(String tenant, String category,
+                                        String action, String resourceType,
+                                        String resourceId, String outcome,
+                                        String detail) {
+            return new AuditEvent(tenant, category, action,
+                    AuditDefaults.ACTOR_SYSTEM, null, resourceType,
+                    resourceId, outcome, detail);
+        }
+
+        public static AuditEvent async(String tenant, String category,
+                                       String action, String resourceType,
+                                       String resourceId, String outcome,
+                                       String detail) {
+            return new AuditEvent(tenant, category, action,
+                    AuditDefaults.ACTOR_ASYNC, null, resourceType,
+                    resourceId, outcome, detail);
+        }
+    }
+
+    /**
+     * One scoped business audit entry (Enterprise AuditService builder
+     * semantics). scopeType/scopeId/type are required; subScopeId,
+     * scopeDefinitionId, subType, content, payload and correlationId
+     * are optional. creationType is system|user (inferred from
+     * creatorId when omitted).
+     */
+    public record ScopedAudit(String tenantId, String scopeType,
+                              String scopeId, String subScopeId,
+                              String scopeDefinitionId, String type,
+                              String subType, String content,
+                              String creationType, String creatorId,
+                              Map<String, Object> payload,
+                              String correlationId) {
+    }
+
+    /** Fluent builder mirroring the Enterprise AuditService builder. */
+    public static final class ScopedAuditBuilder {
+        private String tenantId;
+        private String scopeType;
+        private String scopeId;
+        private String subScopeId;
+        private String scopeDefinitionId;
+        private String type;
+        private String subType;
+        private String content;
+        private String creationType;
+        private String creatorId;
+        private Map<String, Object> payload;
+        private String correlationId;
+
+        private ScopedAuditBuilder() {
+        }
+
+        public ScopedAuditBuilder tenantId(String v) { tenantId = v; return this; }
+        public ScopedAuditBuilder scopeType(String v) { scopeType = v; return this; }
+        public ScopedAuditBuilder scopeId(String v) { scopeId = v; return this; }
+        public ScopedAuditBuilder subScopeId(String v) { subScopeId = v; return this; }
+        public ScopedAuditBuilder scopeDefinitionId(String v) {
+            scopeDefinitionId = v; return this;
+        }
+        public ScopedAuditBuilder type(String v) { type = v; return this; }
+        public ScopedAuditBuilder subType(String v) { subType = v; return this; }
+        public ScopedAuditBuilder content(String v) { content = v; return this; }
+        public ScopedAuditBuilder creationType(String v) {
+            creationType = v; return this;
+        }
+        public ScopedAuditBuilder creatorId(String v) { creatorId = v; return this; }
+        public ScopedAuditBuilder payload(Map<String, Object> v) {
+            payload = v; return this;
+        }
+        public ScopedAuditBuilder correlationId(String v) {
+            correlationId = v; return this;
+        }
+
+        public ScopedAudit build() {
+            return new ScopedAudit(tenantId, scopeType, scopeId, subScopeId,
+                    scopeDefinitionId, type, subType, content, creationType,
+                    creatorId, payload, correlationId);
+        }
+    }
+
+    public static ScopedAuditBuilder scopedBuilder() {
+        return new ScopedAuditBuilder();
+    }
+
+
+    Long record(AuditEvent event);
+
+    /** Convenience: user/system event in one call. */
+    Long record(String tenant, String category, String action,
+                String actor, String resourceType, String resourceId,
+                String outcome, String detail);
+
+    Long recordScoped(ScopedAudit audit);
+
+    /** Builder convenience: {@code recordScoped(scopedBuilder()...)}. */
+    Long recordScoped(ScopedAuditBuilder builder);
+
+    Long recordAgent(String tenantId, String scopeType, String scopeId,
+                     String subScopeId, String subType, String content,
+                     String creatorId, Map<String, Object> payload,
+                     String correlationId);
+
+    /**
+     * Silo row ids already mirrored into this tenant's trail for one
+     * source (marker {@code source=<silo>#<id>;} at the head of the
+     * detail, format unchanged). Backfill idempotency read; replaces
+     * the hub reading the audit entity/repository directly.
+     */
+    Set<Long> mirroredSourceIds(String tenantId, String source);
+}

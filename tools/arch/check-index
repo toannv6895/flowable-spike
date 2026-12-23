@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""check-index: modules/README.md index vs root pom vs disk vs Maven graph.
+
+Step 8c (step8-design.md section 6/7). Stdlib only, no network.
+
+Checks (all failures are collected and reported, exit 1 if any):
+  coverage   root pom <modules> = app + 38 modules/<tier>/<name>; every one
+             has exactly one index row, no extra/duplicate rows; no orphan
+             module directory on disk; no intermediate pom in modules/ or a
+             tier folder.
+  path/tier  index tier/group/package/path match the root pom entry; the
+             directory and its pom.xml exist; pom artifactId is
+             spike-<name>; package-info.java exists at the module package
+             root and declares that package.
+  drift      the generated dependency block in the index equals a fresh
+             render from the internal dependencies declared in each module
+             pom (Maven graph); Dockerfile COPY pom lines mirror the root
+             pom <modules> list exactly (root pom first, then list order);
+             platform groups in tools/arch/groups.tsv (machine-readable
+             taxonomy for the other tools/arch commands) match the index
+             rows and the taxonomy below.
+
+Usage:
+  tools/arch/check-index [--check] [--root DIR]
+  tools/arch/check-index --write [--root DIR]   # regenerate the deps block
+
+--write only rewrites the block between the generated:deps markers in
+modules/README.md; it never edits index rows.
+"""
+import argparse
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+NS = {"m": "http://maven.apache.org/POM/4.0.0"}
+TIERS = ("kernel", "core", "platform", "surface")
+INDEX_REL = os.path.join("modules", "README.md")
+BEGIN = "<!-- generated:deps -->"
+END = "<!-- /generated:deps -->"
+
+# Index taxonomy, frozen in step8-design.md section 7 (platform groups) plus
+# navigation groups for the other tiers. Groups are for finding modules only:
+# they grant no dependency right and are not ownership boundaries. Adding a
+# module means adding it here AND as an index row, in the same change.
+GROUPS = {
+    "kernel": "Nền dùng chung",
+    "bpmn": "Engine chuẩn",
+    "cmmn": "Engine chuẩn",
+    "dmn": "Engine chuẩn",
+    "engineshared": "Engine chuẩn",
+    # platform: Danh tính, bảo mật & kiểm toán
+    "identity": "Danh tính, bảo mật & kiểm toán",
+    "org": "Danh tính, bảo mật & kiểm toán",
+    "security": "Danh tính, bảo mật & kiểm toán",
+    "secrets": "Danh tính, bảo mật & kiểm toán",
+    "audit": "Danh tính, bảo mật & kiểm toán",
+    # platform: Dữ liệu, nội dung & truy vấn
+    "content": "Dữ liệu, nội dung & truy vấn",
+    "datadictionary": "Dữ liệu, nội dung & truy vấn",
+    "dataobject": "Dữ liệu, nội dung & truy vấn",
+    "masterdata": "Dữ liệu, nội dung & truy vấn",
+    "history": "Dữ liệu, nội dung & truy vấn",
+    "search": "Dữ liệu, nội dung & truy vấn",
+    "query": "Dữ liệu, nội dung & truy vấn",
+    # platform: Tích hợp & kênh
+    "eventregistry": "Tích hợp & kênh",
+    "notification": "Tích hợp & kênh",
+    "serviceregistry": "Tích hợp & kênh",
+    "web": "Tích hợp & kênh",
+    # platform: Trình bày & biểu mẫu
+    "dashboard": "Trình bày & biểu mẫu",
+    "form": "Trình bày & biểu mẫu",
+    "page": "Trình bày & biểu mẫu",
+    # platform: Vận hành nghiệp vụ
+    "action": "Vận hành nghiệp vụ",
+    "assignment": "Vận hành nghiệp vụ",
+    "comments": "Vận hành nghiệp vụ",
+    "decisionservice": "Vận hành nghiệp vụ",
+    "sla": "Vận hành nghiệp vụ",
+    # surface
+    "design": "Authoring & model type",
+    "usermodel": "Authoring & model type",
+    "businessapimodel": "Authoring & model type",
+    "testmodel": "Authoring & model type",
+    "governance": "Vận hành & bề mặt người dùng",
+    "hub": "Vận hành & bề mặt người dùng",
+    "inspect": "Vận hành & bề mặt người dùng",
+    "work": "Vận hành & bề mặt người dùng",
+    "workspaceapp": "Vận hành & bề mặt người dùng",
+}
+
+
+def pom_modules(root):
+    tree = ET.parse(os.path.join(root, "pom.xml"))
+    return [e.text.strip() for e in
+            tree.getroot().findall("./m:modules/m:module", NS)]
+
+
+def pom_artifact_and_internal_deps(pom_path):
+    proj = ET.parse(pom_path).getroot()
+    artifact = proj.findtext("./m:artifactId", "", NS).strip()
+    deps = []
+    for dep in proj.findall("./m:dependencies/m:dependency", NS):
+        if dep.findtext("m:groupId", "", NS).strip() == "com.example":
+            deps.append(dep.findtext("m:artifactId", "", NS).strip())
+    return artifact, deps
+
+
+def render_deps_block(modules, graph):
+    """modules: [(name, tier)] in root-pom order; graph: name -> [dep names]."""
+    edges = [(name, dep) for name, _ in modules for dep in graph[name]]
+    lines = [BEGIN,
+             "<!-- Sinh từ dependency nội bộ khai trong pom từng module "
+             "(Maven graph) bằng `tools/arch/check-index --write`. "
+             "Không sửa tay đoạn này; `--check` so khớp từng dòng. "
+             "Mũi tên A --> B nghĩa là A phụ thuộc B. -->",
+             "",
+             f"Tổng: {len(modules)} module, {len(edges)} cạnh nội bộ "
+             f"(chưa kể `app` assembly phụ thuộc cả {len(modules)} module).",
+             "",
+             "```mermaid",
+             "flowchart LR"]
+    for tier in TIERS:
+        names = [n for n, t in modules if t == tier]
+        if not names:
+            continue
+        lines.append(f"  subgraph {tier}")
+        lines.extend(f"    {n}" for n in names)
+        lines.append("  end")
+    lines.extend(f"  {a} --> {b}" for a, b in edges)
+    lines += ["```", "", "| Module | Phụ thuộc nội bộ trực tiếp |",
+              "|---|---|"]
+    for name, _ in modules:
+        deps = graph[name]
+        cell = ", ".join(f"`{d}`" for d in deps) if deps else "—"
+        lines.append(f"| `{name}` | {cell} |")
+    lines.append(f"| `app` (assembly, ngoài 38) | "
+                 + ", ".join(f"`{n}`" for n, _ in modules) + " |")
+    lines.append(END)
+    return "\n".join(lines)
+
+
+ROW_RE = re.compile(
+    r"^\|\s*`(?P<name>[a-z][a-z0-9]*)`(?:\s*†)?\s*"
+    r"\|\s*(?P<tier>[a-z]+)\s*"
+    r"\|\s*(?P<group>[^|]+?)\s*"
+    r"\|\s*(?P<resp>[^|]+?)\s*"
+    r"\|\s*(?P<notresp>[^|]+?)\s*"
+    r"\|\s*`(?P<package>[^`]+)`\s*"
+    r"\|\s*\[`(?P<path>[^`]+)`\]\((?P<link>[^)]+)\)\s*\|\s*$")
+
+
+def parse_index_rows(text):
+    rows, bad = [], []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not line.startswith("| `"):
+            continue
+        m = ROW_RE.match(line)
+        if m:
+            row = m.groupdict()
+            row["lineno"] = lineno
+            rows.append(row)
+        elif "com.example.spike" in line or "modules/" in line:
+            bad.append(lineno)
+    return rows, bad
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--check", action="store_true",
+                    help="verify only (default)")
+    ap.add_argument("--write", action="store_true",
+                    help="regenerate the generated:deps block in the index")
+    ap.add_argument("--root", default=None,
+                    help="repo root (default: two levels above this script)")
+    args = ap.parse_args()
+    root = os.path.abspath(args.root) if args.root else os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    errors = []
+
+    # --- root pom coverage -------------------------------------------------
+    entries = pom_modules(root)
+    if len(entries) != len(set(entries)):
+        errors.append("root pom <modules> có entry trùng")
+    if entries.count("app") != 1:
+        errors.append("root pom <modules> phải có đúng một entry `app`")
+    modules = []  # (name, tier, path) in root-pom order, app excluded
+    for entry in entries:
+        if entry == "app":
+            continue
+        parts = entry.split("/")
+        if len(parts) != 3 or parts[0] != "modules" or parts[1] not in TIERS:
+            errors.append(f"root pom entry không đúng dạng "
+                          f"modules/<tầng>/<module>: {entry}")
+            continue
+        modules.append((parts[2], parts[1], entry))
+    names = [n for n, _, _ in modules]
+    if len(names) != len(set(names)):
+        errors.append("tên module trùng trong root pom")
+    if len(modules) != 38:
+        errors.append(f"root pom có {len(modules)} module (kỳ vọng 38; "
+                      f"thêm/bớt module phải cập nhật cả kỳ vọng này, "
+                      f"taxonomy GROUPS và index)")
+
+    # --- disk: no intermediate pom, no orphan module dir -------------------
+    for rel in ["modules/pom.xml"] + [f"modules/{t}/pom.xml" for t in TIERS]:
+        if os.path.exists(os.path.join(root, rel)):
+            errors.append(f"pom trung gian bị cấm tồn tại: {rel}")
+    on_disk = set()
+    for tier in TIERS:
+        tier_dir = os.path.join(root, "modules", tier)
+        if os.path.isdir(tier_dir):
+            for child in sorted(os.listdir(tier_dir)):
+                if os.path.isdir(os.path.join(tier_dir, child)):
+                    on_disk.add(f"modules/{tier}/{child}")
+    for orphan in sorted(on_disk - {p for _, _, p in modules}):
+        errors.append(f"thư mục module trên đĩa không có trong root pom: "
+                      f"{orphan}")
+    for missing in sorted({p for _, _, p in modules} - on_disk):
+        errors.append(f"module trong root pom không có trên đĩa: {missing}")
+
+    # --- per-module pom + package-info + Maven graph -----------------------
+    graph = {}
+    known = set(names)
+    for name, tier, path in modules:
+        pom_path = os.path.join(root, path, "pom.xml")
+        if not os.path.isfile(pom_path):
+            errors.append(f"{name}: thiếu {path}/pom.xml")
+            graph[name] = []
+            continue
+        artifact, dep_artifacts = pom_artifact_and_internal_deps(pom_path)
+        if artifact != f"spike-{name}":
+            errors.append(f"{name}: artifactId '{artifact}' != 'spike-{name}'")
+        deps = []
+        for dep_artifact in dep_artifacts:
+            dep = dep_artifact[len("spike-"):] \
+                if dep_artifact.startswith("spike-") else dep_artifact
+            if dep not in known:
+                errors.append(f"{name}: dependency nội bộ lạ "
+                              f"'{dep_artifact}' (không phải module nào)")
+            elif dep == name:
+                errors.append(f"{name}: tự phụ thuộc chính mình")
+            else:
+                deps.append(dep)
+        if len(deps) != len(set(deps)):
+            errors.append(f"{name}: dependency nội bộ trùng trong pom")
+        graph[name] = sorted(deps)
+        pkg_info = os.path.join(
+            root, path, "src/main/java/com/example/spike", name,
+            "package-info.java")
+        if not os.path.isfile(pkg_info):
+            errors.append(f"{name}: thiếu package-info.java ở gốc package "
+                          f"({path}/src/main/java/com/example/spike/{name}/)")
+        else:
+            with open(pkg_info, encoding="utf-8") as fh:
+                if f"package com.example.spike.{name};" not in fh.read():
+                    errors.append(f"{name}: package-info.java không khai "
+                                  f"`package com.example.spike.{name};`")
+
+    # --- index rows ----------------------------------------------------------
+    index_path = os.path.join(root, INDEX_REL)
+    if not os.path.isfile(index_path):
+        errors.append(f"thiếu index {INDEX_REL}")
+        text = ""
+    else:
+        with open(index_path, encoding="utf-8") as fh:
+            text = fh.read()
+    rows, bad_lines = parse_index_rows(text)
+    for lineno in bad_lines:
+        errors.append(f"index dòng {lineno}: dòng module không đúng định "
+                      f"dạng bảng (module|tầng|nhóm|trách nhiệm|không chịu|"
+                      f"package|đường dẫn)")
+    row_names = [r["name"] for r in rows]
+    for name in sorted(set(row_names)):
+        if row_names.count(name) > 1:
+            errors.append(f"index: module `{name}` có "
+                          f"{row_names.count(name)} dòng (phải đúng một)")
+    for name in sorted(known - set(row_names)):
+        errors.append(f"index: thiếu dòng cho module `{name}`")
+    for name in sorted(set(row_names) - known):
+        errors.append(f"index: dòng cho module lạ `{name}` "
+                      f"(không có trong root pom)")
+    by_name = {n: (t, p) for n, t, p in modules}
+    for row in rows:
+        name = row["name"]
+        if name not in by_name:
+            continue
+        tier, path = by_name[name]
+        where = f"index dòng {row['lineno']} (`{name}`)"
+        if row["tier"] != tier:
+            errors.append(f"{where}: tầng '{row['tier']}' != '{tier}' "
+                          f"theo root pom")
+        if name not in GROUPS:
+            errors.append(f"{where}: chưa có nhóm trong taxonomy GROUPS "
+                          f"của check-index")
+        elif row["group"] != GROUPS[name]:
+            errors.append(f"{where}: nhóm '{row['group']}' != "
+                          f"'{GROUPS[name]}' theo taxonomy")
+        if row["package"] != f"com.example.spike.{name}":
+            errors.append(f"{where}: package '{row['package']}' != "
+                          f"'com.example.spike.{name}'")
+        if row["path"] != path + "/":
+            errors.append(f"{where}: đường dẫn '{row['path']}' != '{path}/'")
+        if row["link"] != f"{tier}/{name}/":
+            errors.append(f"{where}: link '{row['link']}' != "
+                          f"'{tier}/{name}/' (tương đối từ modules/)")
+        if len(row["resp"]) < 20:
+            errors.append(f"{where}: trách nhiệm quá ngắn/rỗng")
+        if len(row["notresp"]) < 10:
+            errors.append(f"{where}: cột không-chịu-trách-nhiệm quá ngắn/rỗng")
+
+    # --- groups.tsv cross-check (platform taxonomy, tools/arch) ------------
+    slug_labels = {
+        "identity-security-audit": "Danh tính, bảo mật & kiểm toán",
+        "data-content-query": "Dữ liệu, nội dung & truy vấn",
+        "integration-channel": "Tích hợp & kênh",
+        "presentation-form": "Trình bày & biểu mẫu",
+        "business-operations": "Vận hành nghiệp vụ",
+    }
+    groups_path = os.path.join(root, "tools/arch/groups.tsv")
+    if not os.path.isfile(groups_path):
+        errors.append("thiếu tools/arch/groups.tsv (taxonomy nhóm platform "
+                      "cho tools/arch; index không đối chiếu được)")
+    else:
+        tsv = {}
+        with open(groups_path, encoding="utf-8") as fh:
+            for lineno, line in enumerate(fh, 1):
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split("\t")
+                if len(parts) != 2:
+                    errors.append(f"groups.tsv dòng {lineno}: không đúng "
+                                  f"định dạng module<TAB>group-slug")
+                    continue
+                if parts[0] in tsv:
+                    errors.append(f"groups.tsv: module `{parts[0]}` trùng")
+                tsv[parts[0]] = parts[1]
+        platform = {n for n, t, _ in modules if t == "platform"}
+        for name in sorted(platform - set(tsv)):
+            errors.append(f"groups.tsv: thiếu module platform `{name}`")
+        for name in sorted(set(tsv) - platform):
+            errors.append(f"groups.tsv: module lạ/không phải platform "
+                          f"`{name}`")
+        for name, slug in sorted(tsv.items()):
+            if slug not in slug_labels:
+                errors.append(f"groups.tsv: slug lạ '{slug}' cho `{name}`")
+            elif name in GROUPS and slug_labels[slug] != GROUPS[name]:
+                errors.append(f"groups.tsv: `{name}` nhóm "
+                              f"'{slug_labels[slug]}' != index/taxonomy "
+                              f"'{GROUPS[name]}'")
+
+    # --- generated deps block: write or drift-check ------------------------
+    rendered = render_deps_block([(n, t) for n, t, _ in modules], graph)
+    if text.count(BEGIN) != 1 or text.count(END) != 1:
+        errors.append(f"index: marker {BEGIN} / {END} phải xuất hiện "
+                      f"đúng một lần mỗi marker")
+    else:
+        start = text.index(BEGIN)
+        stop = text.index(END) + len(END)
+        if args.write:
+            new_text = text[:start] + rendered + text[stop:]
+            if new_text != text:
+                with open(index_path, "w", encoding="utf-8") as fh:
+                    fh.write(new_text)
+                print(f"check-index: đã sinh lại đoạn generated:deps "
+                      f"trong {INDEX_REL}")
+            else:
+                print("check-index: đoạn generated:deps đã khớp, "
+                      "không đổi file")
+        elif text[start:stop] != rendered:
+            errors.append("index: đoạn generated:deps lệch Maven graph "
+                          "(drift) — chạy `tools/arch/check-index --write` "
+                          "rồi review diff, không sửa tay đoạn sinh")
+
+    # --- Dockerfile COPY pom mirror ----------------------------------------
+    docker_path = os.path.join(root, "Dockerfile")
+    if not os.path.isfile(docker_path):
+        errors.append("thiếu Dockerfile")
+    else:
+        with open(docker_path, encoding="utf-8") as fh:
+            copy_lines = [ln.strip() for ln in fh
+                          if ln.strip().startswith("COPY ")
+                          and "pom.xml" in ln]
+        expected = ["COPY pom.xml ."] + [
+            f"COPY {entry}/pom.xml {entry}/pom.xml" for entry in entries]
+        if copy_lines != expected:
+            detail = [f"thiếu: {ln}" for ln in expected
+                      if ln not in copy_lines]
+            detail += [f"thừa: {ln}" for ln in copy_lines
+                       if ln not in expected]
+            if not detail:
+                detail = ["đủ dòng nhưng sai thứ tự so với root pom"]
+            errors.append("Dockerfile: đoạn COPY pom không khớp root pom "
+                          "<modules>: " + "; ".join(detail))
+
+    # --- report --------------------------------------------------------------
+    edge_count = sum(len(v) for v in graph.values())
+    print(f"check-index: root pom {len(entries)} entry "
+          f"(app + {len(modules)} module), index {len(rows)} dòng, "
+          f"Maven graph {edge_count} cạnh nội bộ")
+    if errors:
+        print(f"check-index: FAIL ({len(errors)} lỗi)")
+        for err in errors:
+            print(f"  - {err}")
+        return 1
+    print("check-index: PASS (coverage/đường dẫn/tầng/nhóm/package-info/"
+          "generated-deps/Dockerfile khớp)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

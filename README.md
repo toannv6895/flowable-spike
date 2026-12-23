@@ -2,6 +2,8 @@
 
 Mục tiêu: chứng minh kiến trúc lõi trước khi đầu tư full parity.
 
+> **Tra cứu module:** [`modules/README.md`](modules/README.md) là điểm vào duy nhất — index 38 module Maven (`modules/{kernel,core,platform,surface}/<module>` + `app/`), luật tầng, lệnh build một module và `arch-gate`. Luật kiến trúc sống ở [`docs/architect-rules.md`](docs/architect-rules.md); công cụ ở [`tools/arch/README.md`](tools/arch/README.md).
+
 ## Phạm vi spike
 
 1. Nhúng Flowable Open Source 8.0.0 (BPMN + CMMN + DMN) vào Spring Boot 4.0, Java 21, H2.

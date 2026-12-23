@@ -1,0 +1,84 @@
+# Import prefix -> Maven artifact contract (step8-design.md section 4).
+# Longest prefix wins. Verified 8b-0 against the EC2 local repository jar
+# index (package -> jar) of the pre-split build; deviations from the design
+# table are noted inline. Used by tools/arch/generate-poms.py; the step 8c
+# dependency test reuses this same table.
+# prefix	groupId:artifactId	note
+org.springframework.stereotype	org.springframework:spring-context
+org.springframework.beans	org.springframework:spring-context	design table row spring-context
+org.springframework.context	org.springframework:spring-context
+org.springframework.scheduling	org.springframework:spring-context
+org.springframework.core	org.springframework:spring-core	jar-verified; design table grouped under spring-context
+org.springframework.util	org.springframework:spring-core
+org.springframework.aop	org.springframework:spring-context	test only
+org.springframework.transaction	org.springframework:spring-tx
+org.springframework.dao	org.springframework:spring-tx
+org.springframework.expression	org.springframework:spring-expression
+org.springframework.http	org.springframework:spring-web
+org.springframework.web.servlet	org.springframework:spring-webmvc
+org.springframework.web	org.springframework:spring-web
+org.springframework.data	org.springframework.boot:spring-boot-starter-data-jpa	design table: starter covers data.jpa/repository/domain + jakarta.persistence
+jakarta.persistence	org.springframework.boot:spring-boot-starter-data-jpa	design table row starter-data-jpa
+org.springframework.orm	org.springframework:spring-orm
+org.springframework.jdbc	org.springframework:spring-jdbc
+org.springframework.boot.autoconfigure	org.springframework.boot:spring-boot-autoconfigure	jar-verified modular Boot 4
+org.springframework.boot.webmvc	org.springframework.boot:spring-boot-webmvc	jar-verified; design table said starter-web for web
+org.springframework.boot.tomcat	org.springframework.boot:spring-boot-tomcat	jar-verified modular Boot 4
+org.springframework.boot.web.server	org.springframework.boot:spring-boot-web-server	jar-verified modular Boot 4
+org.springframework.boot	org.springframework.boot:spring-boot
+jakarta.servlet	org.apache.tomcat.embed:tomcat-embed-core	jar-verified provider; jakarta.servlet-api not in offline cache
+org.apache.catalina	org.apache.tomcat.embed:tomcat-embed-core
+jakarta.annotation	jakarta.annotation:jakarta.annotation-api
+org.springframework.security	org.springframework.boot:spring-boot-starter-security-oauth2-resource-server	identity only
+com.nimbusds	com.nimbusds:nimbus-jose-jwt
+org.springframework.mail	org.springframework.boot:spring-boot-starter-mail	notification only
+jakarta.mail	jakarta.mail:jakarta.mail-api
+tools.jackson.databind	tools.jackson.core:jackson-databind
+tools.jackson.core	tools.jackson.core:jackson-core
+com.fasterxml.jackson.annotation	com.fasterxml.jackson.core:jackson-annotations
+com.fasterxml.jackson.databind	com.fasterxml.jackson.core:jackson-databind	app test only
+org.flowable.bpmn.model	org.flowable:flowable-bpmn-model
+org.flowable.cmmn.model	org.flowable:flowable-cmmn-model
+org.flowable.cmmn.api	org.flowable:flowable-cmmn-api	jar-verified; design table guessed cmmn-engine
+org.flowable.cmmn.engine	org.flowable:flowable-cmmn-engine
+org.flowable.cmmn.converter	org.flowable:flowable-cmmn-converter	not in design table
+org.flowable.dmn.model	org.flowable:flowable-dmn-model
+org.flowable.dmn.api	org.flowable:flowable-dmn-api	jar-verified; design table guessed dmn-engine
+org.flowable.dmn.engine	org.flowable:flowable-dmn-engine
+org.flowable.engine	org.flowable:flowable-engine
+org.flowable.common.engine.api	org.flowable:flowable-engine-common-api	jar-verified; design table guessed engine-common
+org.flowable.common.engine	org.flowable:flowable-engine-common
+org.flowable.task.api	org.flowable:flowable-task-service-api
+org.flowable.task.service	org.flowable:flowable-task-service
+org.flowable.variable.api	org.flowable:flowable-variable-service-api
+org.flowable.identitylink.api	org.flowable:flowable-identitylink-service-api
+org.flowable.job.api	org.flowable:flowable-job-service-api
+org.flowable.job.service	org.flowable:flowable-job-service
+org.flowable.eventsubscription.api	org.flowable:flowable-eventsubscription-service-api
+org.flowable.eventregistry.api	org.flowable:flowable-event-registry-api	jar-verified name
+org.flowable.eventregistry.model	org.flowable:flowable-event-registry-model	jar-verified name
+org.flowable.eventregistry	org.flowable:flowable-event-registry	jar-verified name; impl packages
+org.flowable.spring.boot	org.flowable:flowable-spring-boot-autoconfigure	history+sla configurer interfaces; starter stays app-only
+org.apache.kafka	org.apache.kafka:kafka-clients
+org.springframework.kafka	org.springframework.kafka:spring-kafka
+org.springframework.amqp.rabbit	org.springframework.amqp:spring-rabbit
+org.springframework.amqp	org.springframework.amqp:spring-amqp
+org.springframework.jms	org.springframework:spring-jms
+jakarta.jms	jakarta.jms:jakarta.jms-api
+org.apache.activemq.artemis.jms.client	org.apache.activemq:artemis-jakarta-client
+org.apache.camel	org.apache.camel:camel-core-engine	plus fixed camel-core-languages/file/sql in eventregistry (runtime adapters, no direct import)
+software.amazon.awssdk.services.s3	software.amazon.awssdk:s3
+software.amazon.awssdk.services.sqs	software.amazon.awssdk:sqs
+software.amazon.awssdk.services.sns	software.amazon.awssdk:sns
+software.amazon.awssdk.services.cognitoidentityprovider	software.amazon.awssdk:cognitoidentityprovider
+software.amazon.awssdk.auth	software.amazon.awssdk:auth	not in design table
+software.amazon.awssdk.regions	software.amazon.awssdk:regions	not in design table
+software.amazon.awssdk.core	software.amazon.awssdk:sdk-core	not in design table
+software.amazon.awssdk.http.urlconnection	software.amazon.awssdk:url-connection-client	identity imports directly; also app runtime
+org.apache.poi	org.apache.poi:poi-ooxml
+org.apache.pdfbox	org.apache.pdfbox:pdfbox
+org.hibernate	org.hibernate:hibernate-core
+ch.qos.logback.classic	ch.qos.logback:logback-classic
+ch.qos.logback.core	ch.qos.logback:logback-core
+org.slf4j	org.slf4j:slf4j-api
+org.apache.ibatis	org.mybatis:mybatis	work catches PersistenceException; not in design table

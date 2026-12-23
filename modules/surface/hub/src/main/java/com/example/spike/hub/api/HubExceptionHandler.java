@@ -1,0 +1,45 @@
+package com.example.spike.hub.api;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/** Maps Hub exceptions to stable {errorCode, message} payloads. */
+// Scoped to the hub controllers that existed before step 6a moved the
+// audit controllers into hub.api: those keep their previous handler
+// chain (controller-local handlers + the global ApiErrorHandler), so
+// an engine failure on /api/audit/** does not change shape/status.
+// assignableTypes, not basePackageClasses: the latter scopes by the
+// package of the listed classes and would also capture the audit
+// controllers sharing hub.api (pinned by HubExceptionHandlerScopeTest).
+@RestControllerAdvice(assignableTypes = {HubController.class,
+        AuditSiloBackfillController.class})
+public class HubExceptionHandler {
+
+    /** Engine rejection (e.g. suspended instance) is a clean 400. */
+    @ExceptionHandler(org.flowable.common.engine.api.FlowableException.class)
+    public ResponseEntity<Map<String, Object>> handleEngine(
+            org.flowable.common.engine.api.FlowableException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode",
+                com.example.spike.hub.domain.HubConstants.ERR_INVALID);
+        body.put("message",
+                "The operation is not allowed in the current state");
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
+    @ExceptionHandler(HubException.class)
+    public ResponseEntity<Map<String, Object>> handle(HubException e) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("errorCode", e.getErrorCode());
+        body.put("message", e.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.valueOf(e.getStatus() > 0
+                        ? e.getStatus() : 500))
+                .body(body);
+    }
+}

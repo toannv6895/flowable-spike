@@ -133,10 +133,3 @@ export function revisionLabel(
     revision.source ? sourceLabel(revision.source) : '',
   ].filter(Boolean).join(' · ');
 }
-
-/** `user:alice` -> { type: 'user', name: 'alice' } để UI hiện icon+tên. */
-export function subjectDisplay(
-  subjectType: string, subjectKey: string,
-): { type: string; name: string } {
-  return { type: subjectType, name: subjectKey };
-}

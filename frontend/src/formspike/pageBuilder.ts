@@ -451,8 +451,3 @@ export function chartPoints(
   }
   return [...totals.entries()].map(([label, value]) => ({ label, value }));
 }
-
-/** Export cấu hình page (JSON tải về / nhập lại). */
-export function exportPageConfig(page: PageSchema): string {
-  return JSON.stringify(pageDefinitionPayload(page), null, 2);
-}

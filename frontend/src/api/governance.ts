@@ -118,9 +118,6 @@ export interface GovCommit {
 }
 
 const BASE = '/api/design/governance';
-const app = (appKey: string, workspaceKey?: string) =>
-  `${BASE}/apps/${encodeURIComponent(appKey)}`
-  + (workspaceKey ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : '');
 const appPath = (appKey: string, rest: string, workspaceKey?: string) =>
   `${BASE}/apps/${encodeURIComponent(appKey)}${rest}`
   + (workspaceKey ? `?workspaceKey=${encodeURIComponent(workspaceKey)}` : '');
@@ -241,5 +238,3 @@ export const governanceApi = {
       `/roles/${encodeURIComponent(roleKey)}`, workspaceKey),
       { method: 'DELETE' }),
 };
-
-export { app as governanceAppPath };
