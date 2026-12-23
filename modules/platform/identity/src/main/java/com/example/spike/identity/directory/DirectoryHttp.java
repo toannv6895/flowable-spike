@@ -8,6 +8,7 @@ import java.util.Map;
 import com.example.spike.web.api.EgressBlockedException;
 import com.example.spike.web.api.EgressGuard;
 import com.example.spike.web.api.HttpTransport;
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -71,7 +72,9 @@ public class DirectoryHttp {
         if (!ref.startsWith("secret://")) {
             throw new DirectoryException("Directory secrets must be secret:// references, not raw values");
         }
-        return secrets.resolve(ref);
+        return secrets.resolve(
+                SecretContext.operator(SecretContext.Purpose.OPERATOR),
+                ref);
     }
 
     /** OAuth2 client credentials; secret resolved from secret://, token cached. */
@@ -79,14 +82,23 @@ public class DirectoryHttp {
                                                       String clientSecretRef, String scope) {
         // Guard before the cache and before resolving the secret.
         checkOperatorUrl(tokenUrl);
-        String key = tokenUrl + "|" + clientId + "|" + scope;
+        // Cache key carries endpoint + client + secret reference +
+        // scope: rotating the secret ref or moving the endpoint
+        // must never serve a token minted under the old scope.
+        String key = tokenUrl + "|" + clientId + "|"
+                + clientSecretRef + "|" + scope;
         if (key.equals(cachedTokenKey) && cachedToken != null
                 && tokenExpiresAt.isAfter(Instant.now().plusSeconds(30))) {
             return cachedToken;
         }
         String form = "grant_type=client_credentials"
                 + "&client_id=" + enc(clientId)
-                + "&client_secret=" + enc(secret(clientSecretRef))
+                + "&client_secret=" + enc(secrets.resolve(
+                        SecretContext.operator(
+                                SecretContext.Purpose.OPERATOR,
+                                SecretContext.Destination.fromUrl(
+                                        tokenUrl)),
+                        clientSecretRef))
                 + (scope == null || scope.isBlank() ? "" : "&scope=" + enc(scope));
         JsonNode node = send("POST", tokenUrl,
                 Map.of("Content-Type", "application/x-www-form-urlencoded"), form);

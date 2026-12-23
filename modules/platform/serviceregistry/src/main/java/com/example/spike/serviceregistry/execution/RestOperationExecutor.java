@@ -49,7 +49,7 @@ public class RestOperationExecutor implements OperationExecutor {
         // be able to change the host) before auth headers resolve
         // any secret.
         ssrfGuard.check(url);
-        Map<String, String> headers = buildHeaders(definition, operation, inputs);
+        Map<String, String> headers = buildHeaders(definition, operation, inputs, url);
         String body = operation.bodyTemplate() == null ? null : templateRenderer.render(operation.bodyTemplate(), inputs);
         if (body != null && !headers.containsKey(HttpConstants.CONTENT_TYPE)) {
             headers.put(HttpConstants.CONTENT_TYPE, HttpConstants.APPLICATION_JSON);
@@ -106,12 +106,13 @@ public class RestOperationExecutor implements OperationExecutor {
 
     private Map<String, String> buildHeaders(ServiceDefinition definition,
                                              ServiceDefinition.OperationDefinition operation,
-                                             Map<String, Object> inputs) {
+                                             Map<String, Object> inputs,
+                                             String destinationUrl) {
         Map<String, String> headers = new LinkedHashMap<>();
         if (operation.headers() != null) {
             operation.headers().forEach((k, v) -> headers.put(k, templateRenderer.render(v, inputs)));
         }
-        authApplier.apply(definition, headers);
+        authApplier.apply(definition, headers, destinationUrl);
         return headers;
     }
 }

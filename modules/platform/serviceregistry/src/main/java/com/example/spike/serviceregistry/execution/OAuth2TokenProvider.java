@@ -12,6 +12,7 @@ import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
 import com.example.spike.web.api.HttpTransport;
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.web.api.HttpConstants;
 import tools.jackson.databind.JsonNode;
@@ -40,7 +41,15 @@ public class OAuth2TokenProvider {
     private final CurrentUserContext userContext;
     private final SsrfGuard ssrfGuard;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final Map<String, String> tokenCache = new ConcurrentHashMap<>();
+    private record CachedToken(String value,
+                               java.time.Instant expiresAt) {
+    }
+
+    private static final int MAX_CACHE_ENTRIES = 1024;
+    private static final long MAX_TOKEN_CACHE_SECONDS = 3600;
+    private static final long DEFAULT_TOKEN_CACHE_SECONDS = 300;
+    private final Map<String, CachedToken> tokenCache =
+            new ConcurrentHashMap<>();
 
     @org.springframework.beans.factory.annotation.Autowired
     public OAuth2TokenProvider(HttpTransport transport,
@@ -69,6 +78,18 @@ public class OAuth2TokenProvider {
 
     public String token(ServiceDefinition definition,
             ServiceDefinition.AuthProfile auth) {
+        return token(definition, auth, definition.baseUrl());
+    }
+
+    /**
+     * Token for a call whose final destination is
+     * {@code destinationUrl}. The client secret scope binds to the
+     * token endpoint; the token cache key additionally carries the
+     * final destination so a token minted for one origin is never
+     * replayed to another.
+     */
+    public String token(ServiceDefinition definition,
+            ServiceDefinition.AuthProfile auth, String destinationUrl) {
         var override = userContext == null ? null
                 : userContext.propagationOverride();
         if (override != null) {
@@ -92,17 +113,63 @@ public class OAuth2TokenProvider {
         // client secret and, in OBO/token-exchange modes, the real
         // user token: guard it (USER_DEFINED) before the cache is
         // consulted and before any secret is resolved (P0-05).
-        ssrfGuard.check(tokenEndpoint(auth));
+        String endpoint = tokenEndpoint(auth);
+        ssrfGuard.check(endpoint);
+        // Resolve (scope-check) the client secret before any cache
+        // hit: a revoked/rebound secret must not keep serving a
+        // token minted under the old scope.
+        String clientSecret = null;
+        if (auth.clientSecretRef() != null
+                && !auth.clientSecretRef().isBlank()) {
+            clientSecret = secretResolver.resolve(
+                    SecretContext.tenant(definition.effectiveTenant(),
+                            SecretContext.Purpose.SERVICE_OAUTH2,
+                            SecretContext.Destination.fromUrl(endpoint)),
+                    auth.clientSecretRef());
+        }
         String userToken = AuthTypes.PROPAGATION_NONE.equals(mode)
                 ? null : requireUserToken(definition);
+        SecretContext.Destination destination =
+                SecretContext.Destination.fromUrl(destinationUrl);
         String cacheKey = definition.effectiveTenant() + ":"
-                + definition.key() + ":" + mode + ":"
+                + definition.key() + ":" + definition.version() + ":"
+                + mode + ":"
                 + String.valueOf(auth.audience()) + ":"
                 + String.valueOf(auth.scope()) + ":"
-                + (userToken == null ? "-" : hash(userToken));
+                + (userToken == null ? "-" : hash(userToken)) + ":"
+                + endpoint + ":" + String.valueOf(auth.clientId()) + ":"
+                + String.valueOf(auth.clientSecretRef()) + ":"
+                + destination;
+        java.time.Instant now = java.time.Instant.now();
+        CachedToken cached = tokenCache.get(cacheKey);
+        if (cached != null && now.isBefore(cached.expiresAt())) {
+            return cached.value();
+        }
+        if (cached != null) {
+            tokenCache.remove(cacheKey, cached);
+        }
         ServiceDefinition.AuthProfile effectiveAuth = auth;
-        return tokenCache.computeIfAbsent(cacheKey,
-                k -> fetchToken(definition, effectiveAuth, mode, userToken));
+        String secret = clientSecret;
+        CachedToken fetched = fetchToken(definition, effectiveAuth, mode,
+                userToken, secret);
+        if (fetched.expiresAt().isAfter(now)) {
+            evictCache(now);
+            tokenCache.put(cacheKey, fetched);
+        }
+        return fetched.value();
+    }
+
+    private void evictCache(java.time.Instant now) {
+        tokenCache.entrySet().removeIf(
+                entry -> !now.isBefore(entry.getValue().expiresAt()));
+        while (tokenCache.size() >= MAX_CACHE_ENTRIES) {
+            var iterator = tokenCache.keySet().iterator();
+            if (!iterator.hasNext()) {
+                return;
+            }
+            iterator.next();
+            iterator.remove();
+        }
     }
 
     private String requireUserToken(ServiceDefinition definition) {
@@ -124,9 +191,9 @@ public class OAuth2TokenProvider {
                 ? auth.tokenExchangeUrl() : auth.tokenUrl();
     }
 
-    private String fetchToken(ServiceDefinition definition,
+    private CachedToken fetchToken(ServiceDefinition definition,
             ServiceDefinition.AuthProfile auth, String mode,
-            String userToken) {
+            String userToken, String clientSecret) {
         String endpoint = tokenEndpoint(auth);
         // Defense in depth: re-check at the point of send, before
         // the client secret is resolved into the form body.
@@ -154,11 +221,9 @@ public class OAuth2TokenProvider {
             default -> form.append("grant_type=client_credentials");
         }
         form.append("&client_id=").append(urlCodec.encode(auth.clientId()));
-        if (auth.clientSecretRef() != null
-                && !auth.clientSecretRef().isBlank()) {
+        if (clientSecret != null) {
             form.append("&client_secret=")
-                    .append(urlCodec.encode(secretResolver.resolve(
-                            auth.clientSecretRef())));
+                    .append(urlCodec.encode(clientSecret));
         }
         if (auth.scope() != null && !auth.scope().isBlank()) {
             form.append("&scope=").append(urlCodec.encode(auth.scope()));
@@ -183,7 +248,14 @@ public class OAuth2TokenProvider {
                         "OAuth2 token request failed for " + definition.key()
                         + " mode=" + mode);
             }
-            return node.get(ACCESS_TOKEN_FIELD).asText();
+            long expiresIn = node.hasNonNull("expires_in")
+                    ? node.get("expires_in").asLong(
+                            DEFAULT_TOKEN_CACHE_SECONDS)
+                    : DEFAULT_TOKEN_CACHE_SECONDS;
+            long ttl = Math.max(0, Math.min(MAX_TOKEN_CACHE_SECONDS,
+                    expiresIn) - 30);
+            return new CachedToken(node.get(ACCESS_TOKEN_FIELD).asText(),
+                    java.time.Instant.now().plusSeconds(ttl));
         } catch (ServiceRegistryException e) {
             throw e;
         } catch (Exception e) {

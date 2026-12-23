@@ -18,6 +18,8 @@ import java.util.Map;
 import com.example.spike.identity.admin.TenantProviderRegistry;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.identity.session.ClusterSessionStore;
+import com.example.spike.secrets.api.SecretContext;
+import com.example.spike.secrets.api.SecretRefs;
 import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.web.api.EgressBlockedException;
 import com.example.spike.web.api.EgressGuard;
@@ -406,7 +408,8 @@ public class OidcClientService {
      * endpoints, issuer match and secret-reference resolvability.
      * The resolved secret value is never returned or logged.
      */
-    public ConfigTest testConfiguration(IdentityProperties.Oidc candidate) {
+    public ConfigTest testConfiguration(String tenantId,
+                                        IdentityProperties.Oidc candidate) {
         java.util.List<ConfigCheck> checks = new java.util.ArrayList<>();
         Endpoints doc = null;
         boolean needsDoc = isBlank(candidate.getAuthorizationUri())
@@ -505,13 +508,20 @@ public class OidcClientService {
                     "must be secret:// reference"));
         } else {
             try {
-                String resolved = secretResolver.resolve(ref.trim());
+                // Candidate config is tenant-authored: the secret
+                // must be bound to this tenant + token endpoint.
+                String resolved = secretResolver.resolve(
+                        SecretContext.tenant(tenantId,
+                                SecretContext.Purpose.IDENTITY_OIDC,
+                                SecretContext.Destination.fromUrl(
+                                        endpoints.tokenUri())),
+                        ref.trim());
                 checks.add(new ConfigCheck("clientSecret",
                         resolved != null && !resolved.isBlank(),
-                        ref.trim()));
+                        "secret reference resolves in scope"));
             } catch (RuntimeException e) {
                 checks.add(new ConfigCheck("clientSecret", false,
-                        e.getMessage()));
+                        "secret reference does not resolve in scope"));
             }
         }
         boolean ok = checks.stream().allMatch(ConfigCheck::ok);
@@ -1036,7 +1046,7 @@ public class OidcClientService {
         headers.put("Content-Type", "application/x-www-form-urlencoded");
         headers.put("Accept", "application/json");
         if (clientAuth) {
-            String secret = clientSecret(oidc);
+            String secret = clientSecret(oidc, uri);
             if (secret != null) {
                 String basic = Base64.getEncoder().encodeToString(
                         (encode(clientId(oidc)) + ":" + encode(secret))
@@ -1103,7 +1113,20 @@ public class OidcClientService {
                     "OIDC BFF login needs spike.identity.mode=oidc, "
                             + "oidc.client-id and oidc.redirect-uri");
         }
-        clientSecret(oidc); // fail fast on a non-secret:// reference
+        // Fail fast on a non-canonical reference only; resolving
+        // needs the real token endpoint as destination scope.
+        String ref = oidc.getClientSecretRef();
+        if (!isBlank(ref) && !ref.trim().startsWith(SECRET_REF_PREFIX)) {
+            throw new IdentityException(ERR_SECRET_REF, 503,
+                    "spike.identity.oidc.client-secret-ref must be a "
+                            + "secret:// reference, not a plain secret");
+        }
+        if (!isBlank(ref)
+                && SecretRefs.tenantName(ref.trim()) == null
+                && oidc != properties.getOidc()) {
+            throw new IdentityException(ERR_SECRET_REF, 503,
+                    "client-secret-ref must be secret://<name>");
+        }
     }
 
     /**
@@ -1111,10 +1134,18 @@ public class OidcClientService {
      * {@code secret://} references are accepted.
      */
     String clientSecret() {
-        return clientSecret(properties.getOidc());
+        return clientSecret(properties.getOidc(),
+                properties.getOidc().getTokenUri());
     }
 
-    String clientSecret(IdentityProperties.Oidc oidc) {
+    /**
+     * Resolved client secret for a call to {@code destinationUri},
+     * or null for a public client. Env/default config is operator
+     * authored; a per-tenant DB config is tenant-authored and its
+     * reference must be bound to that tenant + the token endpoint.
+     */
+    String clientSecret(IdentityProperties.Oidc oidc,
+                        String destinationUri) {
         String ref = oidc.getClientSecretRef();
         if (isBlank(ref)) {
             return null;
@@ -1124,7 +1155,19 @@ public class OidcClientService {
                     "spike.identity.oidc.client-secret-ref must be a "
                             + "secret:// reference, not a plain secret");
         }
-        return secretResolver.resolve(ref.trim());
+        SecretContext context = oidc == properties.getOidc()
+                ? SecretContext.operator(
+                        SecretContext.Purpose.IDENTITY_OIDC,
+                        SecretContext.Destination.fromUrl(destinationUri))
+                : SecretContext.tenant(oidc.getDefaultTenant(),
+                        SecretContext.Purpose.IDENTITY_OIDC,
+                        SecretContext.Destination.fromUrl(destinationUri));
+        try {
+            return secretResolver.resolve(context, ref.trim());
+        } catch (RuntimeException e) {
+            throw new IdentityException(ERR_SECRET_REF, 503,
+                    "OIDC client secret does not resolve in scope");
+        }
     }
 
     private String clientId(IdentityProperties.Oidc oidc) {

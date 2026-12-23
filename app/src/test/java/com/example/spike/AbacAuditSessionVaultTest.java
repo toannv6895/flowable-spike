@@ -21,6 +21,7 @@ import com.example.spike.identity.session.SessionCrypto;
 import com.example.spike.identity.session.BffSessionRepository;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.audit.application.UnifiedAuditService;
+import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.application.PlatformSecretResolver;
 import com.example.spike.secrets.infrastructure.SecretHttpTransport;
 import com.example.spike.secrets.infrastructure.SecretVaultProperties;
@@ -47,6 +48,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 @SpringBootTest
 class AbacAuditSessionVaultTest {
+    private static final SecretContext OPERATOR =
+            SecretContext.operator(SecretContext.Purpose.OPERATOR);
 
     @Autowired private WebApplicationContext context;
     @Autowired private SecurityPolicyService policies;
@@ -358,23 +361,23 @@ class AbacAuditSessionVaultTest {
         };
         PlatformSecretResolver resolver =
                 new PlatformSecretResolver(env, props, fake);
-        assertThat(resolver.resolveOrNull("secret://env/MY_ENV_SECRET"))
+        assertThat(resolver.resolveOrNull(OPERATOR, "secret://env/MY_ENV_SECRET"))
                 .isEqualTo("env-value");
-        assertThat(resolver.resolveOrNull("secret://legacy"))
+        assertThat(resolver.resolveOrNull(OPERATOR, "secret://legacy"))
                 .isEqualTo("legacy-value");
-        assertThat(resolver.resolve("secret://vault/app/db#password")
+        assertThat(resolver.resolve(OPERATOR, "secret://vault/app/db#password")
                 .value()).isEqualTo("vault-v1");
         // Cached within TTL; invalidate = rotation re-read.
-        assertThat(resolver.resolveOrNull("secret://vault/app/db#password"))
+        assertThat(resolver.resolveOrNull(OPERATOR, "secret://vault/app/db#password"))
                 .isEqualTo("vault-v1");
-        resolver.invalidate("secret://vault/app/db#password");
-        assertThat(resolver.resolveOrNull("secret://vault/app/db#password"))
+        resolver.invalidate(OPERATOR, "secret://vault/app/db#password");
+        assertThat(resolver.resolveOrNull(OPERATOR, "secret://vault/app/db#password"))
                 .isEqualTo("vault-v2");
-        assertThat(resolver.resolveOrNull("secret://aws/db-creds#password"))
+        assertThat(resolver.resolveOrNull(OPERATOR, "secret://aws/db-creds#password"))
                 .isEqualTo("aws-pw");
-        assertThat(resolver.resolve("secret://azure/x").version())
+        assertThat(resolver.resolve(OPERATOR, "secret://azure/x").version())
                 .isEqualTo("v9");
-        assertThatThrownBy(() -> resolver.resolve("plain-secret"))
+        assertThatThrownBy(() -> resolver.resolve(OPERATOR, "plain-secret"))
                 .isInstanceOf(
                         PlatformSecretResolver.SecretResolutionException.class);
     }

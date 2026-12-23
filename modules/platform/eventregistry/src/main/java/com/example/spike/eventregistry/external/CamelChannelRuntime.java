@@ -12,6 +12,7 @@ import javax.sql.DataSource;
 import com.example.spike.eventregistry.application.EventSecretResolver;
 import com.example.spike.eventregistry.domain.ChannelDefinition;
 import com.example.spike.eventregistry.domain.ChannelTypes;
+import com.example.spike.secrets.api.SecretContext;
 import jakarta.annotation.PreDestroy;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
@@ -269,10 +270,15 @@ public class CamelChannelRuntime {
         }
         String ref = channel.option("jdbcPasswordSecretRef");
         if (ref != null) {
-            String value = secretResolver.resolve(ref);
+            String value = secretResolver.resolve(
+                    SecretContext.tenant(channel.effectiveTenant(),
+                            SecretContext.Purpose.CHANNEL_EXTERNAL,
+                            SecretContext.Destination.fromUrl(
+                                    channel.option("jdbcUrl"))), ref);
             if (value == null) {
-                throw new IllegalStateException("JDBC password secret " + ref
-                        + " cannot be resolved");
+                throw new IllegalStateException(
+                        "JDBC password secret cannot be resolved "
+                                + "for the requested scope");
             }
             dataSource.setPassword(value);
         }
