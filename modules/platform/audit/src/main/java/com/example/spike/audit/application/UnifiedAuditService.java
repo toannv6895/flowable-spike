@@ -18,9 +18,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.audit.api.AuditTrailReader;
 import com.example.spike.audit.api.AuditMirror;
@@ -28,10 +31,27 @@ import com.example.spike.audit.infrastructure.UnifiedAuditEntity;
 import com.example.spike.audit.infrastructure.UnifiedAuditRepository;
 
 /**
- * Unified audit writer + tenant-scoped query. Writes run in their own
- * transaction so a denied action that rolls back still leaves a row;
- * audit failures never break the business action (logged instead).
- * Detail text is redacted for credential-looking assignments.
+ * Unified audit writer + tenant-scoped query. Failure/denied writes
+ * run immediately in their own REQUIRES_NEW transaction so a denied
+ * action that rolls back still leaves a row. Success-path writes
+ * inside a caller transaction join that transaction instead: a
+ * second transaction held a second pool connection while the caller
+ * (engine + SLA transaction during process start) held the first,
+ * which self-deadlocked the pool once concurrency reached the pool
+ * size (prod-blocker 2026-12-23, thread dump: every request waiting
+ * in Hikari getConnection under SlaAuditWriter.mirror; deferring to
+ * afterCommit did not help either, because the committed caller
+ * connection is only returned to the pool after the afterCommit
+ * synchronizations run). Joining is also atomic: no phantom success
+ * row when the caller rolls back, and the row is visible as soon as
+ * the caller commits. The trade-off: a success-audit insert failure
+ * inside a caller transaction marks it rollback-only, so the
+ * business action fails with it instead of silently losing the
+ * audit row; the insert is a plain capped row, so in practice that
+ * means the database itself is failing. Audit failures with no
+ * caller transaction never break the business action (logged
+ * instead, null id). Detail text is redacted for credential-looking
+ * assignments.
  *
  * <p>Two streams share the table (and the Quickwit outbox):
  * system audit via {@link #record(AuditEvent)} and scoped business
@@ -82,20 +102,71 @@ public class UnifiedAuditService
     private final AuditOutboxRepository outboxRepository;
     private final QuickwitProperties quickwitProperties;
     private final AuditEventDocument auditEventDocument;
+    private final ObjectProvider<UnifiedAuditService> self;
     private final ObjectMapper mapper = new ObjectMapper();
 
+    @Autowired
     public UnifiedAuditService(UnifiedAuditRepository repository,
                                AuditOutboxRepository outboxRepository,
                                QuickwitProperties quickwitProperties,
-                               AuditEventDocument auditEventDocument) {
+                               AuditEventDocument auditEventDocument,
+                               ObjectProvider<UnifiedAuditService> self) {
         this.repository = repository;
         this.outboxRepository = outboxRepository;
         this.quickwitProperties = quickwitProperties;
         this.auditEventDocument = auditEventDocument;
+        this.self = self;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    /** Unit-test constructor: no proxy, writes run inline. */
+    public UnifiedAuditService(UnifiedAuditRepository repository,
+                               AuditOutboxRepository outboxRepository,
+                               QuickwitProperties quickwitProperties,
+                               AuditEventDocument auditEventDocument) {
+        this(repository, outboxRepository, quickwitProperties,
+                auditEventDocument, null);
+    }
+
+    /**
+     * Records one audit event. Success/allow outcomes join the
+     * caller transaction when one is active (see class doc);
+     * failure/denied outcomes write immediately in their own
+     * transaction so they survive the caller's rollback. Returns the
+     * row id, or null when the write failed (logged).
+     */
     public Long record(AuditEvent event) {
+        if (event == null) {
+            return null;
+        }
+        if (joinable(event.outcome()) && callerTransactionWritable()) {
+            return self().recordJoined(event);
+        }
+        return self().recordNow(event);
+    }
+
+    @Override
+    public Long recordInCallerTransaction(AuditEvent event) {
+        if (event == null) {
+            return null;
+        }
+        return callerTransactionWritable()
+                ? self().recordJoined(event)
+                : self().recordNow(event);
+    }
+
+    /** Write joining the caller transaction (REQUIRED). */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public Long recordJoined(AuditEvent event) {
+        return write(event);
+    }
+
+    /** Immediate write in its own transaction; see {@link #record}. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long recordNow(AuditEvent event) {
+        return write(event);
+    }
+
+    private Long write(AuditEvent event) {
         if (event == null) {
             return null;
         }
@@ -141,14 +212,34 @@ public class UnifiedAuditService
     }
 
     /**
-     * Write one scoped business audit entry in the same REQUIRES_NEW
-     * transaction + outbox as {@link #record}. Returns the row id, or
-     * null when the write failed (logged, like record). Missing
-     * scopeType/scopeId/type is a caller bug and throws
-     * IllegalArgumentException before any write.
+     * Write one scoped business audit entry with the same contract
+     * as {@link #record}: scoped entries are success-path, so inside
+     * a caller transaction the write joins it; otherwise it writes
+     * in its own transaction + outbox. Returns the row id (null when
+     * the write failed, logged). Missing scopeType/scopeId/type is a
+     * caller bug and throws IllegalArgumentException before any
+     * write.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Long recordScoped(ScopedAudit audit) {
+        validateScoped(audit);
+        return callerTransactionWritable()
+                ? self().recordScopedJoined(audit)
+                : self().recordScopedNow(audit);
+    }
+
+    /** Scoped write joining the caller transaction (REQUIRED). */
+    @Transactional(propagation = Propagation.REQUIRED)
+    public Long recordScopedJoined(ScopedAudit audit) {
+        return writeScoped(audit);
+    }
+
+    /** Immediate scoped write in its own transaction. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long recordScopedNow(ScopedAudit audit) {
+        return writeScoped(audit);
+    }
+
+    private Long writeScoped(ScopedAudit audit) {
         validateScoped(audit);
         try {
             return persist(scopedRow(audit));
@@ -158,6 +249,37 @@ public class UnifiedAuditService
                     e.getMessage());
             return null;
         }
+    }
+
+    /** Proxied self for REQUIRES_NEW writes; this when unproxied. */
+    private UnifiedAuditService self() {
+        return self == null ? this : self.getObject();
+    }
+
+    /**
+     * Success/allow outcomes may join the caller transaction: they
+     * describe work it is committing. Failure/denied outcomes must
+     * not: they are exactly the rows that have to survive a rollback.
+     */
+    static boolean joinable(String outcome) {
+        String value = upper(outcome);
+        return AuditDefaults.SUCCESS.equals(value)
+                || AuditDefaults.ALLOW.equals(value)
+                || "OK".equals(value) || "ALLOWED".equals(value);
+    }
+
+    /**
+     * True when a writable caller transaction is active to join. A
+     * read-only caller transaction cannot take the insert (flush
+     * mode is manual), so those writes keep the old REQUIRES_NEW
+     * path; audit writes inside read-only transactions are rare and
+     * not on the process-start hot path.
+     */
+    static boolean callerTransactionWritable() {
+        return TransactionSynchronizationManager
+                .isActualTransactionActive()
+                && !TransactionSynchronizationManager
+                        .isCurrentTransactionReadOnly();
     }
 
     /**

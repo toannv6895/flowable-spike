@@ -78,7 +78,11 @@ public class SlaAuditWriter {
                 row.getDetail() == null ? null
                         : AuditMirror.truncate(redactEmails(row.getDetail()),
                                 1000));
-        return unifiedAudit.record(AuditTrail.AuditEvent.user(
+        // Mirror joins the caller's transaction (see AuditTrail):
+        // it must commit/roll back with the silo row and must not
+        // open a second pool connection next to the caller's.
+        return unifiedAudit.recordInCallerTransaction(
+                AuditTrail.AuditEvent.user(
                 row.getTenantId(), AuditMirror.CATEGORY_SLA, action(row),
                 row.getActor(), resourceType(row),
                 row.getSlaInstanceId() == null ? null

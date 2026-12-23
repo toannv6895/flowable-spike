@@ -6,10 +6,16 @@ import java.util.Set;
 /**
  * Write contract of the unified audit trail (step 6a): system audit
  * via {@link #record(AuditEvent)} and scoped business audit via
- * {@link #recordScoped(ScopedAudit)}. Writes run in their own
- * transaction so a denied action that rolls back still leaves a row;
- * audit failures never break the business action (logged instead,
- * null id returned). Entries are immutable: no update/delete path.
+ * {@link #recordScoped(ScopedAudit)}. Failure/denied writes run
+ * immediately in their own transaction so a denied action that rolls
+ * back still leaves a row. Success-path writes inside a caller
+ * transaction join that transaction (same connection, atomic with
+ * the work they describe): writing them in a second transaction
+ * held a second pool connection next to the caller's and
+ * self-deadlocked the pool at pool-size concurrency (prod-blocker
+ * 2026-12-23). Audit failures never break the
+ * business action (logged instead, null id returned). Entries are
+ * immutable: no update/delete path.
  *
  * <p>Consumer allowlist is frozen in the architecture ratchet
  * (PORT_CONSUMERS): the existing writer modules only. A new writer
@@ -162,6 +168,19 @@ public interface AuditTrail {
 
 
     Long record(AuditEvent event);
+
+    /**
+     * Records the event in the caller's transaction when one is
+     * active (a new transaction otherwise), whatever the outcome.
+     * For silo-audit mirrors: the mirror must commit or roll back
+     * with the silo row it mirrors, and must not open a second pool
+     * connection next to the caller's. Not for denied/failed actions
+     * that have to survive the caller's rollback — use
+     * {@link #record(AuditEvent)} for those.
+     */
+    default Long recordInCallerTransaction(AuditEvent event) {
+        return record(event);
+    }
 
     /** Convenience: user/system event in one call. */
     Long record(String tenant, String category, String action,

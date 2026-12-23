@@ -311,13 +311,8 @@ public class WorkTaskService {
             completed.removeIf(t -> !assignee.equals(t.getAssignee()));
         }
 
-        // Candidates are fetched once per task per request (mine
-        // check + row view share the cache); row views (form key,
-        // SLA, breadcrumb) are built only for the returned page.
-        Map<String, Candidates> candidateCache = new java.util.HashMap<>();
-        java.util.function.Function<Task, Candidates> candidatesOf =
-                task -> candidateCache.computeIfAbsent(task.getId(),
-                        id -> candidates(task));
+        // Row views (candidates, form key, SLA, breadcrumb) are
+        // batch-built only for the returned page (pageViews).
         Map<String, SlaSummaryView> slaCache = new java.util.HashMap<>();
         java.util.function.Function<Task, SlaSummaryView> slaOf =
                 task -> slaCache.computeIfAbsent(task.getId(),
@@ -341,8 +336,8 @@ public class WorkTaskService {
         // For-me set from engine candidate/assignee queries (a
         // constant number of queries), not an identity-link query
         // per unassigned task.
-        Set<String> mineIds = mineTaskIds(tenant, userId, userGroups,
-                null);
+        Set<String> mineIds = mineIdsFromLoaded(open, userId,
+                userGroups);
         Map<String, Integer> counts = new LinkedHashMap<>();
         int mineCount = 0;
         int unassignedCount = 0;
@@ -463,14 +458,15 @@ public class WorkTaskService {
         int total = refs.size();
         int from = Math.max(0, Math.min(start, total));
         int to = size <= 0 ? total : Math.min(total, from + size);
-        Set<String> callerGroups = userGroups;
+        PageViews pageViews = pageViews(tenant, userId, userGroups,
+                refs.subList(from, to).stream().map(RowRef::openTask)
+                        .filter(java.util.Objects::nonNull).toList(),
+                refs.subList(from, to).stream().map(RowRef::historic)
+                        .filter(java.util.Objects::nonNull).toList());
         List<Map<String, Object>> rows = refs.subList(from, to).stream()
                 .map(r -> r.openTask() != null
-                        ? listView(tenant, userId, callerGroups,
-                                r.openTask(),
-                                candidatesOf.apply(r.openTask()))
-                        : historicListView(tenant, userId, callerGroups,
-                                r.historic()))
+                        ? pageViews.openView(r.openTask())
+                        : pageViews.historicView(r.historic()))
                 .toList();
         // Row urgency always (QA3-4): the card/detail must show why
         // a task ranks where it does under every sort, not only
@@ -565,22 +561,18 @@ public class WorkTaskService {
         };
         rows.sort(order);
 
-        long openCount = openTaskCount(tenant, "open", userId,
-                userGroups, needle, assignee);
-        long unassignedCount = openTaskCount(tenant, "unassigned",
-                userId, userGroups, needle, assignee);
-        long completedCount = historicTaskCount(tenant, needle,
-                assignee);
-        // Mine inside the same search/assignee scope as the rows:
-        // an assignee narrowing to someone else empties For-me
-        // (their assigned tasks are not mine), narrowing to me
-        // leaves exactly my assigned matches.
-        int mineCount = assignee == null
-                ? mineTaskIds(tenant, userId, userGroups, needle).size()
-                : assignee.equals(userId)
-                        ? (int) openTaskCount(tenant, "mine", userId,
-                                userGroups, needle, assignee)
-                        : 0;
+        // Chip counts in two aggregate queries (open slices +
+        // completed) instead of six engine count() calls plus an
+        // unbounded For-me entity load: mineTaskIds materialised
+        // every candidate task (BPMN and CMMN queries over the same
+        // task table, so twice) just to take its size, which made
+        // list latency grow with the whole candidate pool.
+        ChipCounts chips = chipCounts(tenant, userId, userGroups,
+                needle, assignee);
+        long openCount = chips.open();
+        long unassignedCount = chips.unassigned();
+        long completedCount = chips.completed();
+        int mineCount = (int) chips.mine();
         Map<String, Integer> counts = new LinkedHashMap<>();
         counts.put("mine", mineCount);
         counts.put("forMe", mineCount);
@@ -590,18 +582,12 @@ public class WorkTaskService {
         counts.put("all", (int) (openCount + completedCount));
         Map<String, Integer> totalCounts = counts;
         if (needle != null) {
-            long totalOpen = openTaskCount(tenant, "open", userId,
-                    userGroups, null, assignee);
-            long totalUnassigned = openTaskCount(tenant, "unassigned",
-                    userId, userGroups, null, assignee);
-            long totalCompleted = historicTaskCount(tenant, null,
-                    assignee);
-            int totalMine = assignee == null
-                    ? mineTaskIds(tenant, userId, userGroups, null).size()
-                    : assignee.equals(userId)
-                            ? (int) openTaskCount(tenant, "mine", userId,
-                                    userGroups, null, assignee)
-                            : 0;
+            ChipCounts totals = chipCounts(tenant, userId, userGroups,
+                    null, assignee);
+            long totalOpen = totals.open();
+            long totalUnassigned = totals.unassigned();
+            long totalCompleted = totals.completed();
+            int totalMine = (int) totals.mine();
             totalCounts = new LinkedHashMap<>();
             totalCounts.put("mine", totalMine);
             totalCounts.put("forMe", totalMine);
@@ -621,12 +607,15 @@ public class WorkTaskService {
         int to = Math.min(total, from + size);
         List<Row> pageRows = rows.subList(Math.min(from, rows.size()),
                 Math.min(to, rows.size()));
+        PageViews pageViews = pageViews(tenant, userId, userGroups,
+                pageRows.stream().map(Row::open)
+                        .filter(java.util.Objects::nonNull).toList(),
+                pageRows.stream().map(Row::done)
+                        .filter(java.util.Objects::nonNull).toList());
         List<Map<String, Object>> items = pageRows.stream()
                 .map(r -> r.open() != null
-                        ? listView(tenant, userId, userGroups, r.open(),
-                                candidates(r.open()))
-                        : historicListView(tenant, userId, userGroups,
-                                r.done()))
+                        ? pageViews.openView(r.open())
+                        : pageViews.historicView(r.done()))
                 .toList();
         // Row urgency under every sort (QA3-4), page-batched.
         Map<String, SlaWorkQuery.Urgency> pageRankings =
@@ -3411,6 +3400,17 @@ public class WorkTaskService {
 
     private Map<String, Object> toView(Task task, Candidates candidates,
                                        boolean includeUrgency) {
+        return toView(task, candidates, includeUrgency,
+                formTaskService.formKeyFor(task), slaView(task),
+                breadcrumb(task.getProcessInstanceId(),
+                        task.getScopeId(), task.getParentTaskId()));
+    }
+
+    private Map<String, Object> toView(Task task, Candidates candidates,
+                                       boolean includeUrgency,
+                                       String formKey,
+                                       SlaSummaryView sla,
+                                       Map<String, Object> crumb) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("taskId", task.getId());
         item.put("id", task.getId());
@@ -3436,8 +3436,8 @@ public class WorkTaskService {
         item.put("cmmn", task.getScopeDefinitionId() != null
                 && task.getProcessDefinitionId() == null);
         item.put("processInstanceId", task.getProcessInstanceId());
-        item.put("formKey", formTaskService.formKeyFor(task));
-        item.put("sla", slaView(task));
+        item.put("formKey", formKey);
+        item.put("sla", sla);
         // Detail/single rows carry urgency + ranking reason
         // (QA3-4); list rows are filled by the page batch.
         item.put("urgency", includeUrgency
@@ -3445,8 +3445,7 @@ public class WorkTaskService {
                         effectiveTenant(task.getTenantId()),
                         List.of(task), Instant.now()).get(task.getId()))
                 : null);
-        item.putAll(breadcrumb(task.getProcessInstanceId(),
-                task.getScopeId(), task.getParentTaskId()));
+        item.putAll(crumb);
         return item;
     }
 
@@ -3477,6 +3476,14 @@ public class WorkTaskService {
     }
 
     private Map<String, Object> toHistoricView(HistoricTaskInstance task) {
+        return toHistoricView(task, effectiveCompletedBy(task),
+                breadcrumb(task.getProcessInstanceId(),
+                        task.getScopeId(), task.getParentTaskId()));
+    }
+
+    private Map<String, Object> toHistoricView(HistoricTaskInstance task,
+                                               String completedBy,
+                                               Map<String, Object> crumb) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("taskId", task.getId());
         item.put("id", task.getId());
@@ -3501,7 +3508,7 @@ public class WorkTaskService {
         item.put("endTime", iso(task.getEndTime()));
         // Same effective actor as detail: cascade-completed
         // subtasks have a null engine completedBy (wave1 runtime-2).
-        item.put("completedBy", effectiveCompletedBy(task));
+        item.put("completedBy", completedBy);
         item.put("priority", task.getPriority());
         item.put("owner", task.getOwner());
         item.put("parentTaskId", task.getParentTaskId());
@@ -3511,8 +3518,7 @@ public class WorkTaskService {
         item.put("processInstanceId", task.getProcessInstanceId());
         item.put("formKey", task.getFormKey());
         item.put("sla", null);
-        item.putAll(breadcrumb(task.getProcessInstanceId(),
-                task.getScopeId(), task.getParentTaskId()));
+        item.putAll(crumb);
         return item;
     }
 
@@ -3577,6 +3583,608 @@ public class WorkTaskService {
         crumb.put("rootKind", rootKind);
         crumb.put("parentName", parentName);
         return crumb;
+    }
+
+    // ---------------------------------------------------------------
+    // Work-list performance (prod-blocker 2026-12-23): chip counts
+    // and page enrichment are bounded batch queries, never a
+    // whole-pool entity load or per-row N+1. Semantics are the
+    // exact ones the engine-query path had: blank tenant reads as
+    // the default tenant, For-me = assigned to me plus the
+    // unassigned pool I am a candidate for (user or group link,
+    // counted once), completed = finished without delete reason,
+    // search = case-insensitive contains on name/assignee/owner.
+    // ---------------------------------------------------------------
+
+    private record ChipCounts(long open, long unassigned,
+                              long completed, long mine) {
+    }
+
+    private ChipCounts chipCounts(String tenant, String userId,
+                                  Set<String> userGroups,
+                                  String needle, String assignee) {
+        if (entityManager == null) {
+            // Manual construction in unit tests: engine queries.
+            int mine = assignee == null
+                    ? mineTaskIds(tenant, userId, userGroups,
+                            needle).size()
+                    : assignee.equals(userId)
+                            ? (int) openTaskCount(tenant, "mine",
+                                    userId, userGroups, needle,
+                                    assignee)
+                            : 0;
+            return new ChipCounts(
+                    openTaskCount(tenant, "open", userId, userGroups,
+                            needle, assignee),
+                    openTaskCount(tenant, "unassigned", userId,
+                            userGroups, needle, assignee),
+                    historicTaskCount(tenant, needle, assignee), mine);
+        }
+        List<Object> params = new ArrayList<>();
+        StringBuilder openSql = new StringBuilder(
+                "SELECT COUNT(*), "
+                + "COALESCE(SUM(CASE WHEN (t.ASSIGNEE_ IS NULL "
+                + "OR t.ASSIGNEE_ = '') THEN 1 ELSE 0 END), 0), "
+                + "COALESCE(SUM(CASE WHEN ");
+        if (userId == null || userId.isBlank()) {
+            openSql.append("1 = 0");
+        } else {
+            openSql.append("(t.ASSIGNEE_ = ? OR ((t.ASSIGNEE_ IS NULL "
+                    + "OR t.ASSIGNEE_ = '') AND EXISTS (SELECT 1 FROM "
+                    + "ACT_RU_IDENTITYLINK l WHERE l.TASK_ID_ = t.ID_ "
+                    + "AND l.TYPE_ = 'candidate' AND (l.USER_ID_ = ?");
+            params.add(userId);
+            params.add(userId);
+            if (userGroups != null && !userGroups.isEmpty()) {
+                openSql.append(" OR l.GROUP_ID_ IN (");
+                boolean first = true;
+                for (String group : userGroups) {
+                    openSql.append(first ? "?" : ", ?");
+                    first = false;
+                    params.add(group);
+                }
+                openSql.append(")");
+            }
+            openSql.append("))))");
+        }
+        openSql.append(" THEN 1 ELSE 0 END), 0) FROM ACT_RU_TASK t WHERE ");
+        appendTaskScope(openSql, params, "t", tenant, needle, assignee);
+        Object[] openRow = (Object[]) nativeQuery(openSql.toString(),
+                params).getSingleResult();
+
+        List<Object> doneParams = new ArrayList<>();
+        StringBuilder doneSql = new StringBuilder(
+                "SELECT COUNT(*) FROM ACT_HI_TASKINST h WHERE "
+                + "h.END_TIME_ IS NOT NULL AND h.DELETE_REASON_ IS NULL "
+                + "AND ");
+        appendTaskScope(doneSql, doneParams, "h", tenant, needle,
+                assignee);
+        Number completed = (Number) nativeQuery(doneSql.toString(),
+                doneParams).getSingleResult();
+        return new ChipCounts(number(openRow[0]), number(openRow[1]),
+                completed.longValue(), number(openRow[2]));
+    }
+
+    /** Tenant (blank = default) + assignee + search scope, shared
+     *  by the open and historic chip aggregates. */
+    private void appendTaskScope(StringBuilder sql, List<Object> params,
+                                 String alias, String tenant,
+                                 String needle, String assignee) {
+        if (WorkDefaults.DEFAULT_TENANT.equals(tenant)) {
+            sql.append("(").append(alias)
+                    .append(".TENANT_ID_ IS NULL OR ").append(alias)
+                    .append(".TENANT_ID_ = '' OR ").append(alias)
+                    .append(".TENANT_ID_ = ?)");
+            params.add(tenant);
+        } else {
+            sql.append(alias).append(".TENANT_ID_ = ?");
+            params.add(tenant);
+        }
+        if (assignee != null) {
+            sql.append(" AND ").append(alias).append(".ASSIGNEE_ = ?");
+            params.add(assignee);
+        }
+        if (needle != null) {
+            String like = likePattern(needle);
+            sql.append(" AND (LOWER(COALESCE(").append(alias)
+                    .append(".NAME_, '')) LIKE ? ESCAPE '\\' OR "
+                            + "LOWER(COALESCE(").append(alias)
+                    .append(".ASSIGNEE_, '')) LIKE ? ESCAPE '\\' OR "
+                            + "LOWER(COALESCE(").append(alias)
+                    .append(".OWNER_, '')) LIKE ? ESCAPE '\\')");
+            params.add(like);
+            params.add(like);
+            params.add(like);
+        }
+    }
+
+    private jakarta.persistence.Query nativeQuery(String sql,
+                                                  List<Object> params) {
+        var query = entityManager.createNativeQuery(sql);
+        for (int i = 0; i < params.size(); i++) {
+            query.setParameter(i + 1, params.get(i));
+        }
+        return query;
+    }
+
+    private static long number(Object value) {
+        return value == null ? 0 : ((Number) value).longValue();
+    }
+
+    /** For-me ids from already-loaded open tasks: assigned to me,
+     *  plus unassigned pool tasks whose candidate links (one
+     *  chunked batch query) name me or one of my groups. */
+    private Set<String> mineIdsFromLoaded(List<Task> open, String userId,
+                                          Set<String> userGroups) {
+        Set<String> ids = new java.util.HashSet<>();
+        if (userId == null || userId.isBlank()) {
+            return ids;
+        }
+        List<Task> pool = new ArrayList<>();
+        for (Task task : open) {
+            if (userId.equals(task.getAssignee())) {
+                ids.add(task.getId());
+            } else if (isUnassigned(task)) {
+                pool.add(task);
+            }
+        }
+        Map<String, Candidates> links = candidatesBatch(pool);
+        for (Task task : pool) {
+            Candidates candidates = links.get(task.getId());
+            if (candidates != null
+                    && candidates.contains(userId, userGroups)) {
+                ids.add(task.getId());
+            }
+        }
+        return ids;
+    }
+
+    /** Candidate users/groups per task id, one identity-link query
+     *  per chunk instead of one engine call per task. */
+    private Map<String, Candidates> candidatesBatch(List<Task> tasks) {
+        Map<String, Candidates> out = new LinkedHashMap<>();
+        if (tasks.isEmpty()) {
+            return out;
+        }
+        if (entityManager == null) {
+            tasks.forEach(task -> out.put(task.getId(),
+                    candidates(task)));
+            return out;
+        }
+        Map<String, List<String>> users = new LinkedHashMap<>();
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        for (Object[] row : linkRows("ACT_RU_IDENTITYLINK",
+                tasks.stream().map(Task::getId).toList(),
+                IdentityLinkType.CANDIDATE)) {
+            String taskId = String.valueOf(row[0]);
+            if (row[1] != null && !String.valueOf(row[1]).isBlank()) {
+                List<String> list = users.computeIfAbsent(taskId,
+                        k -> new ArrayList<>());
+                if (!list.contains(String.valueOf(row[1]))) {
+                    list.add(String.valueOf(row[1]));
+                }
+            }
+            if (row[2] != null && !String.valueOf(row[2]).isBlank()) {
+                List<String> list = groups.computeIfAbsent(taskId,
+                        k -> new ArrayList<>());
+                if (!list.contains(String.valueOf(row[2]))) {
+                    list.add(String.valueOf(row[2]));
+                }
+            }
+        }
+        for (Task task : tasks) {
+            List<String> taskUsers = new ArrayList<>(
+                    users.getOrDefault(task.getId(), List.of()));
+            List<String> taskGroups = new ArrayList<>(
+                    groups.getOrDefault(task.getId(), List.of()));
+            taskUsers.sort(String::compareTo);
+            taskGroups.sort(String::compareTo);
+            out.put(task.getId(), new Candidates(
+                    List.copyOf(taskUsers), List.copyOf(taskGroups)));
+        }
+        return out;
+    }
+
+    /** Identity-link rows (taskId, userId, groupId) for a link type,
+     *  chunked IN lists over the engine link table. */
+    private List<Object[]> linkRows(String table, List<String> taskIds,
+                                    String type) {
+        List<Object[]> rows = new ArrayList<>();
+        for (int from = 0; from < taskIds.size(); from += 500) {
+            List<String> chunk = taskIds.subList(from,
+                    Math.min(taskIds.size(), from + 500));
+            StringBuilder sql = new StringBuilder(
+                    "SELECT TASK_ID_, USER_ID_, GROUP_ID_ FROM ")
+                    .append(table).append(" WHERE TYPE_ = ? AND "
+                            + "TASK_ID_ IN (");
+            List<Object> params = new ArrayList<>();
+            params.add(type);
+            boolean first = true;
+            for (String id : chunk) {
+                sql.append(first ? "?" : ", ?");
+                first = false;
+                params.add(id);
+            }
+            sql.append(")");
+            @SuppressWarnings("unchecked")
+            List<Object[]> found = nativeQuery(sql.toString(), params)
+                    .getResultList();
+            rows.addAll(found);
+        }
+        return rows;
+    }
+
+    /**
+     * Batch-built list rows for one page: candidates, participants,
+     * SLA summaries, form keys (cached per definition+task key),
+     * breadcrumbs and the caller's effective groups/admin flag are
+     * each resolved once per page instead of once per row. The
+     * outsider redaction rule is unchanged.
+     */
+    private final class PageViews {
+        private final String tenant;
+        private final String userId;
+        private final Set<String> groups;
+        private final boolean admin;
+        private final Map<String, Candidates> candidates;
+        private final Map<String, Set<String>> participants;
+        private final Map<String, SlaSummaryView> sla;
+        private final Map<String, String> formKeys =
+                new java.util.HashMap<>();
+        private final Map<String, Map<String, Object>> crumbs;
+        private final Map<String, String> completedBy;
+        private final Map<String, Candidates> historicCandidates;
+
+        PageViews(String tenant, String userId, Set<String> groups,
+                  List<Task> openPage,
+                  List<HistoricTaskInstance> donePage) {
+            this.tenant = tenant;
+            this.userId = userId;
+            this.groups = groups;
+            this.admin = groups != null
+                    && groups.contains(ADMIN_GROUP);
+            this.candidates = candidatesBatch(openPage);
+            this.participants = participantsBatch(openPage, donePage);
+            this.sla = openPage.isEmpty() ? Map.of()
+                    : slaWorkQuery.summariesForTasks(tenant,
+                            openPage.stream().map(Task::getId)
+                                    .toList());
+            this.crumbs = breadcrumbsBatch(openPage, donePage);
+            this.completedBy = completedByBatch(donePage);
+            this.historicCandidates =
+                    historicCandidatesBatch(donePage);
+        }
+
+        Map<String, Object> openView(Task task) {
+            Candidates taskCandidates = candidates.getOrDefault(
+                    task.getId(), new Candidates(List.of(), List.of()));
+            String formKey = formKeys.computeIfAbsent(
+                    task.getProcessDefinitionId() + "|"
+                            + task.getScopeDefinitionId() + "|"
+                            + task.getTaskDefinitionKey(),
+                    k -> formTaskService.formKeyFor(task));
+            Map<String, Object> view = toView(task, taskCandidates,
+                    false, formKey, sla.get(task.getId()),
+                    crumbs.getOrDefault(task.getId(), Map.of()));
+            boolean involved = admin
+                    || (userId != null && !userId.isBlank()
+                            && (userId.equals(task.getAssignee())
+                                    || userId.equals(task.getOwner())
+                                    || taskCandidates.contains(userId,
+                                            groups)
+                                    || participants.getOrDefault(
+                                            task.getId(), Set.of())
+                                            .contains(userId)
+                                    || (isUnassigned(task)
+                                            && taskCandidates
+                                                    .isEmpty())));
+            if (!involved) {
+                redactOutsiderView(view);
+            }
+            return view;
+        }
+
+        Map<String, Object> historicView(HistoricTaskInstance task) {
+            Map<String, Object> view = toHistoricView(task,
+                    completedBy.get(task.getId()),
+                    crumbs.getOrDefault(task.getId(), Map.of()));
+            Candidates links = historicCandidates.getOrDefault(
+                    task.getId(), new Candidates(List.of(), List.of()));
+            boolean involved = admin
+                    || (userId != null && !userId.isBlank()
+                            && (userId.equals(task.getAssignee())
+                                    || userId.equals(task.getOwner())
+                                    || userId.equals(completedBy.get(
+                                            task.getId()))
+                                    || participants.getOrDefault(
+                                            task.getId(), Set.of())
+                                            .contains(userId)
+                                    || links.contains(userId, groups)));
+            if (!involved) {
+                redactOutsiderView(view);
+            }
+            return view;
+        }
+    }
+
+    private PageViews pageViews(String tenant, String userId,
+                                Set<String> effectiveGroups,
+                                List<Task> openPage,
+                                List<HistoricTaskInstance> donePage) {
+        return new PageViews(tenant, userId, effectiveGroups, openPage,
+                donePage);
+    }
+
+    /** Participant user ids per task: runtime links first, historic
+     *  links only for tasks with no runtime participant (the old
+     *  per-row rule), each as one batch query. */
+    private Map<String, Set<String>> participantsBatch(
+            List<Task> openPage, List<HistoricTaskInstance> donePage) {
+        Map<String, Set<String>> out = new LinkedHashMap<>();
+        List<String> openIds = openPage.stream().map(Task::getId)
+                .toList();
+        List<String> doneIds = donePage.stream()
+                .map(HistoricTaskInstance::getId).toList();
+        if (entityManager == null) {
+            openIds.forEach(id -> out.put(id,
+                    new java.util.HashSet<>(participantIds(id))));
+            doneIds.forEach(id -> out.put(id,
+                    new java.util.HashSet<>(participantIds(id))));
+            return out;
+        }
+        for (Object[] row : linkRows("ACT_RU_IDENTITYLINK", openIds,
+                IdentityLinkType.PARTICIPANT)) {
+            if (row[1] != null) {
+                out.computeIfAbsent(String.valueOf(row[0]),
+                        k -> new java.util.HashSet<>())
+                        .add(String.valueOf(row[1]));
+            }
+        }
+        List<String> needHistoric = new ArrayList<>();
+        openIds.forEach(id -> {
+            if (out.getOrDefault(id, Set.of()).isEmpty()) {
+                needHistoric.add(id);
+            }
+        });
+        needHistoric.addAll(doneIds);
+        for (Object[] row : linkRows("ACT_HI_IDENTITYLINK",
+                needHistoric, IdentityLinkType.PARTICIPANT)) {
+            if (row[1] != null) {
+                out.computeIfAbsent(String.valueOf(row[0]),
+                        k -> new java.util.HashSet<>())
+                        .add(String.valueOf(row[1]));
+            }
+        }
+        return out;
+    }
+
+    private Map<String, Candidates> historicCandidatesBatch(
+            List<HistoricTaskInstance> donePage) {
+        Map<String, Candidates> out = new LinkedHashMap<>();
+        if (donePage.isEmpty()) {
+            return out;
+        }
+        List<String> ids = donePage.stream()
+                .map(HistoricTaskInstance::getId).toList();
+        if (entityManager == null) {
+            for (String id : ids) {
+                List<String> users = new ArrayList<>();
+                List<String> groups = new ArrayList<>();
+                try {
+                    for (var link : historyService
+                            .getHistoricIdentityLinksForTask(id)) {
+                        if (IdentityLinkType.CANDIDATE.equals(
+                                link.getType())) {
+                            if (link.getUserId() != null) {
+                                users.add(link.getUserId());
+                            }
+                            if (link.getGroupId() != null) {
+                                groups.add(link.getGroupId());
+                            }
+                        }
+                    }
+                } catch (RuntimeException ignored) {
+                    // Fail closed, as the per-row check did.
+                }
+                out.put(id, new Candidates(users, groups));
+            }
+            return out;
+        }
+        Map<String, List<String>> users = new LinkedHashMap<>();
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        for (Object[] row : linkRows("ACT_HI_IDENTITYLINK", ids,
+                IdentityLinkType.CANDIDATE)) {
+            if (row[1] != null) {
+                users.computeIfAbsent(String.valueOf(row[0]),
+                        k -> new ArrayList<>())
+                        .add(String.valueOf(row[1]));
+            }
+            if (row[2] != null) {
+                groups.computeIfAbsent(String.valueOf(row[0]),
+                        k -> new ArrayList<>())
+                        .add(String.valueOf(row[2]));
+            }
+        }
+        ids.forEach(id -> out.put(id, new Candidates(
+                users.getOrDefault(id, List.of()),
+                groups.getOrDefault(id, List.of()))));
+        return out;
+    }
+
+    /** Effective completed-by per historic task, one history query
+     *  for the page instead of one per row. */
+    private Map<String, String> completedByBatch(
+            List<HistoricTaskInstance> donePage) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (donePage.isEmpty()) {
+            return out;
+        }
+        Map<String, String> fromHistory = new LinkedHashMap<>();
+        try {
+            for (var entry : taskHistory
+                    .findByTaskIdInOrderByIdAsc(donePage.stream()
+                            .map(HistoricTaskInstance::getId)
+                            .toList())) {
+                if ("USER_TASK_COMPLETED".equals(entry.getEventType())
+                        && entry.getUserId() != null
+                        && !entry.getUserId().isBlank()) {
+                    fromHistory.put(entry.getTaskId(),
+                            entry.getUserId());
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // History is best-effort; engine value below.
+        }
+        for (HistoricTaskInstance task : donePage) {
+            String actor = fromHistory.get(task.getId());
+            if (actor == null && task.getCompletedBy() != null
+                    && !task.getCompletedBy().isBlank()) {
+                actor = task.getCompletedBy();
+            }
+            if (actor == null && task.getEndTime() != null) {
+                actor = task.getAssignee();
+            }
+            out.put(task.getId(), actor);
+        }
+        return out;
+    }
+
+    /** Breadcrumbs for a page: case instances, process instances
+     *  and parent tasks each in one batch lookup, assembled with
+     *  the exact per-row rule of {@link #breadcrumb}. */
+    private Map<String, Map<String, Object>> breadcrumbsBatch(
+            List<Task> openPage, List<HistoricTaskInstance> donePage) {
+        record Ref(String id, String processInstanceId, String scopeId,
+                   String parentTaskId) {
+        }
+        List<Ref> refs = new ArrayList<>();
+        openPage.forEach(t -> refs.add(new Ref(t.getId(),
+                t.getProcessInstanceId(), t.getScopeId(),
+                t.getParentTaskId())));
+        donePage.forEach(t -> refs.add(new Ref(t.getId(),
+                t.getProcessInstanceId(), t.getScopeId(),
+                t.getParentTaskId())));
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        if (refs.isEmpty()) {
+            return out;
+        }
+        Map<String, String> caseNames = new LinkedHashMap<>();
+        Set<String> scopeIds = new java.util.HashSet<>();
+        refs.forEach(r -> {
+            if (r.scopeId() != null) {
+                scopeIds.add(r.scopeId());
+            }
+        });
+        if (!scopeIds.isEmpty()) {
+            try {
+                cmmnRuntimeService.createCaseInstanceQuery()
+                        .caseInstanceIds(scopeIds).list()
+                        .forEach(ci -> caseNames.put(ci.getId(),
+                                ci.getName() != null ? ci.getName()
+                                        : ci.getCaseDefinitionName()));
+            } catch (RuntimeException ignored) {
+                // Breadcrumb is presentation only.
+            }
+        }
+        Map<String, String[]> processNames = new LinkedHashMap<>();
+        Set<String> processIds = new java.util.HashSet<>();
+        refs.forEach(r -> {
+            if (r.processInstanceId() != null) {
+                processIds.add(r.processInstanceId());
+            }
+        });
+        if (!processIds.isEmpty()) {
+            try {
+                runtimeService.createProcessInstanceQuery()
+                        .processInstanceIds(processIds).list()
+                        .forEach(pi -> processNames.put(pi.getId(),
+                                new String[] {
+                                        pi.getName() != null
+                                                ? pi.getName()
+                                                : pi.getProcessDefinitionName(),
+                                        pi.getSuperExecutionId() }));
+            } catch (RuntimeException ignored) {
+                // Breadcrumb is presentation only.
+            }
+        }
+        Map<String, String> parentNames = new LinkedHashMap<>();
+        Set<String> parentIds = new java.util.HashSet<>();
+        refs.forEach(r -> {
+            if (r.parentTaskId() != null) {
+                parentIds.add(r.parentTaskId());
+            }
+        });
+        if (!parentIds.isEmpty() && entityManager != null) {
+            for (String table : List.of("ACT_RU_TASK",
+                    "ACT_HI_TASKINST")) {
+                List<String> missing = parentIds.stream()
+                        .filter(id -> !parentNames.containsKey(id))
+                        .toList();
+                if (missing.isEmpty()) {
+                    break;
+                }
+                for (int from = 0; from < missing.size(); from += 500) {
+                    List<String> chunk = missing.subList(from,
+                            Math.min(missing.size(), from + 500));
+                    StringBuilder sql = new StringBuilder(
+                            "SELECT ID_, NAME_ FROM ").append(table)
+                            .append(" WHERE ID_ IN (");
+                    List<Object> params = new ArrayList<>();
+                    boolean first = true;
+                    for (String id : chunk) {
+                        sql.append(first ? "?" : ", ?");
+                        first = false;
+                        params.add(id);
+                    }
+                    sql.append(")");
+                    @SuppressWarnings("unchecked")
+                    List<Object[]> found = nativeQuery(sql.toString(),
+                            params).getResultList();
+                    found.forEach(row -> parentNames.put(
+                            String.valueOf(row[0]),
+                            row[1] == null ? null
+                                    : String.valueOf(row[1])));
+                }
+            }
+        }
+        for (Ref ref : refs) {
+            if (!parentIds.isEmpty() && entityManager == null) {
+                out.put(ref.id(), breadcrumb(ref.processInstanceId(),
+                        ref.scopeId(), ref.parentTaskId()));
+                continue;
+            }
+            String rootName = null;
+            String rootKind = null;
+            String parentName = null;
+            if (ref.scopeId() != null
+                    && caseNames.containsKey(ref.scopeId())) {
+                rootKind = "case";
+                rootName = caseNames.get(ref.scopeId());
+            }
+            String[] process = ref.processInstanceId() == null ? null
+                    : processNames.get(ref.processInstanceId());
+            if (process != null) {
+                if (rootName == null) {
+                    rootKind = "process";
+                    rootName = process[0];
+                } else {
+                    parentName = process[0];
+                }
+                if ("process".equals(rootKind) && process[1] != null) {
+                    parentName = process[0];
+                }
+            }
+            if (ref.parentTaskId() != null
+                    && parentNames.containsKey(ref.parentTaskId())) {
+                parentName = parentNames.get(ref.parentTaskId());
+            }
+            Map<String, Object> crumb = new LinkedHashMap<>();
+            crumb.put("rootName", rootName);
+            crumb.put("rootKind", rootKind);
+            crumb.put("parentName", parentName);
+            out.put(ref.id(), crumb);
+        }
+        return out;
     }
 
     private SlaSummaryView slaView(Task task) {
