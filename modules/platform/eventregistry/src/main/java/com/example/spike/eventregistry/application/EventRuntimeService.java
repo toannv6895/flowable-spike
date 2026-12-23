@@ -24,6 +24,7 @@ import com.example.spike.eventregistry.engine.InternalChannelRegistrar;
 import com.example.spike.eventregistry.external.ExternalChannelService;
 import com.example.spike.eventregistry.infrastructure.persistence.EventAuditRepository;
 import com.example.spike.web.api.EgressGuard;
+import com.example.spike.web.api.EgressTarget;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -469,8 +470,8 @@ public class EventRuntimeService {
             // so the probe is not an SSRF oracle into private or
             // metadata addresses (P0-06). Detail never echoes the
             // raw URL (userinfo/query may carry credentials).
-            egressGuard.checkUserDefined(url);
-            WebhookTransport.Response response = webhookTransport.send("GET", url,
+            EgressTarget target = egressGuard.checkUserDefined(url);
+            WebhookTransport.Response response = webhookTransport.send(target, "GET",
                     Map.of("X-Event-Channel-Test", channel.key()), null);
             result.put("status", response.status() < 500 ? "OK" : "FAILED");
             result.put("detail", "Probe GET returned HTTP " + response.status());
@@ -534,7 +535,8 @@ public class EventRuntimeService {
             // USER_DEFINED egress guard before the channel auth
             // secret is resolved or any socket opens (P0-06); a
             // blocked URL keeps the existing FAILED audit shape.
-            egressGuard.checkUserDefined(channel.option("url"));
+            EgressTarget target =
+                    egressGuard.checkUserDefined(channel.option("url"));
             Map<String, String> headers = new LinkedHashMap<>();
             headers.put("Content-Type", "application/json");
             String authValue = authenticator.outboundAuthValue(channel, rawBody);
@@ -542,8 +544,8 @@ public class EventRuntimeService {
                 headers.put(channel.authHeader() == null ? "X-Signature" : channel.authHeader(),
                         authValue);
             }
-            WebhookTransport.Response response = webhookTransport.send(method,
-                    channel.option("url"), headers, rawBody);
+            WebhookTransport.Response response = webhookTransport.send(
+                    target, method, headers, rawBody);
             boolean ok = response.status() >= 200 && response.status() < 300;
             EventAuditEntity row = audit(tenant, eventKey, channel.key(), ChannelTypes.OUTBOUND,
                     ok ? EventAuditEntity.STATUS_SENT : EventAuditEntity.STATUS_FAILED,

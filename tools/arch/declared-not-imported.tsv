@@ -63,3 +63,4 @@ sla	org.springframework:spring-core	compile	spring-web signatures expose spring-
 governance	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 inspect	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
 search	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)
+secrets	org.springframework.boot:spring-boot-starter-test	test	staying module tests (design section 5)

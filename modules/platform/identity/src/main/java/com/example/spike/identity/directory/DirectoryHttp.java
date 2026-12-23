@@ -7,6 +7,7 @@ import java.util.Map;
 
 import com.example.spike.web.api.EgressBlockedException;
 import com.example.spike.web.api.EgressGuard;
+import com.example.spike.web.api.EgressTarget;
 import com.example.spike.web.api.HttpTransport;
 import com.example.spike.secrets.api.SecretResolver;
 import tools.jackson.databind.JsonNode;
@@ -56,9 +57,9 @@ public class DirectoryHttp {
      * HttpTransport directly (password grant, SSWS header).
      * Call before resolving any secret for the URL.
      */
-    public void checkOperatorUrl(String url) {
+    public EgressTarget checkOperatorUrl(String url) {
         try {
-            egressGuard.checkOperator(url);
+            return egressGuard.checkOperator(url);
         } catch (EgressBlockedException e) {
             throw new DirectoryException(e.getMessage(), e);
         }
@@ -121,9 +122,10 @@ public class DirectoryHttp {
     }
 
     private JsonNode send(String method, String url, Map<String, String> headers, String body) {
-        checkOperatorUrl(url);
+        EgressTarget target = checkOperatorUrl(url);
         try {
-            HttpTransport.Response response = transport.send(method, url, headers, body);
+            HttpTransport.Response response =
+                    transport.send(target, method, headers, body);
             if (response.status() >= 400) {
                 throw new DirectoryException("Directory HTTP " + response.status() + " for " + stripQuery(url), response.status());
             }

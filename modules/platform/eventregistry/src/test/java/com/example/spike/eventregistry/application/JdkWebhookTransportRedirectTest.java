@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import com.example.spike.web.api.EgressGuard;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,8 +53,11 @@ class JdkWebhookTransportRedirectTest {
 
     @Test
     void redirectToPrivateIsNotFollowed() throws Exception {
+        var target = new EgressGuard(EgressGuard.defaultResolver(),
+                java.util.List.of("127.0.0.1"), java.util.List.of(),
+                true).checkUserDefined(base + "/redir");
         WebhookTransport.Response response =
-                new JdkWebhookTransport().send("POST", base + "/redir",
+                new JdkWebhookTransport().send(target, "POST",
                         Map.of(), "{}");
         assertEquals(302, response.status());
         assertEquals(0, privateHits.get());

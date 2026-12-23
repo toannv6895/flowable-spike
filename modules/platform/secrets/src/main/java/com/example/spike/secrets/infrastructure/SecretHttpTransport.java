@@ -1,19 +1,17 @@
 package com.example.spike.secrets.infrastructure;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import javax.net.ssl.SSLContext;
 
 import com.example.spike.kernel.net.AddressScope;
 import com.example.spike.kernel.net.AddressScope.Scope;
@@ -42,6 +40,10 @@ public interface SecretHttpTransport {
      * addresses only when allowlisted, metadata/link-local never.
      * Redirects are never followed and the response is capped
      * ({@code spike.egress.max-response-bytes}, default 1 MiB).
+     * DNS pinning (P0 residual cụm G): the guard resolves exactly
+     * once and the connect uses only that checked address set,
+     * keeping the canonical hostname for TLS SNI/hostname
+     * verification and Host; JVM proxy properties are ignored.
      *
      * <p>Requires the {@code secrets -> kernel} dependency edge
      * (integrator declares it; see dev C report).
@@ -57,13 +59,18 @@ public interface SecretHttpTransport {
                 "spike.egress.max-response-bytes";
         static final int DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
 
+        /** DNS seam so tests can script rebinding answers. */
+        @FunctionalInterface
+        interface HostResolver {
+            List<InetAddress> resolve(String host)
+                    throws UnknownHostException;
+        }
+
         private final List<String> allowlist;
         private final boolean httpsRequired;
         private final int maxResponseBytes;
-        private final HttpClient client = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .version(HttpClient.Version.HTTP_1_1).build();
+        private final HostResolver resolver;
+        private final SSLContext sslContext;
 
         @Autowired
         public Jdk(@Value("${" + OPERATOR_ALLOWED_HOSTS + ":}")
@@ -74,49 +81,65 @@ public interface SecretHttpTransport {
                            + DEFAULT_MAX_RESPONSE_BYTES + "}")
                    int maxResponseBytes,
                    Environment environment) {
-            this.allowlist = parseAllowlist(allowedHosts);
-            this.httpsRequired = resolveHttpsRequired(requireHttps,
-                    environment);
-            this.maxResponseBytes = Math.max(1024, maxResponseBytes);
+            this(parseAllowlist(allowedHosts),
+                    resolveHttpsRequired(requireHttps, environment),
+                    maxResponseBytes,
+                    host -> Arrays.asList(
+                            InetAddress.getAllByName(host)),
+                    null);
         }
 
         public Jdk() {
             this("", "", DEFAULT_MAX_RESPONSE_BYTES, null);
         }
 
+        /** Test seam: scripted DNS + custom TLS trust store. */
+        Jdk(List<String> allowlist, boolean httpsRequired,
+            int maxResponseBytes, HostResolver resolver,
+            SSLContext sslContext) {
+            this.allowlist = allowlist == null ? List.of()
+                    : List.copyOf(allowlist);
+            this.httpsRequired = httpsRequired;
+            this.maxResponseBytes = Math.max(1024, maxResponseBytes);
+            this.resolver = resolver;
+            this.sslContext = sslContext;
+        }
+
         @Override
         public Response send(String method, String uri,
                              Map<String, String> headers, String body)
                 throws Exception {
-            guard(uri);
-            HttpRequest.Builder request = HttpRequest
-                    .newBuilder(URI.create(uri))
-                    .timeout(Duration.ofSeconds(10));
-            headers.forEach(request::header);
-            if ("POST".equals(method)) {
-                request.POST(HttpRequest.BodyPublishers.ofString(
-                        body == null ? "" : body));
-            } else {
-                request.GET();
-            }
-            HttpResponse<InputStream> response = client.send(
-                    request.build(),
-                    HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream in = response.body()) {
-                byte[] bytes = in.readNBytes(maxResponseBytes + 1);
-                if (bytes.length > maxResponseBytes) {
+            OperatorEgressCheck.PinnedTarget target =
+                    OperatorEgressCheck.check(uri, allowlist,
+                            httpsRequired, resolver);
+            String verb = "POST".equals(method) ? "POST" : "GET";
+            try {
+                PinnedHttpSender.Result result =
+                        PinnedHttpSender.send(target.uri(),
+                                target.host(), target.addresses(),
+                                target.checkedAt(), verb, headers,
+                                "POST".equals(verb)
+                                        ? (body == null ? "" : body)
+                                        : null,
+                                Map.of(), Duration.ofSeconds(5),
+                                Duration.ofSeconds(10),
+                                maxResponseBytes, sslContext);
+                return new Response(result.status(), result.body());
+            } catch (IOException e) {
+                if (e.getMessage() != null
+                        && e.getMessage().contains("egress cap")) {
                     throw new IOException("Secret-store response "
                             + "exceeds the " + maxResponseBytes
-                            + "-byte egress cap");
+                            + "-byte egress cap", e);
                 }
-                return new Response(response.statusCode(),
-                        new String(bytes, StandardCharsets.UTF_8));
+                throw e;
             }
         }
 
         /** OPERATOR check; package-visible for tests. */
         void guard(String url) throws IOException {
-            OperatorEgressCheck.check(url, allowlist, httpsRequired);
+            OperatorEgressCheck.check(url, allowlist, httpsRequired,
+                    resolver);
         }
 
         private static List<String> parseAllowlist(String csv) {
@@ -162,8 +185,15 @@ public interface SecretHttpTransport {
         private OperatorEgressCheck() {
         }
 
-        static void check(String url, List<String> allowlist,
-                          boolean httpsRequired) throws IOException {
+        record PinnedTarget(URI uri, String host, int port,
+                            List<InetAddress> addresses,
+                            Instant checkedAt) {
+        }
+
+        static PinnedTarget check(String url, List<String> allowlist,
+                                  boolean httpsRequired,
+                                  Jdk.HostResolver resolver)
+                throws IOException {
             Parsed parsed = parse(url);
             String host = parsed.host();
             boolean allowlisted = isAllowlisted(allowlist, host,
@@ -178,7 +208,9 @@ public interface SecretHttpTransport {
                         + "endpoints outside dev; allowlist via "
                         + Jdk.OPERATOR_ALLOWED_HOSTS);
             }
-            for (Scope scope : scopesOf(host)) {
+            List<InetAddress> addresses = addressesOf(host, resolver);
+            for (InetAddress address : addresses) {
+                Scope scope = AddressScope.classify(address);
                 if (scope.isAlwaysBlocked()) {
                     throw blocked(host, "host resolves to a "
                             + "metadata/link-local address, which is "
@@ -191,40 +223,57 @@ public interface SecretHttpTransport {
                             + " for an on-prem store");
                 }
             }
+            return new PinnedTarget(parsed.uri(), host, parsed.port(),
+                    addresses, Instant.now());
         }
 
-        private static java.util.Set<Scope> scopesOf(String host)
+        private static List<InetAddress> addressesOf(
+                String host, Jdk.HostResolver resolver)
                 throws IOException {
             if (AddressScope.isLoopbackHostname(host)) {
-                return java.util.Set.of(Scope.LOOPBACK);
+                try {
+                    return List.of(
+                            InetAddress.getByAddress(host,
+                                    new byte[] { 127, 0, 0, 1 }),
+                            InetAddress.getByAddress(host,
+                                    new byte[] { 0, 0, 0, 0, 0, 0,
+                                            0, 0, 0, 0, 0, 0, 0, 0,
+                                            0, 1 }));
+                } catch (UnknownHostException e) {
+                    throw blocked(host,
+                            "loopback address is not usable");
+                }
             }
             var literal = AddressScope.parseLiteral(host);
             if (literal.isPresent()) {
-                return java.util.Set.of(
-                        AddressScope.classify(literal.get()));
+                try {
+                    return List.of(InetAddress.getByAddress(host,
+                            literal.get()));
+                } catch (UnknownHostException e) {
+                    throw blocked(host, "malformed IP literal");
+                }
             }
             if (AddressScope.isNumericLiteralCandidate(host)
                     || host.indexOf(':') >= 0) {
                 throw blocked(host, "host is a malformed IP literal");
             }
             try {
-                InetAddress[] addresses =
-                        InetAddress.getAllByName(host);
-                if (addresses.length == 0) {
+                List<InetAddress> addresses = resolver.resolve(host);
+                if (addresses == null || addresses.isEmpty()
+                        || addresses.stream()
+                                .anyMatch(a -> a == null)) {
                     throw blocked(host, "host resolves to no addresses");
                 }
-                java.util.Set<Scope> scopes = new java.util.HashSet<>();
-                for (InetAddress address : addresses) {
-                    scopes.add(AddressScope.classify(address));
-                }
-                return scopes;
-            } catch (UnknownHostException e) {
+                return List.copyOf(
+                        new java.util.LinkedHashSet<>(addresses));
+            } catch (UnknownHostException | RuntimeException e) {
                 throw blocked(host, "host does not resolve; refusing "
                         + "to hand an unverified host to the transport");
             }
         }
 
-        private record Parsed(String scheme, String host, int port) {
+        private record Parsed(URI uri, String scheme, String host,
+                              int port) {
         }
 
         private static Parsed parse(String url) throws IOException {
@@ -298,7 +347,19 @@ public interface SecretHttpTransport {
             host = canonical(host);
             int effective = port > 0 ? port
                     : scheme.equals("https") ? 443 : 80;
-            return new Parsed(scheme, host, effective);
+            String canonicalAuthority = host.indexOf(':') >= 0
+                    ? "[" + host + "]" : host;
+            if (port > 0) {
+                canonicalAuthority += ":" + port;
+            }
+            String path = uri.getRawPath() == null
+                    || uri.getRawPath().isEmpty()
+                    ? "/" : uri.getRawPath();
+            String query = uri.getRawQuery() == null
+                    ? "" : "?" + uri.getRawQuery();
+            URI canonicalUri = URI.create(
+                    scheme + "://" + canonicalAuthority + path + query);
+            return new Parsed(canonicalUri, scheme, host, effective);
         }
 
         private static int parsePort(String text) throws IOException {

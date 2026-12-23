@@ -10,6 +10,9 @@ import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.identity.domain.ErrorCodes;
+import com.example.spike.web.api.EgressBlockedException;
+import com.example.spike.web.api.EgressGuard;
+import com.example.spike.web.api.HttpTransport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -25,7 +28,6 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtDecoders;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
@@ -105,6 +107,8 @@ public class IdentitySecurityConfiguration {
     private final org.springframework.beans.factory.ObjectProvider<
             com.example.spike.kernel.context.CurrentUserContext>
             userContext;
+    private final EgressGuard egressGuard;
+    private final HttpTransport httpTransport;
 
     public IdentitySecurityConfiguration(
             IdentityProperties properties,
@@ -119,7 +123,8 @@ public class IdentitySecurityConfiguration {
                     com.example.spike.identity.access.AppAccessService> access,
             org.springframework.beans.factory.ObjectProvider<
                     com.example.spike.kernel.context
-                            .CurrentUserContext> userContext) {
+                            .CurrentUserContext> userContext,
+            EgressGuard egressGuard, HttpTransport httpTransport) {
         this.properties = properties;
         this.environment = environment;
         this.jwtDecoderProvider = jwtDecoderProvider;
@@ -130,6 +135,8 @@ public class IdentitySecurityConfiguration {
         this.registry = registry;
         this.access = access;
         this.userContext = userContext;
+        this.egressGuard = egressGuard;
+        this.httpTransport = httpTransport;
     }
 
     @Bean
@@ -302,9 +309,30 @@ public class IdentitySecurityConfiguration {
                             + "spike.identity.oidc.jwk-set-uri "
                             + "(OIDC_JWK_SET_URI)");
         }
-        NimbusJwtDecoder decoder = jwkSetUri != null
-                ? NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build()
-                : (NimbusJwtDecoder) JwtDecoders.fromIssuerLocation(issuer);
+        // JWKS fetch pinned (P0 residual cụm G): discovery goes
+        // through OidcClientService (guard + pinned transport),
+        // and Nimbus fetches JWKS through pinned RestOperations
+        // instead of its default unpinned RestTemplate.
+        String effectiveJwkSetUri = jwkSetUri;
+        if (effectiveJwkSetUri == null) {
+            effectiveJwkSetUri = blankToNull(
+                    oidcClient.endpoints(oidc).jwkSetUri());
+            if (effectiveJwkSetUri == null) {
+                throw new IllegalStateException(
+                        "OIDC discovery for issuer " + issuer
+                                + " returned no jwks_uri");
+            }
+        }
+        try {
+            egressGuard.checkOperator(effectiveJwkSetUri);
+        } catch (EgressBlockedException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+        NimbusJwtDecoder decoder = NimbusJwtDecoder
+                .withJwkSetUri(effectiveJwkSetUri)
+                .restOperations(PinnedJwksRestOperations.create(
+                        egressGuard, httpTransport))
+                .build();
         List<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>();
         validators.add(issuer != null
                 ? JwtValidators.createDefaultWithIssuer(issuer)

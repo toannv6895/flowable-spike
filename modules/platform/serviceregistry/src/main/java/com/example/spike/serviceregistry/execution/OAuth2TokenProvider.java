@@ -11,6 +11,7 @@ import com.example.spike.serviceregistry.api.AuthTypes;
 import com.example.spike.serviceregistry.api.ErrorCodes;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
 import com.example.spike.serviceregistry.api.ServiceRegistryException;
+import com.example.spike.web.api.EgressTarget;
 import com.example.spike.web.api.HttpTransport;
 import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.web.api.HttpConstants;
@@ -129,8 +130,9 @@ public class OAuth2TokenProvider {
             String userToken) {
         String endpoint = tokenEndpoint(auth);
         // Defense in depth: re-check at the point of send, before
-        // the client secret is resolved into the form body.
-        ssrfGuard.check(endpoint);
+        // the client secret is resolved into the form body; the
+        // pinned target is held across secret resolution.
+        EgressTarget target = ssrfGuard.check(endpoint);
         StringBuilder form = new StringBuilder();
         switch (mode) {
             case AuthTypes.PROPAGATION_ON_BEHALF_OF -> form
@@ -172,7 +174,7 @@ public class OAuth2TokenProvider {
         }
         try {
             HttpTransport.Response response = transport.send(
-                    HttpMethods.POST, endpoint,
+                    target, HttpMethods.POST,
                     Map.of(HttpConstants.CONTENT_TYPE,
                             HttpConstants.APPLICATION_FORM_URLENCODED),
                     form.toString());

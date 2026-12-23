@@ -1,83 +1,100 @@
 package com.example.spike.web.infrastructure;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 
+import javax.net.ssl.SSLContext;
+
 import com.example.spike.web.api.EgressGuard;
-import com.example.spike.web.api.HttpTransport;
+import com.example.spike.web.api.EgressTarget;
 import com.example.spike.web.api.HttpConstants;
+import com.example.spike.web.api.HttpTransport;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * JDK HttpClient based transport used outside tests.
+ * Production HTTP transport: pinned-address connect (P0 residual
+ * cụm G). The caller runs {@link EgressGuard} first and passes the
+ * resulting {@link EgressTarget}; this transport claims it
+ * (single-use, 30s TTL) and connects only to the checked
+ * addresses via {@link PinnedHttpSender}, keeping the canonical
+ * hostname for TLS SNI/hostname verification and Host. Redirects
+ * are never followed (DL-P0-07): a 3xx is returned to the caller
+ * as a normal response, so a checked public URL cannot bounce
+ * the call to a private/metadata address; following a redirect
+ * would require a fresh guard check + re-pin by the caller.
+ * JVM proxy system properties are ignored (explicit no-proxy
+ * policy). The response body is capped while streaming
+ * ({@code spike.egress.max-response-bytes}, default 10 MiB).
  *
- * <p>Redirects are never followed (DL-P0-07): a 3xx is returned to
- * the caller as a normal response, so a checked public URL cannot
- * bounce the call to a private/metadata address. The response body
- * is capped while streaming
- * ({@code spike.egress.max-response-bytes}, default 10 MiB —
- * generous for legitimate Service Registry payloads) instead of
- * being buffered unbounded.
- *
- * <p>This remains a raw seam: SSRF policy is the caller's job via
- * {@link EgressGuard} with the right trust class.
+ * <p>The raw-URL form is refused: there is no unpinned connect
+ * path in production. (Class name kept from the JDK-client era
+ * to avoid churn in wiring/tests; the client is now Apache
+ * HttpClient 5 behind the pinned sender, see ADR-0001.)
  */
 @Component
 public class JdkHttpTransport implements HttpTransport {
 
     static final int DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+    private static final Duration CONNECT_TIMEOUT =
+            Duration.ofSeconds(5);
+    private static final Duration REQUEST_TIMEOUT =
+            Duration.ofSeconds(10);
 
     private final int maxResponseBytes;
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(Duration.ofSeconds(5))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
+    private final SSLContext sslContext;
 
     @Autowired
     public JdkHttpTransport(
             @Value("${" + EgressGuard.MAX_RESPONSE_BYTES + ":"
                     + DEFAULT_MAX_RESPONSE_BYTES + "}")
             int maxResponseBytes) {
-        this.maxResponseBytes = Math.max(1024, maxResponseBytes);
+        this(maxResponseBytes, null);
     }
 
     public JdkHttpTransport() {
-        this(DEFAULT_MAX_RESPONSE_BYTES);
+        this(DEFAULT_MAX_RESPONSE_BYTES, null);
+    }
+
+    /** Test seam: custom trust store for TLS stub certificates. */
+    JdkHttpTransport(int maxResponseBytes, SSLContext sslContext) {
+        this.maxResponseBytes = Math.max(1024, maxResponseBytes);
+        this.sslContext = sslContext;
     }
 
     @Override
     public Response send(String method, String url,
                          Map<String, String> headers, String body)
-            throws IOException, InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(10))
-                .header(HttpConstants.ACCEPT,
-                        HttpConstants.APPLICATION_JSON);
-        headers.forEach(builder::header);
-        builder.method(method, body == null
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofString(body));
-        HttpResponse<InputStream> response = httpClient.send(
-                builder.build(), HttpResponse.BodyHandlers.ofInputStream());
-        try (InputStream in = response.body()) {
-            byte[] bytes = in.readNBytes(maxResponseBytes + 1);
-            if (bytes.length > maxResponseBytes) {
-                throw new IOException("HTTP response exceeds the "
-                        + maxResponseBytes + "-byte egress cap ("
-                        + EgressGuard.MAX_RESPONSE_BYTES + ")");
-            }
-            return new Response(response.statusCode(),
-                    new String(bytes, StandardCharsets.UTF_8));
-        }
+            throws IOException {
+        throw new IOException("Unpinned HTTP send refused: run the "
+                + "egress guard and send the pinned EgressTarget");
+    }
+
+    @Override
+    public Response send(EgressTarget target, String method,
+                         Map<String, String> headers, String body)
+            throws IOException {
+        return send(target, method, headers, body,
+                CONNECT_TIMEOUT, REQUEST_TIMEOUT);
+    }
+
+    @Override
+    public Response send(EgressTarget target, String method,
+                         Map<String, String> headers, String body,
+                         Duration connectTimeout,
+                         Duration requestTimeout) throws IOException {
+        target.claim();
+        PinnedHttpSender.Result result = PinnedHttpSender.send(
+                target.uri(), target.host(), target.pinnedAddresses(),
+                target.checkedAt(), method, headers, body,
+                Map.of(HttpConstants.ACCEPT,
+                        HttpConstants.APPLICATION_JSON),
+                connectTimeout, requestTimeout, maxResponseBytes,
+                sslContext);
+        // Response headers stay dropped, as before pinning
+        // (callers that need them use their own transport).
+        return new Response(result.status(), result.body());
     }
 }
