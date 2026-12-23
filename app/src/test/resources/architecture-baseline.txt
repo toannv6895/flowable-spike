@@ -1,3 +1,13 @@
+# P0 residual integrator checkpoint (2026-12-23, merge E+F+G on
+# p0-residual): F adds secrets.api SecretContext/SecretRefs (tenant/
+# purpose/destination scope, no context-free resolve overload):
+# apiSurfaceSecrets 2/0 -> 4/21, PORT_CONSUMERS locks both to
+# {secrets, serviceregistry, identity, eventregistry, notification}.
+# Consumers grow existing ->secrets edges only (eventregistry 1 -> 9,
+# identity 7 -> 17, notification 1 -> 4, serviceregistry 4 -> 9);
+# E governance imports kernel.net.AddressScope for git https egress
+# (design 3.2.2): kernelImports 102 -> 103. No new module edge, no
+# cycle: crossModuleImports 834 -> 860. Measured exact, no buffer.
 # P0 residual cum G checkpoint (2026-12-23, DNS pinning): web.api
 # gains EgressTarget (guard-checked pinned addresses, single-use)
 # and HttpTransport pinned-send overloads; apiSurfaceWeb 6/33 ->
@@ -182,7 +192,7 @@
 # metrics are admission tripwires - raising one needs architect
 # review recorded here, not a silent baseline edit.
 metric.modules=38
-metric.crossModuleImports=834
+metric.crossModuleImports=860
 metric.moduleEdges=182
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -191,7 +201,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=102
+metric.kernelImports=103
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
@@ -209,8 +219,8 @@ metric.frameworkApiWork=0
 metric.apiSurfaceAuditClasses=5
 metric.apiSurfaceAuditPublicMembers=54
 metric.frameworkApiAudit=0
-metric.apiSurfaceSecretsClasses=2
-metric.apiSurfaceSecretsPublicMembers=0
+metric.apiSurfaceSecretsClasses=4
+metric.apiSurfaceSecretsPublicMembers=21
 metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=41
@@ -353,7 +363,7 @@ edge.dmn->engineshared=37
 edge.eventregistry->audit=3
 edge.eventregistry->cmmn=1
 edge.eventregistry->form=1
-edge.eventregistry->secrets=1
+edge.eventregistry->secrets=9
 edge.eventregistry->web=6
 edge.form->assignment=2
 edge.form->audit=2
@@ -389,7 +399,7 @@ edge.hub->sla=1
 edge.hub->web=13
 edge.identity->audit=8
 edge.identity->org=9
-edge.identity->secrets=7
+edge.identity->secrets=17
 edge.identity->web=26
 edge.inspect->audit=5
 edge.inspect->bpmn=1
@@ -404,7 +414,7 @@ edge.notification->content=2
 edge.notification->engineshared=9
 edge.notification->identity=2
 edge.notification->org=1
-edge.notification->secrets=1
+edge.notification->secrets=4
 edge.notification->security=1
 edge.notification->web=1
 edge.page->audit=2
@@ -430,7 +440,7 @@ edge.security->engineshared=2
 edge.security->org=1
 edge.security->web=1
 edge.serviceregistry->engineshared=1
-edge.serviceregistry->secrets=4
+edge.serviceregistry->secrets=9
 edge.serviceregistry->security=1
 edge.serviceregistry->sla=1
 edge.serviceregistry->web=10

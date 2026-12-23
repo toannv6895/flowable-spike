@@ -196,9 +196,10 @@ public class OAuth2TokenProvider {
             ServiceDefinition.AuthProfile auth, String mode,
             String userToken, String clientSecret) {
         String endpoint = tokenEndpoint(auth);
-        // Defense in depth: re-check at the point of send, before
-        // the client secret is resolved into the form body; the
-        // pinned target is held across secret resolution.
+        // Defense in depth: guard already ran before the client
+        // secret was scope-checked/resolved in token(); re-check at
+        // the point of send and pin that target into the transport,
+        // so the secret only leaves to checked addresses.
         EgressTarget target = ssrfGuard.check(endpoint);
         StringBuilder form = new StringBuilder();
         switch (mode) {

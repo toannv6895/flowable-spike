@@ -14,7 +14,6 @@ dashboard	org.springframework:spring-core	compile	spring-web signatures expose s
 datadictionary	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
 dataobject	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
 decisionservice	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
-governance	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
 history	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
 hub	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
 inspect	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, 8b-0
