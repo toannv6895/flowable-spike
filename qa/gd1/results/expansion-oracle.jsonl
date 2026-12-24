@@ -1,0 +1,135 @@
+{"id": "qa-enum-001", "expected": {"t": "bool", "v": true}}
+{"id": "qa-enum-002", "expected": {"t": "bool", "v": false}}
+{"id": "qa-enum-003", "expected": {"t": "bool", "v": false}}
+{"id": "qa-enum-004", "expected": {"t": "bool", "v": true}}
+{"id": "qa-enum-005", "expected": {"t": "bool", "v": false}}
+{"id": "qa-enum-006", "expected": {"t": "bool", "v": true}}
+{"id": "qa-enum-007", "expected": {"t": "bool", "v": false}}
+{"id": "qa-enum-008", "expected": {"t": "bool", "v": true}}
+{"id": "qa-enum-009", "expected": {"t": "str", "v": "OPEN"}}
+{"id": "qa-enum-010", "expected": {"t": "str", "v": "ĐÃ_DUYỆT"}}
+{"id": "qa-enum-011", "expected": {"t": "dec", "v": "8"}}
+{"id": "qa-enum-012", "expected": {"t": "bool", "v": true}}
+{"id": "qa-enum-013", "expected": {"t": "str", "v": "mở"}}
+{"id": "qa-enum-014", "expected": {"t": "str", "v": "đóng"}}
+{"id": "qa-enum-015", "expected": {"t": "bool", "v": true}}
+{"id": "qa-enum-016", "expected": {"t": "bool", "v": true}}
+{"id": "qa-enum-017", "expected": {"t": "bool", "v": true}}
+{"id": "qa-enum-018", "expected": {"t": "bool", "v": true}}
+{"id": "qa-enum-019", "expected": {"t": "str", "v": "OPEN"}}
+{"id": "qa-enum-020", "expected": {"t": "error"}}
+{"id": "qa-reference-001", "expected": {"t": "str", "v": "Công ty Ánh Dương"}}
+{"id": "qa-reference-002", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-003", "expected": {"t": "dec", "v": "500000001"}}
+{"id": "qa-reference-004", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-005", "expected": {"t": "null"}}
+{"id": "qa-reference-006", "expected": {"t": "null"}}
+{"id": "qa-reference-007", "expected": {"t": "str", "v": "chưa có"}}
+{"id": "qa-reference-008", "expected": {"t": "error"}}
+{"id": "qa-reference-009", "expected": {"t": "error"}}
+{"id": "qa-reference-010", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-011", "expected": {"t": "dec", "v": "17"}}
+{"id": "qa-reference-012", "expected": {"t": "str", "v": "ÁNH DƯƠNG"}}
+{"id": "qa-reference-013", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-014", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-015", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-016", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-017", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-018", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-019", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-020", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-021", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-022", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-023", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-024", "expected": {"t": "bool", "v": true}}
+{"id": "qa-reference-025", "expected": {"t": "bool", "v": true}}
+{"id": "qa-context-001", "expected": {"t": "dec", "v": "100.3"}}
+{"id": "qa-context-002", "expected": {"t": "null"}}
+{"id": "qa-context-003", "expected": {"t": "dec", "v": "0.3"}}
+{"id": "qa-context-004", "expected": {"t": "bool", "v": true}}
+{"id": "qa-context-005", "expected": {"t": "bool", "v": false}}
+{"id": "qa-context-006", "expected": {"t": "bool", "v": true}}
+{"id": "qa-context-007", "expected": {"t": "str", "v": "ghi chú"}}
+{"id": "qa-context-008", "expected": {"t": "error"}}
+{"id": "qa-context-009", "expected": {"t": "error"}}
+{"id": "qa-context-010", "expected": {"t": "dec", "v": "0.3"}}
+{"id": "qa-context-011", "expected": {"t": "dec", "v": "1.3"}}
+{"id": "qa-context-012", "expected": {"t": "dec", "v": "2.3"}}
+{"id": "qa-context-013", "expected": {"t": "dec", "v": "3.3"}}
+{"id": "qa-context-014", "expected": {"t": "dec", "v": "4.3"}}
+{"id": "qa-context-015", "expected": {"t": "dec", "v": "5.3"}}
+{"id": "qa-context-016", "expected": {"t": "dec", "v": "6.3"}}
+{"id": "qa-context-017", "expected": {"t": "dec", "v": "7.3"}}
+{"id": "qa-context-018", "expected": {"t": "dec", "v": "8.3"}}
+{"id": "qa-context-019", "expected": {"t": "dec", "v": "9.3"}}
+{"id": "qa-context-020", "expected": {"t": "dec", "v": "10.3"}}
+{"id": "qa-context-021", "expected": {"t": "dec", "v": "11.3"}}
+{"id": "qa-context-022", "expected": {"t": "dec", "v": "12.3"}}
+{"id": "qa-context-023", "expected": {"t": "dec", "v": "13.3"}}
+{"id": "qa-context-024", "expected": {"t": "dec", "v": "14.3"}}
+{"id": "qa-context-025", "expected": {"t": "dec", "v": "15.3"}}
+{"id": "qa-timezone-001", "expected": {"t": "dec", "v": "0"}}
+{"id": "qa-timezone-002", "expected": {"t": "date", "v": "2026-12-24"}}
+{"id": "qa-timezone-003", "expected": {"t": "dec", "v": "17"}}
+{"id": "qa-timezone-004", "expected": {"t": "date", "v": "2026-12-23"}}
+{"id": "qa-timezone-005", "expected": {"t": "dec", "v": "12"}}
+{"id": "qa-timezone-006", "expected": {"t": "date", "v": "2026-12-23"}}
+{"id": "qa-timezone-007", "expected": {"t": "dec", "v": "2"}}
+{"id": "qa-timezone-008", "expected": {"t": "date", "v": "2026-12-24"}}
+{"id": "qa-timezone-009", "expected": {"t": "dec", "v": "17"}}
+{"id": "qa-timezone-010", "expected": {"t": "date", "v": "2026-12-23"}}
+{"id": "qa-timezone-011", "expected": {"t": "dec", "v": "7"}}
+{"id": "qa-timezone-012", "expected": {"t": "date", "v": "2026-01-01"}}
+{"id": "qa-timezone-013", "expected": {"t": "dec", "v": "0"}}
+{"id": "qa-timezone-014", "expected": {"t": "date", "v": "2026-01-01"}}
+{"id": "qa-timezone-015", "expected": {"t": "dec", "v": "19"}}
+{"id": "qa-timezone-016", "expected": {"t": "date", "v": "2025-12-31"}}
+{"id": "qa-timezone-017", "expected": {"t": "dec", "v": "9"}}
+{"id": "qa-timezone-018", "expected": {"t": "date", "v": "2026-01-01"}}
+{"id": "qa-timezone-019", "expected": {"t": "dec", "v": "0"}}
+{"id": "qa-timezone-020", "expected": {"t": "date", "v": "2026-01-01"}}
+{"id": "qa-timezone-021", "expected": {"t": "dec", "v": "19"}}
+{"id": "qa-timezone-022", "expected": {"t": "date", "v": "2026-06-15"}}
+{"id": "qa-timezone-023", "expected": {"t": "dec", "v": "12"}}
+{"id": "qa-timezone-024", "expected": {"t": "date", "v": "2026-06-15"}}
+{"id": "qa-timezone-025", "expected": {"t": "dec", "v": "8"}}
+{"id": "qa-timezone-026", "expected": {"t": "date", "v": "2026-06-15"}}
+{"id": "qa-timezone-027", "expected": {"t": "dec", "v": "21"}}
+{"id": "qa-timezone-028", "expected": {"t": "date", "v": "2026-06-15"}}
+{"id": "qa-timezone-029", "expected": {"t": "dec", "v": "13"}}
+{"id": "qa-timezone-030", "expected": {"t": "date", "v": "2026-06-15"}}
+{"id": "qa-aggregate-large-001", "expected": {"t": "dec", "v": "-1275000012.75"}}
+{"id": "qa-aggregate-large-002", "expected": {"t": "dec", "v": "-25500000.255"}}
+{"id": "qa-aggregate-large-003", "expected": {"t": "dec", "v": "50"}}
+{"id": "qa-aggregate-large-004", "expected": {"t": "dec", "v": "-50000000.5"}}
+{"id": "qa-aggregate-large-005", "expected": {"t": "dec", "v": "-1000000.01"}}
+{"id": "qa-aggregate-large-006", "expected": {"t": "dec", "v": "0"}}
+{"id": "qa-aggregate-large-007", "expected": {"t": "null"}}
+{"id": "qa-aggregate-large-008", "expected": {"t": "dec", "v": "0"}}
+{"id": "qa-aggregate-large-009", "expected": {"t": "dec", "v": "1"}}
+{"id": "qa-aggregate-large-010", "expected": {"t": "dec", "v": "1"}}
+{"id": "qa-aggregate-large-011", "expected": {"t": "dec", "v": "10"}}
+{"id": "qa-aggregate-large-012", "expected": {"t": "dec", "v": "100"}}
+{"id": "qa-aggregate-large-013", "expected": {"t": "dec", "v": "10"}}
+{"id": "qa-aggregate-large-014", "expected": {"t": "dec", "v": "0.2"}}
+{"id": "qa-aggregate-large-015", "expected": {"t": "dec", "v": "9007199254740994"}}
+{"id": "qa-collation-vi-001", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-002", "expected": {"t": "bool", "v": false}}
+{"id": "qa-collation-vi-003", "expected": {"t": "bool", "v": false}}
+{"id": "qa-collation-vi-004", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-005", "expected": {"t": "bool", "v": false}}
+{"id": "qa-collation-vi-006", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-007", "expected": {"t": "bool", "v": false}}
+{"id": "qa-collation-vi-008", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-009", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-010", "expected": {"t": "bool", "v": false}}
+{"id": "qa-collation-vi-011", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-012", "expected": {"t": "bool", "v": false}}
+{"id": "qa-collation-vi-013", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-014", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-015", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-016", "expected": {"t": "dec", "v": "10"}}
+{"id": "qa-collation-vi-017", "expected": {"t": "str", "v": "ĐƯỜNG"}}
+{"id": "qa-collation-vi-018", "expected": {"t": "str", "v": "đường"}}
+{"id": "qa-collation-vi-019", "expected": {"t": "bool", "v": true}}
+{"id": "qa-collation-vi-020", "expected": {"t": "bool", "v": false}}

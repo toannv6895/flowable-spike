@@ -1,0 +1,118 @@
+{
+ "api_data_dictionary": {
+  "files": 4,
+  "by_class": {
+   "backend-internal": 1,
+   "frontend": 1,
+   "test": 2
+  },
+  "sample": [
+   "app/src/test/java/com/example/spike/HttpFlowTest.java",
+   "app/src/test/java/com/example/spike/ServiceDataWave3RegressionTest.java",
+   "frontend/src/api/client.ts",
+   "modules/platform/datadictionary/src/main/java/com/example/spike/datadictionary/api/ApiPaths.java"
+  ]
+ },
+ "api_data_objects": {
+  "files": 4,
+  "by_class": {
+   "backend-internal": 1,
+   "frontend": 1,
+   "test": 2
+  },
+  "sample": [
+   "app/src/test/java/com/example/spike/HttpFlowTest.java",
+   "app/src/test/java/com/example/spike/ServiceDataWave3RegressionTest.java",
+   "frontend/src/api/client.ts",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/api/ApiPaths.java"
+  ]
+ },
+ "api_master_data": {
+  "files": 7,
+  "by_class": {
+   "backend-internal": 3,
+   "frontend": 2,
+   "test": 2
+  },
+  "sample": [
+   "app/src/test/java/com/example/spike/FormHttpTest.java",
+   "app/src/test/java/com/example/spike/ServiceDataWave3RegressionTest.java",
+   "frontend/src/api/client.ts",
+   "frontend/src/formspike/constants.ts",
+   "modules/platform/form/src/main/java/com/example/spike/form/api/ApiPaths.java",
+   "modules/platform/form/src/main/java/com/example/spike/form/http/FormRuntimeController.java",
+   "modules/platform/masterdata/src/main/java/com/example/spike/masterdata/api/ApiPaths.java"
+  ]
+ },
+ "dataObjectTask": {
+  "files": 4,
+  "by_class": {
+   "backend-internal": 3,
+   "test": 1
+  },
+  "sample": [
+   "app/src/test/java/com/example/spike/DataObjectEpicTest.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/api/LegacyApiTelemetry.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/application/LegacyApiTelemetryImpl.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/engine/DataObjectTask.java"
+  ]
+ },
+ "service_dataobject": {
+  "files": 14,
+  "by_class": {
+   "backend-internal": 10,
+   "test": 4
+  },
+  "sample": [
+   "app/src/test/java/com/example/spike/DataObjectEpicTest.java",
+   "app/src/test/java/com/example/spike/FormActionComponentsTest.java",
+   "app/src/test/java/com/example/spike/FormParityComponentsTest.java",
+   "app/src/test/java/com/example/spike/FormParityTest.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/api/DataObjectController.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/api/DataObjectDefinitionService.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/api/DataObjectInstanceService.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/application/DataObjectDefinitionServiceImpl.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/application/DataObjectInstanceServiceImpl.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/application/LegacyApiTelemetryImpl.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/engine/DataObjectTask.java",
+   "modules/platform/form/src/main/java/com/example/spike/form/application/FormDatasourceService.java"
+  ]
+ },
+ "service_dictionary": {
+  "files": 9,
+  "by_class": {
+   "backend-internal": 7,
+   "test": 2
+  },
+  "sample": [
+   "app/src/test/java/com/example/spike/ArchitectureRatchetTest.java",
+   "app/src/test/java/com/example/spike/DataObjectEpicTest.java",
+   "modules/platform/datadictionary/src/main/java/com/example/spike/datadictionary/api/DataDictionaryController.java",
+   "modules/platform/datadictionary/src/main/java/com/example/spike/datadictionary/api/DataDictionaryService.java",
+   "modules/platform/datadictionary/src/main/java/com/example/spike/datadictionary/application/DataDictionaryServiceImpl.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/application/DataObjectInstanceServiceImpl.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/application/DataObjectMigrationServiceImpl.java",
+   "modules/platform/dataobject/src/main/java/com/example/spike/dataobject/application/DataObjectRecordAdapter.java",
+   "modules/surface/design/src/main/java/com/example/spike/design/application/AppPackageService.java"
+  ]
+ },
+ "service_masterdata": {
+  "files": 9,
+  "by_class": {
+   "backend-internal": 6,
+   "test": 3
+  },
+  "sample": [
+   "app/src/test/java/com/example/spike/ArchitectureRatchetTest.java",
+   "app/src/test/java/com/example/spike/DataObjectEpicTest.java",
+   "app/src/test/java/com/example/spike/FormPickerExistenceIntegrationTest.java",
+   "modules/platform/form/src/main/java/com/example/spike/form/application/FormDatasourceService.java",
+   "modules/platform/masterdata/src/main/java/com/example/spike/masterdata/api/MasterDataController.java",
+   "modules/platform/masterdata/src/main/java/com/example/spike/masterdata/api/MasterDataService.java",
+   "modules/platform/masterdata/src/main/java/com/example/spike/masterdata/application/MasterDataServiceImpl.java",
+   "modules/platform/page/src/main/java/com/example/spike/page/application/PageDataService.java",
+   "modules/surface/design/src/main/java/com/example/spike/design/application/AppPackageService.java"
+  ]
+ }
+}
+LƯU Ý: đây là kiểm kê tĩnh; consumer ngoài (template khách, script, tích hợp) + lượng gọi thật cần telemetry từ GĐ1 (G3.2).

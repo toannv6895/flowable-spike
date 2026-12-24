@@ -1,0 +1,546 @@
+{"id": "decimal-001", "expected": {"t": "dec", "v": "0.3"}}
+{"id": "decimal-002", "expected": {"t": "dec", "v": "-0.1"}}
+{"id": "decimal-003", "expected": {"t": "dec", "v": "0.02"}}
+{"id": "decimal-004", "expected": {"t": "dec", "v": "0.5"}}
+{"id": "decimal-005", "expected": {"t": "dec", "v": "0.4"}}
+{"id": "decimal-006", "expected": {"t": "dec", "v": "0.2"}}
+{"id": "decimal-007", "expected": {"t": "dec", "v": "0.03"}}
+{"id": "decimal-008", "expected": {"t": "dec", "v": "3"}}
+{"id": "decimal-009", "expected": {"t": "dec", "v": "3.68"}}
+{"id": "decimal-010", "expected": {"t": "dec", "v": "-1.67"}}
+{"id": "decimal-011", "expected": {"t": "dec", "v": "2.688375"}}
+{"id": "decimal-012", "expected": {"t": "dec", "v": "0.3757009346"}}
+{"id": "decimal-013", "expected": {"t": "dec", "v": "1000000000000"}}
+{"id": "decimal-014", "expected": {"t": "dec", "v": "999999999999.98"}}
+{"id": "decimal-015", "expected": {"t": "dec", "v": "9999999999.9999"}}
+{"id": "decimal-016", "expected": {"t": "dec", "v": "99999999999999"}}
+{"id": "decimal-017", "expected": {"t": "dec", "v": "1111111111.11111111"}}
+{"id": "decimal-018", "expected": {"t": "dec", "v": "-864197532.864197532"}}
+{"id": "decimal-019", "expected": {"t": "dec", "v": "121932631356500531.347203169112635269"}}
+{"id": "decimal-020", "expected": {"t": "dec", "v": "0.1249999989"}}
+{"id": "decimal-021", "expected": {"t": "dec", "v": "9007199254740994"}}
+{"id": "decimal-022", "expected": {"t": "dec", "v": "9007199254740992"}}
+{"id": "decimal-023", "expected": {"t": "dec", "v": "9007199254740993"}}
+{"id": "decimal-024", "expected": {"t": "dec", "v": "9007199254740993"}}
+{"id": "decimal-025", "expected": {"t": "dec", "v": "0.0000000003"}}
+{"id": "decimal-026", "expected": {"t": "dec", "v": "-0.0000000001"}}
+{"id": "decimal-027", "expected": {"t": "dec", "v": "0.00000000000000000002"}}
+{"id": "decimal-028", "expected": {"t": "dec", "v": "0.5"}}
+{"id": "decimal-029", "expected": {"t": "dec", "v": "22.99"}}
+{"id": "decimal-030", "expected": {"t": "dec", "v": "16.99"}}
+{"id": "decimal-031", "expected": {"t": "dec", "v": "59.97"}}
+{"id": "decimal-032", "expected": {"t": "dec", "v": "6.6633333333"}}
+{"id": "decimal-033", "expected": {"t": "dec", "v": "1000000.000001"}}
+{"id": "decimal-034", "expected": {"t": "dec", "v": "999999.999999"}}
+{"id": "decimal-035", "expected": {"t": "dec", "v": "1"}}
+{"id": "decimal-036", "expected": {"t": "dec", "v": "1000000000000"}}
+{"id": "decimal-037", "expected": {"t": "dec", "v": "0"}}
+{"id": "decimal-038", "expected": {"t": "dec", "v": "-0.2"}}
+{"id": "decimal-039", "expected": {"t": "dec", "v": "-0.01"}}
+{"id": "decimal-040", "expected": {"t": "dec", "v": "-1"}}
+{"id": "decimal-041", "expected": {"t": "dec", "v": "2.9"}}
+{"id": "decimal-042", "expected": {"t": "dec", "v": "2.1"}}
+{"id": "decimal-043", "expected": {"t": "dec", "v": "1"}}
+{"id": "decimal-044", "expected": {"t": "dec", "v": "6.25"}}
+{"id": "decimal-045", "expected": {"t": "dec", "v": "2.2"}}
+{"id": "decimal-046", "expected": {"t": "dec", "v": "0"}}
+{"id": "decimal-047", "expected": {"t": "dec", "v": "1.21"}}
+{"id": "decimal-048", "expected": {"t": "dec", "v": "1"}}
+{"id": "decimal-049", "expected": {"t": "dec", "v": "12345678901234567899"}}
+{"id": "decimal-050", "expected": {"t": "dec", "v": "12345678901234567881"}}
+{"id": "decimal-051", "expected": {"t": "dec", "v": "111111110111111111010"}}
+{"id": "decimal-052", "expected": {"t": "dec", "v": "1371742100137174210"}}
+{"id": "decimal-053", "expected": {"t": "dec", "v": "0.08"}}
+{"id": "decimal-054", "expected": {"t": "dec", "v": "0.06"}}
+{"id": "decimal-055", "expected": {"t": "dec", "v": "0.0007"}}
+{"id": "decimal-056", "expected": {"t": "dec", "v": "7"}}
+{"id": "decimal-057", "expected": {"t": "dec", "v": "8"}}
+{"id": "decimal-058", "expected": {"t": "dec", "v": "2"}}
+{"id": "decimal-059", "expected": {"t": "dec", "v": "15"}}
+{"id": "decimal-060", "expected": {"t": "dec", "v": "1.6666666667"}}
+{"id": "decimal-061", "expected": {"t": "dec", "v": "14"}}
+{"id": "decimal-062", "expected": {"t": "dec", "v": "6"}}
+{"id": "decimal-063", "expected": {"t": "dec", "v": "40"}}
+{"id": "decimal-064", "expected": {"t": "dec", "v": "2.5"}}
+{"id": "decimal-065", "expected": {"t": "dec", "v": "4"}}
+{"id": "decimal-066", "expected": {"t": "dec", "v": "-2"}}
+{"id": "decimal-067", "expected": {"t": "dec", "v": "3"}}
+{"id": "decimal-068", "expected": {"t": "dec", "v": "0.3333333333"}}
+{"id": "decimal-069", "expected": {"t": "dec", "v": "5"}}
+{"id": "decimal-070", "expected": {"t": "dec", "v": "-1"}}
+{"id": "decimal-071", "expected": {"t": "dec", "v": "6"}}
+{"id": "decimal-072", "expected": {"t": "dec", "v": "0.6666666667"}}
+{"id": "decimal-073", "expected": {"t": "dec", "v": "-5"}}
+{"id": "decimal-074", "expected": {"t": "dec", "v": "-9"}}
+{"id": "decimal-075", "expected": {"t": "dec", "v": "-14"}}
+{"id": "decimal-076", "expected": {"t": "dec", "v": "-3.5"}}
+{"id": "decimal-077", "expected": {"t": "dec", "v": "5"}}
+{"id": "decimal-078", "expected": {"t": "dec", "v": "9"}}
+{"id": "decimal-079", "expected": {"t": "dec", "v": "-14"}}
+{"id": "decimal-080", "expected": {"t": "dec", "v": "-3.5"}}
+{"id": "decimal-081", "expected": {"t": "dec", "v": "0.3"}}
+{"id": "decimal-082", "expected": {"t": "dec", "v": "0.3"}}
+{"id": "decimal-083", "expected": {"t": "dec", "v": "100.5"}}
+{"id": "decimal-084", "expected": {"t": "dec", "v": "9007199254740993"}}
+{"id": "decimal-085", "expected": {"t": "dec", "v": "0.00000000000000004"}}
+{"id": "decimal-086", "expected": {"t": "dec", "v": "26"}}
+{"id": "decimal-087", "expected": {"t": "dec", "v": "20"}}
+{"id": "decimal-088", "expected": {"t": "dec", "v": "-2"}}
+{"id": "decimal-089", "expected": {"t": "dec", "v": "5"}}
+{"id": "decimal-090", "expected": {"t": "dec", "v": "5"}}
+{"id": "decimal-091", "expected": {"t": "dec", "v": "1001"}}
+{"id": "decimal-092", "expected": {"t": "dec", "v": "0.125"}}
+{"id": "round-001", "expected": {"t": "dec", "v": "3"}}
+{"id": "round-002", "expected": {"t": "dec", "v": "-3"}}
+{"id": "round-003", "expected": {"t": "dec", "v": "2.68"}}
+{"id": "round-004", "expected": {"t": "dec", "v": "1.01"}}
+{"id": "round-005", "expected": {"t": "dec", "v": "1234.57"}}
+{"id": "round-006", "expected": {"t": "dec", "v": "0.13"}}
+{"id": "round-007", "expected": {"t": "dec", "v": "-0.13"}}
+{"id": "round-008", "expected": {"t": "dec", "v": "1000"}}
+{"id": "round-009", "expected": {"t": "dec", "v": "3.142"}}
+{"id": "round-010", "expected": {"t": "dec", "v": "2"}}
+{"id": "round-011", "expected": {"t": "dec", "v": "3"}}
+{"id": "round-012", "expected": {"t": "dec", "v": "-2"}}
+{"id": "round-013", "expected": {"t": "dec", "v": "101"}}
+{"id": "round-014", "expected": {"t": "dec", "v": "0.0001"}}
+{"id": "round-015", "expected": {"t": "dec", "v": "123456789.56"}}
+{"id": "round-016", "expected": {"t": "dec", "v": "7"}}
+{"id": "round-017", "expected": {"t": "dec", "v": "7.777"}}
+{"id": "round-018", "expected": {"t": "dec", "v": "1"}}
+{"id": "round-019", "expected": {"t": "dec", "v": "-1"}}
+{"id": "round-020", "expected": {"t": "dec", "v": "1"}}
+{"id": "round-021", "expected": {"t": "dec", "v": "1.5"}}
+{"id": "round-022", "expected": {"t": "dec", "v": "0"}}
+{"id": "round-023", "expected": {"t": "dec", "v": "0"}}
+{"id": "round-024", "expected": {"t": "dec", "v": "0"}}
+{"id": "round-025", "expected": {"t": "dec", "v": "0"}}
+{"id": "round-026", "expected": {"t": "dec", "v": "3.5"}}
+{"id": "round-027", "expected": {"t": "dec", "v": "0"}}
+{"id": "round-028", "expected": {"t": "dec", "v": "2"}}
+{"id": "round-029", "expected": {"t": "dec", "v": "10"}}
+{"id": "round-030", "expected": {"t": "dec", "v": "2"}}
+{"id": "round-031", "expected": {"t": "dec", "v": "10"}}
+{"id": "null-001", "expected": {"t": "null", "v": null}}
+{"id": "null-002", "expected": {"t": "null", "v": null}}
+{"id": "null-003", "expected": {"t": "null", "v": null}}
+{"id": "null-004", "expected": {"t": "null", "v": null}}
+{"id": "null-005", "expected": {"t": "null", "v": null}}
+{"id": "null-006", "expected": {"t": "null", "v": null}}
+{"id": "null-007", "expected": {"t": "null", "v": null}}
+{"id": "null-008", "expected": {"t": "null", "v": null}}
+{"id": "null-009", "expected": {"t": "dec", "v": "7"}}
+{"id": "null-010", "expected": {"t": "dec", "v": "3"}}
+{"id": "null-011", "expected": {"t": "dec", "v": "7"}}
+{"id": "null-012", "expected": {"t": "null", "v": null}}
+{"id": "null-013", "expected": {"t": "str", "v": "trống"}}
+{"id": "null-014", "expected": {"t": "bool", "v": true}}
+{"id": "null-015", "expected": {"t": "bool", "v": false}}
+{"id": "null-016", "expected": {"t": "bool", "v": true}}
+{"id": "null-017", "expected": {"t": "bool", "v": true}}
+{"id": "null-018", "expected": {"t": "null", "v": null}}
+{"id": "null-019", "expected": {"t": "null", "v": null}}
+{"id": "null-020", "expected": {"t": "null", "v": null}}
+{"id": "null-021", "expected": {"t": "bool", "v": false}}
+{"id": "null-022", "expected": {"t": "bool", "v": true}}
+{"id": "null-023", "expected": {"t": "null", "v": null}}
+{"id": "null-024", "expected": {"t": "null", "v": null}}
+{"id": "null-025", "expected": {"t": "null", "v": null}}
+{"id": "null-026", "expected": {"t": "dec", "v": "1"}}
+{"id": "null-027", "expected": {"t": "dec", "v": "2"}}
+{"id": "null-028", "expected": {"t": "null", "v": null}}
+{"id": "null-029", "expected": {"t": "dec", "v": "2.5"}}
+{"id": "null-030", "expected": {"t": "null", "v": null}}
+{"id": "null-031", "expected": {"t": "bool", "v": true}}
+{"id": "null-032", "expected": {"t": "null", "v": null}}
+{"id": "null-033", "expected": {"t": "null", "v": null}}
+{"id": "null-034", "expected": {"t": "null", "v": null}}
+{"id": "null-035", "expected": {"t": "null", "v": null}}
+{"id": "null-036", "expected": {"t": "null", "v": null}}
+{"id": "null-037", "expected": {"t": "dec", "v": "3"}}
+{"id": "null-038", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-001", "expected": {"t": "dec", "v": "300000.7"}}
+{"id": "aggregate-002", "expected": {"t": "dec", "v": "4"}}
+{"id": "aggregate-003", "expected": {"t": "dec", "v": "4"}}
+{"id": "aggregate-004", "expected": {"t": "dec", "v": "75000.175"}}
+{"id": "aggregate-005", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-006", "expected": {"t": "dec", "v": "300000"}}
+{"id": "aggregate-007", "expected": {"t": "dec", "v": "300000.7"}}
+{"id": "aggregate-008", "expected": {"t": "dec", "v": "300000.7"}}
+{"id": "aggregate-009", "expected": {"t": "dec", "v": "300000.1"}}
+{"id": "aggregate-010", "expected": {"t": "dec", "v": "3"}}
+{"id": "aggregate-011", "expected": {"t": "dec", "v": "100000.0333333333"}}
+{"id": "aggregate-012", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-013", "expected": {"t": "dec", "v": "3"}}
+{"id": "aggregate-014", "expected": {"t": "dec", "v": "330000.77"}}
+{"id": "aggregate-015", "expected": {"t": "dec", "v": "300001"}}
+{"id": "aggregate-016", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-017", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-018", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-019", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-020", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-021", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-022", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-023", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-024", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-025", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-026", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-027", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-028", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-029", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-030", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-031", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-032", "expected": {"t": "dec", "v": "2"}}
+{"id": "aggregate-033", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-034", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-035", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-036", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-037", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-038", "expected": {"t": "dec", "v": "50"}}
+{"id": "aggregate-039", "expected": {"t": "dec", "v": "10"}}
+{"id": "aggregate-040", "expected": {"t": "dec", "v": "2"}}
+{"id": "aggregate-041", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-042", "expected": {"t": "dec", "v": "1"}}
+{"id": "aggregate-043", "expected": {"t": "dec", "v": "2"}}
+{"id": "aggregate-044", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-045", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-046", "expected": {"t": "dec", "v": "13.375"}}
+{"id": "aggregate-047", "expected": {"t": "dec", "v": "1"}}
+{"id": "aggregate-048", "expected": {"t": "dec", "v": "1"}}
+{"id": "aggregate-049", "expected": {"t": "dec", "v": "13.375"}}
+{"id": "aggregate-050", "expected": {"t": "dec", "v": "13.375"}}
+{"id": "aggregate-051", "expected": {"t": "dec", "v": "13.375"}}
+{"id": "aggregate-052", "expected": {"t": "dec", "v": "13.375"}}
+{"id": "aggregate-053", "expected": {"t": "dec", "v": "13.375"}}
+{"id": "aggregate-054", "expected": {"t": "dec", "v": "13.375"}}
+{"id": "aggregate-055", "expected": {"t": "dec", "v": "1"}}
+{"id": "aggregate-056", "expected": {"t": "dec", "v": "13.375"}}
+{"id": "aggregate-057", "expected": {"t": "dec", "v": "5"}}
+{"id": "aggregate-058", "expected": {"t": "dec", "v": "5"}}
+{"id": "aggregate-059", "expected": {"t": "dec", "v": "14.7125"}}
+{"id": "aggregate-060", "expected": {"t": "dec", "v": "13"}}
+{"id": "aggregate-061", "expected": {"t": "dec", "v": "-49"}}
+{"id": "aggregate-062", "expected": {"t": "dec", "v": "3"}}
+{"id": "aggregate-063", "expected": {"t": "dec", "v": "2"}}
+{"id": "aggregate-064", "expected": {"t": "dec", "v": "-24.5"}}
+{"id": "aggregate-065", "expected": {"t": "dec", "v": "-100"}}
+{"id": "aggregate-066", "expected": {"t": "dec", "v": "51"}}
+{"id": "aggregate-067", "expected": {"t": "dec", "v": "51"}}
+{"id": "aggregate-068", "expected": {"t": "dec", "v": "-49"}}
+{"id": "aggregate-069", "expected": {"t": "dec", "v": "-100"}}
+{"id": "aggregate-070", "expected": {"t": "dec", "v": "1"}}
+{"id": "aggregate-071", "expected": {"t": "dec", "v": "-100"}}
+{"id": "aggregate-072", "expected": {"t": "dec", "v": "-1"}}
+{"id": "aggregate-073", "expected": {"t": "dec", "v": "2"}}
+{"id": "aggregate-074", "expected": {"t": "dec", "v": "-53.9"}}
+{"id": "aggregate-075", "expected": {"t": "dec", "v": "-49"}}
+{"id": "aggregate-076", "expected": {"t": "dec", "v": "209999999997.9"}}
+{"id": "aggregate-077", "expected": {"t": "dec", "v": "20"}}
+{"id": "aggregate-078", "expected": {"t": "dec", "v": "20"}}
+{"id": "aggregate-079", "expected": {"t": "dec", "v": "10499999999.895"}}
+{"id": "aggregate-080", "expected": {"t": "dec", "v": "999999999.99"}}
+{"id": "aggregate-081", "expected": {"t": "dec", "v": "19999999999.8"}}
+{"id": "aggregate-082", "expected": {"t": "dec", "v": "209999999997.9"}}
+{"id": "aggregate-083", "expected": {"t": "dec", "v": "209999999997.9"}}
+{"id": "aggregate-084", "expected": {"t": "dec", "v": "109999999998.9"}}
+{"id": "aggregate-085", "expected": {"t": "dec", "v": "20"}}
+{"id": "aggregate-086", "expected": {"t": "dec", "v": "10999999999.89"}}
+{"id": "aggregate-087", "expected": {"t": "dec", "v": "1"}}
+{"id": "aggregate-088", "expected": {"t": "dec", "v": "20"}}
+{"id": "aggregate-089", "expected": {"t": "dec", "v": "230999999997.69"}}
+{"id": "aggregate-090", "expected": {"t": "dec", "v": "209999999998"}}
+{"id": "string-001", "expected": {"t": "dec", "v": "10"}}
+{"id": "string-002", "expected": {"t": "str", "v": "TIẾNG VIỆT"}}
+{"id": "string-003", "expected": {"t": "str", "v": "tiếng việt"}}
+{"id": "string-004", "expected": {"t": "dec", "v": "7"}}
+{"id": "string-005", "expected": {"t": "str", "v": "ĐÀ NẴNG"}}
+{"id": "string-006", "expected": {"t": "str", "v": "đà nẵng"}}
+{"id": "string-007", "expected": {"t": "dec", "v": "6"}}
+{"id": "string-008", "expected": {"t": "str", "v": "ƯỚC MƠ"}}
+{"id": "string-009", "expected": {"t": "str", "v": "ước mơ"}}
+{"id": "string-010", "expected": {"t": "dec", "v": "11"}}
+{"id": "string-011", "expected": {"t": "str", "v": "HỒ CHÍ MINH"}}
+{"id": "string-012", "expected": {"t": "str", "v": "hồ chí minh"}}
+{"id": "string-013", "expected": {"t": "dec", "v": "15"}}
+{"id": "string-014", "expected": {"t": "str", "v": "NGUYỄN VĂN TOÀN"}}
+{"id": "string-015", "expected": {"t": "str", "v": "nguyễn văn toàn"}}
+{"id": "string-016", "expected": {"t": "dec", "v": "0"}}
+{"id": "string-017", "expected": {"t": "str", "v": ""}}
+{"id": "string-018", "expected": {"t": "str", "v": ""}}
+{"id": "string-019", "expected": {"t": "dec", "v": "5"}}
+{"id": "string-020", "expected": {"t": "str", "v": "TIẾNG"}}
+{"id": "string-021", "expected": {"t": "str", "v": "tiếng"}}
+{"id": "string-022", "expected": {"t": "dec", "v": "5"}}
+{"id": "string-023", "expected": {"t": "str", "v": "ĐƯỜNG"}}
+{"id": "string-024", "expected": {"t": "str", "v": "đường"}}
+{"id": "string-025", "expected": {"t": "dec", "v": "5"}}
+{"id": "string-026", "expected": {"t": "str", "v": "ĐƯỜNG"}}
+{"id": "string-027", "expected": {"t": "str", "v": "đường"}}
+{"id": "string-028", "expected": {"t": "dec", "v": "1"}}
+{"id": "string-029", "expected": {"t": "str", "v": "A"}}
+{"id": "string-030", "expected": {"t": "str", "v": "a"}}
+{"id": "string-031", "expected": {"t": "str", "v": "Xin chàothế giới"}}
+{"id": "string-032", "expected": {"t": "str", "v": "Đà Nẵng"}}
+{"id": "string-033", "expected": {"t": "str", "v": "x"}}
+{"id": "string-034", "expected": {"t": "str", "v": "a"}}
+{"id": "string-035", "expected": {"t": "bool", "v": true}}
+{"id": "string-036", "expected": {"t": "bool", "v": false}}
+{"id": "string-037", "expected": {"t": "bool", "v": true}}
+{"id": "string-038", "expected": {"t": "bool", "v": true}}
+{"id": "string-039", "expected": {"t": "bool", "v": true}}
+{"id": "string-040", "expected": {"t": "bool", "v": true}}
+{"id": "string-041", "expected": {"t": "bool", "v": false}}
+{"id": "string-042", "expected": {"t": "bool", "v": false}}
+{"id": "string-043", "expected": {"t": "bool", "v": true}}
+{"id": "string-044", "expected": {"t": "bool", "v": false}}
+{"id": "string-045", "expected": {"t": "bool", "v": false}}
+{"id": "string-046", "expected": {"t": "bool", "v": true}}
+{"id": "string-047", "expected": {"t": "bool", "v": false}}
+{"id": "string-048", "expected": {"t": "bool", "v": true}}
+{"id": "string-049", "expected": {"t": "str", "v": "Đà Nẵng"}}
+{"id": "string-050", "expected": {"t": "bool", "v": true}}
+{"id": "compare-001", "expected": {"t": "bool", "v": false}}
+{"id": "compare-002", "expected": {"t": "bool", "v": true}}
+{"id": "compare-003", "expected": {"t": "bool", "v": true}}
+{"id": "compare-004", "expected": {"t": "bool", "v": true}}
+{"id": "compare-005", "expected": {"t": "bool", "v": false}}
+{"id": "compare-006", "expected": {"t": "bool", "v": false}}
+{"id": "compare-007", "expected": {"t": "bool", "v": true}}
+{"id": "compare-008", "expected": {"t": "bool", "v": false}}
+{"id": "compare-009", "expected": {"t": "bool", "v": false}}
+{"id": "compare-010", "expected": {"t": "bool", "v": true}}
+{"id": "compare-011", "expected": {"t": "bool", "v": false}}
+{"id": "compare-012", "expected": {"t": "bool", "v": true}}
+{"id": "compare-013", "expected": {"t": "bool", "v": true}}
+{"id": "compare-014", "expected": {"t": "bool", "v": false}}
+{"id": "compare-015", "expected": {"t": "bool", "v": false}}
+{"id": "compare-016", "expected": {"t": "bool", "v": true}}
+{"id": "compare-017", "expected": {"t": "bool", "v": false}}
+{"id": "compare-018", "expected": {"t": "bool", "v": true}}
+{"id": "compare-019", "expected": {"t": "bool", "v": false}}
+{"id": "compare-020", "expected": {"t": "bool", "v": true}}
+{"id": "compare-021", "expected": {"t": "bool", "v": true}}
+{"id": "compare-022", "expected": {"t": "bool", "v": true}}
+{"id": "compare-023", "expected": {"t": "bool", "v": false}}
+{"id": "compare-024", "expected": {"t": "bool", "v": false}}
+{"id": "compare-025", "expected": {"t": "bool", "v": false}}
+{"id": "compare-026", "expected": {"t": "bool", "v": true}}
+{"id": "compare-027", "expected": {"t": "bool", "v": false}}
+{"id": "compare-028", "expected": {"t": "bool", "v": false}}
+{"id": "compare-029", "expected": {"t": "bool", "v": true}}
+{"id": "compare-030", "expected": {"t": "bool", "v": true}}
+{"id": "compare-031", "expected": {"t": "bool", "v": false}}
+{"id": "compare-032", "expected": {"t": "bool", "v": false}}
+{"id": "compare-033", "expected": {"t": "bool", "v": false}}
+{"id": "compare-034", "expected": {"t": "bool", "v": true}}
+{"id": "compare-035", "expected": {"t": "bool", "v": false}}
+{"id": "compare-036", "expected": {"t": "bool", "v": true}}
+{"id": "compare-037", "expected": {"t": "bool", "v": true}}
+{"id": "compare-038", "expected": {"t": "bool", "v": false}}
+{"id": "compare-039", "expected": {"t": "bool", "v": true}}
+{"id": "compare-040", "expected": {"t": "str", "v": "nhỏ"}}
+{"id": "compare-041", "expected": {"t": "dec", "v": "180"}}
+{"id": "compare-042", "expected": {"t": "dec", "v": "50"}}
+{"id": "date-001", "expected": {"t": "dec", "v": "1"}}
+{"id": "date-002", "expected": {"t": "dec", "v": "2"}}
+{"id": "date-003", "expected": {"t": "dec", "v": "1"}}
+{"id": "date-004", "expected": {"t": "dec", "v": "0"}}
+{"id": "date-005", "expected": {"t": "dec", "v": "31"}}
+{"id": "date-006", "expected": {"t": "dec", "v": "-1"}}
+{"id": "date-007", "expected": {"t": "date", "v": "2026-02-01"}}
+{"id": "date-008", "expected": {"t": "date", "v": "2024-02-29"}}
+{"id": "date-009", "expected": {"t": "date", "v": "2027-01-01"}}
+{"id": "date-010", "expected": {"t": "date", "v": "2026-02-28"}}
+{"id": "date-011", "expected": {"t": "date", "v": "2027-01-15"}}
+{"id": "date-012", "expected": {"t": "dec", "v": "2026"}}
+{"id": "date-013", "expected": {"t": "dec", "v": "12"}}
+{"id": "date-014", "expected": {"t": "dec", "v": "23"}}
+{"id": "date-015", "expected": {"t": "dec", "v": "29"}}
+{"id": "date-016", "expected": {"t": "dec", "v": "0"}}
+{"id": "date-017", "expected": {"t": "date", "v": "2026-12-24"}}
+{"id": "date-018", "expected": {"t": "dec", "v": "23"}}
+{"id": "date-019", "expected": {"t": "date", "v": "2026-12-23"}}
+{"id": "date-020", "expected": {"t": "dec", "v": "7"}}
+{"id": "date-021", "expected": {"t": "date", "v": "2026-12-23"}}
+{"id": "date-022", "expected": {"t": "dec", "v": "10"}}
+{"id": "date-023", "expected": {"t": "date", "v": "2026-06-15"}}
+{"id": "date-024", "expected": {"t": "dec", "v": "0"}}
+{"id": "date-025", "expected": {"t": "date", "v": "2027-01-01"}}
+{"id": "date-026", "expected": {"t": "bool", "v": true}}
+{"id": "date-027", "expected": {"t": "bool", "v": true}}
+{"id": "error-001", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-002", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-003", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-004", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-005", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "error-006", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FUNCTION"}}
+{"id": "error-007", "expected": {"t": "error", "v": null, "code": "EXPRESSION_PARSE_ERROR"}}
+{"id": "error-008", "expected": {"t": "error", "v": null, "code": "EXPRESSION_PARSE_ERROR"}}
+{"id": "error-009", "expected": {"t": "error", "v": null, "code": "EXPRESSION_PARSE_ERROR"}}
+{"id": "error-010", "expected": {"t": "error", "v": null, "code": "EXPRESSION_PARSE_ERROR"}}
+{"id": "error-011", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-012", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "error-013", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "error-014", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-015", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-016", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-017", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-018", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "error-019", "expected": {"t": "error", "v": null, "code": "EXPRESSION_COST_LIMIT_EXCEEDED"}}
+{"id": "error-020", "expected": {"t": "error", "v": null, "code": "EXPRESSION_COST_LIMIT_EXCEEDED"}}
+{"id": "error-021", "expected": {"t": "error", "v": null, "code": "EXPRESSION_COST_LIMIT_EXCEEDED"}}
+{"id": "error-022", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "error-023", "expected": {"t": "error", "v": null, "code": "EXPRESSION_REFERENCE_TOO_DEEP"}}
+{"id": "error-024", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "enum-001", "expected": {"t": "bool", "v": true}}
+{"id": "enum-002", "expected": {"t": "bool", "v": false}}
+{"id": "enum-003", "expected": {"t": "bool", "v": true}}
+{"id": "enum-004", "expected": {"t": "bool", "v": false}}
+{"id": "enum-005", "expected": {"t": "bool", "v": true}}
+{"id": "enum-006", "expected": {"t": "bool", "v": true}}
+{"id": "enum-007", "expected": {"t": "str", "v": "PENDING"}}
+{"id": "enum-008", "expected": {"t": "dec", "v": "180"}}
+{"id": "enum-009", "expected": {"t": "dec", "v": "200"}}
+{"id": "enum-010", "expected": {"t": "dec", "v": "8"}}
+{"id": "enum-011", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "enum-012", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "enum-013", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "reference-001", "expected": {"t": "str", "v": "Công ty Đà Nẵng"}}
+{"id": "reference-002", "expected": {"t": "dec", "v": "-1000000"}}
+{"id": "reference-003", "expected": {"t": "bool", "v": true}}
+{"id": "reference-004", "expected": {"t": "bool", "v": true}}
+{"id": "reference-005", "expected": {"t": "null", "v": null}}
+{"id": "reference-006", "expected": {"t": "str", "v": "Chưa có khách"}}
+{"id": "reference-007", "expected": {"t": "null", "v": null}}
+{"id": "reference-008", "expected": {"t": "str", "v": "CÔNG TY ĐÀ NẴNG"}}
+{"id": "reference-009", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "reference-010", "expected": {"t": "error", "v": null, "code": "EXPRESSION_REFERENCE_TOO_DEEP"}}
+{"id": "reference-011", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "context-001", "expected": {"t": "dec", "v": "450000"}}
+{"id": "context-002", "expected": {"t": "null", "v": null}}
+{"id": "context-003", "expected": {"t": "str", "v": "user-42"}}
+{"id": "context-004", "expected": {"t": "str", "v": "user-42"}}
+{"id": "context-005", "expected": {"t": "bool", "v": true}}
+{"id": "context-006", "expected": {"t": "bool", "v": false}}
+{"id": "context-007", "expected": {"t": "datetime", "v": "2026-12-23T17:30:00Z"}}
+{"id": "context-008", "expected": {"t": "date", "v": "2026-12-24"}}
+{"id": "context-009", "expected": {"t": "dec", "v": "7"}}
+{"id": "context-010", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "context-011", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "context-012", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "timezone-001", "expected": {"t": "dec", "v": "23"}}
+{"id": "timezone-002", "expected": {"t": "date", "v": "2026-01-14"}}
+{"id": "timezone-003", "expected": {"t": "dec", "v": "0"}}
+{"id": "timezone-004", "expected": {"t": "date", "v": "2026-07-15"}}
+{"id": "timezone-005", "expected": {"t": "dec", "v": "3"}}
+{"id": "timezone-006", "expected": {"t": "date", "v": "2026-03-08"}}
+{"id": "timezone-007", "expected": {"t": "dec", "v": "1"}}
+{"id": "timezone-008", "expected": {"t": "date", "v": "2026-11-01"}}
+{"id": "timezone-009", "expected": {"t": "dec", "v": "0"}}
+{"id": "timezone-010", "expected": {"t": "date", "v": "2026-12-24"}}
+{"id": "timezone-011", "expected": {"t": "dec", "v": "23"}}
+{"id": "timezone-012", "expected": {"t": "date", "v": "2026-12-23"}}
+{"id": "timezone-013", "expected": {"t": "dec", "v": "5"}}
+{"id": "timezone-014", "expected": {"t": "date", "v": "2026-06-15"}}
+{"id": "timezone-015", "expected": {"t": "dec", "v": "13"}}
+{"id": "timezone-016", "expected": {"t": "date", "v": "2026-01-15"}}
+{"id": "timezone-017", "expected": {"t": "dec", "v": "12"}}
+{"id": "timezone-018", "expected": {"t": "date", "v": "2026-07-15"}}
+{"id": "timezone-019", "expected": {"t": "dec", "v": "0"}}
+{"id": "timezone-020", "expected": {"t": "date", "v": "2026-01-16"}}
+{"id": "timezone-021", "expected": {"t": "dec", "v": "23"}}
+{"id": "timezone-022", "expected": {"t": "date", "v": "2026-07-15"}}
+{"id": "timezone-023", "expected": {"t": "dec", "v": "0"}}
+{"id": "timezone-024", "expected": {"t": "date", "v": "2026-06-16"}}
+{"id": "timezone-025", "expected": {"t": "dec", "v": "23"}}
+{"id": "timezone-026", "expected": {"t": "date", "v": "2026-12-15"}}
+{"id": "timezone-027", "expected": {"t": "dec", "v": "17"}}
+{"id": "timezone-028", "expected": {"t": "date", "v": "2026-12-23"}}
+{"id": "timezone-029", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "timezone-030", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "collation-001", "expected": {"t": "bool", "v": true}}
+{"id": "collation-002", "expected": {"t": "bool", "v": false}}
+{"id": "collation-003", "expected": {"t": "bool", "v": false}}
+{"id": "collation-004", "expected": {"t": "bool", "v": false}}
+{"id": "collation-005", "expected": {"t": "bool", "v": true}}
+{"id": "collation-006", "expected": {"t": "bool", "v": false}}
+{"id": "collation-007", "expected": {"t": "bool", "v": true}}
+{"id": "collation-008", "expected": {"t": "bool", "v": false}}
+{"id": "collation-009", "expected": {"t": "bool", "v": true}}
+{"id": "collation-010", "expected": {"t": "bool", "v": true}}
+{"id": "collation-011", "expected": {"t": "bool", "v": true}}
+{"id": "collation-012", "expected": {"t": "bool", "v": true}}
+{"id": "collation-013", "expected": {"t": "bool", "v": false}}
+{"id": "collation-014", "expected": {"t": "bool", "v": true}}
+{"id": "collation-015", "expected": {"t": "dec", "v": "7"}}
+{"id": "collation-016", "expected": {"t": "bool", "v": true}}
+{"id": "aggregate-091", "expected": {"t": "dec", "v": "-629629629.3333333333"}}
+{"id": "aggregate-092", "expected": {"t": "dec", "v": "-1888888888"}}
+{"id": "aggregate-093", "expected": {"t": "dec", "v": "-999999999"}}
+{"id": "aggregate-094", "expected": {"t": "dec", "v": "-1"}}
+{"id": "aggregate-095", "expected": {"t": "dec", "v": "28"}}
+{"id": "aggregate-096", "expected": {"t": "dec", "v": "2"}}
+{"id": "aggregate-097", "expected": {"t": "dec", "v": "3"}}
+{"id": "aggregate-098", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-099", "expected": {"t": "null", "v": null}}
+{"id": "aggregate-100", "expected": {"t": "date", "v": "2026-01-15"}}
+{"id": "aggregate-101", "expected": {"t": "date", "v": "2026-03-01"}}
+{"id": "aggregate-102", "expected": {"t": "dec", "v": "0"}}
+{"id": "aggregate-103", "expected": {"t": "dec", "v": "286"}}
+{"id": "aggregate-104", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "aggregate-105", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "aggregate-106", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "semantics-001", "expected": {"t": "dec", "v": "1"}}
+{"id": "semantics-002", "expected": {"t": "dec", "v": "2"}}
+{"id": "semantics-003", "expected": {"t": "bool", "v": false}}
+{"id": "semantics-004", "expected": {"t": "bool", "v": true}}
+{"id": "semantics-005", "expected": {"t": "bool", "v": false}}
+{"id": "semantics-006", "expected": {"t": "bool", "v": true}}
+{"id": "semantics-007", "expected": {"t": "null", "v": null}}
+{"id": "semantics-008", "expected": {"t": "dec", "v": "1"}}
+{"id": "semantics-009", "expected": {"t": "bool", "v": true}}
+{"id": "semantics-010", "expected": {"t": "dec", "v": "1"}}
+{"id": "semantics-011", "expected": {"t": "dec", "v": "6"}}
+{"id": "semantics-012", "expected": {"t": "bool", "v": true}}
+{"id": "semantics-013", "expected": {"t": "str", "v": "a'b"}}
+{"id": "semantics-014", "expected": {"t": "str", "v": "a\nb"}}
+{"id": "semantics-015", "expected": {"t": "str", "v": "Đà"}}
+{"id": "semantics-016", "expected": {"t": "dec", "v": "12300"}}
+{"id": "semantics-017", "expected": {"t": "dec", "v": "13000"}}
+{"id": "semantics-018", "expected": {"t": "dec", "v": "-13000"}}
+{"id": "semantics-019", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "semantics-020", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "semantics-021", "expected": {"t": "date", "v": "2026-02-28"}}
+{"id": "semantics-022", "expected": {"t": "date", "v": "2024-02-29"}}
+{"id": "semantics-023", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "semantics-024", "expected": {"t": "bool", "v": true}}
+{"id": "semantics-025", "expected": {"t": "date", "v": "2026-01-15"}}
+{"id": "semantics-026", "expected": {"t": "dec", "v": "3"}}
+{"id": "semantics-027", "expected": {"t": "null", "v": null}}
+{"id": "semantics-028", "expected": {"t": "null", "v": null}}
+{"id": "semantics-029", "expected": {"t": "null", "v": null}}
+{"id": "semantics-030", "expected": {"t": "null", "v": null}}
+{"id": "semantics-031", "expected": {"t": "dec", "v": "100.5"}}
+{"id": "semantics-032", "expected": {"t": "dec", "v": "3.5"}}
+{"id": "semantics-033", "expected": {"t": "bool", "v": true}}
+{"id": "semantics-034", "expected": {"t": "error", "v": null, "code": "EXPRESSION_PARSE_ERROR"}}
+{"id": "semantics-035", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "semantics-036", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FUNCTION"}}
+{"id": "semantics-037", "expected": {"t": "null", "v": null}}
+{"id": "semantics-038", "expected": {"t": "error", "v": null, "code": "EXPRESSION_EVAL_ERROR"}}
+{"id": "typecheck-016", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-017", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-018", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-019", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-020", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-021", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-022", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-023", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "typecheck-024", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FUNCTION"}}
+{"id": "typecheck-025", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-026", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-027", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-028", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-029", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}
+{"id": "typecheck-030", "expected": {"t": "error", "v": null, "code": "EXPRESSION_UNKNOWN_FIELD"}}
+{"id": "typecheck-031", "expected": {"t": "error", "v": null, "code": "EXPRESSION_TYPE_ERROR"}}

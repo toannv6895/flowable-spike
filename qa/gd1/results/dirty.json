@@ -1,0 +1,259 @@
+{
+ "definition": {
+  "typeKey": "qa_dirty_order",
+  "fields": [
+   {
+    "name": "code",
+    "type": "string",
+    "required": true,
+    "unique": true
+   },
+   {
+    "name": "amount",
+    "type": "decimal",
+    "required": true
+   },
+   {
+    "name": "qty",
+    "type": "integer",
+    "required": false
+   },
+   {
+    "name": "dueDate",
+    "type": "date",
+    "required": false
+   },
+   {
+    "name": "status",
+    "type": "enum",
+    "values": [
+     "OPEN",
+     "CLOSED"
+    ]
+   },
+   {
+    "name": "customer",
+    "type": "reference",
+    "targetTypeKey": "qa_customer"
+   }
+  ]
+ },
+ "instances": [
+  {
+   "id": "ok-1",
+   "data": {
+    "code": "A1",
+    "amount": "100.10",
+    "qty": "2",
+    "dueDate": "2026-12-23",
+    "status": "OPEN"
+   }
+  },
+  {
+   "id": "ok-2",
+   "data": {
+    "code": "A2",
+    "amount": "0",
+    "status": "CLOSED"
+   }
+  },
+  {
+   "id": "type-1",
+   "data": {
+    "code": "B1",
+    "amount": "abc"
+   }
+  },
+  {
+   "id": "type-2",
+   "data": {
+    "code": "B2",
+    "amount": "1.2.3"
+   }
+  },
+  {
+   "id": "req-1",
+   "data": {
+    "code": "C1"
+   }
+  },
+  {
+   "id": "req-2",
+   "data": {
+    "amount": "10"
+   }
+  },
+  {
+   "id": "dup-1",
+   "data": {
+    "code": "DUP",
+    "amount": "1"
+   }
+  },
+  {
+   "id": "dup-2",
+   "data": {
+    "code": "DUP",
+    "amount": "2"
+   }
+  },
+  {
+   "id": "ref-1",
+   "data": {
+    "code": "E1",
+    "amount": "1",
+    "customer": "khong-ton-tai"
+   }
+  },
+  {
+   "id": "ref-2",
+   "data": {
+    "code": "E2",
+    "amount": "1",
+    "customer": 12345
+   }
+  },
+  {
+   "id": "strnum-1",
+   "data": {
+    "code": "F1",
+    "amount": 100.1
+   }
+  },
+  {
+   "id": "strnum-2",
+   "data": {
+    "code": "F2",
+    "amount": 0.30000000000000004
+   }
+  },
+  {
+   "id": "date-1",
+   "data": {
+    "code": "G1",
+    "amount": "1",
+    "dueDate": "23/12/2026"
+   }
+  },
+  {
+   "id": "date-2",
+   "data": {
+    "code": "G2",
+    "amount": "1",
+    "dueDate": "2026-02-30"
+   }
+  },
+  {
+   "id": "enum-1",
+   "data": {
+    "code": "H1",
+    "amount": "1",
+    "status": "PENDING"
+   }
+  },
+  {
+   "id": "enum-2",
+   "data": {
+    "code": "H2",
+    "amount": "1",
+    "status": "open"
+   }
+  },
+  {
+   "id": "unknown-1",
+   "data": {
+    "code": "I1",
+    "amount": "1",
+    "truongLa": "x"
+   }
+  },
+  {
+   "id": "empty-1",
+   "data": {
+    "code": "",
+    "amount": ""
+   }
+  },
+  {
+   "id": "null-1",
+   "data": {
+    "code": "J1",
+    "amount": null
+   }
+  },
+  {
+   "id": "scale-1",
+   "data": {
+    "code": "K1",
+    "amount": "1.00"
+   }
+  },
+  {
+   "id": "big-1",
+   "data": {
+    "code": "K2",
+    "amount": "9007199254740993"
+   }
+  }
+ ],
+ "manifest": {
+  "ok-1": [],
+  "ok-2": [],
+  "type-1": [
+   "wrong_type"
+  ],
+  "type-2": [
+   "wrong_type"
+  ],
+  "req-1": [
+   "missing_required"
+  ],
+  "req-2": [
+   "missing_required"
+  ],
+  "dup-1": [
+   "duplicate_unique"
+  ],
+  "dup-2": [
+   "duplicate_unique"
+  ],
+  "ref-1": [
+   "broken_reference"
+  ],
+  "ref-2": [
+   "broken_reference",
+   "wrong_type"
+  ],
+  "strnum-1": [
+   "number_not_string"
+  ],
+  "strnum-2": [
+   "number_not_string",
+   "float_artifact"
+  ],
+  "date-1": [
+   "bad_date"
+  ],
+  "date-2": [
+   "bad_date"
+  ],
+  "enum-1": [
+   "unknown_enum"
+  ],
+  "enum-2": [
+   "unknown_enum"
+  ],
+  "unknown-1": [
+   "unknown_field"
+  ],
+  "empty-1": [
+   "missing_required",
+   "wrong_type"
+  ],
+  "null-1": [
+   "missing_required"
+  ],
+  "scale-1": [],
+  "big-1": []
+ }
+}

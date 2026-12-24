@@ -1,0 +1,561 @@
+{"id":"decimal-001","t":"dec","v":"0.3"}
+{"id":"decimal-002","t":"dec","v":"-0.1"}
+{"id":"decimal-003","t":"dec","v":"0.02"}
+{"id":"decimal-004","t":"dec","v":"0.5"}
+{"id":"decimal-005","t":"dec","v":"0.4"}
+{"id":"decimal-006","t":"dec","v":"0.2"}
+{"id":"decimal-007","t":"dec","v":"0.03"}
+{"id":"decimal-008","t":"dec","v":"3"}
+{"id":"decimal-009","t":"dec","v":"3.68"}
+{"id":"decimal-010","t":"dec","v":"-1.67"}
+{"id":"decimal-011","t":"dec","v":"2.688375"}
+{"id":"decimal-012","t":"dec","v":"0.3757009346"}
+{"id":"decimal-013","t":"dec","v":"1000000000000"}
+{"id":"decimal-014","t":"dec","v":"999999999999.98"}
+{"id":"decimal-015","t":"dec","v":"9999999999.9999"}
+{"id":"decimal-016","t":"dec","v":"99999999999999"}
+{"id":"decimal-017","t":"dec","v":"1111111111.11111111"}
+{"id":"decimal-018","t":"dec","v":"-864197532.864197532"}
+{"id":"decimal-019","t":"dec","v":"121932631356500531.347203169112635269"}
+{"id":"decimal-020","t":"dec","v":"0.1249999989"}
+{"id":"decimal-021","t":"dec","v":"9007199254740994"}
+{"id":"decimal-022","t":"dec","v":"9007199254740992"}
+{"id":"decimal-023","t":"dec","v":"9007199254740993"}
+{"id":"decimal-024","t":"dec","v":"9007199254740993"}
+{"id":"decimal-025","t":"dec","v":"0.0000000003"}
+{"id":"decimal-026","t":"dec","v":"-0.0000000001"}
+{"id":"decimal-027","t":"dec","v":"0.00000000000000000002"}
+{"id":"decimal-028","t":"dec","v":"0.5"}
+{"id":"decimal-029","t":"dec","v":"22.99"}
+{"id":"decimal-030","t":"dec","v":"16.99"}
+{"id":"decimal-031","t":"dec","v":"59.97"}
+{"id":"decimal-032","t":"dec","v":"6.6633333333"}
+{"id":"decimal-033","t":"dec","v":"1000000.000001"}
+{"id":"decimal-034","t":"dec","v":"999999.999999"}
+{"id":"decimal-035","t":"dec","v":"1"}
+{"id":"decimal-036","t":"dec","v":"1000000000000"}
+{"id":"decimal-037","t":"dec","v":"0"}
+{"id":"decimal-038","t":"dec","v":"-0.2"}
+{"id":"decimal-039","t":"dec","v":"-0.01"}
+{"id":"decimal-040","t":"dec","v":"-1"}
+{"id":"decimal-041","t":"dec","v":"2.9"}
+{"id":"decimal-042","t":"dec","v":"2.1"}
+{"id":"decimal-043","t":"dec","v":"1"}
+{"id":"decimal-044","t":"dec","v":"6.25"}
+{"id":"decimal-045","t":"dec","v":"2.2"}
+{"id":"decimal-046","t":"dec","v":"0"}
+{"id":"decimal-047","t":"dec","v":"1.21"}
+{"id":"decimal-048","t":"dec","v":"1"}
+{"id":"decimal-049","t":"dec","v":"12345678901234567899"}
+{"id":"decimal-050","t":"dec","v":"12345678901234567881"}
+{"id":"decimal-051","t":"dec","v":"111111110111111111010"}
+{"id":"decimal-052","t":"dec","v":"1371742100137174210"}
+{"id":"decimal-053","t":"dec","v":"0.08"}
+{"id":"decimal-054","t":"dec","v":"0.06"}
+{"id":"decimal-055","t":"dec","v":"0.0007"}
+{"id":"decimal-056","t":"dec","v":"7"}
+{"id":"decimal-057","t":"dec","v":"8"}
+{"id":"decimal-058","t":"dec","v":"2"}
+{"id":"decimal-059","t":"dec","v":"15"}
+{"id":"decimal-060","t":"dec","v":"1.6666666667"}
+{"id":"decimal-061","t":"dec","v":"14"}
+{"id":"decimal-062","t":"dec","v":"6"}
+{"id":"decimal-063","t":"dec","v":"40"}
+{"id":"decimal-064","t":"dec","v":"2.5"}
+{"id":"decimal-065","t":"dec","v":"4"}
+{"id":"decimal-066","t":"dec","v":"-2"}
+{"id":"decimal-067","t":"dec","v":"3"}
+{"id":"decimal-068","t":"dec","v":"0.3333333333"}
+{"id":"decimal-069","t":"dec","v":"5"}
+{"id":"decimal-070","t":"dec","v":"-1"}
+{"id":"decimal-071","t":"dec","v":"6"}
+{"id":"decimal-072","t":"dec","v":"0.6666666667"}
+{"id":"decimal-073","t":"dec","v":"-5"}
+{"id":"decimal-074","t":"dec","v":"-9"}
+{"id":"decimal-075","t":"dec","v":"-14"}
+{"id":"decimal-076","t":"dec","v":"-3.5"}
+{"id":"decimal-077","t":"dec","v":"5"}
+{"id":"decimal-078","t":"dec","v":"9"}
+{"id":"decimal-079","t":"dec","v":"-14"}
+{"id":"decimal-080","t":"dec","v":"-3.5"}
+{"id":"decimal-081","t":"dec","v":"0.3"}
+{"id":"decimal-082","t":"dec","v":"0.3"}
+{"id":"decimal-083","t":"dec","v":"100.5"}
+{"id":"decimal-084","t":"dec","v":"9007199254740993"}
+{"id":"decimal-085","t":"dec","v":"0.00000000000000004"}
+{"id":"decimal-086","t":"dec","v":"26"}
+{"id":"decimal-087","t":"dec","v":"20"}
+{"id":"decimal-088","t":"dec","v":"-2"}
+{"id":"decimal-089","t":"dec","v":"5"}
+{"id":"decimal-090","t":"dec","v":"5"}
+{"id":"decimal-091","t":"dec","v":"1001"}
+{"id":"decimal-092","t":"dec","v":"0.125"}
+{"id":"round-001","t":"dec","v":"3"}
+{"id":"round-002","t":"dec","v":"-3"}
+{"id":"round-003","t":"dec","v":"2.68"}
+{"id":"round-004","t":"dec","v":"1.01"}
+{"id":"round-005","t":"dec","v":"1234.57"}
+{"id":"round-006","t":"dec","v":"0.13"}
+{"id":"round-007","t":"dec","v":"-0.13"}
+{"id":"round-008","t":"dec","v":"1000"}
+{"id":"round-009","t":"dec","v":"3.142"}
+{"id":"round-010","t":"dec","v":"2"}
+{"id":"round-011","t":"dec","v":"3"}
+{"id":"round-012","t":"dec","v":"-2"}
+{"id":"round-013","t":"dec","v":"101"}
+{"id":"round-014","t":"dec","v":"0.0001"}
+{"id":"round-015","t":"dec","v":"123456789.56"}
+{"id":"round-016","t":"dec","v":"7"}
+{"id":"round-017","t":"dec","v":"7.777"}
+{"id":"round-018","t":"dec","v":"1"}
+{"id":"round-019","t":"dec","v":"-1"}
+{"id":"round-020","t":"dec","v":"1"}
+{"id":"round-021","t":"dec","v":"1.5"}
+{"id":"round-022","t":"dec","v":"0"}
+{"id":"round-023","t":"dec","v":"0"}
+{"id":"round-024","t":"dec","v":"0"}
+{"id":"round-025","t":"dec","v":"0"}
+{"id":"round-026","t":"dec","v":"3.5"}
+{"id":"round-027","t":"dec","v":"0"}
+{"id":"round-028","t":"dec","v":"2"}
+{"id":"round-029","t":"dec","v":"10"}
+{"id":"round-030","t":"dec","v":"2"}
+{"id":"round-031","t":"dec","v":"10"}
+{"id":"null-001","t":"null","v":null}
+{"id":"null-002","t":"null","v":null}
+{"id":"null-003","t":"null","v":null}
+{"id":"null-004","t":"null","v":null}
+{"id":"null-005","t":"null","v":null}
+{"id":"null-006","t":"null","v":null}
+{"id":"null-007","t":"null","v":null}
+{"id":"null-008","t":"null","v":null}
+{"id":"null-009","t":"dec","v":"7"}
+{"id":"null-010","t":"dec","v":"3"}
+{"id":"null-011","t":"dec","v":"7"}
+{"id":"null-012","t":"null","v":null}
+{"id":"null-013","t":"str","v":"trống"}
+{"id":"null-014","t":"bool","v":true}
+{"id":"null-015","t":"bool","v":false}
+{"id":"null-016","t":"bool","v":true}
+{"id":"null-017","t":"bool","v":true}
+{"id":"null-018","t":"null","v":null}
+{"id":"null-019","t":"null","v":null}
+{"id":"null-020","t":"null","v":null}
+{"id":"null-021","t":"bool","v":false}
+{"id":"null-022","t":"bool","v":true}
+{"id":"null-023","t":"null","v":null}
+{"id":"null-024","t":"null","v":null}
+{"id":"null-025","t":"null","v":null}
+{"id":"null-026","t":"dec","v":"1"}
+{"id":"null-027","t":"dec","v":"2"}
+{"id":"null-028","t":"null","v":null}
+{"id":"null-029","t":"dec","v":"2.5"}
+{"id":"null-030","t":"null","v":null}
+{"id":"null-031","t":"bool","v":true}
+{"id":"null-032","t":"null","v":null}
+{"id":"null-033","t":"null","v":null}
+{"id":"null-034","t":"null","v":null}
+{"id":"null-035","t":"null","v":null}
+{"id":"null-036","t":"null","v":null}
+{"id":"null-037","t":"dec","v":"3"}
+{"id":"null-038","t":"null","v":null}
+{"id":"aggregate-001","t":"dec","v":"300000.7"}
+{"id":"aggregate-002","t":"dec","v":"4"}
+{"id":"aggregate-003","t":"dec","v":"4"}
+{"id":"aggregate-004","t":"dec","v":"75000.175"}
+{"id":"aggregate-005","t":"dec","v":"0"}
+{"id":"aggregate-006","t":"dec","v":"300000"}
+{"id":"aggregate-007","t":"dec","v":"300000.7"}
+{"id":"aggregate-008","t":"dec","v":"300000.7"}
+{"id":"aggregate-009","t":"dec","v":"300000.1"}
+{"id":"aggregate-010","t":"dec","v":"3"}
+{"id":"aggregate-011","t":"dec","v":"100000.0333333333"}
+{"id":"aggregate-012","t":"dec","v":"0"}
+{"id":"aggregate-013","t":"dec","v":"3"}
+{"id":"aggregate-014","t":"dec","v":"330000.77"}
+{"id":"aggregate-015","t":"dec","v":"300001"}
+{"id":"aggregate-016","t":"dec","v":"0"}
+{"id":"aggregate-017","t":"dec","v":"0"}
+{"id":"aggregate-018","t":"dec","v":"0"}
+{"id":"aggregate-019","t":"null","v":null}
+{"id":"aggregate-020","t":"null","v":null}
+{"id":"aggregate-021","t":"null","v":null}
+{"id":"aggregate-022","t":"dec","v":"0"}
+{"id":"aggregate-023","t":"dec","v":"0"}
+{"id":"aggregate-024","t":"dec","v":"0"}
+{"id":"aggregate-025","t":"dec","v":"0"}
+{"id":"aggregate-026","t":"null","v":null}
+{"id":"aggregate-027","t":"null","v":null}
+{"id":"aggregate-028","t":"null","v":null}
+{"id":"aggregate-029","t":"dec","v":"0"}
+{"id":"aggregate-030","t":"dec","v":"0"}
+{"id":"aggregate-031","t":"dec","v":"0"}
+{"id":"aggregate-032","t":"dec","v":"2"}
+{"id":"aggregate-033","t":"dec","v":"0"}
+{"id":"aggregate-034","t":"null","v":null}
+{"id":"aggregate-035","t":"null","v":null}
+{"id":"aggregate-036","t":"null","v":null}
+{"id":"aggregate-037","t":"dec","v":"0"}
+{"id":"aggregate-038","t":"dec","v":"50"}
+{"id":"aggregate-039","t":"dec","v":"10"}
+{"id":"aggregate-040","t":"dec","v":"2"}
+{"id":"aggregate-041","t":"null","v":null}
+{"id":"aggregate-042","t":"dec","v":"1"}
+{"id":"aggregate-043","t":"dec","v":"2"}
+{"id":"aggregate-044","t":"dec","v":"0"}
+{"id":"aggregate-045","t":"dec","v":"0"}
+{"id":"aggregate-046","t":"dec","v":"13.375"}
+{"id":"aggregate-047","t":"dec","v":"1"}
+{"id":"aggregate-048","t":"dec","v":"1"}
+{"id":"aggregate-049","t":"dec","v":"13.375"}
+{"id":"aggregate-050","t":"dec","v":"13.375"}
+{"id":"aggregate-051","t":"dec","v":"13.375"}
+{"id":"aggregate-052","t":"dec","v":"13.375"}
+{"id":"aggregate-053","t":"dec","v":"13.375"}
+{"id":"aggregate-054","t":"dec","v":"13.375"}
+{"id":"aggregate-055","t":"dec","v":"1"}
+{"id":"aggregate-056","t":"dec","v":"13.375"}
+{"id":"aggregate-057","t":"dec","v":"5"}
+{"id":"aggregate-058","t":"dec","v":"5"}
+{"id":"aggregate-059","t":"dec","v":"14.7125"}
+{"id":"aggregate-060","t":"dec","v":"13"}
+{"id":"aggregate-061","t":"dec","v":"-49"}
+{"id":"aggregate-062","t":"dec","v":"3"}
+{"id":"aggregate-063","t":"dec","v":"2"}
+{"id":"aggregate-064","t":"dec","v":"-24.5"}
+{"id":"aggregate-065","t":"dec","v":"-100"}
+{"id":"aggregate-066","t":"dec","v":"51"}
+{"id":"aggregate-067","t":"dec","v":"51"}
+{"id":"aggregate-068","t":"dec","v":"-49"}
+{"id":"aggregate-069","t":"dec","v":"-100"}
+{"id":"aggregate-070","t":"dec","v":"1"}
+{"id":"aggregate-071","t":"dec","v":"-100"}
+{"id":"aggregate-072","t":"dec","v":"-1"}
+{"id":"aggregate-073","t":"dec","v":"2"}
+{"id":"aggregate-074","t":"dec","v":"-53.9"}
+{"id":"aggregate-075","t":"dec","v":"-49"}
+{"id":"aggregate-076","t":"dec","v":"209999999997.9"}
+{"id":"aggregate-077","t":"dec","v":"20"}
+{"id":"aggregate-078","t":"dec","v":"20"}
+{"id":"aggregate-079","t":"dec","v":"10499999999.895"}
+{"id":"aggregate-080","t":"dec","v":"999999999.99"}
+{"id":"aggregate-081","t":"dec","v":"19999999999.8"}
+{"id":"aggregate-082","t":"dec","v":"209999999997.9"}
+{"id":"aggregate-083","t":"dec","v":"209999999997.9"}
+{"id":"aggregate-084","t":"dec","v":"109999999998.9"}
+{"id":"aggregate-085","t":"dec","v":"20"}
+{"id":"aggregate-086","t":"dec","v":"10999999999.89"}
+{"id":"aggregate-087","t":"dec","v":"1"}
+{"id":"aggregate-088","t":"dec","v":"20"}
+{"id":"aggregate-089","t":"dec","v":"230999999997.69"}
+{"id":"aggregate-090","t":"dec","v":"209999999998"}
+{"id":"string-001","t":"dec","v":"10"}
+{"id":"string-002","t":"str","v":"TIẾNG VIỆT"}
+{"id":"string-003","t":"str","v":"tiếng việt"}
+{"id":"string-004","t":"dec","v":"7"}
+{"id":"string-005","t":"str","v":"ĐÀ NẴNG"}
+{"id":"string-006","t":"str","v":"đà nẵng"}
+{"id":"string-007","t":"dec","v":"6"}
+{"id":"string-008","t":"str","v":"ƯỚC MƠ"}
+{"id":"string-009","t":"str","v":"ước mơ"}
+{"id":"string-010","t":"dec","v":"11"}
+{"id":"string-011","t":"str","v":"HỒ CHÍ MINH"}
+{"id":"string-012","t":"str","v":"hồ chí minh"}
+{"id":"string-013","t":"dec","v":"15"}
+{"id":"string-014","t":"str","v":"NGUYỄN VĂN TOÀN"}
+{"id":"string-015","t":"str","v":"nguyễn văn toàn"}
+{"id":"string-016","t":"dec","v":"0"}
+{"id":"string-017","t":"str","v":""}
+{"id":"string-018","t":"str","v":""}
+{"id":"string-019","t":"dec","v":"5"}
+{"id":"string-020","t":"str","v":"TIẾNG"}
+{"id":"string-021","t":"str","v":"tiếng"}
+{"id":"string-022","t":"dec","v":"5"}
+{"id":"string-023","t":"str","v":"ĐƯỜNG"}
+{"id":"string-024","t":"str","v":"đường"}
+{"id":"string-025","t":"dec","v":"5"}
+{"id":"string-026","t":"str","v":"ĐƯỜNG"}
+{"id":"string-027","t":"str","v":"đường"}
+{"id":"string-028","t":"dec","v":"1"}
+{"id":"string-029","t":"str","v":"A"}
+{"id":"string-030","t":"str","v":"a"}
+{"id":"string-031","t":"str","v":"Xin chàothế giới"}
+{"id":"string-032","t":"str","v":"Đà Nẵng"}
+{"id":"string-033","t":"str","v":"x"}
+{"id":"string-034","t":"str","v":"a"}
+{"id":"string-035","t":"bool","v":true}
+{"id":"string-036","t":"bool","v":false}
+{"id":"string-037","t":"bool","v":true}
+{"id":"string-038","t":"bool","v":true}
+{"id":"string-039","t":"bool","v":true}
+{"id":"string-040","t":"bool","v":true}
+{"id":"string-041","t":"bool","v":false}
+{"id":"string-042","t":"bool","v":false}
+{"id":"string-043","t":"bool","v":true}
+{"id":"string-044","t":"bool","v":false}
+{"id":"string-045","t":"bool","v":false}
+{"id":"string-046","t":"bool","v":true}
+{"id":"string-047","t":"bool","v":false}
+{"id":"string-048","t":"bool","v":true}
+{"id":"string-049","t":"str","v":"Đà Nẵng"}
+{"id":"string-050","t":"bool","v":true}
+{"id":"compare-001","t":"bool","v":false}
+{"id":"compare-002","t":"bool","v":true}
+{"id":"compare-003","t":"bool","v":true}
+{"id":"compare-004","t":"bool","v":true}
+{"id":"compare-005","t":"bool","v":false}
+{"id":"compare-006","t":"bool","v":false}
+{"id":"compare-007","t":"bool","v":true}
+{"id":"compare-008","t":"bool","v":false}
+{"id":"compare-009","t":"bool","v":false}
+{"id":"compare-010","t":"bool","v":true}
+{"id":"compare-011","t":"bool","v":false}
+{"id":"compare-012","t":"bool","v":true}
+{"id":"compare-013","t":"bool","v":true}
+{"id":"compare-014","t":"bool","v":false}
+{"id":"compare-015","t":"bool","v":false}
+{"id":"compare-016","t":"bool","v":true}
+{"id":"compare-017","t":"bool","v":false}
+{"id":"compare-018","t":"bool","v":true}
+{"id":"compare-019","t":"bool","v":false}
+{"id":"compare-020","t":"bool","v":true}
+{"id":"compare-021","t":"bool","v":true}
+{"id":"compare-022","t":"bool","v":true}
+{"id":"compare-023","t":"bool","v":false}
+{"id":"compare-024","t":"bool","v":false}
+{"id":"compare-025","t":"bool","v":false}
+{"id":"compare-026","t":"bool","v":true}
+{"id":"compare-027","t":"bool","v":false}
+{"id":"compare-028","t":"bool","v":false}
+{"id":"compare-029","t":"bool","v":true}
+{"id":"compare-030","t":"bool","v":true}
+{"id":"compare-031","t":"bool","v":false}
+{"id":"compare-032","t":"bool","v":false}
+{"id":"compare-033","t":"bool","v":false}
+{"id":"compare-034","t":"bool","v":true}
+{"id":"compare-035","t":"bool","v":false}
+{"id":"compare-036","t":"bool","v":true}
+{"id":"compare-037","t":"bool","v":true}
+{"id":"compare-038","t":"bool","v":false}
+{"id":"compare-039","t":"bool","v":true}
+{"id":"compare-040","t":"str","v":"nhỏ"}
+{"id":"compare-041","t":"dec","v":"180"}
+{"id":"compare-042","t":"dec","v":"50"}
+{"id":"date-001","t":"dec","v":"1"}
+{"id":"date-002","t":"dec","v":"2"}
+{"id":"date-003","t":"dec","v":"1"}
+{"id":"date-004","t":"dec","v":"0"}
+{"id":"date-005","t":"dec","v":"31"}
+{"id":"date-006","t":"dec","v":"-1"}
+{"id":"date-007","t":"date","v":"2026-02-01"}
+{"id":"date-008","t":"date","v":"2024-02-29"}
+{"id":"date-009","t":"date","v":"2027-01-01"}
+{"id":"date-010","t":"date","v":"2026-02-28"}
+{"id":"date-011","t":"date","v":"2027-01-15"}
+{"id":"date-012","t":"dec","v":"2026"}
+{"id":"date-013","t":"dec","v":"12"}
+{"id":"date-014","t":"dec","v":"23"}
+{"id":"date-015","t":"dec","v":"29"}
+{"id":"date-016","t":"dec","v":"0"}
+{"id":"date-017","t":"date","v":"2026-12-24"}
+{"id":"date-018","t":"dec","v":"23"}
+{"id":"date-019","t":"date","v":"2026-12-23"}
+{"id":"date-020","t":"dec","v":"7"}
+{"id":"date-021","t":"date","v":"2026-12-23"}
+{"id":"date-022","t":"dec","v":"10"}
+{"id":"date-023","t":"date","v":"2026-06-15"}
+{"id":"date-024","t":"dec","v":"0"}
+{"id":"date-025","t":"date","v":"2027-01-01"}
+{"id":"date-026","t":"bool","v":true}
+{"id":"date-027","t":"bool","v":true}
+{"id":"error-001","t":"error","code":null,"position":null,"message":"Phép +: cần số, nhận chuỗi"}
+{"id":"error-002","t":"error","code":null,"position":null,"message":"Phép -: cần số, nhận chuỗi"}
+{"id":"error-003","t":"error","code":null,"position":null,"message":"len: cần chuỗi hoặc danh sách, nhận số"}
+{"id":"error-004","t":"error","code":null,"position":null,"message":"upper: cần chuỗi, nhận số"}
+{"id":"error-005","t":"error","code":null,"position":null,"message":"Biến không tồn tại: unknownVar"}
+{"id":"error-006","t":"error","code":null,"position":null,"message":"Hàm không được phép: foo"}
+{"id":"error-007","t":"error","code":null,"position":null,"message":"Biểu thức không hợp lệ"}
+{"id":"error-008","t":"error","code":null,"position":null,"message":"Thiếu ')' trong biểu thức"}
+{"id":"error-009","t":"error","code":null,"position":null,"message":"Ký tự không được phép: ';'"}
+{"id":"error-010","t":"error","code":null,"position":null,"message":"Ký tự không được phép: '='"}
+{"id":"error-011","t":"error","code":null,"position":null,"message":"lines là danh sách; dùng sum/count/avg/min/max để tổng hợp"}
+{"id":"error-012","t":"error","code":null,"position":null,"message":"sum: a không phải danh sách"}
+{"id":"error-013","t":"error","code":null,"position":null,"message":"Trường không tồn tại: lines.unknownField"}
+{"id":"error-014","t":"error","code":null,"position":null,"message":"&&: cần đúng/sai, nhận số"}
+{"id":"error-015","t":"error","code":null,"position":null,"message":"!: cần đúng/sai, nhận số"}
+{"id":"error-016","t":"error","code":null,"position":null,"message":"Phép +: cần số, nhận đúng/sai"}
+{"id":"error-017","t":"error","code":null,"position":null,"message":"round: cần số, nhận chuỗi"}
+{"id":"error-018","t":"error","code":null,"position":null,"message":"Phép /: cần số, nhận chuỗi"}
+{"id":"error-019","t":"error","code":null,"position":null,"message":"Biểu thức lồng nhau quá sâu"}
+{"id":"error-020","t":"error","code":null,"position":null,"message":"Biểu thức quá dài (tối đa 1000 ký tự)"}
+{"id":"error-021","t":"error","code":null,"position":null,"message":"Biểu thức quá dài (tối đa 1000 ký tự)"}
+{"id":"error-022","t":"error","code":null,"position":null,"message":"Biến không tồn tại: unknownField"}
+{"id":"error-023","t":"error","code":null,"position":null,"message":"Tham chiếu sâu hơn một cấp không được phép: customer.address.city (khai báo quan hệ một cấp)"}
+{"id":"error-024","t":"error","code":null,"position":null,"message":"Phạm vi không khả dụng trong ngữ cảnh này: $temp"}
+{"id":"enum-001","t":"bool","v":true}
+{"id":"enum-002","t":"bool","v":false}
+{"id":"enum-003","t":"bool","v":true}
+{"id":"enum-004","t":"bool","v":false}
+{"id":"enum-005","t":"bool","v":true}
+{"id":"enum-006","t":"bool","v":true}
+{"id":"enum-007","t":"str","v":"PENDING"}
+{"id":"enum-008","t":"dec","v":"180"}
+{"id":"enum-009","t":"dec","v":"200"}
+{"id":"enum-010","t":"dec","v":"8"}
+{"id":"enum-011","t":"bool","v":false}
+{"id":"enum-012","t":"str","v":"APPROVEDx"}
+{"id":"enum-013","t":"error","code":null,"position":null,"message":"Phép +: cần số, nhận chuỗi"}
+{"id":"reference-001","t":"str","v":"Công ty Đà Nẵng"}
+{"id":"reference-002","t":"dec","v":"-1000000"}
+{"id":"reference-003","t":"bool","v":true}
+{"id":"reference-004","t":"bool","v":true}
+{"id":"reference-005","t":"null","v":null}
+{"id":"reference-006","t":"str","v":"Chưa có khách"}
+{"id":"reference-007","t":"null","v":null}
+{"id":"reference-008","t":"str","v":"CÔNG TY ĐÀ NẴNG"}
+{"id":"reference-009","t":"error","code":null,"position":null,"message":"Trường không tồn tại: customer.unknown"}
+{"id":"reference-010","t":"error","code":null,"position":null,"message":"Tham chiếu sâu hơn một cấp không được phép: customer.name.first (khai báo quan hệ một cấp)"}
+{"id":"reference-011","t":"other","v":"[object Object]"}
+{"id":"context-001","t":"dec","v":"450000"}
+{"id":"context-002","t":"null","v":null}
+{"id":"context-003","t":"str","v":"user-42"}
+{"id":"context-004","t":"error","code":null,"position":null,"message":"Trường không tồn tại: $currentUser.id"}
+{"id":"context-005","t":"bool","v":true}
+{"id":"context-006","t":"bool","v":false}
+{"id":"context-007","t":"other","v":"[object Object]"}
+{"id":"context-008","t":"date","v":"2026-12-24"}
+{"id":"context-009","t":"dec","v":"7"}
+{"id":"context-010","t":"error","code":null,"position":null,"message":"Trường không tồn tại: $record.unknown"}
+{"id":"context-011","t":"error","code":null,"position":null,"message":"Phạm vi không khả dụng trong ngữ cảnh này: $route"}
+{"id":"context-012","t":"error","code":null,"position":null,"message":"Trường không tồn tại: $now.year"}
+{"id":"timezone-001","t":"dec","v":"23"}
+{"id":"timezone-002","t":"date","v":"2026-01-14"}
+{"id":"timezone-003","t":"dec","v":"0"}
+{"id":"timezone-004","t":"date","v":"2026-07-15"}
+{"id":"timezone-005","t":"dec","v":"3"}
+{"id":"timezone-006","t":"date","v":"2026-03-08"}
+{"id":"timezone-007","t":"dec","v":"1"}
+{"id":"timezone-008","t":"date","v":"2026-11-01"}
+{"id":"timezone-009","t":"dec","v":"0"}
+{"id":"timezone-010","t":"date","v":"2026-12-24"}
+{"id":"timezone-011","t":"dec","v":"23"}
+{"id":"timezone-012","t":"date","v":"2026-12-23"}
+{"id":"timezone-013","t":"dec","v":"5"}
+{"id":"timezone-014","t":"date","v":"2026-06-15"}
+{"id":"timezone-015","t":"dec","v":"13"}
+{"id":"timezone-016","t":"date","v":"2026-01-15"}
+{"id":"timezone-017","t":"dec","v":"12"}
+{"id":"timezone-018","t":"date","v":"2026-07-15"}
+{"id":"timezone-019","t":"dec","v":"0"}
+{"id":"timezone-020","t":"date","v":"2026-01-16"}
+{"id":"timezone-021","t":"dec","v":"23"}
+{"id":"timezone-022","t":"date","v":"2026-07-15"}
+{"id":"timezone-023","t":"dec","v":"0"}
+{"id":"timezone-024","t":"date","v":"2026-06-16"}
+{"id":"timezone-025","t":"dec","v":"23"}
+{"id":"timezone-026","t":"date","v":"2026-12-15"}
+{"id":"timezone-027","t":"dec","v":"17"}
+{"id":"timezone-028","t":"date","v":"2026-12-23"}
+{"id":"timezone-029","t":"error","code":null,"position":null,"message":"Múi giờ không hợp lệ: Khong/Ton_Tai"}
+{"id":"timezone-030","t":"error","code":null,"position":null,"message":"Múi giờ không hợp lệ: Khong/Ton_Tai"}
+{"id":"collation-001","t":"bool","v":true}
+{"id":"collation-002","t":"bool","v":false}
+{"id":"collation-003","t":"bool","v":false}
+{"id":"collation-004","t":"bool","v":false}
+{"id":"collation-005","t":"bool","v":true}
+{"id":"collation-006","t":"bool","v":false}
+{"id":"collation-007","t":"bool","v":true}
+{"id":"collation-008","t":"bool","v":false}
+{"id":"collation-009","t":"bool","v":true}
+{"id":"collation-010","t":"bool","v":true}
+{"id":"collation-011","t":"bool","v":true}
+{"id":"collation-012","t":"bool","v":true}
+{"id":"collation-013","t":"bool","v":false}
+{"id":"collation-014","t":"bool","v":true}
+{"id":"collation-015","t":"dec","v":"7"}
+{"id":"collation-016","t":"bool","v":false}
+{"id":"aggregate-091","t":"dec","v":"-629629629.3333333333"}
+{"id":"aggregate-092","t":"dec","v":"-1888888888"}
+{"id":"aggregate-093","t":"dec","v":"-999999999"}
+{"id":"aggregate-094","t":"dec","v":"-1"}
+{"id":"aggregate-095","t":"dec","v":"28"}
+{"id":"aggregate-096","t":"dec","v":"2"}
+{"id":"aggregate-097","t":"error","code":null,"position":null,"message":"count: giá trị tổng hợp: cần số, nhận chuỗi"}
+{"id":"aggregate-098","t":"dec","v":"0"}
+{"id":"aggregate-099","t":"null","v":null}
+{"id":"aggregate-100","t":"error","code":null,"position":null,"message":"min: giá trị tổng hợp: cần số, nhận ngày"}
+{"id":"aggregate-101","t":"error","code":null,"position":null,"message":"max: giá trị tổng hợp: cần số, nhận ngày"}
+{"id":"aggregate-102","t":"dec","v":"0"}
+{"id":"aggregate-103","t":"dec","v":"286"}
+{"id":"aggregate-104","t":"dec","v":"840"}
+{"id":"aggregate-105","t":"error","code":null,"position":null,"message":"sum: giá trị tổng hợp: cần số, nhận chuỗi"}
+{"id":"aggregate-106","t":"error","code":null,"position":null,"message":"Điều kiện lọc phải cho kết quả đúng/sai"}
+{"id":"semantics-001","t":"dec","v":"1"}
+{"id":"semantics-002","t":"dec","v":"2"}
+{"id":"semantics-003","t":"bool","v":false}
+{"id":"semantics-004","t":"bool","v":true}
+{"id":"semantics-005","t":"bool","v":false}
+{"id":"semantics-006","t":"bool","v":true}
+{"id":"semantics-007","t":"null","v":null}
+{"id":"semantics-008","t":"dec","v":"1"}
+{"id":"semantics-009","t":"bool","v":true}
+{"id":"semantics-010","t":"dec","v":"1"}
+{"id":"semantics-011","t":"dec","v":"6"}
+{"id":"semantics-012","t":"bool","v":true}
+{"id":"semantics-013","t":"str","v":"a'b"}
+{"id":"semantics-014","t":"str","v":"a\nb"}
+{"id":"semantics-015","t":"str","v":"u0110u00e0"}
+{"id":"semantics-016","t":"error","code":null,"position":null,"message":"round: số chữ số phải là số nguyên 0–10"}
+{"id":"semantics-017","t":"error","code":null,"position":null,"message":"round: số chữ số phải là số nguyên 0–10"}
+{"id":"semantics-018","t":"error","code":null,"position":null,"message":"round: số chữ số phải là số nguyên 0–10"}
+{"id":"semantics-019","t":"error","code":null,"position":null,"message":"round: số chữ số phải là số nguyên 0–10"}
+{"id":"semantics-020","t":"error","code":null,"position":null,"message":"round: số chữ số phải là số nguyên 0–10"}
+{"id":"semantics-021","t":"error","code":null,"position":null,"message":"Hàm không được phép: date"}
+{"id":"semantics-022","t":"error","code":null,"position":null,"message":"Hàm không được phép: date"}
+{"id":"semantics-023","t":"error","code":null,"position":null,"message":"Hàm không được phép: date"}
+{"id":"semantics-024","t":"error","code":null,"position":null,"message":"Hàm không được phép: date"}
+{"id":"semantics-025","t":"error","code":null,"position":null,"message":"min: cần số, nhận ngày"}
+{"id":"semantics-026","t":"dec","v":"3"}
+{"id":"semantics-027","t":"null","v":null}
+{"id":"semantics-028","t":"null","v":null}
+{"id":"semantics-029","t":"null","v":null}
+{"id":"semantics-030","t":"null","v":null}
+{"id":"semantics-031","t":"dec","v":"100.5"}
+{"id":"semantics-032","t":"dec","v":"3.5"}
+{"id":"semantics-033","t":"bool","v":true}
+{"id":"semantics-034","t":"other","v":"class Dec {\n  constructor(coef, scale) { this.coef = coef; this.scale = scale; }\n  static parse(s) {\n    const m = /^([+-]?)(\\d*)(?:\\.(\\d*))?(?:[eE]([+-]?\\d+))?$/.exec(String(s).trim());\n    if (!m || (m[2] === '' && !m[3])) throw new ExprError(`Số không hợp lệ: ${s}`);\n    let coef = BigInt((m[2] || '0') + (m[3] || ''));\n    let scale = (m[3] || '').length - (m[4] ? parseInt(m[4]) : 0);\n    if (m[1] === '-') coef = -coef;\n    if (scale < 0) { coef *= 10n ** BigInt(-scale); scale = 0; }\n    return new Dec(coef, scale).norm();\n  }\n  norm() {\n    let { coef, scale } = this;\n    if (coef === 0n) return new Dec(0n, 0);\n    while (scale > 0 && coef % 10n === 0n) { coef /= 10n; scale--; }\n    return new Dec(coef, scale);\n  }\n  align(o) { const s = Math.max(this.scale, o.scale);\n    return [this.coef * 10n ** BigInt(s - this.scale), o.coef * 10n ** BigInt(s - o.scale), s]; }\n  add(o) { const [a,b,s] = this.align(o); return new Dec(a+b, s).norm(); }\n  sub(o) { const [a,b,s] = this.align(o); return new Dec(a-b, s).norm(); }\n  mul(o) { return new Dec(this.coef*o.coef, this.scale+o.scale).norm(); }\n  // Chia: làm tròn HALF_UP (xa 0) tới 10 chữ số thập phân.\n  div(o) {\n    if (o.coef === 0n) return null;\n    const num = this.coef * 10n ** BigInt(o.scale + 10);\n    const den = o.coef * 10n ** BigInt(this.scale);\n    let q = num / den; const r = num % den;\n    if (r !== 0n && (r < 0n ? -r : r) * 2n >= (den < 0n ? -den : den))\n      q += (num < 0n) !== (den < 0n) ? -1n : 1n;\n    return new Dec(q, 10).norm();\n  }\n  mod(o) {\n    if (o.coef === 0n) return null;\n    const [a,b,s] = this.align(o); return new Dec(a % b, s).norm();\n  }\n  round(n) {\n    if (this.scale <= n) return this.norm();\n    const f = 10n ** BigInt(this.scale - n);\n    let q = this.coef / f; const r = this.coef % f;\n    if ((r < 0n ? -r : r) * 2n >= f) q += this.coef < 0n ? -1n : 1n;\n    return new Dec(q, n).norm();\n  }\n  cmp(o) { const [a,b] = this.align(o); return a < b ? -1 : a > b ? 1 : 0; }\n  toString() {\n    const neg = this.coef < 0n; const digits = String(neg ? -this.coef : this.coef)\n      .padStart(this.scale + 1, '0');\n    const int = digits.slice(0, digits.length - this.scale) || '0';\n    const frac = this.scale ? '.' + digits.slice(digits.length - this.scale) : '';\n    return (neg ? '-' : '') + int + frac;\n  }\n}"}
+{"id":"semantics-035","t":"dec","v":"1"}
+{"id":"semantics-036","t":"error","code":null,"position":null,"message":"sum: đối số đầu phải là danh sách dòng con"}
+{"id":"semantics-037","t":"null","v":null}
+{"id":"semantics-038","t":"date","v":"2026-01-02"}
+{"id":"typecheck-001","t":"error","code":null,"position":null,"message":"Biến không tồn tại: amount"}
+{"id":"typecheck-002","t":"error","code":null,"position":null,"message":"Biến không tồn tại: name"}
+{"id":"typecheck-003","t":"error","code":null,"position":null,"message":"Biến không tồn tại: active"}
+{"id":"typecheck-004","t":"error","code":null,"position":null,"message":"Biến không tồn tại: due"}
+{"id":"typecheck-005","t":"error","code":null,"position":null,"message":"Biến không tồn tại: createdAt"}
+{"id":"typecheck-006","t":"error","code":null,"position":null,"message":"Biến không tồn tại: status"}
+{"id":"typecheck-007","t":"error","code":null,"position":null,"message":"Biến không tồn tại: lines"}
+{"id":"typecheck-008","t":"error","code":null,"position":null,"message":"Biến không tồn tại: lines"}
+{"id":"typecheck-009","t":"error","code":null,"position":null,"message":"Biến không tồn tại: customer"}
+{"id":"typecheck-010","t":"null","v":null}
+{"id":"typecheck-011","t":"error","code":null,"position":null,"message":"Biến không tồn tại: amount"}
+{"id":"typecheck-012","t":"error","code":null,"position":null,"message":"Biến không tồn tại: active"}
+{"id":"typecheck-013","t":"error","code":null,"position":null,"message":"Biến không tồn tại: legacy"}
+{"id":"typecheck-014","t":"error","code":null,"position":null,"message":"Biến không tồn tại: name"}
+{"id":"typecheck-015","t":"error","code":null,"position":null,"message":"Biến không tồn tại: createdAt"}
+{"id":"typecheck-016","t":"error","code":null,"position":null,"message":"Biến không tồn tại: amount"}
+{"id":"typecheck-017","t":"error","code":null,"position":null,"message":"Biến không tồn tại: name"}
+{"id":"typecheck-018","t":"error","code":null,"position":null,"message":"Biến không tồn tại: active"}
+{"id":"typecheck-019","t":"error","code":null,"position":null,"message":"Biến không tồn tại: amount"}
+{"id":"typecheck-020","t":"error","code":null,"position":null,"message":"Biến không tồn tại: amount"}
+{"id":"typecheck-021","t":"error","code":null,"position":null,"message":"Biến không tồn tại: amount"}
+{"id":"typecheck-022","t":"error","code":null,"position":null,"message":"Biến không tồn tại: active"}
+{"id":"typecheck-023","t":"error","code":null,"position":null,"message":"Biến không tồn tại: unknownField"}
+{"id":"typecheck-024","t":"error","code":null,"position":null,"message":"Hàm không được phép: foo"}
+{"id":"typecheck-025","t":"error","code":null,"position":null,"message":"Biến không tồn tại: lines"}
+{"id":"typecheck-026","t":"error","code":null,"position":null,"message":"Biến không tồn tại: lines"}
+{"id":"typecheck-027","t":"error","code":null,"position":null,"message":"Biến không tồn tại: customer"}
+{"id":"typecheck-028","t":"error","code":null,"position":null,"message":"Biến không tồn tại: amount"}
+{"id":"typecheck-029","t":"error","code":null,"position":null,"message":"Biến không tồn tại: active"}
+{"id":"typecheck-030","t":"error","code":null,"position":null,"message":"Biến không tồn tại: lines"}
+{"id":"typecheck-031","t":"error","code":null,"position":null,"message":"Biến không tồn tại: amount"}
