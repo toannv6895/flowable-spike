@@ -51,7 +51,6 @@ import org.flowable.task.api.history.HistoricTaskInstanceQuery;
 import org.junit.jupiter.api.Test;
 import org.mockito.Answers;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -231,8 +230,7 @@ class SearchRebuildSafetyTest {
                     mock(EngineDefinitionReader.class), jobs, dirty,
                     runtime, mock(RepositoryService.class), history,
                     tasks, cmmnRuntime, cmmnRepo, cmmnHistory,
-                    cmmnTasks,
-                    mock(PlatformTransactionManager.class)) {
+                    cmmnTasks) {
                 @Override
                 protected void onRebuildCheckpoint(String phase,
                                                    String tenant) {

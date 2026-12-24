@@ -45,9 +45,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.example.spike.security.api.AbacAccess;
@@ -104,7 +101,6 @@ public class SearchIndexingService implements SearchIndexing,
     private final CmmnRepositoryService cmmnRepositoryService;
     private final CmmnHistoryService cmmnHistoryService;
     private final CmmnTaskService cmmnTaskService;
-    private final TransactionTemplate refreshTx;
     /** Set while this thread drains dirty rows: replay must not
      *  re-mark the rows it is replaying. */
     private final ThreadLocal<Boolean> drainingDirty =
@@ -164,8 +160,7 @@ public class SearchIndexingService implements SearchIndexing,
                                  CmmnRuntimeService cmmnRuntimeService,
                                  CmmnRepositoryService cmmnRepositoryService,
                                  CmmnHistoryService cmmnHistoryService,
-                                 CmmnTaskService cmmnTaskService,
-                                 PlatformTransactionManager transactionManager) {
+                                 CmmnTaskService cmmnTaskService) {
         this.index = index;
         this.contentItems = contentItems;
         this.extractor = extractor;
@@ -181,12 +176,6 @@ public class SearchIndexingService implements SearchIndexing,
         this.cmmnRepositoryService = cmmnRepositoryService;
         this.cmmnHistoryService = cmmnHistoryService;
         this.cmmnTaskService = cmmnTaskService;
-        // After-commit refresh must not join the just-committed
-        // engine transaction (its resources are still bound and
-        // writes would be lost on cleanup): always a fresh tx.
-        this.refreshTx = new TransactionTemplate(transactionManager);
-        this.refreshTx.setPropagationBehavior(
-                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     // --- scheduling / refresh ---
@@ -208,10 +197,21 @@ public class SearchIndexingService implements SearchIndexing,
         if (itemId == null || itemId.isBlank()) {
             return;
         }
+        // No outer transaction around the refresh (integrator
+        // 2026-12-24): the index upsert runs each attempt in its
+        // own REQUIRES_NEW transaction for the concurrent-insert
+        // retry, so wrapping the refresh in a transaction held one
+        // pool connection idle while the upsert waited for a
+        // second. With the after-commit executor at 4 threads and
+        // a 4-connection pool that self-deadlocked until the
+        // connection timeout (Wave4RegressionTest, ADR-0004 shape
+        // one level down). Engine reads, the upsert and the
+        // best-effort dirty mark each run in their own short
+        // transaction instead; the executor thread never carries
+        // the just-committed caller transaction.
         Runnable refresh = () -> {
             try {
-                refreshTx.executeWithoutResult(status ->
-                        refresh(type, itemId, hintStatus, tenantHint));
+                refresh(type, itemId, hintStatus, tenantHint);
             } catch (RuntimeException e) {
                 log.error("Search index refresh failed for {}/{}: {}",
                         type, itemId, e.getMessage(), e);
