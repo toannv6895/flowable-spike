@@ -21,7 +21,7 @@ import {
   isFinishedStatus, kindOf, LatestOnly, layoutDiagram,
   parseVariableValue, PlacedElement, resolveInspectSelection,
   sameInspectRoute, variablePreview, variableTypeLabel,
-  visibleVariables,
+  visibleVariables, wrapNodeLabel,
 } from './logic';
 import { friendlyError } from '../errorText';
 import { TabScrollCue } from '../ui';
@@ -704,21 +704,32 @@ export function InspectShell({ identity }: { identity: Identity }) {
               textAnchor="middle" dominantBaseline="middle">!</text>
           </g>
         )}
-        {kind !== 'sentry' && (
-          <text
-            x={kind === 'stage'
-              ? element.px + 12
-              : element.px + element.pw / 2}
-            y={kind === 'stage'
-              ? element.py + 20
-              : element.py + element.ph / 2}
-            textAnchor={kind === 'stage' ? 'start' : 'middle'}
-            dominantBaseline="middle">
-            {element.name.length > 26
-              ? `${element.name.slice(0, 25)}…`
-              : element.name}
-          </text>
-        )}
+        {kind !== 'sentry' && (() => {
+          // Nhãn bước tối đa 2 dòng (wrapNodeLabel) thay vì cắt
+          // một dòng; stage giữ một dòng ở đầu khung.
+          const lines = kind === 'stage'
+            ? [element.name.length > 34
+              ? `${element.name.slice(0, 33)}…` : element.name]
+            : wrapNodeLabel(element.name);
+          const cx = kind === 'stage'
+            ? element.px + 12 : element.px + element.pw / 2;
+          const cy = kind === 'stage'
+            ? element.py + 20 : element.py + element.ph / 2;
+          return (
+            <text x={cx} y={cy}
+              textAnchor={kind === 'stage' ? 'start' : 'middle'}
+              dominantBaseline="middle">
+              {lines.map((line, index) => (
+                <tspan key={index} x={cx}
+                  dy={index === 0
+                    ? (lines.length > 1 ? '-0.55em' : '0')
+                    : '1.15em'}>
+                  {line}
+                </tspan>
+              ))}
+            </text>
+          );
+        })()}
       </g>
     );
   };
@@ -1373,12 +1384,6 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     <Btn variant="ghost" key={key} type="button" role="tab"
                       aria-selected={contextTab === key}
                       className={contextTab === key ? 'active' : ''}
-                      style={narrow ? {
-                        flex: '1 1 0', minWidth: 0, padding: '2px 4px',
-                        fontSize: 12.5, whiteSpace: 'normal',
-                        textAlign: 'center', justifyContent: 'center',
-                        lineHeight: 1.25,
-                      } : undefined}
                       onClick={() => setContextTab(key)}>
                       {label}
                       {key === 'waiting' && waiting.length > 0
@@ -1548,7 +1553,10 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       </Btn>
                     </div>
                     )}
-                    {!finished && (
+                    {/* Evaluate là POST bị RBAC chặn với persona chỉ
+                        xem (403 thật) — ẩn theo canWrite như nút ghi
+                        khác, không để nút bấm rồi lỗi (UI9C readonly). */}
+                    {!finished && canWrite && (
                     <div className="inspect-evaluate">
                       <TextField value={expression}
                         placeholder={tr('inspect.expression')}

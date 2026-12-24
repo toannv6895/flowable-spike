@@ -745,7 +745,7 @@ export function approvalDiff(
 const PERM_LABELS: Record<string, [string, string]> = {
   audit: ['Kiểm toán', 'Audit'], dashboard: ['Tổng quan', 'Dashboard'],
   data: ['Dữ liệu', 'Data'], design: ['Thiết kế', 'Design'],
-  governance: ['Quản trị', 'Governance'], hub: ['Hub', 'Hub'],
+  governance: ['Quản trị', 'Governance'], hub: ['Vận hành', 'Operations'],
   identity: ['Danh tính', 'Identity'], inspect: ['Inspect', 'Inspect'],
   sla: ['SLA', 'SLA'], work: ['Công việc', 'Work'],
   case: ['Hồ sơ', 'Case'], channel: ['Kênh', 'Channel'],
@@ -769,7 +769,7 @@ const PERM_LABELS: Record<string, [string, string]> = {
   group: ['Nhóm', 'Group'], oauth: ['OAuth', 'OAuth'],
   'tenant-variable': ['Biến tổ chức', 'Tenant variable'],
   git: ['Git', 'Git'], housekeeping: ['Dọn dữ liệu', 'Housekeeping'],
-  workpool: ['Hàng việc', 'Work pool'], backfill: ['Bổ sung', 'Backfill'],
+  workpool: ['Hàng việc', 'Work pool'], backfill: ['Bù dữ liệu', 'Backfill'],
   complete: ['Hoàn thành', 'Complete'], move: ['Chuyển', 'Move'],
   rebuild: ['Dựng lại', 'Rebuild'], reschedule: ['Đổi lịch', 'Reschedule'],
   retry: ['Thử lại', 'Retry'], activate: ['Kích hoạt', 'Activate'],

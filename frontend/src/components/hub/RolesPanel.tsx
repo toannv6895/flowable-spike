@@ -1016,6 +1016,15 @@ export function RolesPanel({ identity, canWrite }: {
               setFeatureKey(value); setPreview(null);
             }} />
         )}
+        {!loading && roles.length > 0 && (
+          <span className="muted hub-count-note">
+            {tr('hub.roleCount', [roles.length])}
+          </span>
+        )}
+        <Tag color={canWrite ? 'blue' : 'default'}>
+          {canWrite ? tr('hub.roleLevelAdmin')
+            : tr('hub.roleLevelRead')}
+        </Tag>
         {canWrite && viewMode === 'role' && (
           <Button disabled={unavailable}
             icon={<PlusOutlined aria-hidden />}
@@ -1060,6 +1069,22 @@ export function RolesPanel({ identity, canWrite }: {
                     {tr('hub.roleMembers', [
                       role.userIds.length, role.groupIds.length,
                     ])}
+                    {' · v'}{role.version}
+                    {(() => {
+                      const count = catalog.length > 0
+                        ? catalog.filter((def) => def.sensitive
+                          && grantEffect(role.grants ?? [], def.key)
+                            === 'allow').length
+                        : (role.grants ?? []).filter((g) =>
+                          g.effect === 'allow'
+                          && isSensitivePermission(g.permission)).length;
+                      return count > 0 ? (
+                        <span className="hub-sensitive-count"
+                          title={tr('hub.roleSensitiveCount', [count])}>
+                          {' · '}<LockOutlined aria-hidden /> {count}
+                        </span>
+                      ) : null;
+                    })()}
                   </span>
                 </button>
                 {role.status !== 'published'
@@ -1067,15 +1092,6 @@ export function RolesPanel({ identity, canWrite }: {
                 {role.draftVersion != null && (
                   <Tag color="gold">
                     {tr('hub.roleDraftPending', [role.draftVersion])}
-                  </Tag>
-                )}
-                {(role.grants ?? []).some((g) => g.effect === 'allow'
-                  && isSensitivePermission(g.permission,
-                    catalog.length > 0
-                      ? catalogSensitive : undefined)) && (
-                  <Tag color="red" title={tr('hub.permSensitive')}
-                    aria-label={tr('hub.permSensitive')}>
-                    <LockOutlined aria-hidden />
                   </Tag>
                 )}
                 {role.system && <Tag>{tr('hub.roleSystem')}</Tag>}

@@ -892,6 +892,32 @@ class GovernanceP0RegressionTest {
         assertThat(audit.actions).hasSize(1);
     }
 
+    @Test
+    void registryOnlyModelReadsEmptyHistoryAndDiffNot404() {
+        // UI9C: seed/registry-only model (no definition saved yet)
+        // made revisions+diff 404 and the diff tab rendered empty
+        // selects. Reads now return the empty state; explicit
+        // capture still 404s because there is nothing to capture.
+        packages.snapshotMissing = true;
+        assertThat(governance.revisionHistory(ALICE, "ws", "appOne",
+                "sequence", "caseSeq")).isEmpty();
+        Map<String, Object> diff = governance.revisionDiff(ALICE,
+                "ws", "appOne", "sequence", "caseSeq", null, null);
+        assertThat(diff.get("from")).isNull();
+        assertThat(diff.get("to")).isNull();
+        assertThat(diff.get("total")).isEqualTo(0);
+        assertThat((List<?>) diff.get("changes")).isEmpty();
+        assertThatThrownBy(() -> governance.captureRevision(ALICE,
+                "ws", "appOne", "sequence", "caseSeq"))
+                .isInstanceOfSatisfying(DesignException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(404));
+        // A model outside the app is still a real 404 on reads.
+        assertThatThrownBy(() -> governance.revisionHistory(ALICE,
+                "ws", "appOne", "sequence", "missing"))
+                .isInstanceOfSatisfying(DesignException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(404));
+    }
+
     private static void setId(Object entity, long id) {
         try {
             Field field = entity.getClass().getDeclaredField("id");
@@ -944,6 +970,7 @@ class GovernanceP0RegressionTest {
                 .put("updatedAt", "2026-12-23T19:00:00Z");
         private int deployCount;
         private int deployModelCount;
+        private boolean snapshotMissing;
 
         @Override
         public Map<String, Object> deploy(String tenantId,
@@ -971,6 +998,11 @@ class GovernanceP0RegressionTest {
         @Override
         public JsonNode snapshotModel(String tenantId, String type,
                                       String refKey) {
+            if (snapshotMissing) {
+                throw new DesignException(
+                        GovernanceConstants.ERR_NOT_FOUND, 404,
+                        "Model " + type + "/" + refKey + " not found");
+            }
             return snapshot.deepCopy();
         }
 

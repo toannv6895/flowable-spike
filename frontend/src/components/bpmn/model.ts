@@ -403,9 +403,36 @@ export const BPMN_ACTIVITY_TYPES: BpmnNodeType[] = [
   'auditTask', 'subProcess', 'adHocSubProcess',
 ];
 
+/** Loại node nhãn nằm trong hộp (task/activity): hộp giãn theo nhãn. */
+const LABEL_BOX_TYPES: BpmnNodeType[] = [
+  'userTask', 'serviceTask', 'scriptTask', 'dmnTask', 'callActivity',
+  'sendTask', 'receiveTask', 'manualTask', 'task', 'businessRuleTask',
+  'auditTask', 'choreographyTask', 'callChoreography', 'conversation',
+  'callConversation',
+];
+
+/**
+ * Kích thước node: task nhãn dài tự rộng/cao hơn mặc định để nhãn
+ * wrap trọn 3-4 dòng trong node thay vì cắt ellipsis (UI9C; trước
+ * đây hộp 130x80 chừa gutter icon chỉ chứa ~42 ký tự). Kích thước
+ * khai tường minh (DI import/seed) là sàn, không thu nhỏ dưới nó;
+ * trần 216x108 để graph không phình vô hạn — nhãn dài hơn nữa vẫn
+ * ellipsis + tooltip đầy đủ ở renderer.
+ */
 export function nodeSize(node: BpmnNode): { w: number; h: number } {
   const def = BPMN_NODE_TYPES[node.type];
-  return { w: node.w ?? def.w, h: node.h ?? def.h };
+  const baseW = node.w ?? def.w;
+  const baseH = node.h ?? def.h;
+  if (!LABEL_BOX_TYPES.includes(node.type)) return { w: baseW, h: baseH };
+  const label = (node.label || '').trim();
+  if (!label) return { w: baseW, h: baseH };
+  // ~6,6px/ký tự ở font 12, pad ngang 20px; mục tiêu tối đa 4 dòng.
+  const charsAt = (w: number) => Math.max(8, Math.floor((w - 24) / 7.4));
+  let w = baseW;
+  while (w < 216 && Math.ceil(label.length / charsAt(w)) > 5) w += 14;
+  const lines = Math.min(5, Math.ceil(label.length / charsAt(w)));
+  const h = Math.max(baseH, Math.min(124, lines * 14 + 34));
+  return { w, h };
 }
 
 /** Pool chứa node (qua lane/subprocess lồng nhau), null nếu ngoài pool. */

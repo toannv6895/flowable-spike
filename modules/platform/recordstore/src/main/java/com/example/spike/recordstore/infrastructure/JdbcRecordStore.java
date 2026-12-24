@@ -277,7 +277,10 @@ public class JdbcRecordStore implements RecordStore {
             return Optional.of(authorize(actor, def, operation));
         } catch (RecordStoreException e) {
             if (ErrorCodes.NOT_FOUND.equals(e.errorCode())
-                    || ErrorCodes.ACCESS_FORBIDDEN.equals(e.errorCode())) {
+                    || ErrorCodes.ACCESS_FORBIDDEN.equals(e.errorCode())
+                    || com.example.spike.recordstore.api
+                            .DataAccessErrorCodes.ACCESS_FORBIDDEN
+                            .equals(e.errorCode())) {
                 return Optional.empty();
             }
             throw e;
@@ -757,7 +760,7 @@ public class JdbcRecordStore implements RecordStore {
                 definition.status(), definition.dictionaryKey(), fields,
                 definition.allowedGroups(), definition.initialStatus(),
                 definition.contentHash(), definition.labels(),
-                definition.transitions());
+                definition.transitions(), definition.safeLockedStatuses());
     }
 
     /**
@@ -897,6 +900,21 @@ public class JdbcRecordStore implements RecordStore {
                     ErrorCodes.RECONCILIATION_FORBIDDEN,
                     "Đối soát và sửa lệch chỉ dành cho quản trị tenant");
         }
+    }
+
+    @Override
+    public java.util.List<String> myOperations(ActorContext actor,
+                                               String typeKey) {
+        return inTx(conn -> {
+            DefinitionSnapshot def = latestDefinition(conn, actor, typeKey);
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (Operation operation : Operation.values()) {
+                if (tryAuthorize(actor, def, operation).isPresent()) {
+                    out.add(operation.name());
+                }
+            }
+            return out;
+        });
     }
 
     // ---- Tạo ----
@@ -1295,6 +1313,18 @@ public class JdbcRecordStore implements RecordStore {
     @Override
     public RecordView transition(ActorContext actor,
                                  RecordCommands.TransitionRecordCommand command) {
+        return transitionInternal(actor, command, false);
+    }
+
+    @Override
+    public RecordView transitionDirect(ActorContext actor,
+            RecordCommands.TransitionRecordCommand command) {
+        return transitionInternal(actor, command, true);
+    }
+
+    private RecordView transitionInternal(ActorContext actor,
+            RecordCommands.TransitionRecordCommand command,
+            boolean direct) {
         return inTx(conn -> {
             WriteTarget target = loadForWrite(conn, actor, command.id(),
                     Operation.TRANSITION, false);
@@ -1309,6 +1339,11 @@ public class JdbcRecordStore implements RecordStore {
                 throw new RecordStoreException(ErrorCodes.INVALID_TRANSITION,
                         "Loại " + row.typeKey() + " không khai transition "
                                 + command.transitionName());
+            }
+            if (direct && t.safeActionOnly()) {
+                throw new RecordStoreException(
+                        ErrorCodes.TRANSITION_FORBIDDEN,
+                        "Chuyển trạng thái này chỉ chạy qua hành động đã khai");
             }
             if (!def.callerAllowed(actor, t)) {
                 // Không liệt kê callerGroups trong lỗi (QA GĐ5 #33).
@@ -3000,7 +3035,17 @@ public class JdbcRecordStore implements RecordStore {
                 target = loadForWrite(conn, actor, targetId,
                         Operation.UPDATE, true);
             } catch (RecordStoreException e) {
-                throw movementTargetNotFound();
+                if (targets.get(targetId) != null) {
+                    throw movementTargetNotFound();
+                }
+                // Chứng từ nguồn: người duyệt huỷ có TRANSITION,
+                // không nhất thiết UPDATE.
+                try {
+                    target = loadForWrite(conn, actor, targetId,
+                            Operation.TRANSITION, true);
+                } catch (RecordStoreException e2) {
+                    throw movementTargetNotFound();
+                }
             }
             String expectedType = targets.get(targetId);
             if (expectedType != null

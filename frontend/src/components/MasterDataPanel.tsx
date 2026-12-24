@@ -137,6 +137,7 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
 
   return (
     <div data-region="master-data.panel" className="db-layout">
+      <div className="db-rail">
       <DefinitionList
         title={tr('common.masterData')}
         items={collections.map((c) => ({
@@ -151,6 +152,48 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
         onCreate={createNew}
         onRefresh={() => void load(selectedKey ?? undefined)}
       />
+        <section className="card">
+          <h2>{tr('masterData.autocomplete')}<Hint text={tr('masterData.simulateAFormSelect')} /></h2>
+          {!selectedKey ? (
+            <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.autocompleteNeedsImport')}</p>
+          ) : (
+            <>
+              <div className="db-search">
+                <SearchOutlined aria-hidden className="db-search-icon" />
+                <TextField style={{ paddingLeft: 30 }} placeholder={tr('masterData.searchSuggestions')}
+                  aria-label={tr('masterData.searchSuggestions')}
+                  value={suggestQuery} onChange={(e) => setSuggestQuery(e.target.value)} />
+              </div>
+              {suggestions.length === 0 ? (
+                <p className="db-hint">{tr('masterData.noSuggestions')}</p>
+              ) : (
+                <div className="db-table-wrap">
+                  <table className="db-table">
+                    <thead><tr>
+                      <th style={{ width: '64%' }}>{tr('common.label')}</th>
+                      <th>{tr('common.value')}</th>
+                      <th aria-label={tr('common.favorite')} />
+                    </tr></thead>
+                    <tbody>
+                      {suggestions.map((item) => (
+                        <tr key={item.id}>
+                          <td>{item.label}</td>
+                          <td><code>{item.value ?? item.id}</code></td>
+                          <td className="db-cell-action">
+                            {item.favorite
+                              ? <StarFilled aria-label={tr('common.favorite')} />
+                              : null}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
       <div className="db-main">
         {error && (
           <InlineError error={error} onRetry={() => void load()}
@@ -180,12 +223,12 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
             <>
               <div className="db-form-grid">
                 <div>
-                  <TextField label={tr('common.key')} required value={draft.key}
+                  <TextField label={tr('common.key')} required value={draft.key} title={draft.key}
                     aria-label={tr('common.key')} placeholder="nhaCungCap"
                     onChange={(e) => patch((c) => ({ ...c, key: e.target.value }))} />
                   {showIssues && <FieldError issues={issues} path="key" />}
                 </div>
-                <TextField label={tr('dataBuilder.displayName')} value={draft.name ?? ''}
+                <TextField label={tr('dataBuilder.displayName')} value={draft.name ?? ''} title={draft.name ?? ''}
                   aria-label={tr('dataBuilder.displayName')}
                   placeholder={tr('dataBuilder.collectionNamePlaceholder')}
                   onChange={(e) => patch((c) => ({ ...c, name: e.target.value }))} />
@@ -200,8 +243,12 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
                   ? tr('dataBuilder.modeReplaceHint')
                   : tr('dataBuilder.modeMergeHint')}
               </p>
-
-              <div className="db-section-title">
+            </>
+          )}
+        </section>
+        {tab === 'form' && (
+        <section className="card">
+              <div className="db-section-title" style={{ marginTop: 0 }}>
                 {tr('common.items')}
                 <span className="db-count">{items.length}</span>
                 <span className="db-spacer" />
@@ -218,10 +265,10 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
                 <table className="db-table" style={{ minWidth: 640 }}>
                   <thead>
                     <tr>
-                      <th className="db-cell-narrow">#</th>
-                      <th>{tr('dataBuilder.itemId')}</th>
-                      <th>{tr('common.label')}</th>
-                      <th>{tr('common.value')}</th>
+                      <th style={{ width: 56 }}>#</th>
+                      <th style={{ width: '20%' }}>{tr('dataBuilder.itemId')}</th>
+                      <th style={{ width: '38%' }}>{tr('common.label')}</th>
+                      <th style={{ width: '22%' }}>{tr('common.value')}</th>
                       <th className="db-cell-center">{tr('common.favorite')}</th>
                       <th aria-label={tr('common.delete')} />
                     </tr>
@@ -242,19 +289,19 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
                           </td>
                           <td>
                             <TextField aria-label={`${tr('dataBuilder.itemId')} ${index + 1}`}
-                              value={item.id} placeholder="MA_01"
+                              value={item.id} title={item.id} placeholder="MA_01"
                               onChange={(e) => patchItem(index, (it) => ({ ...it, id: e.target.value }))} />
                             {showIssues && <FieldError issues={issues} path={`items[${index}].id`} />}
                           </td>
                           <td>
                             <TextField aria-label={`${tr('common.label')} ${index + 1}`}
-                              value={item.label}
+                              value={item.label} title={item.label}
                               onChange={(e) => patchItem(index, (it) => ({ ...it, label: e.target.value }))} />
                             {showIssues && <FieldError issues={issues} path={`items[${index}].label`} />}
                           </td>
                           <td>
                             <TextField aria-label={`${tr('common.value')} ${index + 1}`}
-                              value={item.value ?? ''} placeholder="—"
+                              value={item.value ?? ''} title={item.value ?? ''} placeholder="—"
                               onChange={(e) => patchItem(index, (it) => ({ ...it, value: e.target.value }))} />
                           </td>
                           <td className="db-cell-center db-cell-narrow">
@@ -307,51 +354,9 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
                 )}
               </div>
               {showIssues && <IssueSummary issues={issues} />}
-            </>
-          )}
         </section>
+        )}
 
-        <section className="card">
-          <h2>{tr('masterData.autocomplete')}<Hint text={tr('masterData.simulateAFormSelect')} /></h2>
-          {!selectedKey ? (
-            <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.autocompleteNeedsImport')}</p>
-          ) : (
-            <>
-              <div className="db-search">
-                <SearchOutlined aria-hidden className="db-search-icon" />
-                <TextField style={{ paddingLeft: 30 }} placeholder={tr('masterData.searchSuggestions')}
-                  aria-label={tr('masterData.searchSuggestions')}
-                  value={suggestQuery} onChange={(e) => setSuggestQuery(e.target.value)} />
-              </div>
-              {suggestions.length === 0 ? (
-                <p className="db-hint">{tr('masterData.noSuggestions')}</p>
-              ) : (
-                <div className="db-table-wrap">
-                  <table className="db-table" style={{ minWidth: 420 }}>
-                    <thead><tr>
-                      <th>{tr('common.label')}</th>
-                      <th>{tr('common.value')}</th>
-                      <th aria-label={tr('common.favorite')} />
-                    </tr></thead>
-                    <tbody>
-                      {suggestions.map((item) => (
-                        <tr key={item.id}>
-                          <td>{item.label}</td>
-                          <td><code>{item.value ?? item.id}</code></td>
-                          <td className="db-cell-action">
-                            {item.favorite
-                              ? <StarFilled aria-label={tr('common.favorite')} />
-                              : null}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </>
-          )}
-        </section>
       </div>
     </div>
   );

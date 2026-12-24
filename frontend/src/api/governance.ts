@@ -28,8 +28,10 @@ export interface GovDiff {
   type: string;
   key: string;
   name: string;
-  from: GovRevision;
-  to: GovRevision;
+  // null khi mô hình chưa có nội dung/phiên bản nào (trạng thái trống,
+  // không phải lỗi): backend trả diff rỗng thay vì 404.
+  from: GovRevision | null;
+  to: GovRevision | null;
   added: number;
   removed: number;
   changed: number;

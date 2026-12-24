@@ -4,7 +4,7 @@ import {
   computeFitView, contextPadPlacement, taskLabelBox, wrapLabelLines,
 } from './diagram';
 import { setLocale } from '../../i18n';
-import { starterBpmnGraph } from './model';
+import { nodeSize, starterBpmnGraph } from './model';
 import { bpmnGraphToXml } from './xml';
 
 describe('wrapLabelLines (runtime-1)', () => {
@@ -52,11 +52,13 @@ describe('text-anchor nhãn canvas (score9 design critic)', () => {
 });
 
 describe('marker/icon không đè nhãn task (baseline round2)', () => {
-  it('hộp nhãn chừa gutter icon trái, marker đáy tối đa 2 dòng', () => {
+  it('hộp nhãn gần trọn bề rộng node, marker đáy tối đa 2 dòng', () => {
+    // UI9C: bỏ gutter icon 30px (icon chỉ ở góc trên-trái, khối nhãn
+    // căn giữa dọc) — hộp 130px chứa nhãn 106px thay vì 96px.
     const box = taskLabelBox(130, 80, false);
-    expect(box.textLeft).toBeGreaterThanOrEqual(box.iconRight + 4);
-    expect(box.maxWidth).toBe(96);
+    expect(box.maxWidth).toBe(106);
     expect(box.maxLines).toBe(3);
+    expect(taskLabelBox(170, 88, false).maxLines).toBe(4);
     const marked = taskLabelBox(130, 80, true);
     expect(marked.maxLines).toBe(2);
     expect(marked.cy).toBeLessThan(40);
@@ -157,5 +159,33 @@ describe('mobile panel/minimap trong viewport (BpmnEditor local CSS)', () => {
     expect(diagram).not.toContain("tr('bpmn.contextTask')");
     expect(diagram).toContain('contextPadPlacement({');
     expect(diagram).toContain("container.dataset.fitClipped");
+  });
+});
+
+describe('nodeSize theo nhãn dài (UI9C)', () => {
+  const task = (label: string, w?: number, h?: number) => ({
+    id: 't', type: 'userTask' as const, label, x: 0, y: 0, w, h,
+    props: {},
+  });
+  it('nhãn ngắn giữ kích thước mặc định', () => {
+    expect(nodeSize(task('Phê duyệt'))).toEqual({ w: 130, h: 80 });
+  });
+  it('nhãn dài tự rộng/cao để wrap trọn, không cắt ellipsis', () => {
+    const label = 'Bước 1: Thẩm định, đối chiếu ngân sách & phê duyệt '
+      + 'cấp 1 — phòng ban liên quan xác nhận trong 8 giờ làm việc';
+    const size = nodeSize(task(label));
+    expect(size.w).toBeGreaterThan(130);
+    expect(size.h).toBeGreaterThanOrEqual(88);
+    const box = taskLabelBox(size.w, size.h, false);
+    const lines = wrapLabelLines(label, box.maxWidth, 12, box.maxLines);
+    expect(lines.join(' ')).toBe(label);
+  });
+  it('kích thước khai tường minh là sàn, loại khác không giãn', () => {
+    expect(nodeSize(task('Ngắn', 170, 88))).toEqual({ w: 170, h: 88 });
+    expect(nodeSize({
+      id: 'g', type: 'exclusiveGateway' as const,
+      label: 'Cổng rẽ nhánh với nhãn rất dài không giãn hộp',
+      x: 0, y: 0, props: {},
+    })).toEqual({ w: 50, h: 50 });
   });
 });

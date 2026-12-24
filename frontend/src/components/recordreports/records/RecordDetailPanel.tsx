@@ -11,7 +11,7 @@ import type {
   RecordBindingField, RecordDetailMode,
 } from '../../../formspike/schema';
 import { resolveLabel } from '../../../formspike/schema';
-import { Btn, IconBtn } from '../../../ui';
+import { Btn, IconBtn, SelectField, TextField } from '../../../ui';
 import { CanonicalIcon } from '../../../icons';
 import { RecordActionButtons } from '../../recordactions/RecordActionButtons';
 import { useRecordReportStrings } from '../strings';
@@ -75,6 +75,12 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [operations, setOperations] = useState<
+    Record<string, string[]>>({});
+  const [childDraft, setChildDraft] = useState<
+    Record<string, Record<string, string>>>({});
+  const [childOptions, setChildOptions] = useState<
+    Record<string, { value: string; label: string }[]>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -105,6 +111,36 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
             }
           }));
         setChildren(childEntries);
+        const ops: Record<string, string[]> = {};
+        const childTypeKeys = [...new Set(sortedFields(def)
+          .filter((field) => field.kind === 'CHILD_COLLECTION'
+            && field.child?.childTypeKey)
+          .map((field) => field.child!.childTypeKey))];
+        await Promise.all([typeKey, ...childTypeKeys].map(async (key) => {
+          try {
+            ops[key] = (await recordReportsApi.myAccess(identity, key))
+              .operations;
+          } catch { ops[key] = []; }
+        }));
+        setOperations(ops);
+        const options: Record<string,
+          { value: string; label: string }[]> = {};
+        await Promise.all(childTypeKeys.flatMap((childKey) => {
+          const childDef = types.find((type) => type.typeKey === childKey);
+          return (childDef?.fields ?? [])
+            .filter((field) => field.kind === 'REFERENCE'
+              && field.reference?.targetTypeKey)
+            .map(async (field) => {
+              try {
+                const page = await recordReportsApi.query(identity,
+                  field.reference!.targetTypeKey,
+                  { limit: 100, offset: 0 });
+                options[`${childKey}.${field.name}`] = page.items.map(
+                  (item) => ({ value: item.id, label: recordLabel(item) }));
+              } catch { options[`${childKey}.${field.name}`] = []; }
+            });
+        }));
+        setChildOptions(options);
         const labels: Record<string, string> = {};
         await Promise.all(def.fields
           .filter((field) => field.kind === 'REFERENCE'
@@ -176,9 +212,21 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
     );
   }
 
-  const transitions = readOnly || configuredFields?.length ? [] : definition.transitions.filter(
-    (transition) => record.status != null
-      && transition.fromStatuses.includes(record.status));
+  const myOps = operations[typeKey] ?? [];
+  const status = record.status;
+  const locked = status != null && (
+    (definition.lockedStatuses ?? []).includes(status)
+    || (definition.transitions.length > 0
+      && definition.transitions.some(
+        (t) => t.toStatus === status)
+      && !definition.transitions.some(
+        (t) => t.fromStatuses.includes(status))));
+  const transitions = readOnly || configuredFields?.length
+    || !myOps.includes('TRANSITION') ? []
+    : definition.transitions.filter(
+      (transition) => !transition.actionOnly
+        && record.status != null
+        && transition.fromStatuses.includes(record.status));
   const allDetailFields = detailFields(definition, record);
   const configured = configuredFields?.length
     ? configuredFields : null;
@@ -209,12 +257,13 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
               {s('print')}
             </Btn>
           )}
-          {!readOnly && (
+          {!readOnly && !locked && myOps.includes('UPDATE') && (
             <Btn variant="secondary" onClick={() => setEditing(true)}>
               {s('edit')}
             </Btn>
           )}
-          {!readOnly && !configuredFields?.length && (
+          {!readOnly && !locked && myOps.includes('DELETE')
+            && !configuredFields?.length && (
           <Btn variant="danger" loading={busy}
             onClick={() => {
               if (!window.confirm(s('confirmDelete'))) return;
@@ -311,8 +360,17 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
           (field) => field.name === childField);
         const childDef = allTypes.find(
           (type) => type.typeKey === fieldDef?.child?.childTypeKey);
-        const columns = rows.length > 0
-          ? Object.keys(rows[0].data).slice(0, 6) : [];
+        const childFields = (childDef?.fields ?? []).filter(
+          (field) => field.kind !== 'CHILD_COLLECTION');
+        const columns = childFields.map((field) => field.name)
+          .slice(0, 6);
+        const editableFields = childFields.filter(
+          (field) => !isSystemMaintained(field));
+        const childOps = childDef
+          ? operations[childDef.typeKey] ?? [] : [];
+        const canAddChild = !readOnly && !locked && childDef
+          && childOps.includes('CREATE');
+        const draft = childDraft[childField] ?? {};
         return (
           <section key={childField}
             style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -320,7 +378,7 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
               {localizedLabel(fieldDef?.labels, locale, childField)}
               {' ('}{rows.length}{')'}
             </h3>
-            {rows.length === 0
+            {rows.length === 0 && !canAddChild
               ? <StateBox kind="empty" />
               : (
                 <div style={tableWrapStyle}>
@@ -336,6 +394,10 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
                         </th>
                       ))}
                       <th style={thStyle}>{s('status')}</th>
+                      {!readOnly && !locked
+                        && childOps.includes('DELETE') && (
+                        <th style={thStyle} aria-label={s('delete')} />
+                      )}
                     </tr></thead>
                     <tbody>
                       {rows.map((row) => (
@@ -349,12 +411,69 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
                           ))}
                           <td style={tdStyle}>
                             <StatusChip status={row.status} /></td>
+                          {!readOnly && !locked && childDef
+                            && childOps.includes('DELETE') && (
+                            <td style={tdStyle}>
+                              <Btn variant="danger" loading={busy}
+                                onClick={() => void act(async () => {
+                                  await recordReportsApi.remove(
+                                    identity, childDef.typeKey, row.id,
+                                    row.rowVersion);
+                                  await load();
+                                })}>{s('delete')}</Btn>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               )}
+            {canAddChild && childDef && (
+              <div style={{ display: 'flex', flexWrap: 'wrap',
+                gap: 8, alignItems: 'end' }}>
+                {editableFields.map((field) => {
+                  const label = localizedLabel(field.labels, locale,
+                    field.name);
+                  const value = draft[field.name] ?? '';
+                  const set = (next: string) => setChildDraft(
+                    (current) => ({ ...current,
+                      [childField]: { ...draft, [field.name]: next } }));
+                  return field.kind === 'REFERENCE' ? (
+                    <div key={field.name} style={{ minWidth: 200 }}>
+                      <SelectField label={label} value={value}
+                        placeholder={s('choose')}
+                        required={field.required}
+                        options={childOptions[
+                          `${childDef.typeKey}.${field.name}`] ?? []}
+                        onChange={(e) => set(e.target.value)} />
+                    </div>
+                  ) : (
+                    <div key={field.name} style={{ minWidth: 140 }}>
+                      <TextField label={label} value={value}
+                        required={field.required}
+                        type={['decimal', 'integer', 'number']
+                          .includes((field.typeRef ?? '').toLowerCase())
+                          ? 'number' : 'text'}
+                        onChange={(e) => set(e.target.value)} />
+                    </div>
+                  );
+                })}
+                <Btn variant="primary" loading={busy}
+                  onClick={() => void act(async () => {
+                    const data: Record<string, unknown> = {};
+                    for (const field of editableFields) {
+                      const raw = (draft[field.name] ?? '').trim();
+                      if (raw) data[field.name] = raw;
+                    }
+                    await recordReportsApi.create(identity,
+                      childDef.typeKey, data, undefined, recordId);
+                    setChildDraft((current) => ({
+                      ...current, [childField]: {} }));
+                    await load();
+                  })}>{s('addLine')}</Btn>
+              </div>
+            )}
           </section>
         );
       })}

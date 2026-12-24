@@ -77,6 +77,11 @@ describe('hub logic', () => {
       type: 'case', definitionKey: 'loanApplication',
       definitionName: 'Hồ sơ vay', businessKey: 'LN-1',
     })).toBe('Hồ sơ · Hồ sơ vay · LN-1');
+    // Tên phiên trùng tên định nghĩa: dòng phụ không lặp (ui9c).
+    expect(instanceSubtitle({
+      type: 'task', name: 'Phê duyệt hồ sơ',
+      definitionName: 'Phê duyệt hồ sơ', assignee: 'olivia',
+    })).toBe('Việc · olivia');
     expect(jobTitle({ handlerType: 'timer-start-event' }))
       .toBe('timer-start-event');
     expect(jobTitle({})).toBe('Job');

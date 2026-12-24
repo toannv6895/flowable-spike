@@ -428,7 +428,8 @@ export function instanceTitle(item: {
 }
 
 export function instanceSubtitle(item: {
-  type: string; definitionKey?: string | null;
+  type: string; name?: string | null;
+  definitionKey?: string | null;
   definitionName?: string | null;
   businessKey?: string | null; assignee?: string | null;
   definitionVersion?: number | null;
@@ -437,7 +438,8 @@ export function instanceSubtitle(item: {
   // Tên người dùng trước; key kỹ thuật chỉ khi không có tên.
   const definition = item.definitionName?.trim()
     || item.definitionKey?.trim();
-  if (definition) {
+  // Tên phiên đã là tên định nghĩa thì không lặp lại ở dòng phụ.
+  if (definition && definition !== item.name?.trim()) {
     parts.push(item.definitionVersion != null
       ? `${definition} v${item.definitionVersion}`
       : definition);

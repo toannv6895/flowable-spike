@@ -19,6 +19,7 @@ public final class ApiPaths {
     public static final String RELATIONS =
             "/{typeKey}/instances/{id}/relations/{relationKey}";
     public static final String QUERY = "/{typeKey}/query";
+    public static final String MY_ACCESS = "/{typeKey}/my-access";
     public static final String AGGREGATE = "/{typeKey}/aggregate";
     public static final String TRANSITION =
             "/{typeKey}/instances/{id}/transitions/{name}";

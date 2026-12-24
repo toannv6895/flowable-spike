@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocale } from '../../i18n';
-import { Btn, IconBtn, TextField } from '../../ui';
+import { Btn, CheckboxField, IconBtn, TextField } from '../../ui';
 import { CanonicalIcon } from '../../icons';
 import type {
   RecordTypeDefinition, StateTransitionDef,
@@ -47,6 +47,15 @@ export function LifecycleEditor({
           onChange={(event) => onChange({
             ...definition,
             initialStatus: slugifyCode(event.target.value) || null,
+          })}
+        />
+        <TextField
+          label={t('lockedStatuses')}
+          value={(definition.lockedStatuses ?? []).join(' ,')}
+          onChange={(event) => onChange({
+            ...definition,
+            lockedStatuses: event.target.value.split(' ,')
+              .map((s) => slugifyCode(s)).filter(Boolean),
           })}
         />
       </div>
@@ -134,6 +143,11 @@ function TransitionRow({
           })}
         />
       </div>
+      <CheckboxField
+        label={t('actionOnly')}
+        checked={transition.actionOnly === true}
+        onChange={(event) => set({ actionOnly: event.target.checked })}
+      />
       <GroupMultiPicker
         identity={identity}
         label={t('callerGroups')}

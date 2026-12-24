@@ -5,8 +5,8 @@
       "key": "miniDocumentPage",
       "modelType": "page",
       "name": {
-        "en": "Documents",
-        "vi": "Chứng từ"
+        "vi": "Chứng từ xuất",
+        "en": "Issue documents"
       },
       "schema": {
         "components": [
@@ -132,7 +132,7 @@
                   "readOnly": true
                 }
               ],
-              "mode": "view",
+              "mode": "edit",
               "recordIdVariable": "selectedDocumentId",
               "typeKey": "document"
             },
@@ -181,6 +181,47 @@
             "variant": "primary"
           },
           {
+            "actionKey": "cancel_document",
+            "confirm": {
+              "title": {
+                "vi": "Huỷ chứng từ",
+                "en": "Cancel document"
+              },
+              "message": {
+                "vi": "Huỷ sẽ hoàn tồn theo các dòng chứng từ.",
+                "en": "Cancelling reverses stock movements."
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docHistory"
+                }
+              ]
+            },
+            "id": "docCancel",
+            "label": {
+              "vi": "Huỷ chứng từ",
+              "en": "Cancel document"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "document"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "default"
+          },
+          {
             "id": "docPrint",
             "label": {
               "en": "Print document",
@@ -212,8 +253,8 @@
         "key": "miniDocumentPage",
         "modelType": "page",
         "name": {
-          "en": "Documents",
-          "vi": "Chứng từ"
+          "vi": "Chứng từ xuất",
+          "en": "Issue documents"
         },
         "outcomes": [],
         "schemaVersion": 2
@@ -354,8 +395,8 @@
       "key": "miniDocumentForm",
       "modelType": "form",
       "name": {
-        "en": "Document",
-        "vi": "Chứng từ"
+        "vi": "Chứng từ xuất",
+        "en": "Issue document"
       },
       "schema": {
         "components": [
@@ -521,8 +562,8 @@
         "key": "miniDocumentForm",
         "modelType": "form",
         "name": {
-          "en": "Document",
-          "vi": "Chứng từ"
+          "vi": "Chứng từ xuất",
+          "en": "Issue document"
         },
         "outcomes": [],
         "schemaVersion": 2
@@ -673,6 +714,443 @@
         "name": {
           "en": "Catalog item",
           "vi": "Hàng hoá"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "miniReceiptPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Chứng từ nhập",
+        "en": "Stock receipts"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recHeading",
+            "label": {
+              "en": "Documents",
+              "vi": "Chứng từ"
+            },
+            "type": "heading"
+          },
+          {
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recHistory"
+                }
+              ]
+            },
+            "excelMode": "both",
+            "id": "recTable",
+            "label": {
+              "en": "Document list",
+              "vi": "Danh sách chứng từ"
+            },
+            "recordBinding": {
+              "columns": [
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Document number",
+                    "vi": "Số chứng từ"
+                  },
+                  "name": "code",
+                  "sortable": true
+                },
+                {
+                  "label": {
+                    "en": "Partner",
+                    "vi": "Đối tác"
+                  },
+                  "name": "partner"
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Region",
+                    "vi": "Vùng"
+                  },
+                  "name": "region",
+                  "sortable": true
+                },
+                {
+                  "cellType": "localDate",
+                  "label": {
+                    "en": "Issued on",
+                    "vi": "Ngày lập"
+                  },
+                  "name": "issuedOn",
+                  "sortable": true
+                },
+                {
+                  "cellType": "currency",
+                  "label": {
+                    "en": "Total",
+                    "vi": "Tổng tiền"
+                  },
+                  "name": "totalAmount",
+                  "sortable": true
+                },
+                {
+                  "cellType": "badge",
+                  "label": {
+                    "en": "Status",
+                    "vi": "Trạng thái"
+                  },
+                  "name": "status"
+                }
+              ],
+              "pageSize": 20,
+              "searchFields": [
+                "code",
+                "region"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedReceiptId",
+              "showTotal": true,
+              "typeKey": "stock_receipt"
+            },
+            "type": "datatable"
+          },
+          {
+            "id": "recDetail",
+            "label": {
+              "en": "Document detail",
+              "vi": "Chi tiết chứng từ"
+            },
+            "recordBinding": {
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "partner"
+                },
+                {
+                  "name": "region"
+                },
+                {
+                  "name": "issuedOn"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalAmount",
+                  "readOnly": true
+                }
+              ],
+              "mode": "edit",
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "stock_receipt"
+            },
+            "span": 8,
+            "type": "scopeDetail"
+          },
+          {
+            "actionKey": "approve_receipt",
+            "confirm": {
+              "message": {
+                "en": "Approval issues stock for the document lines.",
+                "vi": "Duyệt sẽ nhập tồn theo các dòng chứng từ."
+              },
+              "title": {
+                "en": "Approve document",
+                "vi": "Duyệt chứng từ nhập"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recHistory"
+                }
+              ]
+            },
+            "id": "recApprove",
+            "label": {
+              "en": "Approve document",
+              "vi": "Duyệt chứng từ nhập"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "stock_receipt"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "primary"
+          },
+          {
+            "actionKey": "cancel_receipt",
+            "confirm": {
+              "title": {
+                "vi": "Huỷ chứng từ nhập",
+                "en": "Cancel document"
+              },
+              "message": {
+                "vi": "Huỷ sẽ đảo tồn theo các dòng chứng từ.",
+                "en": "Cancelling reverses stock movements."
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recHistory"
+                }
+              ]
+            },
+            "id": "recCancel",
+            "label": {
+              "vi": "Huỷ chứng từ nhập",
+              "en": "Cancel document"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "stock_receipt"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "default"
+          },
+          {
+            "id": "recPrint",
+            "label": {
+              "en": "Print document",
+              "vi": "In chứng từ"
+            },
+            "printTemplateKey": "receipt_print",
+            "recordBinding": {
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "stock_receipt"
+            },
+            "span": 4,
+            "type": "button"
+          },
+          {
+            "id": "recHistory",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "selectedReceiptId",
+              "typeKey": "stock_receipt"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "miniReceiptPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Chứng từ nhập",
+          "en": "Stock receipts"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "miniReceiptForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Chứng từ nhập",
+        "en": "Stock receipt"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recordId",
+            "label": "",
+            "type": "hidden",
+            "variable": "recordId"
+          },
+          {
+            "id": "recCode",
+            "label": {
+              "en": "Document number",
+              "vi": "Số chứng từ"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "validations": [
+              {
+                "message": {
+                  "en": "Document number like CT-001",
+                  "vi": "Số chứng từ dạng PN-001"
+                },
+                "pattern": "^PN-[0-9]+$",
+                "type": "pattern"
+              }
+            ],
+            "valueSource": {
+              "field": "code",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "stock_receipt"
+            },
+            "variable": "code"
+          },
+          {
+            "id": "recRegion",
+            "label": {
+              "en": "Region",
+              "vi": "Vùng"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "valueSource": {
+              "field": "region",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "stock_receipt"
+            },
+            "variable": "region"
+          },
+          {
+            "disabled": true,
+            "id": "recTotal",
+            "label": {
+              "en": "Total",
+              "vi": "Tổng tiền"
+            },
+            "span": 6,
+            "type": "number",
+            "valueSource": {
+              "field": "totalAmount",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ],
+              "typeKey": "stock_receipt"
+            },
+            "variable": "totalAmount"
+          },
+          {
+            "columns": [
+              {
+                "label": {
+                  "en": "Item",
+                  "vi": "Hàng"
+                },
+                "name": "item"
+              },
+              {
+                "cellType": "number",
+                "label": {
+                  "en": "Quantity",
+                  "vi": "Số lượng"
+                },
+                "name": "qty"
+              },
+              {
+                "cellType": "currency",
+                "label": {
+                  "en": "Unit price",
+                  "vi": "Đơn giá"
+                },
+                "name": "unitPrice"
+              },
+              {
+                "cellType": "currency",
+                "label": {
+                  "en": "Amount",
+                  "vi": "Thành tiền"
+                },
+                "name": "amount"
+              }
+            ],
+            "id": "recLines",
+            "label": {
+              "en": "Document lines",
+              "vi": "Dòng chứng từ"
+            },
+            "recordBinding": {
+              "fields": [
+                {
+                  "name": "lines"
+                }
+              ],
+              "mode": "edit",
+              "recordIdVariable": "recordId",
+              "typeKey": "stock_receipt"
+            },
+            "type": "masterDetail"
+          },
+          {
+            "actionKey": "approve_receipt",
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "recTotal"
+                }
+              ]
+            },
+            "id": "recApproveForm",
+            "label": {
+              "en": "Approve document",
+              "vi": "Duyệt chứng từ nhập"
+            },
+            "recordBinding": {
+              "recordIdVariable": "recordId",
+              "typeKey": "stock_receipt"
+            },
+            "type": "work-action",
+            "variant": "primary"
+          },
+          {
+            "id": "recHistoryForm",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "recordId",
+              "typeKey": "stock_receipt"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "miniReceiptForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Chứng từ nhập",
+          "en": "Stock receipt"
         },
         "outcomes": [],
         "schemaVersion": 2

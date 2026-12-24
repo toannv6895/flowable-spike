@@ -70,6 +70,7 @@ export interface StateTransitionDef {
   guardExpression: string | null;
   labels: Record<string, string>;
   callerGroups: string[];
+  actionOnly?: boolean | null;
 }
 
 export interface RecordTypeDefinition {
@@ -84,6 +85,7 @@ export interface RecordTypeDefinition {
   contentHash: string | null;
   labels: Record<string, string>;
   transitions: StateTransitionDef[];
+  lockedStatuses?: string[];
 }
 
 export interface DefinitionIssue {
