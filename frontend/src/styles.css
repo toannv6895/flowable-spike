@@ -6277,3 +6277,60 @@ body .ant-segmented .ant-segmented-item{
   display:inline-flex;align-items:center;margin-bottom:0}
 body .ant-segmented .ant-segmented-item-label{
   display:inline-flex;align-items:center}
+
+/* Panel/listview fill viewport 2026-12-24 (desktop): menu panel
+   trái + listview kéo gần hết chiều cao page, nền/biên không dừng
+   giữa màn, cuộn nội bộ đúng vùng. Rule deterministic
+   panel-fill-viewport/panel-bottom-asymmetry ở
+   tools/ui-gate/panel-fill-rule.js + uiGatePanelFill.ts. */
+@media (min-width:901px){
+  .hub-shell{min-height:calc(100dvh - 56px);align-items:stretch;
+    grid-template-rows:minmax(0,1fr)}
+  .hub-sidebar{position:sticky;top:72px;height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 88px);overflow-y:auto;overflow-x:hidden;
+    overscroll-behavior:contain;scrollbar-gutter:stable;
+    background:var(--surface,var(--ds-surface));box-sizing:border-box}
+  .hub-main{align-self:stretch;min-height:calc(100dvh - 88px);
+    display:flex;flex-direction:column;box-sizing:border-box}
+  .hub-panel{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
+  .hub-rbac-grid{align-items:stretch}
+  .hub-rbac-list{height:calc(100dvh - 96px);max-height:calc(100dvh - 96px);
+    position:sticky;top:72px;overflow-y:auto;overscroll-behavior:contain;
+    background:var(--surface,var(--ds-surface));box-sizing:border-box}
+  .hub-panel:has(.hub-rbac-pending) .hub-rbac-list{height:calc(100dvh - 96px);
+    max-height:calc(100dvh - 96px);min-height:220px}
+  .hub-split,.hub-oauth-split{align-items:stretch;flex:1 1 auto;min-height:0}
+  .hub-split>div{height:auto;display:flex;flex-direction:column;min-height:0}
+  .hub-split .hub-list,.hub-oauth-split>.hub-list{flex:1 1 auto;
+    min-height:min(520px,calc(100dvh - 220px));max-height:none;
+    overflow-y:auto;overscroll-behavior:contain;
+    background:var(--surface,var(--ds-surface));box-sizing:border-box}
+  .audit-body{align-items:stretch;flex:1 1 auto;min-height:0}
+  .audit-list-col{height:auto;display:flex;flex-direction:column;min-height:0}
+  .audit-list{flex:1 1 auto;min-height:min(520px,calc(100dvh - 220px));
+    max-height:none;overflow-y:auto;overscroll-behavior:contain;
+    background:var(--surface,var(--ds-surface));box-sizing:border-box}
+  .audit-search .audit-list-col>.scroll-cue-wrap{flex:1 1 auto;min-height:0}
+  .audit-search .audit-list-col .audit-list{flex:1 1 auto;min-height:0}
+  .work-shell{align-items:stretch}
+  .work-sidebar-wrap{position:sticky;top:72px;height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 88px);box-sizing:border-box}
+  .work-columns{align-items:stretch}
+  .work-listcol{position:sticky;top:72px;height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 88px);overflow-y:auto;
+    overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box}
+  .work-columns:has(.work-listcol .work-empty-state) .work-listcol{
+    height:calc(100dvh - 88px);max-height:calc(100dvh - 88px)}
+  .inspect-shell{align-items:stretch;min-height:calc(100dvh - 56px);
+    box-sizing:border-box}
+  .inspect-side{position:sticky;top:72px;height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 88px);overflow-y:auto;
+    overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box}
+  .inspect-list-main{flex:1 1 auto;min-height:160px;max-height:none;
+    overflow-y:auto;overscroll-behavior:contain}
+  .design-home-lower{align-items:stretch}
+  .design-home-panel{display:flex;flex-direction:column;min-height:0}
+  .design-model-scroll{height:calc(100dvh - 220px);
+    max-height:calc(100dvh - 220px);overflow:auto;
+    overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box}
+}
