@@ -236,3 +236,30 @@ describe('slaClient phase1 + multilevel', () => {
     expect(pickNextWork([])).toBeNull();
   });
 });
+
+describe('slaClient failed pending signals', () => {
+  it('lists FAILED signals and requeues by id', async () => {
+    const calls: [string, RequestInit][] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return new Response(JSON.stringify(
+        url.includes('/requeue')
+          ? { id: 7, kind: 'COMPLETION', state: 'PENDING',
+              nextAttemptAt: '2026-12-24T01:00:00Z' }
+          : [{ id: 7, kind: 'COMPLETION', attempts: 5,
+               lastError: 'wedged',
+               updatedAt: '2026-12-24T01:00:00Z' }]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const rows = await slaClient.failedPendingSignals(identity);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].attempts).toBe(5);
+    const done = await slaClient.requeuePendingSignal(identity, 7);
+    expect(done.state).toBe('PENDING');
+    expect(calls[0][0]).toBe('/api/sla/pending-signals?limit=50');
+    expect(calls[1][0]).toBe('/api/sla/pending-signals/7/requeue');
+    expect(calls[1][1].method).toBe('POST');
+    vi.unstubAllGlobals();
+  });
+});

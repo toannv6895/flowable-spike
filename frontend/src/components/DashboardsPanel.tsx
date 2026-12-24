@@ -13,6 +13,7 @@ import { Btn, IconBtn as DsIconBtn } from '../ui';
 import { CanonicalIcon } from '../icons';
 import { SlaOverviewPanel } from './sla-phase1/SlaOverviewPanel';
 import { SlaMultilevelPanel } from './sla-multilevel/SlaMultilevelPanel';
+import { SlaFailedSignalsPanel } from './sla/SlaFailedSignalsPanel';
 
 export interface DashboardWidget {
   id: string;
@@ -607,6 +608,9 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
       }}>
         <SlaOverviewPanel identity={identity} />
         <SlaMultilevelPanel identity={identity} variant="overview" />
+      </div>
+      <div style={{ marginTop: 16 }}>
+        <SlaFailedSignalsPanel identity={identity} />
       </div>
     </section>
     </>

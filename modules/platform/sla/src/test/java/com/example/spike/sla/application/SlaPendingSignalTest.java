@@ -696,6 +696,41 @@ class SlaPendingSignalTest {
     }
 
     @Test
+    void listFailedIsTenantScopedAndFlattensError() {
+        SlaPendingSignalRepository signals =
+                mock(SlaPendingSignalRepository.class);
+        SlaPendingSignalEntity row = failedSignal(12L);
+        row.setAttempts(5);
+        row.setLastError("IllegalStateException: wedged\n"
+                + "x".repeat(300));
+        row.setUpdatedAt(NOW);
+        when(signals.findByTenantIdAndStateOrderByUpdatedAtDescIdDesc(
+                eq("tenant-1"),
+                eq(SlaPendingSignalEntity.STATE_FAILED), any()))
+                .thenReturn(List.of(row));
+
+        var views = new SlaPendingSignalOpsService(signals,
+                mock(SlaAuditWriter.class), CLOCK)
+                .listFailed("tenant-1", 5000);
+
+        assertThat(views).hasSize(1);
+        assertThat(views.get(0).id()).isEqualTo(12L);
+        assertThat(views.get(0).attempts()).isEqualTo(5);
+        assertThat(views.get(0).lastError())
+                .doesNotContain("\n").endsWith("…");
+        assertThat(views.get(0).lastError().length())
+                .isLessThanOrEqualTo(201);
+        ArgumentCaptor<Pageable> page =
+                ArgumentCaptor.forClass(Pageable.class);
+        verify(signals)
+                .findByTenantIdAndStateOrderByUpdatedAtDescIdDesc(
+                        eq("tenant-1"),
+                        eq(SlaPendingSignalEntity.STATE_FAILED),
+                        page.capture());
+        assertThat(page.getValue().getPageSize()).isEqualTo(100);
+    }
+
+    @Test
     void backlogLogDoesNotRepeatStandingFailedCount() {
         SlaPendingSignalRepository signals =
                 mock(SlaPendingSignalRepository.class);

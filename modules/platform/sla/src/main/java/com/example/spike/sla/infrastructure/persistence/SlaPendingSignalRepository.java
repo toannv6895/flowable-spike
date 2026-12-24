@@ -27,6 +27,11 @@ public interface SlaPendingSignalRepository
 
     boolean existsByDedupeKey(String dedupeKey);
 
+    /** FAILED rows of one tenant, newest first (operator list). */
+    List<SlaPendingSignalEntity>
+            findByTenantIdAndStateOrderByUpdatedAtDescIdDesc(
+                    String tenantId, String state, Pageable pageable);
+
     long countByState(String state);
 
     /**
