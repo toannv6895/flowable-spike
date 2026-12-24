@@ -1,0 +1,60 @@
+{
+ "fixture_files": [
+  "01-data-dictionary.json",
+  "02-data-objects.json",
+  "03-master-data.json",
+  "04-form-don-mua.json",
+  "05-form-don-ban.json",
+  "06-form-phieu-kho.json",
+  "07-form-hoa-don.json",
+  "08-page-tong-quan.json",
+  "09-page-mua-hang.json",
+  "10-page-ban-hang.json",
+  "11-page-kho.json",
+  "12-page-hoa-don.json",
+  "13-sample-data.json"
+ ],
+ "models_counted": 21,
+ "expressions": 3,
+ "expression_tags": {
+  "plain": 3
+ },
+ "sample_rows": {
+  "supplier": 2,
+  "customer": 2,
+  "product": 3,
+  "warehouse": 2,
+  "purchaseOrder": 2,
+  "salesOrder": 1,
+  "stockItem": 3,
+  "stockMove": 1,
+  "invoice": 2
+ },
+ "sample_dirty_static": {},
+ "expression_list": [
+  {
+   "file": "04-form-don-mua.json",
+   "where": ".components[4].components[3].computed",
+   "expression": "quantity * unitPrice",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "file": "05-form-don-ban.json",
+   "where": ".components[4].components[3].computed",
+   "expression": "quantity * unitPrice",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "file": "06-form-phieu-kho.json",
+   "where": ".components[4].components[3].computed",
+   "expression": "quantity * unitPrice",
+   "tags": [
+    "plain"
+   ]
+  }
+ ]
+}

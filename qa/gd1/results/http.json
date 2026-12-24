@@ -1,0 +1,17 @@
+{
+ "base": "http://localhost:8080",
+ "run": "c676ff89",
+ "summary": {
+  "PASS": 0,
+  "FAIL": 0,
+  "BLOCKED": 1
+ },
+ "results": [
+  {
+   "check": "setup definitions",
+   "gate": "S0/D",
+   "verdict": "BLOCKED",
+   "detail": "POST /api/records/definitions -> 0 {'error': '<urlopen error [Errno 111] Connection refused>'}"
+  }
+ ]
+}
