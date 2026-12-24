@@ -1,3 +1,12 @@
+# Hub+RBAC integrator 2026-12-24: merge audit ec2632c (V56,
+# ADR-0008) + env/SSO 51b4c14 (V57) + RBAC core (V58) onto
+# main f48a138. Baseline additive exact measured by ratchet:
+# audit api 5/54->7/71, security api 6/24->9/48, cross
+# 1075->1088, moduleEdges 192->193 (recordstore->audit ADR-0008,
+# security->kernel), kernelImports 126->131, edges hub->audit
+# 22, identity->audit 10, identity->secrets 19, identity->web
+# 31, page->audit 4, security->web 2. Architect review: no new
+# module; consumers via api ports only.
 # GD6 integrator merge onto 0cdb711 (2026-12-24): migrations
 # renumbered V50-V52 -> V53-V55 (main took V50 inspect/
 # V51 hub). Baseline = main + GD6 delta exact: cross
@@ -489,8 +498,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1075
-metric.moduleEdges=192
+metric.crossModuleImports=1088
+metric.moduleEdges=193
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -498,7 +507,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=126
+metric.kernelImports=131
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -513,8 +522,8 @@ metric.frameworkApiPage=3
 metric.apiSurfaceWorkClasses=1
 metric.apiSurfaceWorkPublicMembers=12
 metric.frameworkApiWork=0
-metric.apiSurfaceAuditClasses=5
-metric.apiSurfaceAuditPublicMembers=54
+metric.apiSurfaceAuditClasses=7
+metric.apiSurfaceAuditPublicMembers=71
 metric.frameworkApiAudit=0
 metric.apiSurfaceSecretsClasses=9
 metric.apiSurfaceSecretsPublicMembers=37
@@ -522,8 +531,8 @@ metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=41
 metric.frameworkApiWeb=13
-metric.apiSurfaceSecurityClasses=6
-metric.apiSurfaceSecurityPublicMembers=24
+metric.apiSurfaceSecurityClasses=9
+metric.apiSurfaceSecurityPublicMembers=48
 metric.frameworkApiSecurity=4
 metric.apiSurfaceIdentityClasses=6
 metric.apiSurfaceIdentityPublicMembers=0
@@ -696,7 +705,7 @@ edge.history->form=1
 edge.history->identity=1
 edge.history->security=2
 edge.history->web=1
-edge.hub->audit=20
+edge.hub->audit=22
 edge.hub->content=5
 edge.hub->dataobject=1
 edge.hub->eventregistry=1
@@ -709,10 +718,10 @@ edge.hub->secrets=2
 edge.hub->security=2
 edge.hub->sla=1
 edge.hub->web=18
-edge.identity->audit=8
+edge.identity->audit=10
 edge.identity->org=9
-edge.identity->secrets=18
-edge.identity->web=28
+edge.identity->secrets=19
+edge.identity->web=31
 edge.inspect->audit=9
 edge.inspect->bpmn=1
 edge.inspect->cmmn=2
@@ -729,7 +738,7 @@ edge.notification->org=1
 edge.notification->secrets=4
 edge.notification->security=1
 edge.notification->web=1
-edge.page->audit=2
+edge.page->audit=4
 edge.page->engineshared=1
 edge.page->form=9
 edge.page->masterdata=3
@@ -743,6 +752,7 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=14
+edge.recordstore->audit=2
 edge.recordstore->recordmodel=83
 edge.search->assignment=1
 edge.search->content=2
@@ -754,7 +764,7 @@ edge.search->web=2
 edge.security->assignment=3
 edge.security->engineshared=2
 edge.security->org=1
-edge.security->web=1
+edge.security->web=2
 edge.serviceregistry->engineshared=1
 edge.serviceregistry->secrets=12
 edge.serviceregistry->security=1

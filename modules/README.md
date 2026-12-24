@@ -181,7 +181,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 41 module, 227 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
+Tổng: 41 module, 229 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
 
 ```mermaid
 flowchart LR
@@ -346,6 +346,7 @@ flowchart LR
   recordmodel --> datadictionary
   recordmodel --> expression
   recordmodel --> kernel
+  recordstore --> audit
   recordstore --> expression
   recordstore --> kernel
   recordstore --> recordmodel
@@ -421,6 +422,7 @@ flowchart LR
   hub --> history
   hub --> identity
   hub --> kernel
+  hub --> masterdata
   hub --> search
   hub --> secrets
   hub --> security
@@ -490,7 +492,7 @@ flowchart LR
 | `page` | `audit`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
 | `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
 | `recordmodel` | `datadictionary`, `expression`, `kernel` |
-| `recordstore` | `expression`, `kernel`, `recordmodel` |
+| `recordstore` | `audit`, `expression`, `kernel`, `recordmodel` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
 | `security` | `assignment`, `engineshared`, `kernel`, `org`, `web` |
@@ -500,7 +502,7 @@ flowchart LR
 | `businessapimodel` | `action`, `bpmn`, `cmmn`, `design`, `kernel` |
 | `design` | `action`, `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `dmn`, `engineshared`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `notification`, `page`, `query`, `security`, `serviceregistry`, `sla`, `web` |
 | `governance` | `audit`, `design`, `engineshared`, `kernel`, `secrets`, `web` |
-| `hub` | `audit`, `content`, `dataobject`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `search`, `secrets`, `security`, `sla`, `web` |
+| `hub` | `audit`, `content`, `dataobject`, `eventregistry`, `form`, `history`, `identity`, `kernel`, `masterdata`, `search`, `secrets`, `security`, `sla`, `web` |
 | `inspect` | `audit`, `bpmn`, `cmmn`, `design`, `engineshared`, `kernel`, `testmodel`, `web` |
 | `testmodel` | `bpmn`, `cmmn`, `design`, `dmn`, `form`, `kernel` |
 | `usermodel` | `design`, `kernel` |
