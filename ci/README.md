@@ -106,4 +106,6 @@ EC2 dùng chung nhiều cụm: pipeline lấy flock `/tmp/flowable-heavy.lock`
 chịu ảnh hưởng load của cụm khác — preflight ghi load vào log để đọc
 số cho đúng. Cổng staging mặc định 18181/18182 (18081/18082 trên EC2 chung đã bị cụm khác chiếm — đo thật 2026-12-23, health UP giả); `ec2-run.py` dùng staging riêng `~/ci-release-staging` cổng 18191/18192 để không đụng stack chung 8080/5173; deploy gate chặn khi cổng bận bởi process không phải của staging.
 Temp S3 bucket của `ec2-run.py` bị xoá cuối vòng; presigned URL không
-in ra log.
+in ra log. App staging chạy nền phải đóng fd flock (`9>&-` trong
+`deploy-staging.sh`) — daemon thừa hưởng fd sẽ giữ heavy-lock vĩnh
+viễn và chặn mọi vòng pipeline sau (đo thật 2026-12-24).

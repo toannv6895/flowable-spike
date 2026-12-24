@@ -111,14 +111,17 @@ start_current() {
   stop_pid "$STAGING_DIR/run/app.pid" app
   stop_pid "$STAGING_DIR/run/static.pid" static
   log "starting release=$id port=$STAGING_PORT"
+  # 9>&- : never inherit the pipeline heavy-job flock fd -- a daemon
+  # holding it blocks every later pipeline run (measured 2026-12-24:
+  # staging app kept the lock, next round waited in preflight).
   nohup "$JAVA_BIN" -Xmx1g -jar "$STAGING_DIR/releases/$id/app.jar" \
     --server.port="$STAGING_PORT" --server.address=127.0.0.1 \
-    > "$STAGING_DIR/run/app.log" 2>&1 &
+    > "$STAGING_DIR/run/app.log" 2>&1 9>&- &
   echo $! > "$STAGING_DIR/run/app.pid"
   if [ -d "$STAGING_DIR/releases/$id/frontend" ]; then
     nohup python3 -m http.server "$STATIC_PORT" --bind 127.0.0.1 \
       --directory "$STAGING_DIR/releases/$id/frontend" \
-      > "$STAGING_DIR/run/static.log" 2>&1 &
+      > "$STAGING_DIR/run/static.log" 2>&1 9>&- &
     echo $! > "$STAGING_DIR/run/static.pid"
   fi
   if wait_health; then
