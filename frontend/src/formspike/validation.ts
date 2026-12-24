@@ -13,6 +13,9 @@ import {
   validateCurrencyValue, validateDateRangeValue,
 } from './p0Elements';
 import { validatePropertyGrid } from './p0Grid';
+import {
+  isP1WorkflowEmpty, P1_WORKFLOW_TYPES, validateP1WorkflowValue,
+} from './p1Workflow';
 // Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
 // Thuần hàm, không React/antd.
@@ -175,6 +178,8 @@ export function validateValue(
   const empty = isEmptyValue(value)
     || (component.type === 'tagbox'
       && normalizeTags(value, component.tagbox).length === 0)
+    || ((P1_WORKFLOW_TYPES as readonly string[]).includes(component.type)
+      && isP1WorkflowEmpty(component, value))
     || (component.type === 'dateRange'
       && (value === null || value === undefined
         || (typeof value === 'object' && !Array.isArray(value)
@@ -215,6 +220,10 @@ export function validateValue(
   }
   if (component.type === 'dateRange'
     && validateDateRangeValue(value, component.dateRange) !== null) {
+    errors.push(MESSAGES[locale].pattern(label));
+  }
+  if ((P1_WORKFLOW_TYPES as readonly string[]).includes(component.type)
+    && validateP1WorkflowValue(component, value) !== null) {
     errors.push(MESSAGES[locale].pattern(label));
   }
   if (component.type === 'tagbox'

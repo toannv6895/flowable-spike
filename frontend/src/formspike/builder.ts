@@ -100,14 +100,20 @@ export const PALETTE: PaletteItem[] = [
   { type: 'masked', label: { vi: 'Nhập theo mẫu', en: 'Masked input' }, variableBase: 'masked' },
   { type: 'currency', label: { vi: 'Tiền tệ', en: 'Currency' }, variableBase: 'amount' },
   { type: 'dateRange', label: { vi: 'Khoảng ngày', en: 'Date range' }, variableBase: 'dateRange' },
+  { type: 'savedView', label: { vi: 'Góc nhìn đã lưu', en: 'Saved view' }, variableBase: 'filter' },
+  { type: 'activityTimeline', label: { vi: 'Dòng hoạt động', en: 'Activity timeline' } },
+  { type: 'approvalChecklist', label: { vi: 'Phê duyệt kiểm tra', en: 'Approval checklist' }, variableBase: 'approval' },
+  { type: 'importWizard', label: { vi: 'Nhập dữ liệu', en: 'Import wizard' }, variableBase: 'importResult' },
+  { type: 'auditDiff', label: { vi: 'Đối chiếu thay đổi', en: 'Audit diff' } },
+  { type: 'notificationCenter', label: { vi: 'Thông báo', en: 'Notification center' } },
 ];
 
-/** Palette theo model type: Form 69, Page 71. Page trừ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
+/** Palette theo model type: Form 75, Page 77. Page trừ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
  *  pageOnly datatable/kpi/scopeDetail. work-action có ở cả hai:
  *  component [observed], đặt ở cả hai palette là [own-decision]
  *  (chốt nhãn 2026-12-21, finding form-page-qa-ui-4; số 58/60 cũ là
  *  trước khi work-action vào palette; +1 record field-first A2;
- *  +3 lát B P0 gridData/propertyGrid/splitter). */
+ *  +3 lát B P0 gridData/propertyGrid/splitter; +6 P1 cụm A). */
 export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
   return PALETTE.filter((item) => modelType === 'page'
     ? item.type !== 'userEventListenerButton'
@@ -115,14 +121,14 @@ export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
 }
 
 
-/** Nhóm palette theo mục đích để editor thân thiện (69/71 type không còn một danh sách dài). */export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
+/** Nhóm palette theo mục đích để editor thân thiện (75/77 type không còn một danh sách dài). */export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
 export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
 export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
   { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter'] },
-  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
@@ -176,6 +182,12 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   masked: { vi: 'Theo mẫu', en: 'Masked' },
   currency: { vi: 'Tiền tệ', en: 'Currency' },
   dateRange: { vi: 'Khoảng ngày', en: 'Date range' },
+  savedView: { vi: 'Góc nhìn', en: 'Saved view' },
+  activityTimeline: { vi: 'Hoạt động', en: 'Activity' },
+  approvalChecklist: { vi: 'Phê duyệt', en: 'Approval' },
+  importWizard: { vi: 'Nhập liệu', en: 'Import' },
+  auditDiff: { vi: 'Đối chiếu', en: 'Audit diff' },
+  notificationCenter: { vi: 'Thông báo', en: 'Notifications' },
 };
 /**
  * Chữ hiển thị trên canvas: binding {{...}} được thay bằng giá trị mẫu
@@ -206,6 +218,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄', 'work-action':'⚡',
   dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧', record:'▤',
   lookup:'⌕', tagbox:'◇◇', treeSelect:'⑂', masked:'▭', currency:'₫', dateRange:'▦↔',
+  savedView:'▤', activityTimeline:'≣', approvalChecklist:'☑', importWizard:'⇪', auditDiff:'⇄', notificationCenter:'◔',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -628,6 +641,43 @@ export function createComponent(
         component.fileIds = [];
         component.height = 160;
         break;
+      case 'activityTimeline':
+        component.activityTimeline = {
+          showActor: true,
+          events: [
+            { id: 'created', kind: 'info',
+              title: { vi: 'Tạo hồ sơ', en: 'Case created' },
+              at: '2026-12-24 09:00' },
+            { id: 'approved', kind: 'success',
+              title: { vi: 'Phê duyệt', en: 'Approved' },
+              at: '2026-12-24 10:30' },
+          ],
+        };
+        break;
+      case 'auditDiff':
+        component.auditDiff = {
+          mode: 'audit-diff',
+          entries: [
+            { id: 'status', label: { vi: 'Trạng thái', en: 'Status' },
+              before: 'Mới', after: 'Đang xử lý' },
+            { id: 'assignee', label: { vi: 'Người xử lý', en: 'Assignee' },
+              before: '—', after: 'Nhóm vận hành' },
+          ],
+        };
+        break;
+      case 'notificationCenter':
+        component.notificationCenter = {
+          allowMarkAll: true,
+          items: [
+            { id: 'n1', level: 'info', read: false,
+              title: { vi: 'Việc mới được giao', en: 'New task assigned' },
+              at: '2026-12-24 09:15' },
+            { id: 'n2', level: 'warning', read: true,
+              title: { vi: 'Sắp đến hạn', en: 'Due soon' },
+              at: '2026-12-24 08:00' },
+          ],
+        };
+        break;
       case 'splitter':
         component.splitter = {
           orientation: 'horizontal', sizes: [50, 50],
@@ -718,6 +768,42 @@ export function createComponent(
       break;
     case 'dateRange':
       component.dateRange = {};
+      break;
+    case 'savedView':
+      component.savedView = {
+        allowSave: true,
+        fields: [
+          { name: 'status', label: { vi: 'Trạng thái', en: 'Status' } },
+          { name: 'assignee', label: { vi: 'Người xử lý', en: 'Assignee' } },
+        ],
+        views: [
+          { id: 'mine', label: { vi: 'Việc của tôi', en: 'My work' },
+            filters: [{ field: 'assignee', operator: 'eq', value: 'me' }] },
+          { id: 'open', label: { vi: 'Đang mở', en: 'Open' },
+            filters: [{ field: 'status', operator: 'eq', value: 'open' }] },
+        ],
+      };
+      break;
+    case 'approvalChecklist':
+      component.approvalChecklist = {
+        steps: [
+          { id: 'check-docs', required: true,
+            label: { vi: 'Kiểm tra chứng từ', en: 'Check documents' } },
+          { id: 'confirm-amount', required: true,
+            label: { vi: 'Xác nhận số tiền', en: 'Confirm amount' } },
+          { id: 'notify', label: { vi: 'Thông báo liên quan', en: 'Notify stakeholders' } },
+        ],
+      };
+      break;
+    case 'importWizard':
+      component.importWizard = {
+        maxRows: 1000, showJobCenter: true,
+        fields: [
+          { name: 'code', label: { vi: 'Mã', en: 'Code' }, required: true },
+          { name: 'name', label: { vi: 'Tên', en: 'Name' }, required: true },
+          { name: 'note', label: { vi: 'Ghi chú', en: 'Note' } },
+        ],
+      };
       break;
     case 'slider':
       component.min = 0;

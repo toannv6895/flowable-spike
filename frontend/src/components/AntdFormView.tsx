@@ -113,6 +113,14 @@ const P0_ELEMENT_TYPE_SET = new Set([
   'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
 ]);
 
+// Element P1 cụm A workflow/data: adapter riêng lazy-load.
+const P1WorkflowField = lazy(
+  () => import('./elements/P1WorkflowField'));
+const P1_WORKFLOW_TYPE_SET = new Set([
+  'savedView', 'activityTimeline', 'approvalChecklist', 'importWizard',
+  'auditDiff', 'notificationCenter',
+]);
+
 // Renderer antd + ProComponents cho schema riêng (thay antd hoàn toàn).
 // Schema/backend/builder giữ nguyên; file này + AntdDisplay là lớp renderer.
 
@@ -1172,6 +1180,16 @@ function FieldControl(props: {
           />
         </Suspense>
       );
+    case 'savedView':
+    case 'approvalChecklist':
+    case 'importWizard':
+      return (
+        <Suspense fallback={<Input disabled placeholder={placeholder} />}>
+          <P1WorkflowField component={c} locale={ctx.locale}
+            disabled={props.disabled} value={props.value}
+            onChange={props.onChange} />
+        </Suspense>
+      );
     case 'richText': return <RichTextField disabled={props.disabled} value={props.value as string | undefined} onChange={props.onChange as never} />;
     case 'signature':
       return <SignatureField disabled={props.disabled} locale={ctx.locale} value={props.value as string | undefined} onChange={props.onChange as never} />;
@@ -1208,6 +1226,11 @@ function renderComponent(
   // backend vẫn chặn khi nộp/truy vấn (fail-closed).
   if (['gridData', 'propertyGrid', 'splitter', 'masterDetail']
     .includes(c.type)
+    && !hasElementPermission(c.permissionGroups, ctx.userGroups)) {
+    return null;
+  }
+  // P1 cụm A: permissionGroups ẩn hẳn mọi type; backend chặn nộp.
+  if (P1_WORKFLOW_TYPE_SET.has(c.type)
     && !hasElementPermission(c.permissionGroups, ctx.userGroups)) {
     return null;
   }
@@ -1393,6 +1416,20 @@ function renderComponent(
         <Alert type="warning" message={tr('form.noValidIframeURLConfiguredHttpHttps')} />
       );
     }
+    case 'activityTimeline':
+    case 'auditDiff':
+    case 'notificationCenter':
+      return (
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
+          {label ? (
+            <Typography.Text strong>{label}</Typography.Text>) : null}
+          <Suspense fallback={<Input disabled />}>
+            <P1WorkflowField component={c} locale={ctx.locale}
+              disabled={disabledHere} />
+          </Suspense>
+        </div>
+      );
     case 'datatable':
     case 'kpi':
     case 'scopeDetail':
@@ -2086,7 +2123,8 @@ function renderComponent(
       const disabled = disabledHere || isValueSourceReadOnly(c);
       const rules = !inheritedDisabled
         && (required || c.validations?.length || c.type === 'file'
-          || P0_ELEMENT_TYPE_SET.has(c.type)) ? [{
+          || P0_ELEMENT_TYPE_SET.has(c.type)
+          || P1_WORKFLOW_TYPE_SET.has(c.type)) ? [{
         validator: async (_rule: unknown, value: unknown) => {
           const errors = validateValue(c, value, scope, ctx.locale,
             { required, expressionOptions: ctx.exprOptions });

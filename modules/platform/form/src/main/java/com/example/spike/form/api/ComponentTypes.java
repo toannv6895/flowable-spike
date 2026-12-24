@@ -199,6 +199,19 @@ public final class ComponentTypes {
     public static final String PROPERTY_GRID = "propertyGrid";
     /** Two-pane splitter container (sections); child variables bind flat. */
     public static final String SPLITTER = "splitter";
+    // --- Element P1 cụm A workflow/data (schema/adapter riêng) --------
+    /** Saved views + filter chips; binds a filter object. */
+    public static final String SAVED_VIEW = "savedView";
+    /** Display-only activity timeline; never in the payload. */
+    public static final String ACTIVITY_TIMELINE = "activityTimeline";
+    /** Approval steps + checklist; binds an array of step state. */
+    public static final String APPROVAL_CHECKLIST = "approvalChecklist";
+    /** Import mapping/preview/errors; binds a result object. */
+    public static final String IMPORT_WIZARD = "importWizard";
+    /** Display-only audit/version/permission/quality/duplicate diff. */
+    public static final String AUDIT_DIFF = "auditDiff";
+    /** Display-only notification center (mark read is session state). */
+    public static final String NOTIFICATION_CENTER = "notificationCenter";
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
             HEADING, LABEL, DIVIDER, IMAGE, BADGE, PROGRESS, PANEL, TABS,
@@ -212,14 +225,17 @@ public final class ComponentTypes {
             DATA_OBJECT_SELECT, DATA_OBJECT_TABLE, SERVICE_MODEL_SELECT,
             SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION,
             RECORD, LOOKUP, TAGBOX, TREE_SELECT, MASKED, CURRENCY,
-            DATE_RANGE, GRID_DATA, PROPERTY_GRID, SPLITTER);
+            DATE_RANGE, GRID_DATA, PROPERTY_GRID, SPLITTER,
+            SAVED_VIEW, ACTIVITY_TIMELINE, APPROVAL_CHECKLIST,
+            IMPORT_WIZARD, AUDIT_DIFF, NOTIFICATION_CENTER);
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
             QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, IFRAME, MASTER_DETAIL,
             BUTTON, LINK, LIST, CREATE_INSTANCE_BUTTON, USER_EVENT_LISTENER_BUTTON,
             EXPRESSION_BUTTON, SERVICE_BUTTON, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE,
-            ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD);
+            IMAGE_GALLERY, WORK_ACTION, RECORD, ACTIVITY_TIMELINE,
+            AUDIT_DIFF, NOTIFICATION_CENTER);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,
