@@ -30,6 +30,7 @@ import com.example.spike.security.api.RbacModels.Scope;
 import com.example.spike.security.api.RbacModels.ShadowDecisionView;
 import com.example.spike.security.api.RbacModels.ShadowResult;
 import com.example.spike.security.application.RbacRoleService;
+import com.example.spike.security.application.RbacSystemRoleSeeder;
 import com.example.spike.web.api.HeaderIdentity;
 
 /**
@@ -47,9 +48,12 @@ public class RbacController {
     private static final String ADMIN_GROUP = "admin";
 
     private final RbacRoleService service;
+    private final RbacSystemRoleSeeder seeder;
 
-    public RbacController(RbacRoleService service) {
+    public RbacController(RbacRoleService service,
+                          RbacSystemRoleSeeder seeder) {
         this.service = service;
+        this.seeder = seeder;
     }
 
     public record AssignRequest(String subjectType, String subjectId,
@@ -80,7 +84,7 @@ public class RbacController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        requireAdmin(user, tenant, groups);
+        requireReader(user, tenant, groups);
         return service.permissions();
     }
 
@@ -92,7 +96,7 @@ public class RbacController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return service.listRoles(requireAdmin(user, tenant, groups)
+        return service.listRoles(requireReader(user, tenant, groups)
                 .tenantId());
     }
 
@@ -107,7 +111,7 @@ public class RbacController {
             @PathVariable String roleKey,
             @RequestParam(required = false) Integer version) {
         return service.getRole(
-                requireAdmin(user, tenant, groups).tenantId(), roleKey,
+                requireReader(user, tenant, groups).tenantId(), roleKey,
                 version);
     }
 
@@ -121,7 +125,7 @@ public class RbacController {
             String groups,
             @PathVariable String roleKey) {
         return service.listVersions(
-                requireAdmin(user, tenant, groups).tenantId(), roleKey);
+                requireReader(user, tenant, groups).tenantId(), roleKey);
     }
 
     @PutMapping(ApiPaths.ROLE_DRAFT)
@@ -191,7 +195,7 @@ public class RbacController {
             String groups,
             @PathVariable String roleKey) {
         return service.listAssignments(
-                requireAdmin(user, tenant, groups).tenantId(), roleKey);
+                requireReader(user, tenant, groups).tenantId(), roleKey);
     }
 
     @PostMapping(ApiPaths.ASSIGNMENTS)
@@ -237,7 +241,7 @@ public class RbacController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups,
             @RequestBody(required = false) SimulateRequest request) {
-        HeaderIdentity identity = requireAdmin(user, tenant, groups);
+        HeaderIdentity identity = requireReader(user, tenant, groups);
         if (request == null || request.userId() == null
                 || request.userId().isBlank()) {
             throw RbacException.invalid("userId bắt buộc");
@@ -260,7 +264,7 @@ public class RbacController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups,
             @RequestBody(required = false) EffectiveRequest request) {
-        HeaderIdentity identity = requireAdmin(user, tenant, groups);
+        HeaderIdentity identity = requireReader(user, tenant, groups);
         if (request == null || request.userId() == null
                 || request.userId().isBlank()) {
             throw RbacException.invalid("userId bắt buộc");
@@ -284,7 +288,7 @@ public class RbacController {
             @RequestParam(required = false, defaultValue = "100")
             int limit) {
         return service.shadowDecisions(
-                requireAdmin(user, tenant, groups).tenantId(),
+                requireReader(user, tenant, groups).tenantId(),
                 mismatchesOnly, limit);
     }
 
@@ -315,6 +319,60 @@ public class RbacController {
                 request.legacyAllowed());
     }
 
+    public record AllowedGroupRequest(String group,
+                                      String resourceType) {
+    }
+
+    /**
+     * Seed role hệ thống + mapping group cũ cho tenant của
+     * caller (idempotent, không ghi đè tuỳ biến admin). Cổng bề
+     * mặt cũng seed lười ở lần chạm đầu; endpoint này cho vận
+     * hành chủ động seed/kiểm chứng.
+     */
+    @PostMapping(ApiPaths.SYSTEM_ROLES_SEED)
+    public Map<String, Object> seedSystemRoles(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        HeaderIdentity identity = requireAdmin(user, tenant, groups);
+        var outcome = seeder.ensureSeeded(identity.tenantId());
+        return Map.of("tenantId", outcome.tenantId(),
+                "rolesCreated", outcome.rolesCreated(),
+                "assignmentsCreated", outcome.assignmentsCreated(),
+                "alreadySeeded", outcome.alreadySeeded());
+    }
+
+    /**
+     * Mapping allowedGroups của một định nghĩa dữ liệu: group
+     * nhận reader thu hẹp theo resourceType (idempotent).
+     */
+    @PostMapping(ApiPaths.SYSTEM_ROLES_ALLOWED_GROUPS)
+    public Map<String, Object> seedAllowedGroup(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false)
+            AllowedGroupRequest request) {
+        HeaderIdentity identity = requireAdmin(user, tenant, groups);
+        if (request == null) {
+            throw RbacException.invalid(
+                    "group và resourceType bắt buộc");
+        }
+        var outcome = seeder.ensureAllowedGroupMapping(
+                identity.tenantId(), request.group(),
+                request.resourceType());
+        return Map.of("tenantId", outcome.tenantId(),
+                "rolesCreated", outcome.rolesCreated(),
+                "assignmentsCreated", outcome.assignmentsCreated(),
+                "alreadySeeded", outcome.alreadySeeded());
+    }
+
     @ExceptionHandler(RbacException.class)
     public ResponseEntity<Map<String, String>> handle(
             RbacException e) {
@@ -323,29 +381,64 @@ public class RbacController {
                 "message", e.getMessage() == null ? "" : e.getMessage()));
     }
 
+    private HeaderIdentity requireReader(String user, String tenant,
+                                         String groups) {
+        return requireAccess(user, tenant, groups, false);
+    }
+
     private HeaderIdentity requireAdmin(String user, String tenant,
                                         String groups) {
-        HeaderIdentity identity;
-        try {
-            identity = HeaderIdentity.parse(user, tenant, groups,
-                    HeaderIdentity.Policy.LEGACY_SET_OF);
-        } catch (IllegalArgumentException e) {
+        return requireAccess(user, tenant, groups, true);
+    }
+
+    /**
+     * Cổng quản trị vai trò theo contract Hub (QA D-02):
+     * {@code hub:role:read} xem, {@code hub:role:write} sửa,
+     * {@code access-hub}/{@code admin} toàn quyền; admin qua
+     * assignment RBAC ({@code identity:role:admin} hoặc
+     * {@code hub:role:*}) cũng vào được. Thiếu user hoặc tenant
+     * là 403 fail-closed, không rơi vào tenant mặc định (D-08);
+     * group trùng được dedupe như các cổng khác.
+     */
+    private HeaderIdentity requireAccess(String user, String tenant,
+                                         String groups,
+                                         boolean write) {
+        if (user == null || user.isBlank() || tenant == null
+                || tenant.isBlank()) {
             throw RbacException.forbidden();
         }
-        Set<String> callerGroups = identity.groups() == null ? Set.of()
-                : identity.groups();
-        if (identity.userId() == null || identity.userId().isBlank()
-                || !callerGroups.contains(ADMIN_GROUP)
-                        && !callerGroups.contains(
-                                RbacModels.ADMIN_PERMISSION)) {
+        Set<String> callerGroups = new java.util.LinkedHashSet<>();
+        if (groups != null) {
+            for (String group : groups.split(",")) {
+                if (!group.isBlank()) {
+                    callerGroups.add(group.trim());
+                }
+            }
+        }
+        String tenantId = tenant.trim();
+        String userId = user.trim();
+        boolean legacy = callerGroups.contains(ADMIN_GROUP)
+                || callerGroups.contains("access-hub")
+                || callerGroups.contains(RbacModels.ADMIN_PERMISSION)
+                || callerGroups.contains("hub:role:write")
+                || !write && callerGroups.contains("hub:role:read");
+        if (!legacy) {
+            seeder.ensureSeeded(tenantId);
+            var scopePath = List.of(
+                    new com.example.spike.security.api.RbacModels
+                            .Scope("surface", "hub"));
+            legacy = service.decide(tenantId, userId, callerGroups,
+                    RbacModels.ADMIN_PERMISSION, scopePath).allowed()
+                    || service.decide(tenantId, userId, callerGroups,
+                            "hub:role:write", scopePath).allowed()
+                    || !write && service.decide(tenantId, userId,
+                            callerGroups, "hub:role:read", scopePath)
+                            .allowed();
+        }
+        if (!legacy) {
             throw RbacException.forbidden();
         }
-        String tenantId = identity.tenantId() == null
-                || identity.tenantId().isBlank()
-                        ? TenantDefaults.DEFAULT_TENANT
-                        : identity.tenantId();
-        return new HeaderIdentity(identity.userId(), tenantId,
-                callerGroups);
+        return new HeaderIdentity(userId, tenantId, callerGroups);
     }
 
     private static Set<String> groupSet(List<String> groups) {

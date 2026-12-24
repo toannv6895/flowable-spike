@@ -77,3 +77,4 @@ security	org.springframework.boot:spring-boot-starter-test	test	staying module t
 security	com.h2database:h2	test	RBAC JDBC store test only
 audit	com.h2database:h2	test	AuditHashChainH2Test uses H2 driver in test sources only
 audit	org.postgresql:postgresql	test	AuditHashChainPgTest imports driver in test sources only
+security	org.postgresql:postgresql	test	PG integration test (RbacEnforcePgTest) imports driver in test sources only; main sources use JdbcTemplate

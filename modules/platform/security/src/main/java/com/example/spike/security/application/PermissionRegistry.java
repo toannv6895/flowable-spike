@@ -72,10 +72,11 @@ public class PermissionRegistry {
             return false;
         }
         String[] parts = pattern.split(":", -1);
-        if (parts.length != 3 || !SEGMENT.matcher(parts[0]).matches()) {
+        if ((parts.length != 3 && parts.length != 4)
+                || !SEGMENT.matcher(parts[0]).matches()) {
             return false;
         }
-        for (int i = 1; i < 3; i++) {
+        for (int i = 1; i < parts.length; i++) {
             if (!"*".equals(parts[i])
                     && !SEGMENT.matcher(parts[i]).matches()) {
                 return false;
@@ -90,7 +91,7 @@ public class PermissionRegistry {
             return false;
         }
         String[] parts = key.split(":", -1);
-        if (parts.length != 3) {
+        if (parts.length != 3 && parts.length != 4) {
             return false;
         }
         for (String part : parts) {
@@ -104,7 +105,46 @@ public class PermissionRegistry {
     private static List<PermissionDef> builtInCatalog() {
         return List.of(
                 // Hub: nguyên văn permission đang enforce hiện tại.
+                def("hub:access:read", "Vào Hub (đọc)"),
+                def("hub:access:write", "Vận hành Hub (ghi)"),
+                def("hub:role:read", "Xem vai trò Hub"),
+                def("hub:role:write", "Quản trị vai trò Hub"),
+                def("hub:environment:read", "Xem môi trường"),
+                def("hub:environment:write", "Quản trị môi trường"),
                 def("hub:job:read", "Xem job vận hành"),
+                def("hub:job:execute", "Chạy job vận hành"),
+                def("hub:job:delete", "Xoá job vận hành"),
+                def("hub:job:reschedule", "Đổi lịch job"),
+                def("hub:job:retry", "Chạy lại job lỗi"),
+                def("hub:job:move", "Chuyển job"),
+                def("hub:deployment:delete", "Xoá deployment"),
+                def("hub:definition:read", "Xem định nghĩa Hub"),
+                def("hub:definition:update", "Sửa định nghĩa Hub"),
+                def("hub:instance:work:read", "Xem instance Hub"),
+                def("hub:instance:work:suspend",
+                        "Tạm dừng instance"),
+                def("hub:instance:work:activate",
+                        "Kích hoạt instance"),
+                def("hub:instance:work:terminate",
+                        "Kết thúc instance"),
+                def("hub:instance:work:delete", "Xoá instance"),
+                def("hub:instance:work:migrate",
+                        "Di trú instance"),
+                def("hub:instance:housekeeping:read",
+                        "Xem dọn dẹp Hub"),
+                def("hub:instance:housekeeping:update",
+                        "Cấu hình dọn dẹp Hub"),
+                def("hub:instance:housekeeping:execute",
+                        "Chạy dọn dẹp Hub"),
+                def("hub:permission:audit:read",
+                        "Xem kiểm toán Hub"),
+                def("hub:tenant-variable:read",
+                        "Xem biến tenant"),
+                def("hub:tenant-variable:write",
+                        "Sửa biến tenant"),
+                def("hub:incident:read", "Xem sự cố Hub"),
+                def("hub:batch:read", "Xem lô Hub"),
+                def("hub:system:read", "Xem hệ thống Hub"),
                 def("hub:deployment:read", "Xem deployment"),
                 def("hub:content:read", "Xem nội dung Hub"),
                 def("hub:content:delete", "Xoá nội dung Hub"),
@@ -148,6 +188,7 @@ public class PermissionRegistry {
                 def("work:task:update", "Sửa việc"),
                 def("work:task:assign", "Phân công việc"),
                 def("work:task:complete", "Hoàn thành việc"),
+                def("work:task:delete", "Xoá việc"),
                 def("work:document:view", "Xem tài liệu"),
                 def("work:document:create", "Thêm tài liệu"),
                 def("work:document:delete", "Xoá tài liệu"),

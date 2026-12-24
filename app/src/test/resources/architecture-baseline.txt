@@ -1,3 +1,11 @@
+# Hub RBAC lat 2 enforce (2026-12-24, branch hub-rbac2-a):
+# interceptor RBAC la authority 4 be mat + F-01 direct API.
+# Baseline additive exact measured by ratchet: cross
+# 1088->1089, security->web 2->3 (HeaderIdentity augmented
+# groups constant in interceptor), web api members 41->43
+# (constant + augmentedGroups helper), security api members
+# 48->49 (RbacAccess.recordDecision port). No new module/edge
+# pair; kernel metrics unchanged.
 # Hub+RBAC integrator 2026-12-24: merge audit ec2632c (V56,
 # ADR-0008) + env/SSO 51b4c14 (V57) + RBAC core (V58) onto
 # main f48a138. Baseline additive exact measured by ratchet:
@@ -498,7 +506,7 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1088
+metric.crossModuleImports=1089
 metric.moduleEdges=193
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -529,10 +537,10 @@ metric.apiSurfaceSecretsClasses=9
 metric.apiSurfaceSecretsPublicMembers=37
 metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
-metric.apiSurfaceWebPublicMembers=41
+metric.apiSurfaceWebPublicMembers=43
 metric.frameworkApiWeb=13
 metric.apiSurfaceSecurityClasses=9
-metric.apiSurfaceSecurityPublicMembers=48
+metric.apiSurfaceSecurityPublicMembers=49
 metric.frameworkApiSecurity=4
 metric.apiSurfaceIdentityClasses=6
 metric.apiSurfaceIdentityPublicMembers=0
@@ -764,7 +772,7 @@ edge.search->web=2
 edge.security->assignment=3
 edge.security->engineshared=2
 edge.security->org=1
-edge.security->web=2
+edge.security->web=3
 edge.serviceregistry->engineshared=1
 edge.serviceregistry->secrets=12
 edge.serviceregistry->security=1

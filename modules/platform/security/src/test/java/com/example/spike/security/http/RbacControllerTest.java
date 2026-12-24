@@ -41,9 +41,11 @@ class RbacControllerTest {
         environment.setProperty("spring.flyway.enabled", "false");
         new RbacSchemaInitializer(jdbc, environment)
                 .afterPropertiesSet();
+        JdbcRbacStore store = new JdbcRbacStore(jdbc);
         controller = new RbacController(new RbacRoleService(
-                new JdbcRbacStore(jdbc),
-                new PermissionRegistry(List.of()), true));
+                store, new PermissionRegistry(List.of()), true),
+                new com.example.spike.security.application
+                        .RbacSystemRoleSeeder(store));
     }
 
     @Test
