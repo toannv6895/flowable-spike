@@ -288,6 +288,16 @@ def main():
         "and data->>'branch'='HN' and data->>'status_code'='OPEN'"))
     leak = sum(1 for item in pred_page.get("items", [])
                if item.get("data", {}).get("branch") != "HN")
+    # Chờ worker yên hẳn trước đo ghi: chỉ mục đang tạo/drop nền
+    # (unique, bản cũ) làm write p95 méo cả baseline lẫn 50 loại.
+    deadline = time.time() + 600
+    while time.time() < deadline:
+        building = int(sql("select count(*) from "
+                           "pg_stat_progress_create_index"))
+        if building == 0:
+            break
+        time.sleep(5)
+    time.sleep(5)
     # Ghi sau promotion: 100 create qua API, p95.
     write_times = []
     for i in range(100):
