@@ -534,7 +534,7 @@ public class RecordApprovalWorkService implements InitializingBean {
             var unit = org.unitByCode(tenant,
                     String.valueOf(scope).trim());
             if (unit == null) {
-                return orgFallback(tenant, record, null);
+                return orgFallback(tenant, record, null, null);
             }
             var profiles = org.profilesByUnit(tenant, unit.id());
             Set<String> inUnit = new LinkedHashSet<>();
@@ -547,16 +547,23 @@ public class RecordApprovalWorkService implements InitializingBean {
             // Thanh vien nhom duyet chua duoc dong bo (vd org overlay
             // chua co canonical membership): suy nguoi duyet tu quan
             // he quan ly trong dung don vi, khong mo rong ra nhom.
-            return orgFallback(tenant, record, profiles);
+            Set<String> unitManagers = new LinkedHashSet<>();
+            profiles.forEach(p -> {
+                if (p.managerUserId() != null
+                        && inUnit.contains(p.managerUserId())) {
+                    unitManagers.add(p.managerUserId());
+                }
+            });
+            return orgFallback(tenant, record, inUnit,
+                    unitManagers);
         } catch (RuntimeException e) {
             return List.of();
         }
     }
 
     private List<String> orgFallback(String tenant,
-            RecordView record,
-            List<com.example.spike.org.api.OrgProfileSync.ProfileData>
-                    unitProfiles) {
+            RecordView record, Set<String> inUnit,
+            Set<String> unitManagers) {
         Set<String> out = new LinkedHashSet<>();
         try {
             var creator = org.profileByUserId(tenant,
@@ -569,19 +576,10 @@ public class RecordApprovalWorkService implements InitializingBean {
             }
         } catch (RuntimeException ignored) {
         }
-        if (unitProfiles != null) {
-            Set<String> inUnit = new LinkedHashSet<>();
-            unitProfiles.forEach(p -> inUnit.add(p.userId()));
+        if (inUnit != null) {
             out.removeIf(u -> !inUnit.contains(u));
-            if (out.isEmpty()) {
-                unitProfiles.forEach(p -> {
-                    if (p.managerUserId() != null
-                            && inUnit.contains(p.managerUserId())
-                            && !p.managerUserId()
-                                    .equals(record.createdBy())) {
-                        out.add(p.managerUserId());
-                    }
-                });
+            if (out.isEmpty() && unitManagers != null) {
+                out.addAll(unitManagers);
             }
         }
         out.remove(record.createdBy());

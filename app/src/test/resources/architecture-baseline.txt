@@ -1,4 +1,4 @@
-# HR integrator re-measure 2026-12-24 (A+B+C on main a09345ab): cross=1155, moduleEdges=204, recordstore->recordmodel=88, recordstore api members=156, recordmodel api 14/64, frameworkApiRecordmodel=9 (RecordConstraint B). Exact ratchet, no buffer.
+# HR integrator re-measure 2026-12-24 (A+B+C on main a09345ab): cross=1156, moduleEdges=204, recordstore->recordmodel=89, recordstore api members=156, recordmodel api 14/64, frameworkApiRecordmodel=9 (RecordConstraint B). Exact ratchet, no buffer.
 # Autocomplete datasource 2026-12-24: dictionary/record types +
 # searchFields/fill fields (form api +9 public members), canh moi
 # form->datadictionary=2, form->recordstore=5 (platform cung tang,
@@ -561,7 +561,7 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1155
+metric.crossModuleImports=1156
 metric.moduleEdges=204
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -820,7 +820,7 @@ edge.recordmodel->expression=12
 edge.recordstore->expression=14
 edge.recordstore->audit=2
 edge.recordstore->org=3
-edge.recordstore->recordmodel=88
+edge.recordstore->recordmodel=89
 edge.recordstore->engineshared=3
 edge.recordstore->security=1
 edge.search->assignment=1

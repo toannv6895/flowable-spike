@@ -1627,7 +1627,7 @@ public class TemplateInstallExecutor {
 
     private static FieldDef normalizeField(FieldDef f) {
         return new FieldDef(f.name(),
-                f.effectiveKind() == com.example.spike.recordmodel.api.FieldKind.REFERENCE ? null : f.typeRef(), f.effectiveKind(),
+                "REFERENCE".equals(f.effectiveKind().name()) ? null : f.typeRef(), f.effectiveKind(),
 f.required(), f.unique(), f.indexed(), f.searchable(),
                 f.aggregatable(), normalizeExpr(f.defaultExpression()),
                 normalizeExpr(f.computedExpression()), f.pattern(),
