@@ -1,5 +1,8 @@
 import { Identity } from '../../api/types';
 import { fetchBlob, requestJson } from '../../formspike/api';
+import type { HubEnvironment, HubRole } from './rbacLogic';
+
+export type { HubEnvironment, HubRole } from './rbacLogic';
 
 // Client Hub phase 1 (contract: docs/hub-status.md). Mọi endpoint
 // /api/hub/** gate access-hub/admin ở backend.
@@ -473,4 +476,56 @@ export const hubApi = {
     requestJson<{ clientKey: string; deleted: boolean }>(
       identity, `/api/hub/oauth-clients/${enc(key)}`,
       { method: 'DELETE' }),
+
+  // --- RBAC vai trò + Môi trường (contract:
+  // docs/hub-rbac-environment-contract.md). Backend chưa hợp nhất
+  // thì 404/503 -> UI dữ liệu mẫu có nhãn, không lỗi thô.
+  // PUT mang expectedVersion trong body (version của bản đã đọc),
+  // lệch version backend trả 409.
+  listRoles: async (identity: Identity) =>
+    hubItems<HubRole>(
+      await requestJson<unknown>(identity, '/api/hub/roles')),
+
+  createRole: (identity: Identity, name: string) =>
+    requestJson<HubRole>(identity, '/api/hub/roles', {
+      method: 'POST', body: JSON.stringify({ name }),
+    }),
+
+  updateRole: (identity: Identity, role: HubRole) =>
+    requestJson<HubRole>(
+      identity, `/api/hub/roles/${enc(role.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: role.name,
+          description: role.description ?? null,
+          permissions: role.permissions,
+          userIds: role.userIds,
+          groupIds: role.groupIds,
+          expectedVersion: role.version,
+        }),
+      }),
+
+  deleteRole: (identity: Identity, id: string) =>
+    requestJson<{ id: string; deleted: boolean }>(
+      identity, `/api/hub/roles/${enc(id)}`, { method: 'DELETE' }),
+
+  getEnvironment: (identity: Identity) =>
+    requestJson<HubEnvironment>(identity, '/api/hub/environment'),
+
+  putEnvironment: (identity: Identity, env: HubEnvironment) =>
+    requestJson<HubEnvironment>(identity, '/api/hub/environment', {
+      method: 'PUT',
+      body: JSON.stringify({ ...env, expectedVersion: env.version }),
+    }),
+
+  checkSubdomain: (identity: Identity, value: string) =>
+    requestJson<{ subdomain: string; available: boolean }>(
+      identity,
+      `/api/hub/environment/subdomain${qs({ value })}`),
+
+  testEnvironmentSso: (identity: Identity, env: HubEnvironment) =>
+    requestJson<{ ok: boolean }>(
+      identity, '/api/hub/environment/sso/test', {
+        method: 'POST', body: JSON.stringify({ sso: env.sso }),
+      }),
 };

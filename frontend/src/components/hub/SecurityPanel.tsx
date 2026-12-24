@@ -1,26 +1,34 @@
 import { t as tr } from '../../i18n';
 import { ReactNode, useState } from 'react';
 import { Segmented } from 'antd';
-import { KeyOutlined, LockOutlined } from '@ant-design/icons';
+import {
+  KeyOutlined, LockOutlined, TeamOutlined,
+} from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import {
   canSeeSecurityPanel, canWriteSecurityPanel,
 } from './logic';
 import { OAuthClientsPanel } from './OAuthClientsPanel';
+import { RolesPanel } from './RolesPanel';
 import { SecretsPanel } from './SecretsPanel';
 
-// Section Bảo mật (design §5.1): OAuth client + Bí mật. Reader
-// không thấy section; fine-grained chỉ thấy panel mình có quyền.
+// Section Bảo mật: Vai trò (RBAC) + OAuth client + Bí mật.
+// Reader không thấy section; fine-grained chỉ thấy panel mình có quyền.
 
-type SecurityTab = 'oauth' | 'secrets';
+type SecurityTab = 'roles' | 'oauth' | 'secrets';
 
 export function SecurityPanel({ identity }: { identity: Identity }) {
+  const showRoles = canSeeSecurityPanel(identity.groups, 'roles');
   const showOAuth = canSeeSecurityPanel(identity.groups, 'oauth');
   const showSecrets = canSeeSecurityPanel(identity.groups, 'secret');
-  const [tab, setTab] = useState<SecurityTab>(
-    showOAuth ? 'oauth' : 'secrets');
-  const active: SecurityTab = tab === 'oauth' && showOAuth
-    ? 'oauth' : 'secrets';
+  const visible: SecurityTab[] = [
+    ...(showRoles ? ['roles' as const] : []),
+    ...(showOAuth ? ['oauth' as const] : []),
+    ...(showSecrets ? ['secrets' as const] : []),
+  ];
+  const [tab, setTab] = useState<SecurityTab>(visible[0] ?? 'roles');
+  const active: SecurityTab = visible.includes(tab)
+    ? tab : (visible[0] ?? 'roles');
   const label = (icon: ReactNode, text: string) => (
     <span style={{
       display: 'inline-flex', alignItems: 'center', gap: 6,
@@ -28,26 +36,36 @@ export function SecurityPanel({ identity }: { identity: Identity }) {
       {icon}{text}
     </span>
   );
+  const options = [
+    ...(showRoles ? [{
+      value: 'roles',
+      label: label(<TeamOutlined aria-hidden />,
+        tr('hub.securityRoles')),
+    }] : []),
+    ...(showOAuth ? [{
+      value: 'oauth',
+      label: label(<KeyOutlined aria-hidden />,
+        tr('hub.securityOauth')),
+    }] : []),
+    ...(showSecrets ? [{
+      value: 'secrets',
+      label: label(<LockOutlined aria-hidden />,
+        tr('hub.securitySecrets')),
+    }] : []),
+  ];
   return (
     <section className="hub-panel" aria-label={tr('hub.sectionSecurity')}>
-      {showOAuth && showSecrets && (
+      {options.length > 1 && (
         <div style={{ overflowX: 'auto', marginBottom: 12 }}>
           <Segmented value={active}
             aria-label={tr('hub.sectionSecurity')}
             onChange={(value) => setTab(value as SecurityTab)}
-            options={[
-              {
-                value: 'oauth',
-                label: label(<KeyOutlined aria-hidden />,
-                  tr('hub.securityOauth')),
-              },
-              {
-                value: 'secrets',
-                label: label(<LockOutlined aria-hidden />,
-                  tr('hub.securitySecrets')),
-              },
-            ]} />
+            options={options} />
         </div>
+      )}
+      {active === 'roles' && showRoles && (
+        <RolesPanel identity={identity}
+          canWrite={canWriteSecurityPanel(identity.groups, 'roles')} />
       )}
       {active === 'oauth' && showOAuth && (
         <OAuthClientsPanel identity={identity}
