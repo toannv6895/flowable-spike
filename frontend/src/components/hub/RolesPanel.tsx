@@ -58,6 +58,7 @@ export function RolesPanel({ identity, canWrite }: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<HubRole | null>(null);
   const [users, setUsers] = useState<DirectoryUser[]>([]);
+  const [orgUsers, setOrgUsers] = useState<DirectoryUser[]>([]);
   const [groups, setGroups] = useState<DirectoryGroup[]>([]);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -95,6 +96,9 @@ export function RolesPanel({ identity, canWrite }: {
       setLoading(false); setRoles([]);
       setError(describeError(loadError));
     });
+    hubApi.orgUsers(identity)
+      .then((loaded) => { if (!cancelled) setOrgUsers(loaded); })
+      .catch(() => { if (!cancelled) setOrgUsers([]); });
     hubApi.identity(identity)
       .then((loaded) => {
         if (cancelled) return;
@@ -682,7 +686,13 @@ export function RolesPanel({ identity, canWrite }: {
                         disabled={locked} allowClear
                         aria-label={tr('common.users')}
                         placeholder={tr('common.users')}
-                        options={users.map((u) => ({
+                        options={[
+                          ...orgUsers,
+                          ...draft.userIds
+                            .filter((id) => !orgUsers.some(
+                              (u) => u.id === id))
+                            .map((id): DirectoryUser => ({ id })),
+                        ].map((u) => ({
                           value: u.id,
                           label: u.label && u.label !== u.id
                             ? `${u.label} (${u.id})` : u.id,

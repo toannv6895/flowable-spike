@@ -1029,6 +1029,17 @@ public class RbacRoleService implements RbacAccess {
         }
     }
 
+    private boolean canonicalGroupExists(String tenantId,
+                                         String group) {
+        try {
+            return membership.groupExists(tenantId, group);
+        } catch (RuntimeException e) {
+            LOG.warn("RBAC group exists lookup failed tenant={}",
+                    tenantId, e);
+            return false;
+        }
+    }
+
     private static RbacException sodConflict(String left,
                                              String right) {
         return RbacException.sodConflict(
@@ -1172,17 +1183,15 @@ public class RbacRoleService implements RbacAccess {
             Long excludedAssignmentId) {
         List<Scope> path = List.of(new Scope("surface", "hub"));
         Set<String> denyGroups = new LinkedHashSet<>();
-        if (membership == null) {
-            for (EffectiveGrant grant : effectiveGrants(tenantId, null,
-                    null, definitionOverrides, excludedAssignmentId)) {
-                if (grant.grant().denyEffect()
-                        && RbacModels.SUBJECT_GROUP.equals(
-                                grant.subjectType())
-                        && RbacDecisionEngine.permissionMatches(
-                                grant.grant().permission(),
-                                RbacModels.ADMIN_PERMISSION)) {
-                    denyGroups.add(grant.subjectId());
-                }
+        for (EffectiveGrant grant : effectiveGrants(tenantId, null,
+                null, definitionOverrides, excludedAssignmentId)) {
+            if (grant.grant().denyEffect()
+                    && RbacModels.SUBJECT_GROUP.equals(
+                            grant.subjectType())
+                    && RbacDecisionEngine.permissionMatches(
+                            grant.grant().permission(),
+                            RbacModels.ADMIN_PERMISSION)) {
+                denyGroups.add(grant.subjectId());
             }
         }
         // D-04: xét hiệu lực thật của từng user với toàn bộ group
@@ -1217,7 +1226,9 @@ public class RbacRoleService implements RbacAccess {
                             + "tenant={}", tenantId, e);
                 }
             }
-            userGroups.addAll(denyGroups);
+            if (membership == null) {
+                userGroups.addAll(denyGroups);
+            }
             List<EffectiveGrant> grants = effectiveGrants(tenantId,
                     user, userGroups, definitionOverrides,
                     excludedAssignmentId);
@@ -1226,21 +1237,33 @@ public class RbacRoleService implements RbacAccess {
                 return true;
             }
         }
-        if (membership == null) {
-            for (String group : groups) {
-                List<EffectiveGrant> grants = effectiveGrants(
-                        tenantId, "\u0000no-user", Set.of(group),
-                        definitionOverrides, excludedAssignmentId)
-                        .stream()
-                        .filter(g -> RbacModels.SUBJECT_GROUP
-                                .equals(g.subjectType())
-                                && g.subjectId().equals(group))
-                        .toList();
-                if (engine.decide(grants,
-                        RbacModels.ADMIN_PERMISSION, List.of())
-                        .allowed()) {
-                    return true;
-                }
+        // Group subject: group legacy/IdP khong nam trong
+        // canonical directory (vd group admin seed he thong) van
+        // la admin hieu luc qua header group; group canonical
+        // rong (khong thanh vien) thi khong tinh. Khong co
+        // membership thi moi group subject xet tach le nhu cu.
+        // Deny admin qua group khac duoc cong vao de group bi
+        // deny khong tinh la admin.
+        for (String group : groups) {
+            if (membership != null && canonicalGroupExists(
+                    tenantId, group)
+                    && groupMembers(tenantId, group).isEmpty()) {
+                continue;
+            }
+            Set<String> subjectGroups = new LinkedHashSet<>();
+            subjectGroups.add(group);
+            subjectGroups.addAll(denyGroups);
+            List<EffectiveGrant> grants = effectiveGrants(
+                    tenantId, "\u0000no-user", subjectGroups,
+                    definitionOverrides, excludedAssignmentId)
+                    .stream()
+                    .filter(g -> RbacModels.SUBJECT_GROUP
+                            .equals(g.subjectType())
+                            && subjectGroups.contains(g.subjectId()))
+                    .toList();
+            if (engine.decide(grants,
+                    RbacModels.ADMIN_PERMISSION, path).allowed()) {
+                return true;
             }
         }
         return false;

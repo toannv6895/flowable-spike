@@ -559,6 +559,25 @@ class RbacHardeningTest {
                 Instant.now().plus(30, ChronoUnit.DAYS), "kiểm thử");
     }
 
+    @Test
+    void legacyGroupAdminCountsForLastAdminGuard() {
+        // Seed he thong gan admin cho group legacy "admin" (khong
+        // canonical, khong thanh vien canonical): guard khong
+        // duoc chan publish vai tro thuong khi membership co mat.
+        publishTwoPerson("tenant-a", "admin-role",
+                "identity:role:admin");
+        // Gan group qua store truc tiep nhu seeder (group legacy
+        // khong qua ghost-check canonical).
+        service.assign("tenant-a", "admin-1", Set.of("admin"),
+                "admin-role", "group", "legacy-admins",
+                Scope.tenant(), null, "seed");
+        service.setMembership(membershipOf(java.util.Map.of()));
+        service.saveDraft("tenant-a", "admin-1", "reader-role",
+                definition(allow("work:case:view")));
+        assertThat(service.publish("tenant-a", "admin-1",
+                "reader-role").published()).isTrue();
+    }
+
     private static CanonicalMembership membershipOf(
             java.util.Map<String, Set<String>> groupsByUser) {
         return new CanonicalMembership() {

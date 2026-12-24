@@ -720,6 +720,16 @@ export const hubApi = {
     return roleFromView(view, assignments);
   },
 
+  /** Người dùng gán trực tiếp được: hồ sơ tổ chức đang hoạt
+   * động (backend chặn gán user ngoài directory — D-09). */
+  orgUsers: async (identity: Identity) => {
+    const users = await requestJson<{
+      userId: string; displayName?: string; active?: boolean;
+    }[]>(identity, '/api/org/users');
+    return users.filter((u) => u.active !== false)
+      .map((u) => ({ id: u.userId, label: u.displayName }));
+  },
+
   listPublishApprovals: (identity: Identity) =>
     requestJson<RbacPublishApproval[]>(
       identity, '/api/rbac/publish-approvals?status=pending'),
