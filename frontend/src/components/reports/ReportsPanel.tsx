@@ -16,11 +16,12 @@ import {
 } from './api';
 import {
   GROUP_BY_OPTIONS, HEAT_LEGEND, RANGE_PRESETS, REPORT_KEYS, REPORT_LABELS,
-  RangePreset, STATUS_OPTIONS, canRebuild, colLabel, defaultGroupBy,
+  RangePreset, STATUS_OPTIONS, colLabel, defaultGroupBy,
   heatCellStyle, isInstancesReport, itemSubtitle, itemTitle, presetRange,
   statusLabel,
 } from './logic';
 import { Btn, IconBtn as DsIconBtn, TextField } from '../../ui';
+import { can, usePermissions } from '../../api/rbacPermissions';
 // Work > Reports: 6 report thật trên search index — thẻ tổng, filter
 // ngày/group-by/definition/state/status/assignee, bảng groups, instances,
 // heat-map ma trận. Ít chữ, icon/button gọn.
@@ -47,6 +48,8 @@ export function ReportsPanel({ identity, onOpenItem }: {
   identity: Identity;
   onOpenItem: (item: SearchItem) => void;
 }) {
+  const { permissions } = usePermissions(identity);
+  const canRebuildIndex = can(permissions, 'searchRebuild');
   const [selected, setSelected] = useState<string>('case-instance-count');
   const [preset, setPreset] = useState<RangePreset>('7d');
   const [customFrom, setCustomFrom] = useState('');
@@ -163,7 +166,7 @@ export function ReportsPanel({ identity, onOpenItem }: {
                 context="status" /> {rebuildMsg.text}
             </span>
           )}
-          {canRebuild(identity.groups) && (
+          {canRebuildIndex && (
             <IconBtn label={tr('reports.rebuildIndex')} disabled={rebuilding}
               onClick={() => void rebuild()}>
               <DatabaseOutlined spin={rebuilding} />
