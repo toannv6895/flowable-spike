@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Component;
@@ -26,6 +27,23 @@ public class PermissionRegistry {
     private static final Pattern SEGMENT =
             Pattern.compile("[a-z][a-z0-9-]*");
 
+    /**
+     * Hành động luôn nhạy cảm (own-decision lát 2): quản trị, xoá,
+     * xuất dữ liệu, duyệt, phát hành, dựng lại, bổ sung ngược.
+     * Permission nhạy cảm kéo theo step-up + duyệt hai người khi
+     * publish + SoD động; module đăng ký permission mới với các
+     * hành động này tự động được bảo vệ, không cần khai thêm.
+     */
+    private static final Set<String> SENSITIVE_ACTIONS = Set.of(
+            "admin", "delete", "export", "approve", "publish",
+            "rebuild", "backfill");
+
+    /** Nhạy cảm tường minh ngoài luật hành động ở trên. */
+    private static final Set<String> SENSITIVE_KEYS = Set.of(
+            "hub:secret:write", "hub:oauth:write",
+            "inspect:instance:update", "inspect:variable:update",
+            "identity:user:update", "identity:group:update");
+
     private final List<PermissionDef> permissions;
     private final Map<String, PermissionDef> byKey;
 
@@ -33,7 +51,7 @@ public class PermissionRegistry {
             List<PermissionContribution> contributions) {
         Map<String, PermissionDef> merged = new LinkedHashMap<>();
         for (PermissionDef def : builtInCatalog()) {
-            merged.put(def.key(), def);
+            merged.put(def.key(), withSensitivity(def));
         }
         if (contributions != null) {
             for (PermissionContribution contribution : contributions) {
@@ -43,7 +61,8 @@ public class PermissionRegistry {
                 }
                 for (PermissionDef def : contribution.permissions()) {
                     if (def != null && isConcreteKey(def.key())) {
-                        merged.putIfAbsent(def.key(), def);
+                        merged.putIfAbsent(def.key(),
+                                withSensitivity(def));
                     }
                 }
             }
@@ -60,6 +79,46 @@ public class PermissionRegistry {
 
     public boolean isRegistered(String permission) {
         return permission != null && byKey.containsKey(permission);
+    }
+
+    /** Permission cụ thể có nhạy cảm không (chưa đăng ký: false). */
+    public boolean isSensitive(String permission) {
+        PermissionDef def = permission == null ? null
+                : byKey.get(permission);
+        return def != null && def.sensitive();
+    }
+
+    /**
+     * Mẫu grant có chạm permission nhạy cảm nào đã đăng ký không
+     * (mẫu wildcard bao phủ cả permission nhạy cảm thì tính là
+     * nhạy cảm — fail-closed cho step-up/duyệt hai người).
+     */
+    public boolean isSensitiveGrant(String pattern) {
+        if (pattern == null) {
+            return false;
+        }
+        return permissions.stream().anyMatch(def -> def.sensitive()
+                && RbacDecisionEngine.permissionMatches(pattern,
+                        def.key()));
+    }
+
+    /** Luật nhạy cảm dùng chung cho catalog nền + đóng góp module. */
+    public static boolean sensitiveKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        if (SENSITIVE_KEYS.contains(key)) {
+            return true;
+        }
+        String[] parts = key.split(":", -1);
+        return parts.length == 3
+                && SENSITIVE_ACTIONS.contains(parts[2]);
+    }
+
+    private static PermissionDef withSensitivity(PermissionDef def) {
+        boolean sensitive = def.sensitive() || sensitiveKey(def.key());
+        return sensitive == def.sensitive() ? def
+                : new PermissionDef(def.key(), def.description(), true);
     }
 
     /**

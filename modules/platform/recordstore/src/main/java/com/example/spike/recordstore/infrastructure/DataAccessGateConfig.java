@@ -2,6 +2,7 @@ package com.example.spike.recordstore.infrastructure;
 
 import javax.sql.DataSource;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -14,17 +15,21 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Nối cổng phân quyền GĐ5: thuộc tính chủ thể mặc định rỗng
  * (fail-closed, chỉ userId/groups từ actor) và tra định nghĩa
- * published cho overload rowMap. Identity/org cấp provider thật
- * bằng bean {@link SubjectAttributes} riêng khi có thuộc tính
- * region/employeeId/orgUnit.
+ * published cho overload rowMap. Provider thật từ org/identity
+ * ({@link OrgSubjectAttributes}: region/employeeId/orgUnit/
+ * managerId, fail-closed khi thiếu) là bean mặc định; module
+ * khác cấp bean {@link SubjectAttributes} riêng thì thắng nhờ
+ * {@code ConditionalOnMissingBean}.
  */
 @Configuration
 @Profile("postgres")
 class DataAccessGateConfig {
 
     @Bean
-    SubjectAttributes subjectAttributes() {
-        return SubjectAttributes.empty();
+    @ConditionalOnMissingBean(SubjectAttributes.class)
+    SubjectAttributes subjectAttributes(
+            com.example.spike.org.api.OrgDirectory org) {
+        return new OrgSubjectAttributes(org);
     }
 
     @Bean

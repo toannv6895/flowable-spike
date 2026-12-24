@@ -3,6 +3,7 @@ package com.example.spike.security.application;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,6 +17,7 @@ import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,12 +28,19 @@ import com.example.spike.security.api.RbacModels;
 import com.example.spike.security.api.RbacModels.AssignmentView;
 import com.example.spike.security.api.RbacModels.Decision;
 import com.example.spike.security.api.RbacModels.Grant;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.identity.api.CanonicalMembership;
+import com.example.spike.org.api.OrgDirectory;
 import com.example.spike.security.api.RbacModels.PermissionDef;
+import com.example.spike.security.api.RbacModels.PublishApprovalView;
+import com.example.spike.security.api.RbacModels.PublishOutcome;
 import com.example.spike.security.api.RbacModels.RoleDefinition;
 import com.example.spike.security.api.RbacModels.RoleView;
 import com.example.spike.security.api.RbacModels.Scope;
 import com.example.spike.security.api.RbacModels.ShadowDecisionView;
 import com.example.spike.security.api.RbacModels.ShadowResult;
+import com.example.spike.security.api.RbacModels.SodRuleView;
 import com.example.spike.security.application.RbacStore.RoleRow;
 import com.example.spike.security.domain.RbacDecisionEngine;
 import com.example.spike.security.domain.RbacDecisionEngine.EffectiveGrant;
@@ -41,6 +50,13 @@ import com.example.spike.security.domain.RbacDecisionEngine.EffectiveGrant;
  * hash, gán user/group, quyết định + mô phỏng qua cùng một
  * engine, shadow differential mặc định không phá enforce hiện
  * tại, và guard quản trị viên cuối cùng của tenant.
+ *
+ * <p>Lát 2 cứng hoá: SoD tĩnh (cặp role xung đột theo tenant, kiểm
+ * lúc gán + lúc publish + lúc tạo quy tắc), SoD động (cấm tự gán
+ * role nhạy cảm cho mình, cấm tự duyệt publish/tự duyệt hành động
+ * nhạy cảm của mình qua {@link #decideSensitive}), duyệt hai người
+ * khi publish chạm permission nhạy cảm/admin, gán trực tiếp user
+ * bắt buộc lý do + hạn dùng (hết hạn = không còn hiệu lực).
  *
  * <p>Chỉ bản published mới có hiệu lực quyết định; draft/retired
  * không cấp quyền. Retire không xoá assignment — publish lại một
@@ -57,11 +73,92 @@ public class RbacRoleService implements RbacAccess {
             Pattern.compile("[a-z][a-zA-Z0-9-]{0,31}");
     private static final int MAX_GRANTS = 256;
     private static final int MAX_TEXT = 512;
+    /** Hạn tối đa của một lần gán trực tiếp user (own-decision). */
+    static final Duration MAX_DIRECT_ASSIGNMENT = Duration.ofDays(366);
+    /** Cửa sổ duyệt hai người cho một yêu cầu publish nhạy cảm. */
+    static final Duration APPROVAL_WINDOW = Duration.ofHours(72);
 
     private final RbacStore store;
     private final PermissionRegistry registry;
     private final RbacDecisionEngine engine = new RbacDecisionEngine();
     private final boolean shadowEnabled;
+    private CanonicalMembership membership;
+    private OrgDirectory orgDirectory;
+    private AuditTrail auditTrail;
+
+    /**
+     * Khoá theo tenant quanh guard + ghi (D-04 race): hai thao tác
+     * đồng thời bỏ gán/publish/retire không được cùng qua guard
+     * admin cuối/SoD. Khoá JVM này đi cùng khoá hàng DB trong
+     * transaction ({@code RbacStore.lockTenant}) cho đa node.
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<
+            String, java.util.concurrent.locks.ReentrantLock>
+            TENANT_LOCKS = new java.util.concurrent
+                    .ConcurrentHashMap<>();
+
+    /**
+     * Membership chuẩn từ identity (tuỳ chọn như StepUpGuard ở các
+     * controller): có mặt thì SoD tĩnh xét cả role giữ qua group;
+     * vắng mặt thì chỉ xét gán trực tiếp + cùng group (không mở
+     * thêm quyền, chỉ hẹp phạm vi phát hiện xung đột).
+     */
+    @Autowired(required = false)
+    void setMembership(CanonicalMembership membership) {
+        this.membership = membership;
+    }
+
+    /**
+     * Directory org (tuỳ chọn): có mặt thì gán trực tiếp user phải
+     * là hồ sơ org tồn tại + active, không gán cho user ma (D-09).
+     */
+    @Autowired(required = false)
+    void setOrgDirectory(OrgDirectory orgDirectory) {
+        this.orgDirectory = orgDirectory;
+    }
+
+    /**
+     * Audit thống nhất (tuỳ chọn ở unit test, luôn có trong app):
+     * mọi thao tác quản trị RBAC để lại hàng AUTHORITY (D-07).
+     */
+    @Autowired(required = false)
+    void setAuditTrail(AuditTrail auditTrail) {
+        this.auditTrail = auditTrail;
+    }
+
+    private <T> T withTenantLock(String tenantId,
+                                 java.util.function.Supplier<T> body) {
+        var lock = TENANT_LOCKS.computeIfAbsent(tenantId,
+                key -> new java.util.concurrent.locks
+                        .ReentrantLock());
+        lock.lock();
+        try {
+            store.lockTenant(tenantId);
+            return body.get();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void audit(String tenantId, String actor, String action,
+                       String resourceId, String outcome,
+                       String detail) {
+        if (auditTrail == null) {
+            return;
+        }
+        try {
+            auditTrail.recordInCallerTransaction(
+                    AuditTrail.AuditEvent.user(tenantId,
+                            AuditDefaults.AUTHORITY, action, actor,
+                            "rbacRole", resourceId, outcome, detail)
+                            .withContext(AuditTrail.Context.of(
+                                    "security", "hub/roles")
+                                    .withSensitive(true)));
+        } catch (RuntimeException e) {
+            LOG.warn("RBAC audit failed tenant={} action={}",
+                    tenantId, action, e);
+        }
+    }
 
     public RbacRoleService(RbacStore store,
                            PermissionRegistry registry,
@@ -104,6 +201,29 @@ public class RbacRoleService implements RbacAccess {
     public Decision simulate(String tenantId, String userId,
                              Set<String> groups, String permission,
                              List<Scope> scopePath) {
+        return decide(tenantId, userId, groups, permission, scopePath);
+    }
+
+    @Override
+    public boolean isSensitive(String permission) {
+        return registry.isSensitive(permission);
+    }
+
+    /**
+     * SoD động cho hành động nhạy cảm có phía đối tác: người thực
+     * hiện trùng người tạo/yêu cầu thì deny kể cả khi role cho
+     * phép; permission không nhạy cảm đi đường quyết định thường.
+     */
+    @Override
+    public Decision decideSensitive(String tenantId, String userId,
+                                    Set<String> groups,
+                                    String permission,
+                                    List<Scope> scopePath,
+                                    String counterpartUserId) {
+        if (registry.isSensitive(permission) && userId != null
+                && userId.equals(counterpartUserId)) {
+            return deny(permission, "sod-dynamic-self-approval");
+        }
         return decide(tenantId, userId, groups, permission, scopePath);
     }
 
@@ -163,15 +283,25 @@ public class RbacRoleService implements RbacAccess {
 
     // ---- vòng đời role ---------------------------------------------
 
+    /**
+     * Danh sách role hiển thị bản published đang hiệu lực (D-09:
+     * draft mới hơn không che bản published mà engine đang dùng);
+     * chưa publish lần nào thì hiện bản mới nhất.
+     */
     @Transactional(readOnly = true)
     public List<RoleView> listRoles(String tenantId) {
         Map<String, RoleRow> latest = new TreeMap<>();
         for (RoleRow row : store.listRoles(tenantId)) {
             RoleRow current = latest.get(row.roleKey());
-            if (current == null || row.version() > current.version()
-                    || RbacModels.STATUS_PUBLISHED.equals(row.status())
-                            && !RbacModels.STATUS_PUBLISHED.equals(
-                                    current.status())) {
+            boolean rowPublished = RbacModels.STATUS_PUBLISHED
+                    .equals(row.status());
+            boolean currentPublished = current != null
+                    && RbacModels.STATUS_PUBLISHED
+                            .equals(current.status());
+            if (current == null
+                    || rowPublished && !currentPublished
+                    || rowPublished == currentPublished
+                            && row.version() > current.version()) {
                 latest.put(row.roleKey(), row);
             }
         }
@@ -209,7 +339,34 @@ public class RbacRoleService implements RbacAccess {
     public RoleView saveDraft(String tenantId, String actor,
                               String roleKey,
                               RoleDefinition definition) {
+        return saveDraft(tenantId, actor, roleKey, definition, null);
+    }
+
+    /**
+     * Lưu draft kèm chống lost-update (D-09): {@code expectedVersion}
+     * là version client đang dựa vào (draft hiện tại, hoặc bản
+     * published khi tạo draft mới, hoặc 0 khi role chưa tồn tại);
+     * lệch thì 409 thay vì đè lặng lẽ bản của admin khác. Null =
+     * không kiểm (caller nội bộ cũ).
+     */
+    @Transactional
+    public RoleView saveDraft(String tenantId, String actor,
+                              String roleKey,
+                              RoleDefinition definition,
+                              Integer expectedVersion) {
         requireRoleKey(roleKey);
+        if (expectedVersion != null) {
+            int base = store.findByStatus(tenantId, roleKey,
+                            RbacModels.STATUS_DRAFT)
+                    .map(RoleRow::version)
+                    .orElseGet(() -> store.maxVersion(tenantId,
+                            roleKey));
+            if (expectedVersion != base) {
+                throw RbacException.conflict(
+                        "Vai trò đã thay đổi (version hiện tại "
+                                + base + "), tải lại trước khi lưu");
+            }
+        }
         RoleDefinition normalized = normalize(definition);
         Instant now = Instant.now();
         var draft = store.findByStatus(tenantId, roleKey,
@@ -217,6 +374,12 @@ public class RbacRoleService implements RbacAccess {
         if (draft.isPresent()) {
             store.updateDraft(tenantId, roleKey, draft.get().version(),
                     normalized, actor, now);
+            // Nội dung draft đã đổi: yêu cầu duyệt hai người đang
+            // chờ trên hash cũ hết hiệu lực, phải yêu cầu lại.
+            store.supersedePublishApprovals(tenantId, roleKey, now);
+            audit(tenantId, actor, "rbac-role.update", roleKey,
+                    AuditDefaults.SUCCESS,
+                    "draft v" + draft.get().version());
             return view(store.findRole(tenantId, roleKey,
                     draft.get().version()).orElseThrow());
         }
@@ -225,17 +388,152 @@ public class RbacRoleService implements RbacAccess {
                 RbacModels.STATUS_DRAFT, null, normalized, actor, actor,
                 null, now, now, null);
         store.insertRole(row);
+        audit(tenantId, actor, "rbac-role.create", roleKey,
+                AuditDefaults.SUCCESS, "draft v" + version);
         return view(row);
     }
 
+    /**
+     * Publish draft. Draft chạm permission nhạy cảm/admin không
+     * publish ngay: tạo (hoặc trả lại) yêu cầu duyệt hai người và
+     * chỉ publish khi người thứ hai — khác người yêu cầu và khác
+     * người sửa draft — duyệt qua {@link #approvePublish}.
+     */
     @Transactional
-    public RoleView publish(String tenantId, String actor,
-                            String roleKey) {
+    public PublishOutcome publish(String tenantId, String actor,
+                                  String roleKey) {
         RoleRow draft = store.findByStatus(tenantId, roleKey,
                 RbacModels.STATUS_DRAFT)
                 .orElseThrow(() -> RbacException.conflict(
                         "Vai trò không có bản nháp để phát hành"));
+        if (!sensitiveDefinition(draft.definition())) {
+            return new PublishOutcome(true,
+                    publishDraft(tenantId, actor, roleKey, draft),
+                    null);
+        }
+        String hash = contentHash(roleKey, draft.definition());
+        Instant now = Instant.now();
+        for (PublishApprovalView pending : store
+                .listPublishApprovals(tenantId,
+                        RbacModels.APPROVAL_PENDING)) {
+            if (pending.roleKey().equals(roleKey)
+                    && pending.draftVersion() == draft.version()
+                    && hash.equals(pending.contentHash())
+                    && pending.expiresAt().isAfter(now)) {
+                return new PublishOutcome(false, null, pending);
+            }
+        }
+        long id = store.insertPublishApproval(tenantId, roleKey,
+                draft.version(), hash, actor, now,
+                now.plus(APPROVAL_WINDOW));
+        audit(tenantId, actor, "rbac-role.approve", roleKey,
+                AuditDefaults.SUCCESS,
+                "publish approval requested id=" + id
+                        + " draft v" + draft.version());
+        return new PublishOutcome(false, null,
+                store.findPublishApproval(tenantId, id)
+                        .orElseThrow());
+    }
+
+    @Transactional(readOnly = true)
+    public List<PublishApprovalView> listPublishApprovals(
+            String tenantId, String status) {
+        return store.listPublishApprovals(tenantId, status);
+    }
+
+    /**
+     * Người thứ hai duyệt publish nhạy cảm. SoD động: người duyệt
+     * phải khác người yêu cầu và khác người sửa draft gần nhất;
+     * draft đã đổi nội dung hoặc yêu cầu quá hạn thì 409, không
+     * publish trên nội dung chưa được duyệt.
+     */
+    @Transactional
+    public RoleView approvePublish(String tenantId, String approver,
+                                   long approvalId) {
+        PublishApprovalView approval = pendingApproval(tenantId,
+                approvalId);
+        RoleRow draft = store.findByStatus(tenantId,
+                approval.roleKey(), RbacModels.STATUS_DRAFT)
+                .orElseThrow(() -> RbacException.conflict(
+                        "Bản nháp đã thay đổi, yêu cầu duyệt hết "
+                                + "hiệu lực"));
+        if (draft.version() != approval.draftVersion()
+                || !approval.contentHash().equals(contentHash(
+                        approval.roleKey(), draft.definition()))) {
+            store.supersedePublishApprovals(tenantId,
+                    approval.roleKey(), Instant.now());
+            throw RbacException.conflict(
+                    "Bản nháp đã thay đổi, yêu cầu duyệt hết hiệu lực");
+        }
+        if (approver == null || approver.equals(approval.requestedBy())
+                || approver.equals(draft.updatedBy())) {
+            audit(tenantId, approver, "rbac-role.approve",
+                    approval.roleKey(), AuditDefaults.DENIED,
+                    "self-approval blocked id=" + approvalId);
+            throw RbacException.sodDynamic(
+                    "Người duyệt phải khác người yêu cầu và người "
+                            + "sửa bản nháp");
+        }
+        RoleView published = publishDraft(tenantId, approver,
+                approval.roleKey(), draft);
+        store.decidePublishApproval(tenantId, approvalId,
+                RbacModels.APPROVAL_APPROVED, approver, null,
+                Instant.now());
+        audit(tenantId, approver, "rbac-role.approve",
+                approval.roleKey(), AuditDefaults.SUCCESS,
+                "publish approved id=" + approvalId + " requestedBy="
+                        + approval.requestedBy());
+        return published;
+    }
+
+    /** Từ chối (hoặc người yêu cầu tự huỷ) yêu cầu duyệt publish. */
+    @Transactional
+    public PublishApprovalView rejectPublish(String tenantId,
+                                             String actor,
+                                             long approvalId,
+                                             String reason) {
+        pendingApproval(tenantId, approvalId);
+        store.decidePublishApproval(tenantId, approvalId,
+                RbacModels.APPROVAL_REJECTED, actor,
+                reason == null ? null : reason.trim(), Instant.now());
+        audit(tenantId, actor, "rbac-role.reject", null,
+                AuditDefaults.SUCCESS,
+                "publish rejected id=" + approvalId);
+        return store.findPublishApproval(tenantId, approvalId)
+                .orElseThrow();
+    }
+
+    private PublishApprovalView pendingApproval(String tenantId,
+                                                long approvalId) {
+        PublishApprovalView approval = store
+                .findPublishApproval(tenantId, approvalId)
+                .orElseThrow(RbacException::notFound);
+        if (!RbacModels.APPROVAL_PENDING.equals(approval.status())) {
+            throw RbacException.conflict(
+                    "Yêu cầu duyệt đã được xử lý");
+        }
+        if (!approval.expiresAt().isAfter(Instant.now())) {
+            store.decidePublishApproval(tenantId, approvalId,
+                    RbacModels.APPROVAL_SUPERSEDED, null,
+                    "expired", Instant.now());
+            throw RbacException.conflict(
+                    "Yêu cầu duyệt đã quá hạn, hãy yêu cầu lại");
+        }
+        return approval;
+    }
+
+    private RoleView publishDraft(String tenantId, String actor,
+                                  String roleKey, RoleRow draft) {
+        return withTenantLock(tenantId,
+                () -> publishDraftLocked(tenantId, actor, roleKey,
+                        draft));
+    }
+
+    private RoleView publishDraftLocked(String tenantId, String actor,
+                                        String roleKey,
+                                        RoleRow draft) {
         guardLastAdmin(tenantId, roleKey, draft.definition(), null);
+        guardSodOnPublish(tenantId, roleKey);
         Instant now = Instant.now();
         store.findByStatus(tenantId, roleKey,
                 RbacModels.STATUS_PUBLISHED).ifPresent(published ->
@@ -249,6 +547,9 @@ public class RbacRoleService implements RbacAccess {
         store.updateStatus(tenantId, roleKey, draft.version(),
                 RbacModels.STATUS_PUBLISHED, hash, actor, now, actor,
                 now);
+        audit(tenantId, actor, "rbac-role.role-change", roleKey,
+                AuditDefaults.SUCCESS,
+                "published v" + draft.version() + " hash=" + hash);
         return view(store.findRole(tenantId, roleKey, draft.version())
                 .orElseThrow());
     }
@@ -256,27 +557,44 @@ public class RbacRoleService implements RbacAccess {
     @Transactional
     public RoleView retire(String tenantId, String actor,
                            String roleKey) {
-        RoleRow published = store.findByStatus(tenantId, roleKey,
-                RbacModels.STATUS_PUBLISHED)
-                .orElseThrow(() -> RbacException.conflict(
-                        "Vai trò không có bản đang hiệu lực để thu hồi"));
-        guardLastAdmin(tenantId, roleKey, null, null);
-        Instant now = Instant.now();
-        store.updateStatus(tenantId, roleKey, published.version(),
-                RbacModels.STATUS_RETIRED, published.contentHash(),
-                published.publishedBy(), published.publishedAt(), actor,
-                now);
-        return view(store.findRole(tenantId, roleKey,
-                published.version()).orElseThrow());
+        return withTenantLock(tenantId, () -> {
+            RoleRow published = store.findByStatus(tenantId, roleKey,
+                    RbacModels.STATUS_PUBLISHED)
+                    .orElseThrow(() -> RbacException.conflict(
+                            "Vai trò không có bản đang hiệu lực để "
+                                    + "thu hồi"));
+            guardLastAdmin(tenantId, roleKey, null, null);
+            Instant now = Instant.now();
+            store.updateStatus(tenantId, roleKey, published.version(),
+                    RbacModels.STATUS_RETIRED, published.contentHash(),
+                    published.publishedBy(), published.publishedAt(),
+                    actor, now);
+            audit(tenantId, actor, "rbac-role.role-change", roleKey,
+                    AuditDefaults.SUCCESS,
+                    "retired v" + published.version());
+            return view(store.findRole(tenantId, roleKey,
+                    published.version()).orElseThrow());
+        });
     }
 
     @Transactional
     public void deleteDraft(String tenantId, String roleKey) {
+        deleteDraft(tenantId, null, roleKey);
+    }
+
+    @Transactional
+    public void deleteDraft(String tenantId, String actor,
+                            String roleKey) {
         RoleRow draft = store.findByStatus(tenantId, roleKey,
                 RbacModels.STATUS_DRAFT)
                 .orElseThrow(() -> RbacException.conflict(
                         "Vai trò không có bản nháp để xoá"));
         store.deleteDraft(tenantId, roleKey, draft.version());
+        store.supersedePublishApprovals(tenantId, roleKey,
+                Instant.now());
+        audit(tenantId, actor, "rbac-role.delete", roleKey,
+                AuditDefaults.SUCCESS,
+                "draft v" + draft.version() + " deleted");
     }
 
     // ---- gán --------------------------------------------------------
@@ -288,10 +606,33 @@ public class RbacRoleService implements RbacAccess {
         return store.listAssignments(tenantId, roleKey);
     }
 
+    /**
+     * Gán role. Gán trực tiếp user bắt buộc lý do + hạn dùng tối đa
+     * {@link #MAX_DIRECT_ASSIGNMENT}; gán group lý do/hạn tuỳ chọn.
+     * SoD động: không tự gán role nhạy cảm cho chính mình (trực
+     * tiếp hoặc qua group mình thuộc). SoD tĩnh: chủ thể không
+     * được giữ cả hai role của một cặp xung đột đang bật. Gán lại
+     * đúng bộ đã hết hạn là gia hạn (thay hàng cũ); trùng bộ còn
+     * hiệu lực là 409.
+     */
     @Transactional
     public AssignmentView assign(String tenantId, String actor,
+                                 Set<String> actorGroups,
                                  String roleKey, String subjectType,
-                                 String subjectId, Scope scope) {
+                                 String subjectId, Scope scope,
+                                 Instant expiresAt, String reason) {
+        return withTenantLock(tenantId, () -> assignLocked(tenantId,
+                actor, actorGroups, roleKey, subjectType, subjectId,
+                scope, expiresAt, reason));
+    }
+
+    private AssignmentView assignLocked(String tenantId, String actor,
+                                        Set<String> actorGroups,
+                                        String roleKey,
+                                        String subjectType,
+                                        String subjectId, Scope scope,
+                                        Instant expiresAt,
+                                        String reason) {
         requireRoleExists(tenantId, roleKey);
         if (!RbacModels.SUBJECT_USER.equals(subjectType)
                 && !RbacModels.SUBJECT_GROUP.equals(subjectType)) {
@@ -299,29 +640,384 @@ public class RbacRoleService implements RbacAccess {
                     "subjectType phải là user hoặc group");
         }
         String subject = requireText(subjectId, "subjectId");
+        requireKnownSubject(tenantId, subjectType, subject);
         Scope normalizedScope = normalizeScope(scope);
-        boolean duplicate = store.listAssignments(tenantId, roleKey)
-                .stream().anyMatch(a -> a.subjectType().equals(subjectType)
-                        && a.subjectId().equals(subject)
-                        && a.scope().equals(normalizedScope));
-        if (duplicate) {
-            throw RbacException.conflict("Gán này đã tồn tại");
+        Instant now = Instant.now();
+        String normalizedReason = normalizeAssignmentTerms(
+                subjectType, expiresAt, reason, now);
+        if (isSensitiveRole(tenantId, roleKey)
+                && ((RbacModels.SUBJECT_USER.equals(subjectType)
+                        && subject.equals(actor))
+                        || (RbacModels.SUBJECT_GROUP.equals(subjectType)
+                                && actorGroups != null
+                                && actorGroups.contains(subject)))) {
+            throw RbacException.sodDynamic(
+                    "Không tự gán vai trò nhạy cảm cho chính mình");
+        }
+        guardSodOnAssign(tenantId, roleKey, subjectType, subject);
+        for (AssignmentView existing : store
+                .listAssignments(tenantId, roleKey)) {
+            if (existing.subjectType().equals(subjectType)
+                    && existing.subjectId().equals(subject)
+                    && existing.scope().equals(normalizedScope)) {
+                if (existing.activeAt(now)) {
+                    throw RbacException.conflict("Gán này đã tồn tại");
+                }
+                // Gia hạn gán đã hết hạn: thay hàng cũ, giữ unique.
+                store.deleteAssignment(tenantId, roleKey,
+                        existing.id());
+            }
         }
         long id = store.insertAssignment(tenantId, roleKey, subjectType,
-                subject, normalizedScope, actor, Instant.now());
+                subject, normalizedScope, actor, now, expiresAt,
+                normalizedReason);
+        audit(tenantId, actor, "rbac-role.role-change", roleKey,
+                AuditDefaults.SUCCESS,
+                "assign " + subjectType + ":" + subject + " scope="
+                        + normalizedScope.type() + "/"
+                        + normalizedScope.key()
+                        + (expiresAt == null ? ""
+                                : " expiresAt=" + expiresAt)
+                        + (normalizedReason == null ? ""
+                                : " reason=" + normalizedReason));
         return store.listAssignments(tenantId, roleKey).stream()
                 .filter(a -> a.id() == id).findFirst().orElseThrow();
+    }
+
+    private String normalizeAssignmentTerms(String subjectType,
+                                            Instant expiresAt,
+                                            String reason,
+                                            Instant now) {
+        String normalized = reason == null ? null : reason.trim();
+        if (normalized != null && normalized.isEmpty()) {
+            normalized = null;
+        }
+        if (normalized != null && normalized.length() > MAX_TEXT) {
+            throw RbacException.invalid("reason quá dài");
+        }
+        if (expiresAt != null && !expiresAt.isAfter(now)) {
+            throw RbacException.invalid(
+                    "expiresAt phải ở tương lai");
+        }
+        if (RbacModels.SUBJECT_USER.equals(subjectType)) {
+            if (normalized == null) {
+                throw RbacException.invalid(
+                        "Gán trực tiếp user bắt buộc có lý do");
+            }
+            if (expiresAt == null) {
+                throw RbacException.invalid(
+                        "Gán trực tiếp user bắt buộc có hạn dùng");
+            }
+            if (expiresAt.isAfter(now.plus(MAX_DIRECT_ASSIGNMENT))) {
+                throw RbacException.invalid(
+                        "Hạn gán trực tiếp user tối đa 366 ngày");
+            }
+        }
+        return normalized;
+    }
+
+    // ---- SoD tĩnh ----------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<SodRuleView> listSodRules(String tenantId) {
+        return store.listSodRules(tenantId);
+    }
+
+    /**
+     * Tạo/cập nhật quy tắc SoD tĩnh. Hai role phải tồn tại trong
+     * tenant; cặp được chuẩn hoá thứ tự; bật quy tắc khi đã có chủ
+     * thể giữ cả hai role bị chặn 409 (thu hồi gán trước, không
+     * tạo quy tắc đã bị vi phạm sẵn).
+     */
+    @Transactional
+    public SodRuleView upsertSodRule(String tenantId, String actor,
+                                     String ruleKey, String leftRoleKey,
+                                     String rightRoleKey,
+                                     String reason, boolean enabled) {
+        return withTenantLock(tenantId, () -> upsertSodRuleLocked(
+                tenantId, actor, ruleKey, leftRoleKey, rightRoleKey,
+                reason, enabled));
+    }
+
+    private SodRuleView upsertSodRuleLocked(String tenantId,
+                                            String actor,
+                                            String ruleKey,
+                                            String leftRoleKey,
+                                            String rightRoleKey,
+                                            String reason,
+                                            boolean enabled) {
+        requireRoleKey(ruleKey);
+        requireRoleExists(tenantId, leftRoleKey);
+        requireRoleExists(tenantId, rightRoleKey);
+        if (leftRoleKey.equals(rightRoleKey)) {
+            throw RbacException.invalid(
+                    "Hai vai trò xung đột phải khác nhau");
+        }
+        String normalizedReason = requireText(reason, "reason");
+        String left = leftRoleKey.compareTo(rightRoleKey) < 0
+                ? leftRoleKey : rightRoleKey;
+        String right = left.equals(leftRoleKey) ? rightRoleKey
+                : leftRoleKey;
+        for (SodRuleView existing : store.listSodRules(tenantId)) {
+            if (!existing.ruleKey().equals(ruleKey)
+                    && existing.leftRoleKey().equals(left)
+                    && existing.rightRoleKey().equals(right)) {
+                throw RbacException.conflict(
+                        "Cặp vai trò xung đột này đã có quy tắc");
+            }
+        }
+        if (enabled && sodViolationExists(tenantId, left, right)) {
+            throw RbacException.sodConflict(
+                    "Đã có chủ thể giữ cả hai vai trò xung đột; "
+                            + "thu hồi gán trước khi bật quy tắc");
+        }
+        Instant now = Instant.now();
+        var current = store.findSodRule(tenantId, ruleKey);
+        SodRuleView rule = new SodRuleView(tenantId, ruleKey, left,
+                right, normalizedReason, enabled,
+                current.map(SodRuleView::createdBy).orElse(actor),
+                actor, current.map(SodRuleView::createdAt).orElse(now),
+                now);
+        store.upsertSodRule(rule);
+        audit(tenantId, actor, "rbac-role.policy-change", ruleKey,
+                AuditDefaults.SUCCESS,
+                "sod " + left + " x " + right + " enabled=" + enabled
+                        + " reason=" + normalizedReason);
+        return store.findSodRule(tenantId, ruleKey).orElseThrow();
+    }
+
+    @Transactional
+    public void deleteSodRule(String tenantId, String ruleKey) {
+        deleteSodRule(tenantId, null, ruleKey);
+    }
+
+    @Transactional
+    public void deleteSodRule(String tenantId, String actor,
+                              String ruleKey) {
+        if (!store.deleteSodRule(tenantId, ruleKey)) {
+            throw RbacException.notFound();
+        }
+        audit(tenantId, actor, "rbac-role.policy-change", ruleKey,
+                AuditDefaults.SUCCESS, "sod rule deleted");
+    }
+
+    /**
+     * Không gán cho chủ thể ma (D-09): user phải có hồ sơ org
+     * active, group phải tồn tại trong membership chuẩn. Thiếu
+     * directory (unit test) thì không kiểm được — trong app cả
+     * hai bean luôn hiện diện.
+     */
+    private void requireKnownSubject(String tenantId,
+                                     String subjectType,
+                                     String subject) {
+        if (RbacModels.SUBJECT_USER.equals(subjectType)
+                && orgDirectory != null) {
+            var profile = orgDirectory.profileByUserId(tenantId,
+                    subject);
+            if (profile == null || !profile.active()) {
+                throw RbacException.invalid(
+                        "Người dùng không tồn tại hoặc không còn "
+                                + "hoạt động trong tổ chức");
+            }
+        }
+        if (RbacModels.SUBJECT_GROUP.equals(subjectType)
+                && membership != null
+                && !membership.groupExists(tenantId, subject)) {
+            throw RbacException.invalid(
+                    "Nhóm không tồn tại trong danh mục");
+        }
+    }
+
+    /** Role (draft hoặc published) có grant allow nhạy cảm không. */
+    @Transactional(readOnly = true)
+    public boolean isSensitiveRole(String tenantId, String roleKey) {
+        return store.findByStatus(tenantId, roleKey,
+                        RbacModels.STATUS_DRAFT)
+                .or(() -> store.findByStatus(tenantId, roleKey,
+                        RbacModels.STATUS_PUBLISHED))
+                .map(row -> sensitiveDefinition(row.definition()))
+                .orElse(false);
+    }
+
+    private boolean sensitiveDefinition(RoleDefinition definition) {
+        return definition != null && definition.grants() != null
+                && definition.grants().stream().anyMatch(grant ->
+                        !grant.denyEffect() && registry
+                                .isSensitiveGrant(grant.permission()));
+    }
+
+    private void guardSodOnAssign(String tenantId, String roleKey,
+                                  String subjectType, String subject) {
+        for (SodRuleView rule : store.listSodRules(tenantId)) {
+            if (!rule.enabled()) {
+                continue;
+            }
+            String other = rule.leftRoleKey().equals(roleKey)
+                    ? rule.rightRoleKey()
+                    : rule.rightRoleKey().equals(roleKey)
+                            ? rule.leftRoleKey() : null;
+            if (other == null) {
+                continue;
+            }
+            if (RbacModels.SUBJECT_USER.equals(subjectType)) {
+                if (heldRoleKeys(tenantId, subject, Set.of())
+                        .contains(other)) {
+                    throw sodConflict(roleKey, other);
+                }
+            } else {
+                // Gán cho group: xét từng thành viên; không có
+                // membership thì xét chính group đó đang giữ gì.
+                List<String> members = groupMembers(tenantId, subject);
+                if (members.isEmpty()) {
+                    boolean groupHolds = store
+                            .listAssignments(tenantId, other).stream()
+                            .anyMatch(a -> a.activeAt(Instant.now())
+                                    && RbacModels.SUBJECT_GROUP
+                                            .equals(a.subjectType())
+                                    && a.subjectId().equals(subject));
+                    if (groupHolds) {
+                        throw sodConflict(roleKey, other);
+                    }
+                }
+                for (String member : members) {
+                    Set<String> held = heldRoleKeys(tenantId, member,
+                            Set.of(subject));
+                    if (held.contains(other)) {
+                        throw sodConflict(roleKey, other);
+                    }
+                }
+            }
+        }
+    }
+
+    private void guardSodOnPublish(String tenantId, String roleKey) {
+        for (SodRuleView rule : store.listSodRules(tenantId)) {
+            if (rule.enabled() && (rule.leftRoleKey().equals(roleKey)
+                    || rule.rightRoleKey().equals(roleKey))
+                    && sodViolationExists(tenantId,
+                            rule.leftRoleKey(), rule.rightRoleKey())) {
+                throw sodConflict(rule.leftRoleKey(),
+                        rule.rightRoleKey());
+            }
+        }
+    }
+
+    private boolean sodViolationExists(String tenantId, String left,
+                                       String right) {
+        Set<String> users = new LinkedHashSet<>();
+        for (AssignmentView assignment : store
+                .listAllAssignments(tenantId)) {
+            if (!assignment.activeAt(Instant.now())) {
+                continue;
+            }
+            if (RbacModels.SUBJECT_USER.equals(
+                    assignment.subjectType())) {
+                users.add(assignment.subjectId());
+            } else {
+                users.addAll(groupMembers(tenantId,
+                        assignment.subjectId()));
+            }
+        }
+        for (String user : users) {
+            Set<String> held = heldRoleKeys(tenantId, user, Set.of());
+            if (held.contains(left) && held.contains(right)) {
+                return true;
+            }
+        }
+        // Không có membership: cùng một group giữ cả hai role cũng
+        // là vi phạm tĩnh.
+        Set<String> leftGroups = groupSubjectsOf(tenantId, left);
+        leftGroups.retainAll(groupSubjectsOf(tenantId, right));
+        return !leftGroups.isEmpty();
+    }
+
+    private Set<String> groupSubjectsOf(String tenantId,
+                                        String roleKey) {
+        Set<String> groups = new LinkedHashSet<>();
+        for (AssignmentView assignment : store
+                .listAssignments(tenantId, roleKey)) {
+            if (assignment.activeAt(Instant.now())
+                    && RbacModels.SUBJECT_GROUP.equals(
+                            assignment.subjectType())) {
+                groups.add(assignment.subjectId());
+            }
+        }
+        return groups;
+    }
+
+    /** Role user đang giữ còn hiệu lực: trực tiếp + qua group. */
+    private Set<String> heldRoleKeys(String tenantId, String userId,
+                                     Set<String> extraGroups) {
+        Set<String> groups = new LinkedHashSet<>(extraGroups);
+        if (membership != null) {
+            try {
+                Set<String> canonical = membership
+                        .groupsForUser(tenantId, userId);
+                if (canonical != null) {
+                    groups.addAll(canonical);
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("RBAC membership lookup failed tenant={}",
+                        tenantId, e);
+            }
+        }
+        Set<String> held = new LinkedHashSet<>();
+        Instant now = Instant.now();
+        for (AssignmentView assignment : store
+                .listAssignmentsForSubjects(tenantId, userId,
+                        List.copyOf(groups))) {
+            if (assignment.activeAt(now)) {
+                held.add(assignment.roleKey());
+            }
+        }
+        return held;
+    }
+
+    private List<String> groupMembers(String tenantId, String group) {
+        if (membership == null) {
+            return List.of();
+        }
+        try {
+            List<String> members = membership.membersOf(tenantId,
+                    CanonicalMembership.KIND_GROUP, group);
+            return members == null ? List.of() : members;
+        } catch (RuntimeException e) {
+            LOG.warn("RBAC group members lookup failed tenant={}",
+                    tenantId, e);
+            return List.of();
+        }
+    }
+
+    private static RbacException sodConflict(String left,
+                                             String right) {
+        return RbacException.sodConflict(
+                "Phân tách nhiệm vụ: không giữ đồng thời vai trò "
+                        + left + " và " + right);
     }
 
     @Transactional
     public void unassign(String tenantId, String roleKey,
                          long assignmentId) {
-        requireRoleExists(tenantId, roleKey);
-        AssignmentView target = store.listAssignments(tenantId, roleKey)
-                .stream().filter(a -> a.id() == assignmentId)
-                .findFirst().orElseThrow(RbacException::notFound);
-        guardLastAdmin(tenantId, null, null, target.id());
-        store.deleteAssignment(tenantId, roleKey, assignmentId);
+        unassign(tenantId, null, roleKey, assignmentId);
+    }
+
+    @Transactional
+    public void unassign(String tenantId, String actor,
+                         String roleKey, long assignmentId) {
+        withTenantLock(tenantId, () -> {
+            requireRoleExists(tenantId, roleKey);
+            AssignmentView target = store
+                    .listAssignments(tenantId, roleKey).stream()
+                    .filter(a -> a.id() == assignmentId).findFirst()
+                    .orElseThrow(RbacException::notFound);
+            guardLastAdmin(tenantId, null, null, target.id());
+            store.deleteAssignment(tenantId, roleKey, assignmentId);
+            audit(tenantId, actor, "rbac-role.role-change", roleKey,
+                    AuditDefaults.SUCCESS,
+                    "unassign " + target.subjectType() + ":"
+                            + target.subjectId());
+            return null;
+        });
     }
 
     // ---- nội bộ ------------------------------------------------------
@@ -353,9 +1049,14 @@ public class RbacRoleService implements RbacAccess {
             });
         }
         List<EffectiveGrant> grants = new ArrayList<>();
+        Instant now = Instant.now();
         for (AssignmentView assignment : assignments) {
             if (excludedAssignmentId != null
                     && assignment.id() == excludedAssignmentId) {
+                continue;
+            }
+            if (!assignment.activeAt(now)) {
+                // Gán đã hết hạn dùng: không cấp quyền nữa.
                 continue;
             }
             RoleDefinition definition =
@@ -403,29 +1104,61 @@ public class RbacRoleService implements RbacAccess {
             String tenantId,
             Map<String, RoleDefinition> definitionOverrides,
             Long excludedAssignmentId) {
-        List<AssignmentView> assignments =
-                store.listAllAssignments(tenantId);
-        Set<String> subjects = new LinkedHashSet<>();
-        for (AssignmentView assignment : assignments) {
-            subjects.add(assignment.subjectType() + ":"
-                    + assignment.subjectId());
+        // D-04: xét hiệu lực thật của từng user với toàn bộ group
+        // của họ (allow trực tiếp + deny qua group phải triệt tiêu
+        // nhau như engine quyết định), không xét từng subject tách
+        // lẻ. Group chỉ tính qua thành viên thật; không có
+        // membership thì group subject xét tách lẻ như cũ.
+        Set<String> users = new LinkedHashSet<>();
+        Set<String> groups = new LinkedHashSet<>();
+        for (AssignmentView assignment : store
+                .listAllAssignments(tenantId)) {
+            if (RbacModels.SUBJECT_USER.equals(
+                    assignment.subjectType())) {
+                users.add(assignment.subjectId());
+            } else {
+                groups.add(assignment.subjectId());
+                users.addAll(groupMembers(tenantId,
+                        assignment.subjectId()));
+            }
         }
-        for (String subject : subjects) {
-            String[] parts = subject.split(":", 2);
-            boolean isUser = RbacModels.SUBJECT_USER.equals(parts[0]);
+        for (String user : users) {
+            Set<String> userGroups = new LinkedHashSet<>();
+            if (membership != null) {
+                try {
+                    Set<String> canonical = membership
+                            .groupsForUser(tenantId, user);
+                    if (canonical != null) {
+                        userGroups.addAll(canonical);
+                    }
+                } catch (RuntimeException e) {
+                    LOG.warn("RBAC membership lookup failed "
+                            + "tenant={}", tenantId, e);
+                }
+            }
             List<EffectiveGrant> grants = effectiveGrants(tenantId,
-                    isUser ? parts[1] : "\u0000no-user",
-                    isUser ? Set.of() : Set.of(parts[1]),
-                    definitionOverrides, excludedAssignmentId);
-            // Gán trực tiếp user không qua group và ngược lại: lọc
-            // lại đúng chủ thể đang xét.
-            grants = grants.stream()
-                    .filter(g -> g.subjectType().equals(parts[0])
-                            && g.subjectId().equals(parts[1]))
-                    .toList();
+                    user, userGroups, definitionOverrides,
+                    excludedAssignmentId);
             if (engine.decide(grants, RbacModels.ADMIN_PERMISSION,
                     List.of()).allowed()) {
                 return true;
+            }
+        }
+        if (membership == null) {
+            for (String group : groups) {
+                List<EffectiveGrant> grants = effectiveGrants(
+                        tenantId, "\u0000no-user", Set.of(group),
+                        definitionOverrides, excludedAssignmentId)
+                        .stream()
+                        .filter(g -> RbacModels.SUBJECT_GROUP
+                                .equals(g.subjectType())
+                                && g.subjectId().equals(group))
+                        .toList();
+                if (engine.decide(grants,
+                        RbacModels.ADMIN_PERMISSION, List.of())
+                        .allowed()) {
+                    return true;
+                }
             }
         }
         return false;
@@ -477,8 +1210,22 @@ public class RbacRoleService implements RbacAccess {
     }
 
     static Scope normalizeScope(Scope scope) {
-        if (scope == null || scope.tenantScope()
-                || scope.type() == null || scope.type().isBlank()) {
+        if (scope == null) {
+            return Scope.tenant();
+        }
+        // D-06: scope malformed không được nới thành tenant.
+        if (scope.type() == null || scope.type().isBlank()) {
+            if (scope.key() != null && !scope.key().isBlank()) {
+                throw RbacException.invalid(
+                        "scope.type bắt buộc khi có scope.key");
+            }
+            return Scope.tenant();
+        }
+        if (scope.tenantScope()) {
+            if (scope.key() != null && !scope.key().isBlank()) {
+                throw RbacException.invalid(
+                        "scope tenant không mang scope.key");
+            }
             return Scope.tenant();
         }
         String type = scope.type().trim();

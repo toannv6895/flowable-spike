@@ -1,3 +1,11 @@
+# Hub RBAC lat2 cung hoa + QA D04/D07/D09 (2026-12-24, branch
+# hub-rbac2-b-20261224): security->identity=2 (StepUpGuard,
+# CanonicalMembership), recordstore->org (SubjectAttributes
+# provider that; security->recordstore tao cycle nen khong dung),
+# security->audit=4 (audit quan tri RBAC D-07,
+# PORT_CONSUMERS AuditTrail them security), security->org 1->5
+# (OrgDirectory/ProfileData/UnitData + ghost check). moduleEdges
+# 193->196. So cross/API surface exact do arch-gate xac nhan.
 # Hub+RBAC integrator 2026-12-24: merge audit ec2632c (V56,
 # ADR-0008) + env/SSO 51b4c14 (V57) + RBAC core (V58) onto
 # main f48a138. Baseline additive exact measured by ratchet:
@@ -498,8 +506,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1088
-metric.moduleEdges=193
+metric.crossModuleImports=1099
+metric.moduleEdges=196
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -532,7 +540,7 @@ metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=41
 metric.frameworkApiWeb=13
 metric.apiSurfaceSecurityClasses=9
-metric.apiSurfaceSecurityPublicMembers=48
+metric.apiSurfaceSecurityPublicMembers=57
 metric.frameworkApiSecurity=4
 metric.apiSurfaceIdentityClasses=6
 metric.apiSurfaceIdentityPublicMembers=0
@@ -753,6 +761,7 @@ edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=14
 edge.recordstore->audit=2
+edge.recordstore->org=3
 edge.recordstore->recordmodel=83
 edge.search->assignment=1
 edge.search->content=2
@@ -762,8 +771,10 @@ edge.search->identity=1
 edge.search->security=4
 edge.search->web=2
 edge.security->assignment=3
+edge.security->audit=4
+edge.security->identity=2
 edge.security->engineshared=2
-edge.security->org=1
+edge.security->org=5
 edge.security->web=2
 edge.serviceregistry->engineshared=1
 edge.serviceregistry->secrets=12

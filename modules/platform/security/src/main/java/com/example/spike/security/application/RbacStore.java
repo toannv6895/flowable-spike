@@ -5,9 +5,11 @@ import java.util.List;
 import java.util.Optional;
 
 import com.example.spike.security.api.RbacModels.AssignmentView;
+import com.example.spike.security.api.RbacModels.PublishApprovalView;
 import com.example.spike.security.api.RbacModels.RoleDefinition;
 import com.example.spike.security.api.RbacModels.Scope;
 import com.example.spike.security.api.RbacModels.ShadowDecisionView;
+import com.example.spike.security.api.RbacModels.SodRuleView;
 
 /**
  * Persistence port của RBAC nền. Mọi truy vấn đều kèm tenant —
@@ -25,6 +27,12 @@ public interface RbacStore {
                    Instant createdAt, Instant updatedAt,
                    Instant publishedAt) {
     }
+
+    /**
+     * Khoá hàng role của tenant trong transaction hiện tại
+     * (D-04 race đa node); ngoài transaction là no-op thực tế.
+     */
+    void lockTenant(String tenantId);
 
     List<RoleRow> listRoles(String tenantId);
 
@@ -59,7 +67,8 @@ public interface RbacStore {
 
     long insertAssignment(String tenantId, String roleKey,
                           String subjectType, String subjectId,
-                          Scope scope, String createdBy, Instant now);
+                          Scope scope, String createdBy, Instant now,
+                          Instant expiresAt, String reason);
 
     boolean deleteAssignment(String tenantId, String roleKey, long id);
 
@@ -71,4 +80,36 @@ public interface RbacStore {
     List<ShadowDecisionView> listShadowDecisions(String tenantId,
                                                  boolean mismatchesOnly,
                                                  int limit);
+
+    // ---- SoD tĩnh (lát 2) ------------------------------------------
+
+    List<SodRuleView> listSodRules(String tenantId);
+
+    Optional<SodRuleView> findSodRule(String tenantId, String ruleKey);
+
+    void upsertSodRule(SodRuleView rule);
+
+    boolean deleteSodRule(String tenantId, String ruleKey);
+
+    // ---- duyệt hai người khi publish nhạy cảm (lát 2) --------------
+
+    long insertPublishApproval(String tenantId, String roleKey,
+                               int draftVersion, String contentHash,
+                               String requestedBy, Instant now,
+                               Instant expiresAt);
+
+    Optional<PublishApprovalView> findPublishApproval(String tenantId,
+                                                      long id);
+
+    List<PublishApprovalView> listPublishApprovals(String tenantId,
+                                                   String status);
+
+    /** Chuyển trạng thái pending -> decided; false nếu không còn pending. */
+    boolean decidePublishApproval(String tenantId, long id,
+                                  String status, String decidedBy,
+                                  String decisionReason, Instant now);
+
+    /** Draft đổi nội dung: mọi yêu cầu pending của role hết hiệu lực. */
+    void supersedePublishApprovals(String tenantId, String roleKey,
+                                   Instant now);
 }
