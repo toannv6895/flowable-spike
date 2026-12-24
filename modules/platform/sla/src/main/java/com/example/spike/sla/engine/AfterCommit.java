@@ -23,8 +23,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * concurrency on task/process completion (prod-blocker 2026-12-23,
  * same shape as the measured process-start deadlock). The clock
  * therefore closes shortly after the completing request returns.
- * CallerRuns is the backpressure last resort when the queue is
- * full, rather than silently dropping a clock closure.
+ * The queue is unbounded and submission never runs inline
+ * (ADR-0004): a bounded queue with CallerRuns reintroduces
+ * exactly the inline second-connection wait once sustained
+ * concurrency fills it, because the executor threads are
+ * themselves starved of pool connections by the request
+ * threads holding theirs in afterCommit.
  */
 final class AfterCommit {
 
@@ -33,20 +37,20 @@ final class AfterCommit {
     // lock order and deadlock each other when run concurrently
     // (measured 2026-12-24, retry alone did not converge).
     // Completions are short transactions; the queue absorbs
-    // bursts and CallerRuns is the backpressure last resort.
-    // Cross-node contention still falls to retry + sweeper.
+    // bursts; the queue is unbounded so afterCommit submission
+    // never blocks or runs inline holding the caller connection
+    // (ADR-0004). Cross-node contention still falls to retry +
+    // sweeper.
     private static final java.util.concurrent.ThreadPoolExecutor EXECUTOR =
             new java.util.concurrent.ThreadPoolExecutor(1, 1, 60,
                     java.util.concurrent.TimeUnit.SECONDS,
-                    new java.util.concurrent.LinkedBlockingQueue<>(512),
+                    new java.util.concurrent.LinkedBlockingQueue<>(),
                     runnable -> {
                         Thread thread = new Thread(runnable,
                                 "sla-after-commit");
                         thread.setDaemon(true);
                         return thread;
-                    },
-                    new java.util.concurrent.ThreadPoolExecutor
-                            .CallerRunsPolicy());
+                    });
 
     static {
         // Drain queued clock closures on graceful shutdown instead

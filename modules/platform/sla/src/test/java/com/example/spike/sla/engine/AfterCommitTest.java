@@ -73,4 +73,21 @@ class AfterCommitTest {
         }
         assertThat(runs).hasValue(1);
     }
+
+    @Test
+    void executorNeverRunsInlineOnCallerThread() throws Exception {
+        // ADR-0004: a bounded queue with CallerRuns runs the
+        // REQUIRES_NEW completion inline in afterCommit once
+        // sustained concurrency fills it, waiting for a second
+        // pool connection while the caller connection is held.
+        var field = AfterCommit.class.getDeclaredField("EXECUTOR");
+        field.setAccessible(true);
+        var executor = (java.util.concurrent.ThreadPoolExecutor)
+                field.get(null);
+        assertThat(executor.getQueue().remainingCapacity())
+                .isEqualTo(Integer.MAX_VALUE);
+        assertThat(executor.getRejectedExecutionHandler())
+                .isNotInstanceOf(java.util.concurrent
+                        .ThreadPoolExecutor.CallerRunsPolicy.class);
+    }
 }
