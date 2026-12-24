@@ -1454,6 +1454,38 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
                 {field(tr('cmmn.fieldExpression'), 'flowable:expression.',
                   selectedNode.props.expression,
                   (v) => patchNode({ expression: v }))}
+                {field(tr('cmmn.fieldRecordAction'),
+                  tr('cmmn.recordActionHint'),
+                  selectedNode.props.recordActionKey,
+                  (v) => patchNode({
+                    recordActionKey: v || undefined,
+                  }), 'stock.issue')}
+                {selectedNode.props.recordActionKey && (<>
+                  {field(tr('cmmn.fieldRecordTargetVariable'),
+                    tr('cmmn.recordTargetVariableHint'),
+                    selectedNode.props.recordTargetVariable,
+                    (v) => patchNode({
+                      recordTargetVariable: v || undefined,
+                    }), 'orderId')}
+                  {field(tr('cmmn.fieldRecordInputVariables'),
+                    tr('cmmn.recordInputVariablesHint'),
+                    selectedNode.props.recordInputVariables,
+                    (v) => patchNode({
+                      recordInputVariables: v || undefined,
+                    }), 'quantity, reason')}
+                  {field(tr('cmmn.fieldRecordResultVariable'),
+                    tr('cmmn.recordResultVariableHint'),
+                    selectedNode.props.recordResultVariable,
+                    (v) => patchNode({
+                      recordResultVariable: v || undefined,
+                    }), 'actionResult')}
+                  {field(tr('cmmn.fieldRecordIdempotency'),
+                    tr('cmmn.recordIdempotencyHint'),
+                    selectedNode.props.recordIdempotency,
+                    (v) => patchNode({
+                      recordIdempotency: v || undefined,
+                    }), '{caseInstanceId}:{activityId}')}
+                </>)}
               </>}
               {selectedNode.type === 'scriptTask' && <>
                 {field(tr('cmmn.fieldScriptFormat'), 'groovy/javascript/...',

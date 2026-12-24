@@ -19,6 +19,12 @@ export interface DmnInput {
   /** Biểu thức JUEL/tên biến, vd `salary` hoặc `${salary}`. */
   expression: string;
   typeRef: string;
+  /** Lát B2 field-first: nạp field bản ghi generic lúc evaluate
+   *  (loại bản ghi + biến chứa recordId + field); đủ cả ba hoặc
+   *  không khai. */
+  recordType?: string;
+  recordIdVariable?: string;
+  recordField?: string;
 }
 
 export interface DmnOutput {
@@ -98,6 +104,11 @@ export function normalizeDmnContent(raw: unknown): DmnContent | null {
     label: String(input.label ?? ''),
     expression: String(input.expression ?? ''),
     typeRef: String(input.typeRef ?? 'string'),
+    ...(input.recordType ? { recordType: String(input.recordType) } : {}),
+    ...(input.recordIdVariable
+      ? { recordIdVariable: String(input.recordIdVariable) } : {}),
+    ...(input.recordField
+      ? { recordField: String(input.recordField) } : {}),
   }));
   const outputs = (record.outputs as Record<string, unknown>[]).map((output, i) => {
     const values = Array.isArray(output.outputValues)
@@ -156,6 +167,7 @@ export function dmnContentToXml(
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"'
       + ' xmlns:flowable="http://flowable.org/dmn"'
+      + ' xmlns:sr="http://orchestrate.example/sr"'
       + ` id="definitions_${escapeXml(key)}" name="${escapeXml(name || key)}"`
       + ' namespace="http://flowable.org/dmn">',
     `  <decision id="${escapeXml(key)}" name="${escapeXml(name || key)}">`,
@@ -163,14 +175,7 @@ export function dmnContentToXml(
       + ` hitPolicy="${content.hitPolicy}"${aggregation}>`,
   ];
   for (const input of content.inputs) {
-    lines.push(
-      `      <input id="${escapeXml(input.id)}" label="${escapeXml(input.label)}">`,
-      `        <inputExpression id="${escapeXml(input.id)}_expression"`
-        + ` typeRef="${escapeXml(input.typeRef || 'string')}">`,
-      `          <text>${escapeXmlText(input.expression)}</text>`,
-      '        </inputExpression>',
-      '      </input>',
-    );
+    lines.push(...inputXmlLines(input, '      '));
   }
   for (const output of content.outputs) {
     lines.push(...outputXmlLines(output, '      '));
@@ -195,6 +200,31 @@ export function dmnContentToXml(
   }
   lines.push('    </decisionTable>', '  </decision>', '</definitions>', '');
   return lines.join('\n');
+}
+
+/** Dòng <input> kèm sr:recordField khi khai binding bản ghi. */
+function inputXmlLines(input: DmnInput, indent: string): string[] {
+  const lines = [
+    `${indent}<input id="${escapeXml(input.id)}" label="${escapeXml(input.label)}">`,
+  ];
+  if (input.recordType || input.recordIdVariable
+    || input.recordField) {
+    lines.push(
+      `${indent}  <extensionElements>`,
+      `${indent}    <sr:recordField typeKey="${escapeXml(input.recordType ?? '')}"`
+        + ` recordIdVariable="${escapeXml(input.recordIdVariable ?? '')}"`
+        + ` field="${escapeXml(input.recordField ?? '')}"/>`,
+      `${indent}  </extensionElements>`,
+    );
+  }
+  lines.push(
+    `${indent}  <inputExpression id="${escapeXml(input.id)}_expression"`
+      + ` typeRef="${escapeXml(input.typeRef || 'string')}">`,
+    `${indent}    <text>${escapeXmlText(input.expression)}</text>`,
+    `${indent}  </inputExpression>`,
+    `${indent}</input>`,
+  );
+  return lines;
 }
 
 /** Dòng <output> kèm <outputValues> khi có thứ tự ưu tiên. */
@@ -251,11 +281,19 @@ function parseDecisionTableBlock(xml: string): DmnContent | null {
   const inputs: DmnInput[] = [];
   for (const match of xml.matchAll(/<input\b([^>]*)>([\s\S]*?)<\/input>/g)) {
     const expressionTag = /<inputExpression\b[^>]*>/.exec(match[2])?.[0] ?? '';
+    const recordTag = /<sr:recordField\b[^>]*>/.exec(match[2])?.[0] ?? '';
     inputs.push({
       id: attr(match[1], 'id') || nextDmnId('input'),
       label: attr(match[1], 'label'),
       expression: textOf(match[2]),
       typeRef: attr(expressionTag, 'typeRef') || 'string',
+      ...(attr(recordTag, 'typeKey')
+        ? { recordType: attr(recordTag, 'typeKey') } : {}),
+      ...(attr(recordTag, 'recordIdVariable')
+        ? { recordIdVariable: attr(recordTag, 'recordIdVariable') }
+        : {}),
+      ...(attr(recordTag, 'field')
+        ? { recordField: attr(recordTag, 'field') } : {}),
     });
   }
   const outputs: DmnOutput[] = [];
@@ -305,6 +343,12 @@ export function dmnLocalProblems(content: DmnContent): string[] {
   content.inputs.forEach((input, i) => {
     if (!input.expression.trim()) {
       problems.push(tr('dmn.inputIsMissingAnExpression', [i + 1, input.label || input.id]));
+    }
+    const bindingParts = [input.recordType, input.recordIdVariable,
+      input.recordField].filter((part) => part?.trim()).length;
+    if (bindingParts > 0 && bindingParts < 3) {
+      problems.push(tr('dmn.recordBindingIncomplete',
+        [i + 1, input.label || input.id]));
     }
   });
   content.rules.forEach((rule, i) => {
@@ -701,14 +745,7 @@ function decisionTableXml(decision: DmnDecision, indent: string): string[] {
       + ` hitPolicy="${decision.hitPolicy}"${aggregation}>`,
   ];
   for (const input of decision.inputs) {
-    lines.push(
-      `${indent}  <input id="${escapeXml(input.id)}" label="${escapeXml(input.label)}">`,
-      `${indent}    <inputExpression id="${escapeXml(input.id)}_expression"`
-        + ` typeRef="${escapeXml(input.typeRef || 'string')}">`,
-      `${indent}      <text>${escapeXmlText(input.expression)}</text>`,
-      `${indent}    </inputExpression>`,
-      `${indent}  </input>`,
-    );
+    lines.push(...inputXmlLines(input, `${indent}  `));
   }
   for (const output of decision.outputs) {
     lines.push(...outputXmlLines(output, `${indent}  `));
@@ -783,6 +820,7 @@ export function dmnModelToXml(
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"'
       + ' xmlns:flowable="http://flowable.org/dmn"'
+      + ' xmlns:sr="http://orchestrate.example/sr"'
       + ' xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/"'
       + ' xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/"'
       + ' xmlns:di="http://www.omg.org/spec/DMN/20180521/DI/"'

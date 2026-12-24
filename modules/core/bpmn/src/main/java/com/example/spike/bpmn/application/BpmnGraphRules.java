@@ -351,7 +351,7 @@ final class BpmnGraphRules {
                 "className", "javaClass", "expression", "type",
                 "operation", "operationKey", "serviceKey",
                 "notificationKey", "customEventKey", "automationKind",
-                "documentTemplateKey")) {
+                "documentTemplateKey", "recordActionKey")) {
             // 'type' on the node itself is the node type, not an
             // implementation type: only props.type counts.
             String value = "type".equals(field)
@@ -427,7 +427,8 @@ final class BpmnGraphRules {
             var children = extensions.getChildNodes();
             for (int i = 0; i < children.getLength(); i++) {
                 if (children.item(i) instanceof org.w3c.dom.Element child
-                        && Set.of("service", "reference").contains(
+                        && Set.of("service", "reference",
+                                "recordAction").contains(
                                 child.getLocalName())
                         && SrReferenceKeys.isSrElement(
                                 child.getNamespaceURI(),

@@ -26,6 +26,9 @@ import org.flowable.dmn.api.ExecuteDecisionBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import com.example.spike.engineshared.api.RecordFieldPort;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Deploys saved DMN XML into the Flowable DMN engine and evaluates it.
@@ -64,6 +67,9 @@ public class DmnRuntimeService implements com.example.spike.dmn.api.DmnDeploymen
     private final DmnDecisionServiceCompiler decisionServiceCompiler;
     private final TenantDeployLock tenantLock =
             new TenantDeployLock();
+    /** Lát B2: nạp DMN input record field binding; vắng mặt thì
+     * binding chặn evaluate fail-closed, DMN thường không đổi. */
+    private final RecordFieldPort recordFieldPort;
 
     public DmnRuntimeService(EngineDefinitionReader definitionService,
                              DmnDeployValidationGuard validationService,
@@ -71,11 +77,40 @@ public class DmnRuntimeService implements com.example.spike.dmn.api.DmnDeploymen
                              DmnDecisionService dmnDecisionService,
                              DmnDecisionServiceCompiler
                                      decisionServiceCompiler) {
+        this(definitionService, validationService,
+                dmnRepositoryService, dmnDecisionService,
+                decisionServiceCompiler, (RecordFieldPort) null);
+    }
+
+    @Autowired
+    public DmnRuntimeService(EngineDefinitionReader definitionService,
+                             DmnDeployValidationGuard validationService,
+                             DmnRepositoryService dmnRepositoryService,
+                             DmnDecisionService dmnDecisionService,
+                             DmnDecisionServiceCompiler
+                                     decisionServiceCompiler,
+                             ObjectProvider<RecordFieldPort>
+                                     recordFieldPort) {
+        this(definitionService, validationService,
+                dmnRepositoryService, dmnDecisionService,
+                decisionServiceCompiler,
+                recordFieldPort == null ? null
+                        : recordFieldPort.getIfAvailable());
+    }
+
+    DmnRuntimeService(EngineDefinitionReader definitionService,
+                      DmnDeployValidationGuard validationService,
+                      DmnRepositoryService dmnRepositoryService,
+                      DmnDecisionService dmnDecisionService,
+                      DmnDecisionServiceCompiler
+                              decisionServiceCompiler,
+                      RecordFieldPort recordFieldPort) {
         this.definitionService = definitionService;
         this.validationService = validationService;
         this.dmnRepositoryService = dmnRepositoryService;
         this.dmnDecisionService = dmnDecisionService;
         this.decisionServiceCompiler = decisionServiceCompiler;
+        this.recordFieldPort = recordFieldPort;
     }
 
     /**
@@ -464,6 +499,11 @@ public class DmnRuntimeService implements com.example.spike.dmn.api.DmnDeploymen
                             + "deploy the DMN model explicitly and "
                             + "try again");
         }
+        // Lát B2 field-first: input mang sr:recordField nạp giá
+        // trị thật của đúng tenant trước kiểm đầu vào; lỗi binding
+        // chặn evaluate fail-closed (không giá trị đoán).
+        vars = DmnRecordFieldBinder.bind(governingXml, decisionKey,
+                tenantId, vars, recordFieldPort);
         List<String> inputProblems = inputProblems(governingXml,
                 decisionKey, vars);
         if (!inputProblems.isEmpty()) {

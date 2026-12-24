@@ -530,6 +530,18 @@ class ArchitectureRatchetTest {
                             "notification")),
             Map.entry("com.example.spike.engineshared.api.ServiceReferencePort",
                     Set.of("engineshared", "bpmn", "serviceregistry")),
+            // Lát B2 field-first (ADR-0009): driven port bản ghi
+            // generic, impl duy nhất platform/recordstore.
+            Map.entry("com.example.spike.engineshared.api.RecordActionPort",
+                    Set.of("engineshared", "recordstore")),
+            Map.entry("com.example.spike.engineshared.api.RecordFieldPort",
+                    Set.of("engineshared", "dmn", "recordstore")),
+            Map.entry("com.example.spike.engineshared.api.RecordActionExtension",
+                    Set.of("engineshared", "bpmn", "cmmn")),
+            Map.entry("com.example.spike.engineshared.api.RecordFieldBinding",
+                    Set.of("engineshared", "dmn")),
+            Map.entry("com.example.spike.engineshared.api.RecordPortException",
+                    Set.of("engineshared", "dmn", "recordstore")),
             Map.entry("com.example.spike.engineshared.api.EngineDefinitionLocks",
                     Set.of("engineshared", "design")),
             Map.entry("com.example.spike.engineshared.api.EngineDefinitionJson",

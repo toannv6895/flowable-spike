@@ -1,3 +1,10 @@
+# Lát B2 field-first 2026-12-24 (ADR-0009): record action trên
+# serviceTask BPMN/CMMN + DMN input record field binding qua driven
+# port engineshared.api, impl platform/recordstore. Cạnh mới duy
+# nhất recordstore->engineshared=3 (platform->core đúng tầng),
+# moduleEdges 193->194, cross 1088->1102, engineshared api
+# 42->47 lớp, public members 343->362, recordstore->recordmodel
+# 83->84. Số exact đo bằng ArchitectureRatchetTest 2026-12-24.
 # Hub+RBAC integrator 2026-12-24: merge audit ec2632c (V56,
 # ADR-0008) + env/SSO 51b4c14 (V57) + RBAC core (V58) onto
 # main f48a138. Baseline additive exact measured by ratchet:
@@ -498,8 +505,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1088
-metric.moduleEdges=193
+metric.crossModuleImports=1102
+metric.moduleEdges=194
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -594,8 +601,8 @@ metric.frameworkApiCmmn=1
 metric.apiSurfaceDmnClasses=4
 metric.apiSurfaceDmnPublicMembers=0
 metric.frameworkApiDmn=1
-metric.apiSurfaceEnginesharedClasses=42
-metric.apiSurfaceEnginesharedPublicMembers=343
+metric.apiSurfaceEnginesharedClasses=47
+metric.apiSurfaceEnginesharedPublicMembers=362
 metric.frameworkApiEngineshared=26
 metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=4
@@ -617,13 +624,13 @@ edge.assignment->org=2
 edge.assignment->web=1
 edge.audit->engineshared=3
 edge.bpmn->dmn=1
-edge.bpmn->engineshared=99
+edge.bpmn->engineshared=100
 edge.businessapimodel->action=1
 edge.businessapimodel->bpmn=1
 edge.businessapimodel->cmmn=1
 edge.businessapimodel->design=13
 edge.cmmn->dmn=1
-edge.cmmn->engineshared=86
+edge.cmmn->engineshared=87
 edge.comments->audit=2
 edge.comments->identity=1
 edge.comments->notification=1
@@ -676,7 +683,7 @@ edge.design->security=6
 edge.design->serviceregistry=3
 edge.design->sla=2
 edge.design->web=2
-edge.dmn->engineshared=37
+edge.dmn->engineshared=45
 edge.eventregistry->audit=3
 edge.eventregistry->cmmn=1
 edge.eventregistry->form=1
@@ -753,7 +760,8 @@ edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=14
 edge.recordstore->audit=2
-edge.recordstore->recordmodel=83
+edge.recordstore->recordmodel=84
+edge.recordstore->engineshared=3
 edge.search->assignment=1
 edge.search->content=2
 edge.search->engineshared=3

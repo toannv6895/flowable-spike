@@ -72,6 +72,7 @@ public class DmnContentXmlCompiler
                         + " xmlns=\"https://www.omg.org/spec/DMN/"
                         + "20191111/MODEL/\""
                         + " xmlns:flowable=\"http://flowable.org/dmn\""
+                        + " xmlns:sr=\"http://orchestrate.example/sr\""
                         + " id=\"definitions_" + attr(key) + "\""
                         + " name=\"" + attr(modelName) + "\""
                         + " namespace=\"http://flowable.org/dmn\">"));
@@ -205,6 +206,24 @@ public class DmnContentXmlCompiler
             lines.add("      <input id=\"" + attr(inputId)
                     + "\" label=\"" + attr(orEmpty(
                             text(input, "label"))) + "\">");
+            // Lát B2 field-first: binding loại bản ghi/recordId/
+            // field đi kèm input hiện có; thiếu một phần vẫn ghi
+            // nguyên để validator/evaluate chặn rõ, không nuốt.
+            String recordType = text(input, "recordType");
+            String recordIdVariable = text(input,
+                    "recordIdVariable");
+            String recordField = text(input, "recordField");
+            if (recordType != null || recordIdVariable != null
+                    || recordField != null) {
+                lines.add("        <extensionElements>");
+                lines.add("          <sr:recordField typeKey=\""
+                        + attr(orEmpty(recordType))
+                        + "\" recordIdVariable=\""
+                        + attr(orEmpty(recordIdVariable))
+                        + "\" field=\""
+                        + attr(orEmpty(recordField)) + "\"/>");
+                lines.add("        </extensionElements>");
+            }
             lines.add("        <inputExpression id=\""
                     + attr(inputId + "_expression") + "\" typeRef=\""
                     + attr(orDefault(text(input, "typeRef"), "string"))

@@ -39,6 +39,17 @@ export interface BpmnNodeProps {
   slaKey?: string;
   serviceKey?: string;
   operationKey?: string;
+  /** Lát B2 field-first: hành động khai báo core generic trên
+   *  serviceTask hiện có (sr:recordAction), không builder riêng. */
+  recordActionKey?: string;
+  /** Biến chứa UUID bản ghi đích chính của hành động. */
+  recordTargetVariable?: string;
+  /** Biến nhận kết quả thi hành; trống = actionResult. */
+  recordResultVariable?: string;
+  /** Tên biến nạp làm đầu vào cùng tên, phân tách dấu phẩy. */
+  recordInputVariables?: string;
+  /** Mẫu khóa idempotency, vd {processInstanceId}:{activityId}. */
+  recordIdempotency?: string;
   /** Service task mapping biến vào/ra, text "name=variable; a=b"
    *  (sr:inputMapping/sr:outputMapping delegate đọc). */
   mappingIn?: string;
@@ -727,6 +738,16 @@ export const SR_MODDLE = {
       { name: 'key', isAttr: true, type: 'String' },
       { name: 'operation', isAttr: true, type: 'String' },
       { name: 'version', isAttr: true, type: 'String' },
+    ],
+  }, {
+    // Lát B2: field hành động khai báo trên serviceTask hiện có.
+    name: 'RecordAction', superClass: ['Element'],
+    properties: [
+      { name: 'actionKey', isAttr: true, type: 'String' },
+      { name: 'targetVariable', isAttr: true, type: 'String' },
+      { name: 'resultVariable', isAttr: true, type: 'String' },
+      { name: 'inputVariables', isAttr: true, type: 'String' },
+      { name: 'idempotency', isAttr: true, type: 'String' },
     ],
   }, {
     name: 'InputMapping', superClass: ['Element'],
