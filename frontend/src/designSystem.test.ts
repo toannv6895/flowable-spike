@@ -248,10 +248,11 @@ describe('DC-2/DC-5 loop2 design-critic 2026-12-22 (reopen vòng 1)', () => {
     expect(identity).not.toContain('className="primary"');
     expect(identity).not.toMatch(/<button type="button" disabled=/);
     // Lưới an toàn CSS cho button thô còn sót trong .identity-admin.
+    // UI9 inspect/hub: loai them .ds-btn de primary teal khong bi de.
     expect(dc2).toContain(
-      '.identity-admin button:not(.btn):not(.icon-btn)');
+      '.identity-admin button:not(.btn):not(.ds-btn):not(.icon-btn)');
     expect(dc2).toContain('min-height:var(--ds-control-h);padding:5px 12px');
-    expect(dc2).toContain('.identity-admin button.primary:not(.btn){');
+    expect(dc2).toContain('.identity-admin button.primary:not(.btn):not(.ds-btn){');
   });
 
   it('DC-5 nav Hub 37 -> 36, tab editor 37 -> 36, avatar 34 -> 32', () => {
