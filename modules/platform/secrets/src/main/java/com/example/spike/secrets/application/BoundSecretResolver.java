@@ -80,8 +80,7 @@ public class BoundSecretResolver implements BoundSecretPort {
 
     private static boolean destinationShapeOk(
             SecretContext context) {
-        return context.purpose()
-                == SecretContext.Purpose.CHANNEL_INBOUND
+        return context.isInbound()
                 ? context.destination() == null
                 : context.destination() != null;
     }

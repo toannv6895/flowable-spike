@@ -413,19 +413,24 @@ describe('UI-army round3: TabScrollCue nối host thật + Governance một prim
     expect(gov).not.toContain("scope === key ? 'primary'");
     // Kho phiên bản: Commit primary; nhánh hiện tại là trạng thái
     // (icon check + aria-pressed), không primary, không disabled xám.
-    const git = segment('git', 'roles');
+    const git = segment('git', 'environments');
     expect(primaries(git)).toBe(1);
     expect(git).toContain("tr('gov.commit')");
     expect(gov).not.toContain("branch.current ? 'primary'");
     expect(git).toContain(
       'icon={branch.current ? <CheckOutlined /> : undefined}');
     expect(git).not.toContain('disabled={busy || branch.current');
+    // Môi trường: Promote sang instance đích primary; duyệt/
+    // từ chối/hoàn tác gói đến là hành động phụ trên từng gói.
+    const environments = segment('environments', 'roles');
+    expect(primaries(environments)).toBe(1);
+    expect(environments).toContain("tr('gov.envPromoteDirect')");
     // Vai trò: Thêm vai trò primary, Gán vai trò default.
     const roles = segment('roles');
     expect(primaries(roles)).toBe(1);
     expect(roles).toContain("tr('gov.addRole')");
-    // Tổng toàn panel: 3 primary tĩnh + cặp động bù nhau ở tab Duyệt.
-    expect(primaries(gov)).toBe(5);
+    // Tổng toàn panel: 4 primary tĩnh + cặp động bù nhau ở tab Duyệt.
+    expect(primaries(gov)).toBe(6);
   });
 });
 

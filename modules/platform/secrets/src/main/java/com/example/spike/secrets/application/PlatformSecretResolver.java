@@ -324,8 +324,7 @@ public class PlatformSecretResolver implements SecretLookup {
                 parsed.add(destination);
             }
         }
-        boolean inbound = purpose
-                == SecretContext.Purpose.CHANNEL_INBOUND;
+        boolean inbound = SecretContext.isInboundPurpose(purpose);
         if (inbound && !parsed.isEmpty()) {
             throw new IllegalStateException(
                     "Secret binding " + label
@@ -424,14 +423,12 @@ public class PlatformSecretResolver implements SecretLookup {
         }
         ParsedBinding binding = bindings.get(new BindingKey(
                 context.tenantId(), context.purpose(), name));
-        return binding != null && (context.purpose()
-                == SecretContext.Purpose.CHANNEL_INBOUND
+        return binding != null && (context.isInbound()
                 || binding.destinations().contains(context.destination()));
     }
 
     private static boolean destinationShapeOk(SecretContext context) {
-        return context.purpose()
-                == SecretContext.Purpose.CHANNEL_INBOUND
+        return context.isInbound()
                 ? context.destination() == null
                 : context.destination() != null;
     }
@@ -482,8 +479,7 @@ public class PlatformSecretResolver implements SecretLookup {
             return tenantFallbackOrFail(context, secretRef, name,
                     "NO_BINDING");
         }
-        if (context.purpose()
-                != SecretContext.Purpose.CHANNEL_INBOUND
+        if (!context.isInbound()
                 && !binding.destinations()
                         .contains(context.destination())) {
             // A binding exists: enforce it even in dev, so a wrong

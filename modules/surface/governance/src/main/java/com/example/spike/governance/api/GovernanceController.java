@@ -6,6 +6,8 @@ import java.util.Map;
 import com.example.spike.governance.application.GitAppService;
 import com.example.spike.governance.application.GitHubPullRequestClient;
 import com.example.spike.governance.application.GovernanceEnvironmentService;
+import com.example.spike.governance.application.PromotionInboundService;
+import com.example.spike.governance.application.PromotionSenderService;
 import com.example.spike.governance.application.GovernanceService;
 import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.kernel.http.ApiHeaders;
@@ -37,17 +39,23 @@ public class GovernanceController {
     private final GitAppService git;
     private final GitHubPullRequestClient pullRequests;
     private final GovernanceEnvironmentService environments;
+    private final PromotionSenderService promotionSender;
+    private final PromotionInboundService promotionInbound;
     private final EngineAccess accessControl;
 
     public GovernanceController(
             GovernanceService governance, GitAppService git,
             GitHubPullRequestClient pullRequests,
             GovernanceEnvironmentService environments,
+            PromotionSenderService promotionSender,
+            PromotionInboundService promotionInbound,
             EngineAccess accessControl) {
         this.governance = governance;
         this.git = git;
         this.pullRequests = pullRequests;
         this.environments = environments;
+        this.promotionSender = promotionSender;
+        this.promotionInbound = promotionInbound;
         this.accessControl = accessControl;
     }
 
@@ -491,6 +499,123 @@ public class GovernanceController {
         return environments.promotions(
                 read(user, tenant, groups), workspaceKey, appKey,
                 envKey);
+    }
+
+    // --- cross-instance promotion, direct channel (lát D) ---
+
+    @PostMapping("/apps/{appKey}/environments/{envKey}"
+            + "/promote-direct")
+    public Map<String, Object> environmentPromoteDirect(
+            @PathVariable String appKey,
+            @PathVariable String envKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return promotionSender.promoteDirect(
+                write(user, tenant, groups), workspaceKey, appKey,
+                envKey, body);
+    }
+
+    /**
+     * Machine endpoint for packages from another instance: no
+     * user identity; authentication is the environment's
+     * inbound secret (Bearer + HMAC, five-minute window) and
+     * fails closed with one generic 401. Listed in
+     * spike.identity.oidc.public-paths for that reason.
+     */
+    @PostMapping("/inbound/promotions")
+    public ResponseEntity<Map<String, Object>> inboundPromotion(
+            @RequestHeader(value = "Authorization",
+                    required = false) String authorization,
+            @RequestHeader(value = "X-Promotion-Timestamp",
+                    required = false) String timestamp,
+            @RequestHeader(value = "X-Promotion-Signature",
+                    required = false) String signature,
+            @RequestHeader(value = "Idempotency-Key",
+                    required = false) String idempotencyKey,
+            @RequestBody(required = false) String rawBody) {
+        var result = promotionInbound.receive(authorization,
+                timestamp, signature, idempotencyKey, rawBody);
+        return ResponseEntity.status(result.httpStatus())
+                .body(result.view());
+    }
+
+    @GetMapping("/apps/{appKey}/environments/{envKey}/inbound")
+    public List<Map<String, Object>> environmentInbound(
+            @PathVariable String appKey,
+            @PathVariable String envKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return promotionInbound.list(
+                read(user, tenant, groups), workspaceKey, appKey,
+                envKey);
+    }
+
+    @PostMapping("/apps/{appKey}/environments/{envKey}"
+            + "/inbound/{id}/approve")
+    public Map<String, Object> environmentInboundApprove(
+            @PathVariable String appKey,
+            @PathVariable String envKey,
+            @PathVariable Long id,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return promotionInbound.approve(
+                write(user, tenant, groups), workspaceKey, appKey,
+                envKey, id, body);
+    }
+
+    @PostMapping("/apps/{appKey}/environments/{envKey}"
+            + "/inbound/{id}/reject")
+    public Map<String, Object> environmentInboundReject(
+            @PathVariable String appKey,
+            @PathVariable String envKey,
+            @PathVariable Long id,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return promotionInbound.reject(
+                write(user, tenant, groups), workspaceKey, appKey,
+                envKey, id, body);
+    }
+
+    @PostMapping("/apps/{appKey}/environments/{envKey}"
+            + "/inbound/{id}/rollback")
+    public Map<String, Object> environmentInboundRollback(
+            @PathVariable String appKey,
+            @PathVariable String envKey,
+            @PathVariable Long id,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return promotionInbound.rollback(
+                write(user, tenant, groups), workspaceKey, appKey,
+                envKey, id, body);
     }
 
     // --- custom roles ---

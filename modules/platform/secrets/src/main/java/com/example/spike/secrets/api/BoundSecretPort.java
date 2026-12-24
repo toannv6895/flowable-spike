@@ -20,8 +20,9 @@ package com.example.spike.secrets.api;
  *       explicit tenant and a tenant purpose (not
  *       OPERATOR/PLATFORM) resolves anything;</li>
  *   <li>outbound purposes require the exact destination the
- *       value will be sent to; CHANNEL_INBOUND requires no
- *       destination;</li>
+ *       value will be sent to; inbound-verify purposes
+ *       (CHANNEL_INBOUND, GOVERNANCE_PROMOTION_INBOUND)
+ *       require no destination;</li>
  *   <li>{@code secret://tenant/<name>} resolves inside that
  *       tenant's store, fingerprint {@code tenant:<version>};</li>
  *   <li>{@code secret://<name>} resolves through the operator

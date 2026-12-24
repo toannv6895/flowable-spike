@@ -216,7 +216,10 @@ public class IdentityProperties {
         /** Ant-style paths reachable without authentication in oidc mode. */
         private List<String> publicPaths = List.of(
                 "/api/event-registry/webhooks/**", "/actuator/health",
-                "/actuator/health/**");
+                "/actuator/health/**",
+                // Cross-instance promotion machine endpoint: own
+                // Bearer + HMAC authentication, fail-closed.
+                "/api/design/governance/inbound/promotions");
 
         public String getPreset() { return preset; }
         public void setPreset(String preset) { this.preset = preset; }
