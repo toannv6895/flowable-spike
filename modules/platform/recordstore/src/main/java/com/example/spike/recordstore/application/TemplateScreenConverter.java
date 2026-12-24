@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.api.TemplateErrorCodes;
@@ -20,29 +21,65 @@ import tools.jackson.databind.node.ObjectNode;
  * cài gói (core-define integrator 2026-12-24).
  *
  * <p>Ánh xạ giữ nguyên element hiện có: bảng→{@code datatable}
- * view {@code list} (+ nút {@code button} view Excel khi gói khai
- * {@code excelMode}), chi tiết→{@code scopeDetail}/{@code masterDetail}
- * view {@code detail}, nút hành động→{@code button} view
- * {@code action} (giữ {@code actionKey}), nút in→{@code button}
- * view {@code print}, lịch sử→{@code list} view {@code history},
- * KPI số dư→{@code record} view {@code balances}, chart báo
- * cáo→{@code record} view {@code report}. Input giữ
- * {@code valueSource} (bỏ {@code refreshOn}) + {@code validations}
- * (regex) nguyên trạng.
+ * view {@code list} (giữ {@code excelMode} trực tiếp trên bảng,
+ * runtime hiện nút Xuất/Nhập Excel trên thanh công cụ của bảng),
+ * chi tiết→{@code scopeDetail}/{@code masterDetail} view
+ * {@code detail}, nút hành động→{@code button} view {@code action}
+ * (giữ {@code actionKey}), nút in→{@code button} view
+ * {@code print}, lịch sử→{@code list} view {@code history}, KPI số
+ * dư→{@code record} view {@code balances}, chart báo
+ * cáo→{@code record} view {@code report}.
  *
- * <p>Phần schema A chưa có field tương ứng nên <b>không</b> mang
- * sang bản publish (PARTIAL, ghi rõ ở báo cáo integrator + kế
- * hoạch define §7): {@code columns}/{@code searchFields}/
+ * <p>Field giàu mang đủ sang bản publish (lát A còn lại
+ * 2026-12-24): {@code columns}/{@code searchFields}/
  * {@code selectionVariable}/{@code pageSize}/{@code showTotal}/
- * {@code selectable} của bảng (bảng bản ghi tự có cột/tìm kiếm/
- * phân trang), {@code fields}/{@code mode} của chi tiết,
- * {@code limit} của lịch sử, {@code inputs}/{@code confirm} của
- * nút hành động (lấy từ định nghĩa hành động lúc chạy),
- * {@code events} nối element và {@code refreshOn}. Hệ quả: chọn
- * dòng trên bảng chưa tự nạp id vào chi tiết/nút kề bên; mở bản
- * ghi từ bảng vẫn xem được chi tiết trong chính bảng.
+ * {@code selectable} của bảng, {@code fields}/{@code mode} của chi
+ * tiết, {@code limit} của lịch sử, {@code inputs} của nút hành
+ * động, {@code field} của số dư nằm trong {@code recordBinding};
+ * {@code confirm}/{@code events}/{@code excelMode}/{@code variant}/
+ * cột cấp element nằm trên element; {@code valueSource} giữ cả
+ * {@code refreshOn}. Chọn dòng trên bảng ghi id vào
+ * {@code selectionVariable} nên chi tiết/nút kề bên đọc cùng biến
+ * tự nạp theo. Key lạ trong element/binding/valueSource/events bị
+ * chặn tường minh thay vì rơi lặng thành cấu hình chết (kế hoạch
+ * define §4.2); hình dạng chi tiết do validator form/page kiểm lúc
+ * publish.
  */
 final class TemplateScreenConverter {
+
+    /** Key element của hợp đồng gói được mang sang bản publish. */
+    private static final Set<String> COMPONENT_KEYS = Set.of(
+            "id", "type", "label", "span", "variant", "chartType",
+            "href", "columns", "confirm", "events", "excelMode",
+            "recordBinding", "valueSource", "actionKey", "reportKey",
+            "printTemplateKey", "variable", "required", "disabled",
+            "validations");
+
+    /** Field giàu trong recordBinding được mang sang nguyên trạng. */
+    private static final List<String> BINDING_FIELDS = List.of(
+            "typeKey", "recordIdVariable", "recordId", "field",
+            "columns", "searchFields", "selectionVariable", "pageSize",
+            "showTotal", "selectable", "fields", "mode", "limit",
+            "inputs");
+
+    private static final Set<String> BINDING_KEYS = Set.of(
+            "view", "typeKey", "recordIdVariable", "recordId", "field",
+            "columns", "searchFields", "selectionVariable", "pageSize",
+            "showTotal", "selectable", "fields", "mode", "limit",
+            "inputs", "actionKey", "reportKey", "printTemplateKey");
+
+    private static final Set<String> VALUE_SOURCE_KEYS = Set.of(
+            "kind", "value", "variable", "expression", "typeKey",
+            "recordIdVariable", "recordId", "field", "refreshOn");
+
+    private static final Set<String> EVENT_KEYS = Set.of(
+            "onRowSelect", "onActionDone", "onRecordSaved");
+
+    private static final Set<String> REFRESH_TRIGGERS = Set.of(
+            "rowSelect", "actionDone", "recordSaved");
+
+    private static final Set<String> EXCEL_MODES = Set.of(
+            "export", "import", "both");
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -111,8 +148,16 @@ final class TemplateScreenConverter {
     private void convertComponent(String screenKey, JsonNode component,
                                   ArrayNode out) {
         String type = text(component, "type");
+        checkKeys(screenKey, component, COMPONENT_KEYS, "element");
+        checkExcelMode(screenKey, component);
+        checkEvents(screenKey, component);
+        checkValueSource(screenKey, component);
         JsonNode binding = component.get("recordBinding");
         boolean hasBinding = binding != null && binding.isObject();
+        if (hasBinding) {
+            checkKeys(screenKey, binding, BINDING_KEYS,
+                    "recordBinding");
+        }
         switch (type == null ? "" : type) {
             case "heading", "label", "divider" ->
                     out.add(base(component, type));
@@ -121,7 +166,6 @@ final class TemplateScreenConverter {
                 table.set("recordBinding",
                         binding("list", component, binding));
                 out.add(table);
-                addExcelButtons(component, binding, out);
             }
             case "scopeDetail", "masterDetail" -> {
                 ObjectNode detail = base(component, type);
@@ -188,50 +232,86 @@ final class TemplateScreenConverter {
         }
     }
 
-    /** Nút Excel riêng cạnh bảng: excelMode của gói thành view. */
-    private void addExcelButtons(JsonNode component, JsonNode binding,
-                                 ArrayNode out) {
-        String mode = text(component, "excelMode");
-        if (mode == null) {
+    /** excelMode ở lại trên bảng; giá trị lạ chặn ngay tại loader. */
+    private void checkExcelMode(String screenKey, JsonNode component) {
+        JsonNode mode = component.get("excelMode");
+        if (mode == null || mode.isNull()) {
             return;
         }
-        if ("export".equals(mode) || "both".equals(mode)) {
-            out.add(excelButton(component, binding, "excelExport",
-                    "ExcelExport", "Xuất Excel", "Export Excel"));
-        }
-        if ("import".equals(mode) || "both".equals(mode)) {
-            out.add(excelButton(component, binding, "excelImport",
-                    "ExcelImport", "Nhập Excel", "Import Excel"));
-        }
-        if (!List.of("export", "import", "both").contains(mode)) {
-            throw invalid("excelMode không hợp lệ: " + mode);
+        if (!mode.isTextual() || !EXCEL_MODES.contains(mode.asText())) {
+            throw invalid("Màn hình " + screenKey
+                    + ": excelMode không hợp lệ: " + mode);
         }
     }
 
-    private ObjectNode excelButton(JsonNode component, JsonNode binding,
-                                   String view, String suffix,
-                                   String vi, String en) {
-        ObjectNode button = mapper.createObjectNode();
-        button.put("id", text(component, "id") + suffix);
-        button.put("type", "button");
-        ObjectNode label = button.putObject("label");
-        label.put("vi", vi);
-        label.put("en", en);
-        button.put("span", 4);
-        button.set("recordBinding", binding(view, component, binding));
-        return button;
+    /** events chỉ nhận ba móc nối element đã chốt. */
+    private void checkEvents(String screenKey, JsonNode component) {
+        JsonNode events = component.get("events");
+        if (events == null || events.isNull()) {
+            return;
+        }
+        if (!events.isObject()) {
+            throw invalid("Màn hình " + screenKey
+                    + ": events phải là object");
+        }
+        checkKeys(screenKey, events, EVENT_KEYS, "events");
     }
 
-    /** Field chung mọi element: id/type/label/span. */
+    /** valueSource giữ refreshOn; móc làm mới lạ bị chặn. */
+    private void checkValueSource(String screenKey,
+                                  JsonNode component) {
+        JsonNode source = component.get("valueSource");
+        if (source == null || source.isNull()) {
+            return;
+        }
+        if (!source.isObject()) {
+            throw invalid("Màn hình " + screenKey
+                    + ": valueSource phải là object");
+        }
+        checkKeys(screenKey, source, VALUE_SOURCE_KEYS, "valueSource");
+        JsonNode refreshOn = source.get("refreshOn");
+        if (refreshOn == null || refreshOn.isNull()) {
+            return;
+        }
+        if (!refreshOn.isArray()) {
+            throw invalid("Màn hình " + screenKey
+                    + ": refreshOn phải là mảng");
+        }
+        for (JsonNode trigger : refreshOn) {
+            if (!trigger.isTextual()
+                    || !REFRESH_TRIGGERS.contains(trigger.asText())) {
+                throw invalid("Màn hình " + screenKey
+                        + ": refreshOn không hợp lệ: " + trigger);
+            }
+        }
+    }
+
+    private void checkKeys(String screenKey, JsonNode node,
+                           Set<String> allowed, String where) {
+        node.properties().forEach(entry -> {
+            if (!allowed.contains(entry.getKey())) {
+                throw invalid("Màn hình " + screenKey + ": " + where
+                        + " có field chưa có ánh xạ sang schema hiện "
+                        + "có: " + entry.getKey());
+            }
+        });
+    }
+
+    /**
+     * Field chung mọi element: id/type/label/span cộng cấu hình
+     * trình bày của hợp đồng giàu (variant/chartType/href/cột cấp
+     * element/confirm/events/excelMode/valueSource nguyên trạng).
+     */
     private ObjectNode base(JsonNode component, String type) {
         ObjectNode out = mapper.createObjectNode();
         out.put("id", text(component, "id"));
         out.put("type", type);
-        if (component.hasNonNull("label")) {
-            out.set("label", component.get("label").deepCopy());
-        }
-        if (component.hasNonNull("span")) {
-            out.set("span", component.get("span").deepCopy());
+        for (String field : List.of("label", "span", "variant",
+                "chartType", "href", "columns", "confirm", "events",
+                "excelMode", "valueSource")) {
+            if (component.hasNonNull(field)) {
+                out.set(field, component.get(field).deepCopy());
+            }
         }
         return out;
     }
@@ -245,28 +325,27 @@ final class TemplateScreenConverter {
                 out.set(field, component.get(field).deepCopy());
             }
         }
-        JsonNode source = component.get("valueSource");
-        if (source != null && source.isObject()) {
-            ObjectNode clean = ((ObjectNode) source).deepCopy();
-            clean.remove("refreshOn");
-            out.set("valueSource", clean);
-        }
         return out;
     }
 
     /**
-     * Binding schema A: chỉ view + tham chiếu model. actionKey/
-     * reportKey/printTemplateKey của hợp đồng C nằm trên element,
-     * schema A nằm trong binding — gom về một chỗ tại đây.
+     * Binding schema A + field giàu: view, tham chiếu model và cấu
+     * hình trình bày (cột/tìm kiếm/chọn dòng/trường chi tiết/limit/
+     * inputs/field số dư) mang nguyên trạng. actionKey/reportKey/
+     * printTemplateKey của hợp đồng C nằm trên element, schema A nằm
+     * trong binding — gom về một chỗ tại đây.
      */
     private ObjectNode binding(String view, JsonNode component,
                                JsonNode binding) {
         ObjectNode out = mapper.createObjectNode();
         out.put("view", view);
-        putText(out, "typeKey",
-                binding == null ? null : text(binding, "typeKey"));
-        putText(out, "recordIdVariable", binding == null ? null
-                : text(binding, "recordIdVariable"));
+        if (binding != null && binding.isObject()) {
+            for (String field : BINDING_FIELDS) {
+                if (binding.hasNonNull(field)) {
+                    out.set(field, binding.get(field).deepCopy());
+                }
+            }
+        }
         putText(out, "actionKey", firstText(
                 text(component, "actionKey"),
                 binding == null ? null : text(binding, "actionKey")));

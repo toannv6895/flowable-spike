@@ -6,8 +6,9 @@ import {
 } from '../api/recordBuilder';
 import { recordReportsApi } from '../api/recordReports';
 import {
-  FormComponent, Locale, RecordBinding, RecordBindingView,
-  VALUE_SOURCE_KINDS, ValueSource, ValueSourceKind,
+  ExcelMode, FormComponent, Locale, RecordBinding, RecordBindingView,
+  RecordDetailMode, RefreshTrigger, VALUE_SOURCE_KINDS, ValueSource,
+  ValueSourceKind,
 } from '../formspike/schema';
 import {
   RECORD_BINDING_ID_VIEWS, RECORD_BINDING_VIEWS, inferValueSource,
@@ -283,6 +284,74 @@ export function RecordBindingEditor({ identity, locale, component,
           recordId={binding.recordId}
           onChange={patchBinding} />
       )}
+      {binding.view === 'list' && (
+        <>
+          <div className="field">
+            <label>{tr('formBuilder.recordSearchFields')}</label>
+            <TextField aria-label={tr('formBuilder.recordSearchFields')}
+              placeholder="code, name"
+              value={(binding.searchFields ?? []).join(', ')}
+              onChange={(event) => patchBinding({
+                searchFields: event.target.value.split(',')
+                  .map((field) => field.trim()).filter(Boolean),
+              })} />
+          </div>
+          <div className="field">
+            <label>{tr('formBuilder.recordExcelMode')}</label>
+            <SelectField aria-label={tr('formBuilder.recordExcelMode')}
+              value={component.excelMode ?? ''}
+              onChange={(event) => onPatch({
+                excelMode: (event.target.value || undefined) as
+                  ExcelMode | undefined,
+              })}>
+              <option value="">{tr('formBuilder.recordExcelNone')}</option>
+              <option value="export">
+                {tr('formBuilder.recordViewExcelExport')}</option>
+              <option value="import">
+                {tr('formBuilder.recordViewExcelImport')}</option>
+              <option value="both">
+                {tr('formBuilder.recordExcelBoth')}</option>
+            </SelectField>
+          </div>
+        </>
+      )}
+      {binding.view === 'detail' && (
+        <div className="field">
+          <label>{tr('formBuilder.recordDetailMode')}</label>
+          <SelectField aria-label={tr('formBuilder.recordDetailMode')}
+            value={binding.mode ?? 'edit'}
+            onChange={(event) => patchBinding({
+              mode: event.target.value as RecordDetailMode,
+            })}>
+            <option value="view">{tr('formBuilder.recordModeView')}</option>
+            <option value="edit">{tr('formBuilder.recordModeEdit')}</option>
+            <option value="create">
+              {tr('formBuilder.recordModeCreate')}</option>
+          </SelectField>
+        </div>
+      )}
+      {binding.view === 'history' && (
+        <div className="field">
+          <label>{tr('formBuilder.recordHistoryLimit')}</label>
+          <TextField aria-label={tr('formBuilder.recordHistoryLimit')}
+            type="number" min={1} max={500}
+            value={binding.limit ?? ''}
+            onChange={(event) => patchBinding({
+              limit: event.target.value
+                ? Number(event.target.value) : undefined,
+            })} />
+        </div>
+      )}
+      {binding.view === 'balances' && (
+        <div className="field">
+          <label>{tr('formBuilder.recordBalanceField')}</label>
+          <TextField aria-label={tr('formBuilder.recordBalanceField')}
+            value={binding.field ?? ''}
+            onChange={(event) => patchBinding({
+              field: event.target.value || undefined,
+            })} />
+        </div>
+      )}
     </div>
   );
 }
@@ -340,6 +409,7 @@ export function ValueSourceEditor({ identity, locale, component,
       recordIdVariable: source?.recordIdVariable,
       recordId: source?.recordId,
       field: source?.field,
+      refreshOn: source?.refreshOn,
     });
   };
   const definition = types.find((type) => type.typeKey === source?.typeKey);
@@ -423,6 +493,28 @@ export function ValueSourceEditor({ identity, locale, component,
               </datalist>
             </div>
           )}
+          <div className="field">
+            <label>{tr('formBuilder.recordRefreshOn')}</label>
+            {([
+              ['rowSelect', 'formBuilder.recordRefreshRowSelect'],
+              ['actionDone', 'formBuilder.recordRefreshActionDone'],
+              ['recordSaved', 'formBuilder.recordRefreshRecordSaved'],
+            ] as [RefreshTrigger, Parameters<typeof tr>[0]][])
+              .map(([trigger, labelKey]) => (
+                <CheckboxField key={trigger} className="builder-check"
+                  label={tr(labelKey)}
+                  checked={(source.refreshOn ?? []).includes(trigger)}
+                  onChange={(event) => {
+                    const next = new Set(source.refreshOn ?? []);
+                    if (event.target.checked) next.add(trigger);
+                    else next.delete(trigger);
+                    patchSource({
+                      ...source,
+                      refreshOn: next.size ? [...next] : undefined,
+                    });
+                  }} />
+              ))}
+          </div>
         </>
       )}
     </div>

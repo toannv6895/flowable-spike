@@ -6,13 +6,16 @@ import type {
 } from '../../api/recordReports';
 import {
   barRatios,
+  columnValueFilters,
   detailFields,
   displayValue,
   formFields,
   listColumns,
   recordLabel,
   searchFilter,
+  searchFilterForFields,
   slugKey,
+  visibleConfiguredColumns,
 } from './reportLogic';
 
 function field(partial: Partial<RecordFieldDef>): RecordFieldDef {
@@ -96,5 +99,34 @@ describe('reportLogic', () => {
   it('slug key strips Vietnamese diacritics', () => {
     expect(slugKey('Báo cáo theo vùng')).toBe('bao_cao_theo_vung');
     expect(slugKey('123')).toBe('r_123');
+  });
+});
+
+describe('cột/tìm kiếm cấu hình từ recordBinding', () => {
+  it('cột cấu hình bỏ trường nhạy cảm/ẩn/không tồn tại, giữ status', () => {
+    const columns = visibleConfiguredColumns(definition, [
+      { name: 'title' },
+      { name: 'salary' },
+      { name: 'amount', hidden: true },
+      { name: 'ghost' },
+      { name: 'lines' },
+      { name: 'status', cellType: 'badge' },
+    ]);
+    expect(columns.map((c) => c.name)).toEqual(['title', 'status']);
+  });
+
+  it('tìm kiếm theo đúng searchFields, bỏ trường nhạy cảm', () => {
+    expect(searchFilterForFields(definition, ['title', 'salary'], 'A'))
+      .toEqual({ field: 'title', op: 'contains', value: 'A' });
+    expect(searchFilterForFields(definition, ['salary'], 'A')).toBeNull();
+    expect(searchFilterForFields(definition, undefined, 'A'))
+      .toEqual(searchFilter(definition, 'A'));
+  });
+
+  it('lọc theo cột VÀ giữa các cột, bỏ cột nhạy cảm/rỗng', () => {
+    expect(columnValueFilters(definition,
+      { title: 'CT', salary: '9', amount: ' ' }))
+      .toEqual({ field: 'title', op: 'contains', value: 'CT' });
+    expect(columnValueFilters(definition, {})).toBeNull();
   });
 });

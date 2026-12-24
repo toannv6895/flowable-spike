@@ -47,7 +47,7 @@ import {
   normalizeInitialVariables,
 } from '../formspike/normalize';
 import {
-  FormAction, FormComponent, FormOutcome, FormSchema,
+  FormAction, FormComponent, FormOutcome, FormSchema, RefreshTrigger,
   expressionSemanticsOf, layoutOffset, layoutSpan, Locale, resolveLabel,
 } from '../formspike/schema';
 import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
@@ -74,11 +74,13 @@ import {
   KEY_TARGET_TYPES, parseAssignmentTarget,
 } from './assignment/assignmentTarget';
 import {
-  isValueSourceReadOnly, resolveRecordId, supportsRecordBinding,
+  effectiveRecordListConfig, isValueSourceReadOnly, refreshOnMatches,
+  resolveRecordId, selectionValue, supportsRecordBinding,
 } from '../formspike/recordBinding';
 import { recordBuilderApi } from '../api/recordBuilder';
 import {
   RecordBindingTrigger, RecordBindingView,
+  type RecordBindingCallbacks,
 } from './RecordBindingView';
 
 export { AntdPageView } from './AntdDisplay';
@@ -117,6 +119,8 @@ interface Ctx {
   registerPendingUploader: (
     componentId: string, uploader: PendingUploader | null,
   ) => void;
+  /** Nối element bản ghi: chọn dòng/hành động xong/lưu xong. */
+  recordCallbacks: RecordBindingCallbacks;
 }
 
 function useOptions(
@@ -1034,16 +1038,24 @@ function renderComponent(
   // luôn render mặt bản ghi (chưa gắn thì trạng thái trống).
   if (c.type === 'record'
     || (c.recordBinding && supportsRecordBinding(c.type))) {
-    if (c.type === 'button' || c.type === 'link') {
+    // Nút hành động bản ghi hiện trực tiếp cạnh chi tiết/bảng để
+    // chọn dòng xong bấm duyệt ngay; nút/link mặt khác (in, Excel,
+    // danh sách) mở drawer như cũ.
+    if ((c.type === 'button' || c.type === 'link')
+      && c.recordBinding?.view !== 'action') {
       return withEvents(
         <RecordBindingTrigger identity={ctx.identity} component={c}
-          values={scope} locale={ctx.locale} disabled={disabledHere} />);
+          values={scope} locale={ctx.locale} disabled={disabledHere}
+          reloadKey={ctx.reloadKeys[c.id] ?? 0}
+          callbacks={ctx.recordCallbacks} />);
     }
     return withEvents(
       <div className={componentClassName(c, 'flw-styled')}
         style={componentCssStyle(c.style)}>
         <RecordBindingView identity={ctx.identity} component={c}
-          values={scope} locale={ctx.locale} />
+          values={scope} locale={ctx.locale} disabled={disabledHere}
+          reloadKey={ctx.reloadKeys[c.id] ?? 0}
+          callbacks={ctx.recordCallbacks} />
       </div>);
   }
 
@@ -1600,6 +1612,11 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   const [submitAttempt, setSubmitAttempt] = useState(0);
   const [submitting, setSubmitting] = useState('');
   const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
+  // Sự kiện nối element bản ghi gần nhất: valueSource khai refreshOn
+  // khớp loại sự kiện thì nạp lại giá trị từ bản ghi.
+  const [recordRefresh, setRecordRefresh] = useState<{
+    tick: number; kind: RefreshTrigger | null;
+  }>({ tick: 0, kind: null });
   const handlersRef = useRef(props.handlers);
   handlersRef.current = props.handlers;
   const onDataChangeRef = useRef(props.onDataChange);
@@ -1655,6 +1672,9 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         && component.valueSource.typeKey?.trim());
     const key = JSON.stringify(targets.map((component) => [
       component.id, component.variable, component.valueSource,
+      refreshOnMatches(component.valueSource, recordRefresh.kind)
+        ? recordRefresh.tick : 0,
+      reloadKeys[component.id] ?? 0,
       resolveRecordId(
         { view: 'detail', typeKey: component.valueSource?.typeKey,
           recordIdVariable: component.valueSource?.recordIdVariable,
@@ -1691,7 +1711,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     }
     // values chỉ để resolve recordId; khoá ở trên chặn nạp thừa.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [values, props.schema, props.identity, form, setValues]);
+  }, [values, props.schema, props.identity, form, setValues,
+    recordRefresh, reloadKeys]);
 
   const componentRefOf = useCallback((component: FormComponent) => ({
     definitionKey: props.schema.key,
@@ -1890,6 +1911,47 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     }, [executeAction]);
   runActionsRef.current = runActions;
 
+  // Nối element bản ghi: chọn dòng ghi selectionVariable (chi
+  // tiết/nút kề bên đọc cùng biến tự nạp), events chạy chuỗi
+  // FormAction như onChange (reload element đích), refreshOn của
+  // valueSource khớp loại sự kiện thì nạp lại.
+  const runRecordEvents = useCallback((
+    component: FormComponent,
+    actions: FormAction[] | undefined,
+  ) => {
+    if (!actions?.length) return;
+    void runActionsRef.current(component, actions).then((result) => {
+      if (!result.ok && result.error) {
+        handlersRef.current?.onApiError?.(result.error);
+      }
+    });
+  }, []);
+  const bumpRecordRefresh = useCallback((kind: RefreshTrigger) => {
+    setRecordRefresh((prev) => ({ tick: prev.tick + 1, kind }));
+  }, []);
+  const recordCallbacks = useMemo<RecordBindingCallbacks>(() => ({
+    onSelectionChange: (component, ids) => {
+      const config = effectiveRecordListConfig(component);
+      if (config.selectionVariable) {
+        const value = selectionValue(config.selectable, ids);
+        if (value !== undefined) {
+          void applyAssignments(
+            { [config.selectionVariable]: value }, component.id);
+        }
+      }
+      bumpRecordRefresh('rowSelect');
+      runRecordEvents(component, component.events?.onRowSelect);
+    },
+    onActionDone: (component) => {
+      bumpRecordRefresh('actionDone');
+      runRecordEvents(component, component.events?.onActionDone);
+    },
+    onRecordSaved: (component) => {
+      bumpRecordRefresh('recordSaved');
+      runRecordEvents(component, component.events?.onRecordSaved);
+    },
+  }), [applyAssignments, bumpRecordRefresh, runRecordEvents]);
+
   const validateBeforeAction = useCallback(
     async (): Promise<FieldValidationError[]> => {
       const vals = currentValues();
@@ -1947,6 +2009,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     validateBeforeAction,
     runtimeScope,
     registerPendingUploader,
+    recordCallbacks,
   };
   const rootScope: Values = {
     ...values,

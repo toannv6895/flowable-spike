@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Modal } from 'antd';
 import { t as tr, useLocale } from '../../i18n';
 import {
   recordActionLabel,
@@ -7,16 +8,23 @@ import {
   type RecordActionResult,
 } from '../../api/recordActions';
 import { ApiError, type Identity } from '../../api/types';
-import { Btn } from '../../ui';
+import {
+  resolveLabel, type LocalizedText, type RecordBindingInput,
+} from '../../formspike/schema';
+import { Btn, TextField } from '../../ui';
 
 /**
  * Nút hành động tối thiểu cho một bản ghi (core generic GĐ2-A):
  * nạp hành động published khả dụng cho loại đích, mỗi hành động
  * một nút secondary text-only (constitution: một pattern cho cùng
  * nhóm/cấp, không icon trang trí) kèm nút ghost "Chạy thử"
- * (dry-run không ghi). Chưa có màn hình bản ghi để gắn — component
- * sẵn sàng mount khi builder/màn hình bản ghi tới (GĐ6); lỗi hiện
- * thông điệp đã sanitize, không mã lỗi/UUID.
+ * (dry-run không ghi). Lỗi hiện thông điệp đã sanitize, không mã
+ * lỗi/UUID.
+ *
+ * Khi element khai inputs/confirm (recordBinding.inputs + confirm
+ * của nút), ô nhập hiện ngay cạnh nút, validation (bắt buộc/min/
+ * max/pattern) chặn trước khi gọi server và hộp xác nhận hiện
+ * trước khi chạy thật (dry-run không hỏi).
  */
 export interface RecordActionButtonsProps {
   identity: Identity;
@@ -26,6 +34,13 @@ export interface RecordActionButtonsProps {
   actionKey?: string;
   rowVersion?: number;
   input?: Record<string, unknown>;
+  /** Đầu vào khai kèm element; giá trị nhập thắng input tĩnh. */
+  inputs?: RecordBindingInput[];
+  /** Hộp xác nhận trước khi chạy thật. */
+  confirm?: { title?: LocalizedText; message?: LocalizedText };
+  /** Nhãn nút theo element khi chỉ hiện một hành động. */
+  label?: string;
+  disabled?: boolean;
   onDone?: (result: RecordActionResult) => void;
 }
 
@@ -36,6 +51,10 @@ export function RecordActionButtons({
   actionKey,
   rowVersion,
   input,
+  inputs,
+  confirm,
+  label,
+  disabled,
   onDone,
 }: RecordActionButtonsProps) {
   const locale = useLocale();
@@ -43,6 +62,7 @@ export function RecordActionButtons({
   const [running, setRunning] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [inputValues, setInputValues] = useState<Record<string, string>>({});
   // Khoá idempotency theo ý định bấm: bấm lại sau lỗi mạng dùng
   // lại khoá của lần bấm đó, thành công thì sinh khoá mới.
   const keys = useRef(new Map<string, string>());
@@ -65,11 +85,61 @@ export function RecordActionButtons({
     };
   }, [identity, targetTypeKey, actionKey]);
 
+  /** Kiểm inputs khai kèm; trả payload hoặc null kèm lỗi đã hiện. */
+  const collectInputs = useCallback((): Record<string, unknown> | null => {
+    if (!inputs?.length) return { ...(input ?? {}) };
+    const payload: Record<string, unknown> = { ...(input ?? {}) };
+    for (const field of inputs) {
+      const raw = (inputValues[field.name] ?? '').trim();
+      if (!raw) {
+        if (field.required) {
+          setError(tr('recordAction.inputRequired'));
+          return null;
+        }
+        continue;
+      }
+      const numeric = (field.validations ?? []).some(
+        (rule) => rule.type === 'min' || rule.type === 'max');
+      const value: unknown = numeric && Number.isFinite(Number(raw))
+        ? Number(raw) : raw;
+      for (const rule of field.validations ?? []) {
+        const message = resolveLabel(rule.message, locale)
+          || tr('recordAction.inputRequired');
+        if (rule.type === 'min' && typeof value === 'number'
+          && rule.value != null && value < rule.value) {
+          setError(message);
+          return null;
+        }
+        if (rule.type === 'max' && typeof value === 'number'
+          && rule.value != null && value > rule.value) {
+          setError(message);
+          return null;
+        }
+        if (rule.type === 'pattern' && rule.pattern) {
+          let ok = true;
+          try {
+            ok = new RegExp(rule.pattern).test(raw);
+          } catch {
+            ok = false;
+          }
+          if (!ok) {
+            setError(message);
+            return null;
+          }
+        }
+      }
+      payload[field.name] = value;
+    }
+    return payload;
+  }, [inputs, input, inputValues, locale]);
+
   const run = useCallback(async (
     definition: RecordActionDefinition,
     dryRun: boolean,
   ) => {
-    const body = { targetId, expectedRowVersion: rowVersion, input };
+    const payload = collectInputs();
+    if (payload === null) return;
+    const body = { targetId, expectedRowVersion: rowVersion, input: payload };
     setRunning(definition.actionKey + (dryRun ? ':dry' : ''));
     setNotice(null);
     setError(null);
@@ -97,27 +167,66 @@ export function RecordActionButtons({
     } finally {
       setRunning(null);
     }
-  }, [identity, targetId, rowVersion, input, onDone]);
+  }, [identity, targetId, rowVersion, collectInputs, onDone]);
+
+  const start = useCallback((
+    definition: RecordActionDefinition,
+    dryRun: boolean,
+  ) => {
+    if (!dryRun && confirm) {
+      // Validation inputs chạy trước hộp xác nhận: thiếu/sai thì
+      // báo lỗi ngay, không mở hộp rồi mới chặn.
+      if (collectInputs() === null) return;
+      Modal.confirm({
+        title: resolveLabel(confirm.title, locale)
+          || tr('common.confirm'),
+        content: resolveLabel(confirm.message, locale) || undefined,
+        okText: tr('form.oK'),
+        cancelText: tr('common.cancel'),
+        onOk: () => run(definition, false),
+      });
+      return;
+    }
+    void run(definition, dryRun);
+  }, [confirm, collectInputs, locale, run]);
 
   if (actions.length === 0) return null;
 
   return (
     <div>
+      {inputs?.map((field) => {
+        const numeric = (field.validations ?? []).some(
+          (rule) => rule.type === 'min' || rule.type === 'max');
+        const fieldLabel = resolveLabel(field.label, locale) || field.name;
+        return (
+          <div key={field.name} style={{ maxWidth: 280, marginBottom: 8 }}>
+            <TextField label={fieldLabel} aria-label={fieldLabel}
+              type={numeric ? 'number' : 'text'}
+              required={field.required}
+              value={inputValues[field.name] ?? ''}
+              disabled={disabled || running !== null}
+              onChange={(e) => setInputValues((prev) => ({
+                ...prev, [field.name]: e.target.value,
+              }))} />
+          </div>
+        );
+      })}
       {actions.map((definition) => (
         <span key={definition.actionKey}>
           <Btn
             variant="secondary"
             loading={running === definition.actionKey}
-            disabled={running !== null}
-            onClick={() => void run(definition, false)}
+            disabled={disabled || running !== null}
+            onClick={() => start(definition, false)}
           >
-            {recordActionLabel(definition, locale)}
+            {label && actions.length === 1
+              ? label : recordActionLabel(definition, locale)}
           </Btn>
           <Btn
             variant="ghost"
             loading={running === definition.actionKey + ':dry'}
-            disabled={running !== null}
-            onClick={() => void run(definition, true)}
+            disabled={disabled || running !== null}
+            onClick={() => start(definition, true)}
           >
             {tr('recordAction.dryRun')}
           </Btn>

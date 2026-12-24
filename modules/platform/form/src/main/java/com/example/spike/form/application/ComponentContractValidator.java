@@ -20,7 +20,9 @@ import tools.jackson.databind.JsonNode;
  * computed}, {@code confirm}, {@code permissionGroups}, {@code
  * responseMapping}, {@code actions[]}, {@code onChange[]},
  * {@code onBlur[]}/{@code onFocus[]}/{@code onClick[]},
- * {@code valueSource} and {@code recordBinding}. Absent fields
+ * {@code valueSource}, {@code recordBinding} (including its rich
+ * presentation fields), record {@code events} and {@code excelMode}.
+ * Absent fields
  * are always fine, so definitions deployed before this contract keep
  * validating. Problems are returned as (problemId, description) pairs the
  * caller maps onto its own ValidationProblem type.
@@ -64,6 +66,8 @@ public class ComponentContractValidator {
         validateActionList(component, ON_CLICK, true, problems);
         validateValueSource(component, problems);
         validateRecordBinding(component, problems);
+        validateRecordEvents(component, problems);
+        validateExcelMode(component, problems);
         return problems;
     }
 
@@ -290,6 +294,80 @@ public class ComponentContractValidator {
         return binding != null && binding.isObject();
     }
 
+    // Rich recordBinding / events / excelMode contract (define plan
+    // §3.2/§4.2): unknown keys inside recordBinding/valueSource/events
+    // are rejected so a typo cannot become dead configuration.
+    private static final java.util.Set<String> VALUE_SOURCE_KEYS =
+            java.util.Set.of("kind", "value", "variable", "expression",
+                    "typeKey", "recordIdVariable", "recordId", "field",
+                    "refreshOn");
+    private static final java.util.Set<String> RECORD_BINDING_KEYS =
+            java.util.Set.of("view", "typeKey", "recordIdVariable",
+                    "recordId", "field", "columns", "searchFields",
+                    "selectionVariable", "pageSize", "showTotal",
+                    "selectable", "fields", "mode", "limit", "inputs",
+                    "actionKey", "reportKey", "printTemplateKey");
+    private static final java.util.Set<String> RECORD_EVENT_KEYS =
+            java.util.Set.of("onRowSelect", "onActionDone",
+                    "onRecordSaved");
+    private static final java.util.Set<String> REFRESH_TRIGGERS =
+            java.util.Set.of("rowSelect", "actionDone", "recordSaved");
+    private static final java.util.Set<String> EXCEL_MODES =
+            java.util.Set.of("export", "import", "both");
+    private static final java.util.Set<String> SELECTABLE_MODES =
+            java.util.Set.of("none", "single", "multiple");
+    private static final java.util.Set<String> DETAIL_MODES =
+            java.util.Set.of("view", "edit", "create");
+    private static final java.util.Set<String> CELL_TYPES =
+            java.util.Set.of("text", "badge", "link", "userId",
+                    "localDate", "number", "currency", "boolean",
+                    "custom");
+    private static final String EVENTS = "events";
+    private static final String EXCEL_MODE = "excelMode";
+    private static final int MAX_PAGE_SIZE = 200;
+    private static final int MAX_HISTORY_LIMIT = 500;
+    private static final int MAX_BINDING_COLUMNS = 50;
+    private static final int MAX_BINDING_FIELDS = 100;
+    private static final int MAX_BINDING_INPUTS = 20;
+    private static final int MAX_SEARCH_FIELDS = 20;
+
+    private void rejectUnknownKeys(JsonNode node,
+                                   java.util.Set<String> allowed,
+                                   String label,
+                                   List<ContractProblem> problems) {
+        node.properties().forEach(entry -> {
+            if (!allowed.contains(entry.getKey())) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " has unknown field "
+                                + entry.getKey()));
+            }
+        });
+    }
+
+    /** refreshOn: móc làm mới giá trị từ bản ghi khi sự kiện nối xảy ra. */
+    private void validateRefreshOn(JsonNode source,
+                                   List<ContractProblem> problems) {
+        JsonNode refreshOn = source.get("refreshOn");
+        if (refreshOn == null || refreshOn.isNull()) {
+            return;
+        }
+        if (!refreshOn.isArray()) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component valueSource refreshOn must be an array"));
+            return;
+        }
+        for (JsonNode trigger : refreshOn) {
+            if (!trigger.isString()
+                    || !REFRESH_TRIGGERS.contains(trigger.asString())) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component valueSource refreshOn must contain "
+                                + "only rowSelect, actionDone, "
+                                + "recordSaved"));
+                return;
+            }
+        }
+    }
+
     /**
      * Nguồn cập nhật giá trị của field: static (đồng bộ defaultValue),
      * variable/expression (đồng bộ computed), record/recordField nạp
@@ -307,6 +385,9 @@ public class ComponentContractValidator {
                     "Component valueSource must be an object {kind, ...}"));
             return;
         }
+        rejectUnknownKeys(source, VALUE_SOURCE_KEYS, "valueSource",
+                problems);
+        validateRefreshOn(source, problems);
         String kind = text(source, FormFields.KIND);
         if (isBlank(kind) || !VALUE_SOURCE_KINDS.contains(kind)) {
             problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
@@ -374,6 +455,9 @@ public class ComponentContractValidator {
                     "Component recordBinding must be an object {view, ...}"));
             return;
         }
+        rejectUnknownKeys(binding, RECORD_BINDING_KEYS, "recordBinding",
+                problems);
+        validateRichBinding(binding, problems);
         String view = text(binding, VIEW);
         if (isBlank(view) || !RECORD_BINDING_VIEWS.contains(view)) {
             problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
@@ -403,6 +487,300 @@ public class ComponentContractValidator {
                         "Component recordBinding " + field
                                 + " must be a non-blank string"));
             }
+        }
+    }
+
+    /**
+     * Field giàu trình bày trong recordBinding (cột/tìm kiếm/chọn
+     * dòng/trường chi tiết/limit/inputs/field số dư): chỉ kiểm hình
+     * dạng + trần; tham chiếu trường thật do bước publish kiểm với
+     * định nghĩa loại bản ghi, quyền trường do cổng dữ liệu ép lúc
+     * chạy (cột trường ẩn không bao giờ hiện dữ liệu).
+     */
+    private void validateRichBinding(JsonNode binding,
+                                     List<ContractProblem> problems) {
+        validateIdentifierField(binding, "selectionVariable", problems);
+        validateIdentifierField(binding, "field", problems);
+        validateEnumField(binding, "selectable", SELECTABLE_MODES,
+                problems);
+        validateEnumField(binding, "mode", DETAIL_MODES, problems);
+        JsonNode showTotal = binding.get("showTotal");
+        if (showTotal != null && !showTotal.isNull()
+                && !showTotal.isBoolean()) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding showTotal must be a "
+                            + "boolean"));
+        }
+        validateBoundedInt(binding, "pageSize", MAX_PAGE_SIZE, problems);
+        validateBoundedInt(binding, "limit", MAX_HISTORY_LIMIT,
+                problems);
+        validateIdentifierArray(binding, "searchFields",
+                MAX_SEARCH_FIELDS, problems);
+        validateNamedArray(binding, "columns", MAX_BINDING_COLUMNS,
+                true, problems);
+        validateNamedArray(binding, "fields", MAX_BINDING_FIELDS,
+                false, problems);
+        validateBindingInputs(binding, problems);
+    }
+
+    private void validateIdentifierField(JsonNode binding, String field,
+                                         List<ContractProblem> problems) {
+        JsonNode value = binding.get(field);
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (!value.isString()
+                || !IDENTIFIER.matcher(value.asString().trim()).matches()) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding " + field
+                            + " must be a variable/field name"));
+        }
+    }
+
+    private void validateEnumField(JsonNode binding, String field,
+                                   java.util.Set<String> allowed,
+                                   List<ContractProblem> problems) {
+        JsonNode value = binding.get(field);
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (!value.isString() || !allowed.contains(value.asString())) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding " + field + " must be one "
+                            + "of " + String.join(", ", allowed)));
+        }
+    }
+
+    private void validateBoundedInt(JsonNode binding, String field,
+                                    int max,
+                                    List<ContractProblem> problems) {
+        JsonNode value = binding.get(field);
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (!value.isIntegralNumber() || value.asInt() < 1
+                || value.asInt() > max) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding " + field
+                            + " must be an integer between 1 and " + max));
+        }
+    }
+
+    private void validateIdentifierArray(JsonNode binding, String field,
+                                         int max,
+                                         List<ContractProblem> problems) {
+        JsonNode value = binding.get(field);
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (!value.isArray() || value.size() > max) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding " + field
+                            + " must be an array of at most " + max
+                            + " field names"));
+            return;
+        }
+        for (JsonNode item : value) {
+            if (!item.isString()
+                    || !IDENTIFIER.matcher(item.asString().trim())
+                            .matches()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component recordBinding " + field
+                                + " must contain only field names"));
+                return;
+            }
+        }
+    }
+
+    /**
+     * columns[] (PageColumn) / fields[] của chi tiết: mảng object có
+     * name là tên trường; cột kiểm thêm cellType + cờ boolean, trường
+     * chi tiết kiểm readOnly.
+     */
+    private void validateNamedArray(JsonNode binding, String field,
+                                    int max, boolean columns,
+                                    List<ContractProblem> problems) {
+        JsonNode value = binding.get(field);
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (!value.isArray() || value.size() > max) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding " + field
+                            + " must be an array of at most " + max
+                            + " entries"));
+            return;
+        }
+        for (int i = 0; i < value.size(); i++) {
+            JsonNode entry = value.get(i);
+            String label = "recordBinding " + field + "[" + i + "]";
+            if (!entry.isObject()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " must be an object "
+                                + "{name, ...}"));
+                continue;
+            }
+            String name = text(entry, "name");
+            if (isBlank(name)
+                    || !IDENTIFIER.matcher(name.trim()).matches()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " requires a field name"));
+            }
+            JsonNode entryLabel = entry.get("label");
+            if (entryLabel != null && !entryLabel.isNull()
+                    && !isLocalizedTextShape(entryLabel)) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " label must be a string "
+                                + "or a LocalizedText object {vi, en}"));
+            }
+            if (columns) {
+                JsonNode cellType = entry.get("cellType");
+                if (cellType != null && !cellType.isNull()
+                        && (!cellType.isString() || !CELL_TYPES.contains(
+                                cellType.asString()))) {
+                    problems.add(problem(
+                            ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component " + label + " cellType is not a "
+                                    + "known cell type"));
+                }
+                for (String flag : List.of("sortable", "filterable",
+                        "hidden")) {
+                    JsonNode flagValue = entry.get(flag);
+                    if (flagValue != null && !flagValue.isNull()
+                            && !flagValue.isBoolean()) {
+                        problems.add(problem(
+                                ProblemIds.INVALID_COMPONENT_PROPS,
+                                "Component " + label + " " + flag
+                                        + " must be a boolean"));
+                    }
+                }
+            } else {
+                JsonNode readOnly = entry.get("readOnly");
+                if (readOnly != null && !readOnly.isNull()
+                        && !readOnly.isBoolean()) {
+                    problems.add(problem(
+                            ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component " + label + " readOnly must be a "
+                                    + "boolean"));
+                }
+            }
+        }
+    }
+
+    /** inputs[] của nút hành động: tên + bắt buộc + regex/validation. */
+    private void validateBindingInputs(JsonNode binding,
+                                       List<ContractProblem> problems) {
+        JsonNode inputs = binding.get("inputs");
+        if (inputs == null || inputs.isNull()) {
+            return;
+        }
+        if (!inputs.isArray() || inputs.size() > MAX_BINDING_INPUTS) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding inputs must be an array of "
+                            + "at most " + MAX_BINDING_INPUTS + " entries"));
+            return;
+        }
+        for (int i = 0; i < inputs.size(); i++) {
+            JsonNode input = inputs.get(i);
+            String label = "recordBinding inputs[" + i + "]";
+            if (!input.isObject()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " must be an object "
+                                + "{name, ...}"));
+                continue;
+            }
+            String name = text(input, "name");
+            if (isBlank(name)
+                    || !IDENTIFIER.matcher(name.trim()).matches()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " requires an input name"));
+            }
+            JsonNode required = input.get("required");
+            if (required != null && !required.isNull()
+                    && !required.isBoolean()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " required must be a "
+                                + "boolean"));
+            }
+            JsonNode inputLabel = input.get("label");
+            if (inputLabel != null && !inputLabel.isNull()
+                    && !isLocalizedTextShape(inputLabel)) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " label must be a string "
+                                + "or a LocalizedText object {vi, en}"));
+            }
+            // validations của input dùng chung luật với field thật:
+            // bọc tạm thành component để tái dùng bộ kiểm regex/min/max.
+            JsonNode validations = input.get(FormFields.VALIDATIONS);
+            if (validations != null && !validations.isNull()) {
+                tools.jackson.databind.node.ObjectNode holder =
+                        new tools.jackson.databind.ObjectMapper()
+                                .createObjectNode();
+                holder.set(FormFields.VALIDATIONS, validations);
+                validateValidationRules(holder, problems);
+            }
+        }
+    }
+
+    /**
+     * events nối element bản ghi: onRowSelect (bảng chọn dòng),
+     * onActionDone (nút hành động xong), onRecordSaved (chi tiết lưu
+     * xong). Mỗi móc là chuỗi FormAction như onChange nên reload
+     * element đích được phép.
+     */
+    private void validateRecordEvents(JsonNode component,
+                                      List<ContractProblem> problems) {
+        JsonNode events = component.get(EVENTS);
+        if (events == null || events.isNull()) {
+            return;
+        }
+        if (!events.isObject()) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component events must be an object "
+                            + "{onRowSelect, onActionDone, onRecordSaved}"));
+            return;
+        }
+        rejectUnknownKeys(events, RECORD_EVENT_KEYS, "events", problems);
+        for (String hook : RECORD_EVENT_KEYS) {
+            JsonNode actions = events.get(hook);
+            if (actions == null || actions.isNull()) {
+                continue;
+            }
+            if (!actions.isArray()
+                    || actions.size() > ValidationActionTypes.MAX_ACTIONS) {
+                problems.add(problem(ProblemIds.INVALID_ACTION,
+                        "Component events." + hook
+                                + " must be an array of at most "
+                                + ValidationActionTypes.MAX_ACTIONS
+                                + " actions"));
+                continue;
+            }
+            for (int i = 0; i < actions.size(); i++) {
+                problems.addAll(validateAction(actions.get(i), true,
+                        "events." + hook + "[" + i + "]"));
+            }
+        }
+    }
+
+    /**
+     * excelMode trực tiếp trên bảng (hoặc nút mang binding danh
+     * sách): export/import/both, bắt buộc có recordBinding để biết
+     * loại bản ghi xuất/nhập.
+     */
+    private void validateExcelMode(JsonNode component,
+                                   List<ContractProblem> problems) {
+        JsonNode mode = component.get(EXCEL_MODE);
+        if (mode == null || mode.isNull()) {
+            return;
+        }
+        if (!mode.isString() || !EXCEL_MODES.contains(mode.asString())) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component excelMode must be one of export, import, "
+                            + "both"));
+        }
+        if (!hasRecordBinding(component)) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component excelMode requires a recordBinding"));
         }
     }
 

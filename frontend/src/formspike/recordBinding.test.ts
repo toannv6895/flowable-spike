@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { FormComponent } from './schema';
 import {
-  effectiveComputed, effectiveDefaultValue, inferValueSource,
-  isRecordBindingComplete, isValueSourceReadOnly, recordTypeDesignHash,
-  resolveRecordId, supportsRecordBinding, valueSourcePatch,
+  effectiveComputed, effectiveDefaultValue, effectiveRecordListConfig,
+  inferValueSource, isRecordBindingComplete, isValueSourceReadOnly,
+  recordTypeDesignHash, refreshOnMatches, resolveRecordId,
+  selectedIdsFromValue, selectionValue, supportsRecordBinding,
+  valueSourcePatch,
 } from './recordBinding';
 
 const base: FormComponent = { id: 'c1', type: 'text', label: 'Tên' };
@@ -93,5 +95,66 @@ describe('valueSource', () => {
     })).toBe(true);
     expect(isValueSourceReadOnly({ ...base, defaultValue: 1 }))
       .toBe(false);
+  });
+});
+
+describe('field giàu recordBinding', () => {
+  const table: FormComponent = {
+    id: 'grid', type: 'datatable', label: 'Bảng',
+    excelMode: 'both',
+    columns: [{ name: 'legacy', label: 'Cũ' }],
+    selectionVariable: 'legacySelected',
+    recordBinding: {
+      view: 'list', typeKey: 'document',
+      columns: [{ name: 'code', label: { vi: 'Số chứng từ' },
+        sortable: true, filterable: true }],
+      searchFields: ['code', 'region'],
+      selectionVariable: 'selectedDocumentId',
+      pageSize: 20, showTotal: true, selectable: 'single',
+    },
+  };
+
+  it('cấu hình bảng: binding thắng cấp element, excelMode trên bảng', () => {
+    const config = effectiveRecordListConfig(table);
+    expect(config.columns?.map((c) => c.name)).toEqual(['code']);
+    expect(config.searchFields).toEqual(['code', 'region']);
+    expect(config.selectionVariable).toBe('selectedDocumentId');
+    expect(config.pageSize).toBe(20);
+    expect(config.showTotal).toBe(true);
+    expect(config.selectable).toBe('single');
+    expect(config.excelMode).toBe('both');
+  });
+
+  it('definition cũ cấp element vẫn chạy, có biến chọn thì single', () => {
+    const config = effectiveRecordListConfig({
+      id: 'g', type: 'datatable', label: 'G',
+      selectionVariable: 'picked', pageSize: 10,
+      recordBinding: { view: 'list', typeKey: 'order' },
+    });
+    expect(config.selectionVariable).toBe('picked');
+    expect(config.selectable).toBe('single');
+    expect(config.pageSize).toBe(10);
+  });
+
+  it('giá trị chọn dòng theo selectable', () => {
+    expect(selectionValue('single', ['a'])).toBe('a');
+    expect(selectionValue('single', [])).toBe('');
+    expect(selectionValue('multiple', ['a', 'b'])).toEqual(['a', 'b']);
+    expect(selectionValue('none', ['a'])).toBeUndefined();
+    expect(selectedIdsFromValue(' a ')).toEqual(['a']);
+    expect(selectedIdsFromValue(['a', '', 3])).toEqual(['a']);
+    expect(selectedIdsFromValue(undefined)).toEqual([]);
+  });
+
+  it('refreshOn khớp đúng móc sự kiện', () => {
+    const source = {
+      kind: 'recordField' as const, typeKey: 'order',
+      recordIdVariable: 'oid', field: 'total',
+      refreshOn: ['actionDone' as const],
+    };
+    expect(refreshOnMatches(source, 'actionDone')).toBe(true);
+    expect(refreshOnMatches(source, 'rowSelect')).toBe(false);
+    expect(refreshOnMatches(source, null)).toBe(false);
+    expect(refreshOnMatches(undefined, 'actionDone')).toBe(false);
   });
 });

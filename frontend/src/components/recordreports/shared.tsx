@@ -125,11 +125,13 @@ export function StatusChip({ status }: { status: string | null }) {
 }
 
 /** Pager dính đáy vùng danh sách: tổng + trang trước/sau. */
-export function StickyPager({ total, page, pageSize, onPage }: {
+export function StickyPager({ total, page, pageSize, onPage,
+  showTotal = true }: {
   total: number;
   page: number;
   pageSize: number;
   onPage: (page: number) => void;
+  showTotal?: boolean;
 }) {
   const s = useRecordReportStrings();
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -142,7 +144,9 @@ export function StickyPager({ total, page, pageSize, onPage }: {
       border: '1px solid var(--ds-frame, #8496a1)',
       borderRadius: 10, padding: '6px 10px', fontSize: 13,
     }}>
-      <span>{s('total')}: {total.toLocaleString()}</span>
+      {showTotal
+        ? <span>{s('total')}: {total.toLocaleString()}</span>
+        : <span />}
       <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <Btn variant="ghost" disabled={page <= 1}
           aria-label={s('previousPage')}

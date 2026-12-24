@@ -288,23 +288,43 @@ class TemplateInstallAdversarialTest {
                 .count(), result.steps().toString());
         String page = publisher.screens
                 .get("tenant-a|miniDocumentPage").schemaJson();
-        // Bảng/nút duyệt/in/lịch sử/Excel thành element hiện có +
-        // recordBinding; field giàu của hợp đồng C không mang sang.
+        // Bảng/nút duyệt/in/lịch sử thành element hiện có +
+        // recordBinding, field giàu mang đủ: cột/tìm kiếm/chọn
+        // dòng/trường chi tiết/limit/confirm/events, excelMode
+        // trực tiếp trên bảng (không nút Excel riêng trong schema).
         assertTrue(page.contains("\"view\":\"list\""));
         assertTrue(page.contains("\"view\":\"action\""));
         assertTrue(page.contains(
                 "\"actionKey\":\"approve_document\""));
         assertTrue(page.contains("\"view\":\"print\""));
         assertTrue(page.contains("\"view\":\"history\""));
-        assertTrue(page.contains("\"view\":\"excelExport\""));
-        assertTrue(page.contains("\"view\":\"excelImport\""));
-        assertFalse(page.contains("selectionVariable"));
-        assertFalse(page.contains("onRowSelect"));
+        assertTrue(page.contains("\"excelMode\":\"both\""));
+        assertFalse(page.contains("\"view\":\"excelExport\""));
+        assertFalse(page.contains("\"view\":\"excelImport\""));
+        assertFalse(page.contains("docTableExcelExport"));
+        assertTrue(page.contains(
+                "\"selectionVariable\":\"selectedDocumentId\""));
+        assertTrue(page.contains("\"searchFields\""));
+        assertTrue(page.contains("\"columns\""));
+        assertTrue(page.contains("\"pageSize\":20"));
+        assertTrue(page.contains("\"showTotal\":true"));
+        assertTrue(page.contains("\"selectable\":\"single\""));
+        assertTrue(page.contains("\"fields\""));
+        assertTrue(page.contains("\"mode\":\"view\""));
+        assertTrue(page.contains("\"limit\":50"));
+        assertTrue(page.contains("\"confirm\""));
+        assertTrue(page.contains("\"onRowSelect\""));
+        assertTrue(page.contains("\"onActionDone\""));
         String form = publisher.screens
                 .get("tenant-a|miniDocumentForm").schemaJson();
         assertTrue(form.contains("\"kind\":\"recordField\""));
         assertTrue(form.contains("^CT-[0-9]+$"));
-        assertFalse(form.contains("refreshOn"));
+        assertTrue(form.contains("\"refreshOn\""));
+        assertTrue(form.contains("\"mode\":\"edit\""));
+        String catalogForm = publisher.screens
+                .get("tenant-a|miniCatalogItemForm").schemaJson();
+        assertTrue(catalogForm.contains("\"inputs\""));
+        assertTrue(catalogForm.contains("\"refreshOn\""));
         TemplateInstallResult again = withScreens.install(admin,
                 miniScreens, options(""));
         assertEquals(

@@ -407,9 +407,10 @@ export const recordBuilderApi = {
     request<string[]>(
       identity,
       `/api/records/${enc(typeKey)}/instances/${enc(id)}/relations/${enc(relationKey)}`),
-  recordHistory: (identity: Identity, typeKey: string, id: string) =>
+  recordHistory: (identity: Identity, typeKey: string, id: string,
+    limit = 100) =>
     request<Record<string, unknown>[]>(
-      identity, `/api/records/${enc(typeKey)}/instances/${enc(id)}/history?limit=100`),
+      identity, `/api/records/${enc(typeKey)}/instances/${enc(id)}/history?limit=${Math.max(1, Math.min(500, limit))}`),
   recordBalances: (identity: Identity, typeKey: string, id: string) =>
     request<Record<string, unknown>[]>(
       identity, `/api/records/${enc(typeKey)}/instances/${enc(id)}/balances`),

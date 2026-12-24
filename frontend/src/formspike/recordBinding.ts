@@ -1,6 +1,6 @@
 import {
-  ComponentType, FormComponent, RecordBinding, RecordBindingView,
-  ValueSource,
+  ComponentType, ExcelMode, FormComponent, PageColumn, RecordBinding,
+  RecordBindingView, RecordSelectable, RefreshTrigger, ValueSource,
 } from './schema';
 
 // Logic thuần cho field-first define (lát A2): nguồn cập nhật giá trị
@@ -147,4 +147,69 @@ export function effectiveDefaultValue(
   if (component.defaultValue !== undefined) return component.defaultValue;
   return component.valueSource?.kind === 'static'
     ? component.valueSource.value : undefined;
+}
+
+/** Cấu hình bảng bản ghi hiệu dụng: field giàu trong recordBinding
+ *  thắng field cấp element của datatable thường (columns/
+ *  selectionVariable/pageSize/showTotal/selectable đã có từ trước),
+ *  để definition cũ đặt ở cấp element vẫn chạy và bản publish từ
+ *  gói template (đặt trong binding) không bị ghi đè. */
+export interface RecordListConfig {
+  columns?: PageColumn[];
+  searchFields?: string[];
+  selectionVariable?: string;
+  pageSize?: number;
+  showTotal?: boolean;
+  selectable: RecordSelectable;
+  excelMode?: ExcelMode;
+}
+
+export function effectiveRecordListConfig(
+  component: FormComponent,
+): RecordListConfig {
+  const binding = component.recordBinding;
+  const selectionVariable = binding?.selectionVariable?.trim()
+    || component.selectionVariable?.trim() || undefined;
+  return {
+    columns: binding?.columns?.length ? binding.columns
+      : component.columns,
+    searchFields: binding?.searchFields?.length
+      ? binding.searchFields : undefined,
+    selectionVariable,
+    pageSize: binding?.pageSize ?? component.pageSize,
+    showTotal: binding?.showTotal ?? component.showTotal,
+    selectable: binding?.selectable ?? component.selectable
+      ?? (selectionVariable ? 'single' : 'none'),
+    excelMode: component.excelMode,
+  };
+}
+
+/** Giá trị ghi vào selectionVariable: single là id (rỗng khi bỏ
+ *  chọn), multiple là mảng id, none không ghi. */
+export function selectionValue(
+  selectable: RecordSelectable,
+  ids: string[],
+): string | string[] | undefined {
+  if (selectable === 'multiple') return [...ids];
+  if (selectable === 'single') return ids[0] ?? '';
+  return undefined;
+}
+
+/** Id đang chọn đọc lại từ biến form (single: chuỗi, multiple: mảng). */
+export function selectedIdsFromValue(value: unknown): string[] {
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : [];
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string =>
+      typeof item === 'string' && item.trim() !== '');
+  }
+  return [];
+}
+
+/** valueSource có khai làm mới khi sự kiện nối này xảy ra không. */
+export function refreshOnMatches(
+  source: ValueSource | undefined,
+  trigger: RefreshTrigger | null,
+): boolean {
+  return trigger !== null
+    && (source?.refreshOn ?? []).includes(trigger);
 }

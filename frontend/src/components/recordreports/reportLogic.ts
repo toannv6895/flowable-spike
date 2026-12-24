@@ -193,3 +193,82 @@ export function slugKey(name: string): string {
     .replace(/^_+|_+$/g, '');
   return slug ? (/^[a-z]/.test(slug) ? slug : `r_${slug}`) : '';
 }
+
+/** Cột khai trong recordBinding.columns (PageColumn rút gọn cấu trúc). */
+export interface ConfiguredListColumn {
+  name: string;
+  label?: string | { vi?: string; en?: string };
+  cellType?: string;
+  sortable?: boolean;
+  filterable?: boolean;
+  hidden?: boolean;
+}
+
+/**
+ * Cột cấu hình hiện được: bỏ cột ẩn, trường nhạy cảm/tập con/quan
+ * hệ và trường không còn trong định nghĩa (cấu hình chết không chào
+ * dữ liệu); cột status là trạng thái bản ghi, luôn hiện được.
+ */
+export function visibleConfiguredColumns(
+  definition: RecordTypeDef,
+  columns: ConfiguredListColumn[] | undefined,
+): ConfiguredListColumn[] {
+  if (!columns?.length) return [];
+  const fields = new Map(definition.fields.map(
+    (field) => [field.name, field]));
+  return columns.filter((column) => {
+    if (column.hidden) return false;
+    if (column.name === "status") return true;
+    const field = fields.get(column.name);
+    return field != null && !field.sensitive
+      && field.kind !== "CHILD_COLLECTION"
+      && field.kind !== "RELATION";
+  });
+}
+
+/**
+ * Tìm kiếm theo đúng searchFields khai trong binding: contains HOẶC
+ * giữa các trường chữ/tham chiếu không nhạy cảm; trường khai mà
+ * không tìm được thì bỏ, không còn trường nào thì không lọc.
+ */
+export function searchFilterForFields(
+  definition: RecordTypeDef,
+  searchFields: string[] | undefined,
+  keyword: string,
+): Record<string, unknown> | null {
+  const value = keyword.trim();
+  if (!value) return null;
+  if (!searchFields?.length) return searchFilter(definition, keyword);
+  const wanted = new Set(searchFields);
+  const fields = definition.fields.filter((field) => {
+    if (!wanted.has(field.name) || field.sensitive
+      || field.kind === "CHILD_COLLECTION"
+      || field.kind === "RELATION") return false;
+    const ref = (field.typeRef ?? "").toLowerCase();
+    return field.kind === "REFERENCE"
+      || ["string", "text", "enum", ""].includes(ref);
+  });
+  if (fields.length === 0) return null;
+  const clauses = fields.map((field) => ({
+    field: field.name, op: "contains", value,
+  }));
+  return clauses.length === 1 ? clauses[0] : { or: clauses };
+}
+
+/** Lọc theo cột filterable: contains từng cột, VÀ giữa các cột. */
+export function columnValueFilters(
+  definition: RecordTypeDef,
+  values: Record<string, string>,
+): Record<string, unknown> | null {
+  const fields = new Map(definition.fields.map(
+    (field) => [field.name, field]));
+  const clauses = Object.entries(values)
+    .filter(([name, value]) => value.trim() !== ""
+      && fields.get(name) != null
+      && !fields.get(name)?.sensitive)
+    .map(([name, value]) => ({
+      field: name, op: "contains", value: value.trim(),
+    }));
+  if (clauses.length === 0) return null;
+  return clauses.length === 1 ? clauses[0] : { and: clauses };
+}
