@@ -66,7 +66,7 @@ Bất biến thi hành:
 | Cụm | File sở hữu rời nhau | Cổng |
 |---|---|---|
 | A. Action definition + validator | `recordmodel/api/ActionDefinition*`, validator hành động, canonical | targeted recordmodel + arch |
-| B. Executor + execution/idempotency | module mới hoặc `recordstore` application, migration V35 execution | targeted + differential + arch |
+| B. Executor + execution/idempotency | module mới hoặc `recordstore` application, migration V36 execution | targeted + differential + arch |
 | C. HTTP + frontend nút hành động | `recordstore/http`, frontend formspike | vitest/tsc + mappings + screenshot |
 | D. QA đối kháng | `qa/gd2/*` kịch bản 3 miền GĐ0 + miền lạ | given/when/then, race duyệt đôi |
 

@@ -74,9 +74,13 @@ trên cả DB promotion50 lẫn DB đối kháng.
 3. **Transition happy 503** trên PG thật: GĐ2 lát 1 thêm op
    `TRANSITIONED` nhưng thiếu migration mở rộng check constraint
    change log V32 → mọi transition vỡ 23514 và rollback. Sửa
-   (`31c7b80`): migration `V35__record_transition_changelog.sql`.
-   Lưu ý integrator: thiết kế GĐ2 dự kiến V35 cho execution —
-   execution chuyển V36. Kèm sửa đường ghi `force_custom_plan`
+   (`31c7b80`): migration V35 mở rộng constraint. Hợp nhất
+   2026-12-24: chỉ giữ một V35 duy nhất
+   `V35__record_change_log_transitioned.sql` của đội B (siêu tập:
+   cùng nới constraint `drop ... if exists` + cột
+   execution_id/status_from/status_to + chỉ mục execution); bản
+   `V35__record_transition_changelog.sql` của đội A bị loại để
+   tránh trùng phiên bản Flyway. Execution là V36. Kèm sửa đường ghi `force_custom_plan`
    mọi giao dịch recordstore (`4522fe5`): generic plan không
    chọn được partial index khi kiểm unique.
 

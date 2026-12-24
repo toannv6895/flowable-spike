@@ -152,6 +152,12 @@ public class JdbcRecordStore implements RecordStore {
                         .hasResource(dataSource)) {
             Connection conn = DataSourceUtils.getConnection(dataSource);
             try {
+                // Giao dịch executor cũng phải force_custom_plan:
+                // bước ghi kiểm unique trên chỉ mục registry partial
+                // (tenant, loại) như đường ghi GĐ1; generic plan bỏ
+                // qua chúng (đo promotion50 2026-12-24). SET LOCAL
+                // trong giao dịch ngoài, lặp lại mỗi bước là vô hại.
+                forceCustomPlan(conn);
                 return work.run(conn);
             } catch (RecordStoreException e) {
                 markRollbackOnly();
@@ -177,11 +183,7 @@ public class JdbcRecordStore implements RecordStore {
             // chung, write p95 baseline 4,88 -> 15,62 ms đo
             // promotion50 2026-12-24. SET LOCAL trong mọi giao dịch
             // recordstore, không đụng pool dùng chung của engine.
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT set_config('plan_cache_mode',"
-                            + " 'force_custom_plan', true)")) {
-                ps.execute();
-            }
+            forceCustomPlan(conn);
             try {
                 T result = work.run(conn);
                 conn.commit();
@@ -200,6 +202,14 @@ public class JdbcRecordStore implements RecordStore {
             }
         } catch (SQLException e) {
             throw translate(e);
+        }
+    }
+
+    private void forceCustomPlan(Connection conn) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT set_config('plan_cache_mode',"
+                        + " 'force_custom_plan', true)")) {
+            ps.execute();
         }
     }
 
