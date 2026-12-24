@@ -132,7 +132,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
       <HubError error={error} />
       <div className="hub-list" aria-busy={loading}>
         {items.map((deployment) => (
-          <div key={`${deployment.engine}-${deployment.id}`} className="hub-row">
+          <div key={`${deployment.engine}-${deployment.id}`} className="hub-row" data-row="true">
             <Btn variant="ghost" type="button" className="hub-row-main"
               onClick={() => { void openDetail(deployment); }}>
               <strong>{deploymentTitle(deployment)}</strong>

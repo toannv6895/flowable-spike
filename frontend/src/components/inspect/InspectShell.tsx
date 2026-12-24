@@ -721,7 +721,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
       <aside className="inspect-side">
         <div className="inspect-side-head">
           <strong>{tr('inspect.instances')}</strong>
-          <DsIconBtn label={tr('common.retry')} dataIcon="refresh"
+          <DsIconBtn label={tr('common.refresh')} dataIcon="refresh"
             icon={<ReloadOutlined aria-hidden />}
             onClick={() => void reload()} />
         </div>
@@ -744,10 +744,12 @@ export function InspectShell({ identity }: { identity: Identity }) {
           )}
           {instances.map((instance) => (
             <Btn variant="ghost" key={`${instance.type}-${instance.id}`} type="button"
+              data-row="true" title={instance.name ?? instance.definitionKey ?? undefined}
               className={`inspect-row${detail?.id === instance.id ? ' active' : ''}`}
               onClick={() => void openDetail(
                 { type: instance.type, id: instance.id }, 'push')}>
-              <span className="inspect-row-name">
+              <span className="inspect-row-name"
+                title={instance.name ?? instance.definitionKey ?? undefined}>
                 {instance.name ?? instance.definitionKey}
               </span>
               <span className={`inspect-chip ${instance.status ?? ''}`}>
@@ -1525,7 +1527,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                         placeholder={tr('inspect.variableValue')}
                         aria-label={tr('inspect.variableValue')}
                         onChange={(e) => setNewVarValue(e.target.value)} />
-                      <Btn variant="primary" type="button"
+                      <Btn variant="secondary" type="button"
                         disabled={!/^[\p{L}][\p{L}\p{N}_$]{0,99}$/u
                           .test(newVarName.trim())}
                         onClick={() => {

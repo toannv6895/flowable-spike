@@ -346,7 +346,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
           </div>
         )}
         {items.map((item) => (
-          <div key={`${item.type}-${item.id}`}
+          <div key={`${item.type}-${item.id}`} data-row="true"
             className={`hub-row${selectedKey === `${item.type}-${item.id}`
               ? ' selected' : ''}`}
             style={narrow
@@ -366,8 +366,8 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
             <Btn variant="ghost" type="button" className="hub-row-main"
               style={{ flex: narrow ? '1 1 auto' : '1 1 170px', minWidth: 0 }}
               onClick={() => { void openDetail(item); }}>
-              <strong>{instanceTitle(item)}</strong>
-              <span className="muted">{narrow
+              <strong title={instanceTitle(item)}>{instanceTitle(item)}</strong>
+              <span className="muted" title={instanceSubtitle(item)}>{narrow
                 ? `${formatDateTime(item.startTime).slice(0, 11)} · ${instanceSubtitle(item)}`
                 : instanceSubtitle(item)}</span>
             </Btn>

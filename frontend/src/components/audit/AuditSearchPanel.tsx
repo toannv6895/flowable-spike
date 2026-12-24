@@ -323,7 +323,7 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
 
       <div className="audit-body">
         <div className="audit-list-col">
-        <ScrollCue className="hub-list audit-list" chip={false}>
+        <ScrollCue className="hub-list audit-list">
         <div>
           {loading && items.length === 0 && (
             <div className="hub-loading" aria-busy="true">
@@ -332,10 +332,10 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
           )}
           {items.map((item, index) => (
             <div key={`${item.eventId ?? item.auditId ?? index}`}
-              className={`hub-row${selected === item ? ' selected' : ''}`}>
+              className={`hub-row${selected === item ? ' selected' : ''}`} data-row="true">
               <Btn variant="ghost" type="button" className="hub-row-main"
                 onClick={() => setSelected(item)}>
-                <strong>{actionLabel(item.action)}</strong>
+                <strong title={actionLabel(item.action)}>{actionLabel(item.action)}</strong>
                 <span className="muted">
                   {actorLabel(item)} · {resourceLabel(item)}
                   {item.scopeId && scopeLabel(item) !== resourceLabel(item)

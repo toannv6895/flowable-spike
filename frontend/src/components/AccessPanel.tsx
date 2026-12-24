@@ -137,7 +137,7 @@ export function AccessPanel({ identity, mode }:
   if (mode === 'org') {
     return (
       <div className="access-grid">
-        <div className="card" aria-label={tr('identity.groupsAndRoles')}>
+        <div className="card" data-row="true" aria-label={tr('identity.groupsAndRoles')}>
           <div className="identity-sync-head">
             <h3><TeamOutlined aria-hidden /> {tr('identity.groupsRoles')}</h3>
             <IconBtn label={tr('common.refresh')} onClick={() => void load()}>
@@ -207,7 +207,7 @@ export function AccessPanel({ identity, mode }:
           </div>
         </div>
 
-        <div className="card" aria-label={tr('identity.departmentMapping')}>
+        <div className="card" data-row="true" aria-label={tr('identity.departmentMapping')}>
           <h3><TeamOutlined aria-hidden /> {tr('identity.departmentUnit')}</h3>
           {dept.length === 0 && (
             <div className="empty-state" role="status"
@@ -247,7 +247,7 @@ export function AccessPanel({ identity, mode }:
           </div>
         </div>
 
-        <div className="card" aria-label={tr('identity.availability')}>
+        <div className="card" data-row="true" aria-label={tr('identity.availability')}>
           <h3><CalendarOutlined aria-hidden /> {tr('identity.oOODelegate')}</h3>
           {ooo.length === 0 && (
             <div className="empty-state" role="status"
@@ -307,7 +307,7 @@ export function AccessPanel({ identity, mode }:
 
   return (
     <div data-region="access.panel" className="access-grid">
-      <div className="card" aria-label={tr('identity.deprovisionPolicy')}>
+      <div className="card" data-row="true" aria-label={tr('identity.deprovisionPolicy')}>
         <h3><SafetyCertificateOutlined aria-hidden /> {tr('identity.deprovision')}</h3>
         {policies.map((p, i) => (
           <p key={i} className="access-row">
@@ -358,7 +358,7 @@ export function AccessPanel({ identity, mode }:
         </div>
       </div>
 
-      <div className="card" aria-label={tr('identity.mFAStepUp')}>
+      <div className="card" data-row="true" aria-label={tr('identity.mFAStepUp')}>
         <h3><KeyOutlined aria-hidden /> {tr('identity.mFAStepUp')}</h3>
         <div className="access-form">
           <CheckboxField label={tr('common.on')}
@@ -395,7 +395,7 @@ export function AccessPanel({ identity, mode }:
         </div>
       </div>
 
-      <div className="card" aria-label={tr('identity.syncSchedule')}>
+      <div className="card" data-row="true" aria-label={tr('identity.syncSchedule')}>
         <h3><SyncOutlined aria-hidden /> {tr('identity.syncSchedule70d6')}</h3>
         <div className="access-form">
           <CheckboxField label={tr('common.on')}
@@ -432,7 +432,7 @@ export function AccessPanel({ identity, mode }:
         </div>
       </div>
 
-      <div className="card" aria-label="SAML">
+      <div className="card" data-row="true" aria-label="SAML">
         <h3><SafetyCertificateOutlined aria-hidden /> SAML
           {' '}<span className="org-count">{String(saml.preset ?? 'generic')}</span>
           {saml.enabled ? <span className="org-count">on</span> : null}

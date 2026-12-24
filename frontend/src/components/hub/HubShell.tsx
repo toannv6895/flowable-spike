@@ -1,7 +1,7 @@
 import { t as tr } from '../../i18n';
 import { ReactElement, useEffect, useState } from 'react';
 import {
-  ClearOutlined, CloudUploadOutlined, DatabaseOutlined, FileOutlined, InboxOutlined,
+  ClearOutlined, DatabaseOutlined, RocketOutlined, FileOutlined, InboxOutlined,
   FileTextOutlined, HeartOutlined, SafetyCertificateOutlined,
   TableOutlined, ToolOutlined, UnorderedListOutlined,
   SlidersOutlined, WarningOutlined,
@@ -40,7 +40,7 @@ const SECTION_ICONS: Record<HubSection, ReactElement> = {
   panels: <TableOutlined aria-hidden />,
   instances: <InboxOutlined aria-hidden />,
   jobs: <ToolOutlined aria-hidden />,
-  deployments: <CloudUploadOutlined aria-hidden />,
+  deployments: <RocketOutlined aria-hidden />,
   content: <FileOutlined aria-hidden />,
   indexes: <DatabaseOutlined aria-hidden />,
   identity: <SafetyCertificateOutlined aria-hidden />,

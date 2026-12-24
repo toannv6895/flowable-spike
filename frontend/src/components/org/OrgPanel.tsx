@@ -420,7 +420,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
         const memberCount = data.users.filter((u) => u.unitId === node.id).length;
         return (
           <li key={node.id}>
-            <div className={`org-tree-row${selectedUnitId === node.id ? ' selected' : ''}`}
+            <div data-row="true" className={`org-tree-row${selectedUnitId === node.id ? ' selected' : ''}`}
               style={{ paddingLeft: 6 + depth * 18 }}>
               {node.children.length > 0 ? (
                 <Btn variant="ghost" type="button" className="org-tree-toggle"
@@ -440,7 +440,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 aria-selected={selectedUnitId === node.id}
                 onClick={() => setSelectedUnitId(node.id)}>
                 <ApartmentOutlined aria-hidden />
-                <span style={{ flex: '0 1 auto', minWidth: 0 }}>{node.name}</span>
+                <span title={node.name} style={{ flex: '0 1 auto', minWidth: 0 }}>{node.name}</span>
                 {node.code && (
                   <code style={{
                     display: 'inline-flex', alignItems: 'center', flex: '0 0 auto',
@@ -562,9 +562,10 @@ export function OrgPanel({ identity }: { identity: Identity }) {
               onChange={(e) => { setQuery(e.target.value); setOrgPage(0); }} />
           </span>
         )}
-        <span className="org-source" title={source === 'api' ? 'API' : 'Seed'}>
+        <span className="org-source"
+          title={source === 'api' ? tr('org.sourceLive') : tr('org.sourceSample')}>
           <span aria-hidden className={`status-dot ${source === 'api' ? 'clean' : 'dirty'}`} />
-          {source === 'api' ? 'API' : 'seed'}
+          {source === 'api' ? tr('org.sourceLive') : tr('org.sourceSample')}
         </span>
         <IconBtn label={tr('common.refresh')} disabled={loading} onClick={() => void load()}>
           <ReloadOutlined spin={loading} />
@@ -584,9 +585,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 {tree.length === 0
                   ? (
                     <OrgEmpty icon={<ApartmentOutlined aria-hidden />}
-                      text={tr('common.noData')}
-                      actionLabel={tr('org.unitOne')}
-                      onAction={() => newUnit('')} />
+                      text={tr('common.noData')} />
                   ) : renderTree(tree, 0)}
               </section>
               <section className="card org-unit-detail">
@@ -684,9 +683,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   </>
                 ) : (
                   <OrgEmpty icon={<ApartmentOutlined aria-hidden />}
-                    text={tr('common.noData')}
-                    actionLabel={tr('org.unitOne')}
-                    onAction={() => newUnit('')} />
+                    text={tr('common.noData')} />
                 )}
               </section>
             </div>
@@ -795,7 +792,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 <h2><BranchesOutlined aria-hidden /> {tr('common.resolve')}
                   {steps && <span className="org-source">
                     <span aria-hidden className={`status-dot ${stepsSource === 'api' ? 'clean' : 'dirty'}`} />
-                    {stepsSource === 'api' ? 'API' : 'seed'}</span>}
+                    {stepsSource === 'api' ? tr('org.sourceLive') : tr('org.sourceSample')}</span>}
                 </h2>
                 <div className="field">
                   <label htmlFor="org-rule">{tr('common.rule')}</label>
@@ -851,7 +848,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                 <h2><SafetyCertificateOutlined aria-hidden /> {tr('common.approval')}
                   {approval && <span className="org-source">
                     <span aria-hidden className={`status-dot ${approvalSource === 'api' ? 'clean' : 'dirty'}`} />
-                    {approvalSource === 'api' ? 'API' : 'seed'}</span>}
+                    {approvalSource === 'api' ? tr('org.sourceLive') : tr('org.sourceSample')}</span>}
                 </h2>
                 <div className="field">
                   <label htmlFor="org-approver">{tr('org.approver')}</label>

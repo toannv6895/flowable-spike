@@ -231,7 +231,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
       )}
       <div className="hub-list" aria-busy={loading}>
         {items.map((job) => (
-          <div key={`${job.kind}-${job.id}`} className="hub-row">
+          <div key={`${job.kind}-${job.id}`} className="hub-row" data-row="true">
             <Checkbox aria-label={`${tr('hub.selectAll')} ${jobTitle(job)}`}
               checked={checked.has(jobKey(job))}
               onChange={(event) => setChecked((prev) => {

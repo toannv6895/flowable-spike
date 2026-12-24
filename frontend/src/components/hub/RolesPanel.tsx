@@ -11,7 +11,7 @@ import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { IconBtn, RefreshBtn, toastError, toastSuccess } from '../ui';
 import { hubApi } from './api';
-import { groupLabel } from './logic';
+import { groupLabel, hubApiPending } from './logic';
 import {
   HubRole, PERMISSION_MODULES, PERM_ACTIONS,
   PermAction, countPermissions, moduleState, roleNameError,
@@ -38,6 +38,7 @@ export function RolesPanel({ identity, canWrite }: {
   const [roles, setRoles] = useState<HubRole[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<HubRole | null>(null);
@@ -55,14 +56,18 @@ export function RolesPanel({ identity, canWrite }: {
     hubApi.listRoles(identity)
       .then((loaded) => {
         if (cancelled) return;
-        setRoles(loaded); setError(null);
+        setRoles(loaded); setError(null); setUnavailable(false);
         setLoading(false);
       })
       .catch((loadError) => {
         if (cancelled) return;
         setLoading(false);
         setRoles([]);
-        setError(describeError(loadError));
+        if (hubApiPending(loadError)) {
+          setUnavailable(true); setError(null);
+        } else {
+          setUnavailable(false); setError(describeError(loadError));
+        }
       });
     hubApi.identity(identity)
       .then((loaded) => {
@@ -176,7 +181,8 @@ export function RolesPanel({ identity, canWrite }: {
           prefix={<SearchOutlined aria-hidden />}
           onChange={(event) => setQuery(event.target.value)} />
         {canWrite && (
-          <Button type="primary" icon={<PlusOutlined aria-hidden />}
+          <Button type="primary" data-primary="true" disabled={unavailable}
+            icon={<PlusOutlined aria-hidden />}
             onClick={() => setCreating(true)}>
             {tr('hub.roleCreate')}
           </Button>
@@ -185,14 +191,18 @@ export function RolesPanel({ identity, canWrite }: {
           onClick={() => setNonce((n) => n + 1)} />
       </div>
       <HubError error={error} />
+      {unavailable && !loading && (
+        <HubEmpty text={tr('common.unavailable')} />
+      )}
       {loading ? (
         <Skeleton active paragraph={{ rows: 5 }} />
-      ) : (
+      ) : unavailable ? null : (
         <div className="hub-rbac-grid">
           <div className="hub-rbac-list" role="listbox"
             aria-label={tr('hub.securityRoles')}>
             {rows.map((role) => (
               <div key={role.id}
+                data-row="true"
                 className={`hub-row hub-rbac-row${
                   role.id === selectedId ? ' selected' : ''}`}>
                 <button type="button" className="hub-row-main"
@@ -212,7 +222,7 @@ export function RolesPanel({ identity, canWrite }: {
                 )}
               </div>
             ))}
-            {rows.length === 0 && !error && (
+            {rows.length === 0 && !error && !unavailable && (
               <HubEmpty text={tr('hub.roleEmpty')} />
             )}
           </div>

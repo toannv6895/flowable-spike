@@ -212,7 +212,7 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
           <h4>{tr('common.users')}</h4>
           <div className="hub-list hub-list-half">
             {pageSlice(users, safeUserPage, PAGE_SIZE).map((user) => (
-              <div key={user.id} className="hub-row">
+              <div key={user.id} className="hub-row" data-row="true">
                 <div className="hub-row-main hub-row-static">
                   <strong>{user.label ?? user.id}</strong>
                   <span className="muted">
@@ -245,7 +245,7 @@ export function IdentityPanel({ identity }: { identity: Identity }) {
           <h4>{tr('common.groups')}</h4>
           <div className="hub-list hub-list-half">
             {pageSlice(groups, safeGroupPage, PAGE_SIZE).map((group) => (
-              <div key={`${group.kind ?? ''}-${group.id}`} className="hub-row">
+              <div key={`${group.kind ?? ''}-${group.id}`} className="hub-row" data-row="true">
                 <div className="hub-row-main hub-row-static">
                   {/* Nhóm quyền access-*: nhãn theo locale, không
                       id kỹ thuật / nhãn EN thô ("Access forms"). */}
