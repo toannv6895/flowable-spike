@@ -241,9 +241,7 @@ class RbacControllerTest {
         controller.assign("admin-1", "tenant-a", "admin",
                 "sla-viewer",
                 new AssignRequest("user", "u-sla", null,
-                        java.time.Instant.now()
-                                .plusSeconds(86400),
-                        "qa sla viewer"), null);
+                        java.time.Instant.now().plusSeconds(86400), "test"), null);
         assertThat((List<String>) controller.myPermissions("u-sla",
                 "tenant-a", "access-forms").get("permissions"))
                 .contains("sla:sla:view");
