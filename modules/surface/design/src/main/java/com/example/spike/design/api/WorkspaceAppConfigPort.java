@@ -16,4 +16,14 @@ public interface WorkspaceAppConfigPort {
 
     void restoreSnapshot(String tenantId, String appKey,
                          JsonNode snapshot);
+
+    /**
+     * Gắn một Trang mẫu của gói template vào Workspace App đích
+     * (idempotent, không ghi đè cấu hình người dùng đã sửa).
+     * Mặc định no-op cho fake/test cũ.
+     */
+    default void ensurePageMount(String tenantId, String appKey,
+                                 String pageKey,
+                                 Map<String, String> labels) {
+    }
 }

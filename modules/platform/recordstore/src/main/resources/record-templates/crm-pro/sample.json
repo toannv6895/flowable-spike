@@ -1,0 +1,520 @@
+[
+  {
+    "sampleKey": "branch-hcm",
+    "typeKey": "crmpro_branch",
+    "data": {
+      "code": "HCM",
+      "name": "Chi nhánh Hồ Chí Minh",
+      "region": "Miền Nam",
+      "manager": "manager-hcm"
+    },
+    "businessKey": "HCM"
+  },
+  {
+    "sampleKey": "branch-hn",
+    "typeKey": "crmpro_branch",
+    "data": {
+      "code": "HN",
+      "name": "Chi nhánh Hà Nội",
+      "region": "Miền Bắc",
+      "manager": "manager-hn"
+    },
+    "businessKey": "HN"
+  },
+  {
+    "sampleKey": "team-hcm-1",
+    "typeKey": "crmpro_team",
+    "data": {
+      "code": "HCM-KD1",
+      "name": "Đội kinh doanh 1 HCM",
+      "branch": "HCM",
+      "leader": "sales-hcm-1"
+    },
+    "businessKey": "HCM-KD1"
+  },
+  {
+    "sampleKey": "team-hn-1",
+    "typeKey": "crmpro_team",
+    "data": {
+      "code": "HN-KD1",
+      "name": "Đội kinh doanh 1 HN",
+      "branch": "HN",
+      "leader": "sales-hn-1"
+    },
+    "businessKey": "HN-KD1"
+  },
+  {
+    "sampleKey": "prod-platform",
+    "typeKey": "crmpro_product",
+    "data": {
+      "code": "SP-PLATFORM",
+      "name": "Nền tảng quy trình (năm)",
+      "unit": "gói/năm",
+      "listPrice": "450000000",
+      "taxRate": "10",
+      "branch": "HCM"
+    },
+    "businessKey": "SP-PLATFORM"
+  },
+  {
+    "sampleKey": "prod-impl",
+    "typeKey": "crmpro_product",
+    "data": {
+      "code": "SP-IMPL",
+      "name": "Triển khai và đào tạo",
+      "unit": "đợt",
+      "listPrice": "180000000",
+      "taxRate": "10",
+      "branch": "HCM"
+    },
+    "businessKey": "SP-IMPL"
+  },
+  {
+    "sampleKey": "prod-support",
+    "typeKey": "crmpro_product",
+    "data": {
+      "code": "SP-SUPPORT",
+      "name": "Hỗ trợ ưu tiên (năm)",
+      "unit": "gói/năm",
+      "listPrice": "90000000",
+      "taxRate": "10",
+      "branch": "HN"
+    },
+    "businessKey": "SP-SUPPORT"
+  },
+  {
+    "sampleKey": "cust-hcm",
+    "typeKey": "crmpro_customer",
+    "data": {
+      "code": "KH-1001",
+      "customerKind": "ORG",
+      "name": "Công ty mẫu phía Nam",
+      "taxCode": "0312345678",
+      "industry": "Bán lẻ",
+      "segment": "Doanh nghiệp vừa",
+      "rating": "A",
+      "phone": "0901234567",
+      "email": "lienhe@congtymau.example",
+      "address": "Quận 1, TP.HCM",
+      "sourceChannel": "Giới thiệu",
+      "nextFollowUpOn": "2027-01-06",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    },
+    "businessKey": "KH-1001"
+  },
+  {
+    "sampleKey": "cust-hn",
+    "typeKey": "crmpro_customer",
+    "data": {
+      "code": "KH-1002",
+      "customerKind": "ORG",
+      "name": "Công ty mẫu phía Bắc",
+      "taxCode": "0101234567",
+      "industry": "Tài chính",
+      "segment": "Doanh nghiệp lớn",
+      "rating": "A",
+      "phone": "02422200522",
+      "email": "it@congtybac.example",
+      "address": "Hoàn Kiếm, Hà Nội",
+      "sourceChannel": "Hội thảo",
+      "nextFollowUpOn": "2027-01-08",
+      "branch": "HN",
+      "team": "HN-KD1",
+      "owner": "sales-hn-1"
+    },
+    "businessKey": "KH-1002"
+  },
+  {
+    "sampleKey": "cust-ind",
+    "typeKey": "crmpro_customer",
+    "data": {
+      "code": "KH-1003",
+      "customerKind": "INDIVIDUAL",
+      "name": "Khách cá nhân mẫu",
+      "idNumber": "079123456789",
+      "segment": "Cá nhân",
+      "rating": "B",
+      "phone": "0912345678",
+      "email": "khach.canhan@example.com",
+      "sourceChannel": "Website",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-2"
+    },
+    "businessKey": "KH-1003"
+  },
+  {
+    "sampleKey": "contact-hcm-1",
+    "typeKey": "crmpro_contact",
+    "data": {
+      "customer": "$sample:cust-hcm",
+      "customerCode": "KH-1001",
+      "fullName": "Nguyễn Văn Mẫu",
+      "role": "DECISION_MAKER",
+      "isPrimary": true,
+      "jobTitle": "Giám đốc CNTT",
+      "department": "CNTT",
+      "phone": "0912345678",
+      "email": "mau.nguyen@congtymau.example",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    },
+    "businessKey": "LH-1001"
+  },
+  {
+    "sampleKey": "contact-hcm-2",
+    "typeKey": "crmpro_contact",
+    "data": {
+      "customer": "$sample:cust-hcm",
+      "customerCode": "KH-1001",
+      "fullName": "Phạm Thu Mẫu",
+      "role": "PROCUREMENT",
+      "isPrimary": false,
+      "jobTitle": "Trưởng phòng Mua hàng",
+      "department": "Mua hàng",
+      "phone": "0932345678",
+      "email": "thu.pham@congtymau.example",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    },
+    "businessKey": "LH-1002"
+  },
+  {
+    "sampleKey": "contact-hn-1",
+    "typeKey": "crmpro_contact",
+    "data": {
+      "customer": "$sample:cust-hn",
+      "customerCode": "KH-1002",
+      "fullName": "Trần Thị Mẫu",
+      "role": "CHAMPION",
+      "isPrimary": true,
+      "jobTitle": "Trưởng phòng Vận hành",
+      "department": "Vận hành",
+      "phone": "0987654321",
+      "email": "mau.tran@congtybac.example",
+      "branch": "HN",
+      "team": "HN-KD1",
+      "owner": "sales-hn-1"
+    },
+    "businessKey": "LH-1003"
+  },
+  {
+    "sampleKey": "lead-hcm",
+    "typeKey": "crmpro_lead",
+    "data": {
+      "code": "TN-1001",
+      "leadKind": "ORG",
+      "companyName": "Chuỗi cửa hàng mẫu",
+      "fullName": "Lê Văn Tiềm",
+      "jobTitle": "Giám đốc vận hành",
+      "taxCode": "0319876543",
+      "phone": "0909876543",
+      "email": "tiem.le@chuoi.example",
+      "industry": "Bán lẻ",
+      "sourceChannel": "Website",
+      "campaign": "Tết 2027",
+      "score": "72",
+      "rating": "Nóng",
+      "estimatedValue": "650000000",
+      "slaDueOn": "2027-01-03",
+      "nextFollowUpOn": "2027-01-04",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    },
+    "businessKey": "TN-1001"
+  },
+  {
+    "sampleKey": "lead-hn",
+    "typeKey": "crmpro_lead",
+    "data": {
+      "code": "TN-1002",
+      "leadKind": "ORG",
+      "companyName": "Ngân hàng mẫu",
+      "fullName": "Vũ Thị Năng",
+      "jobTitle": "Phó phòng CNTT",
+      "phone": "0919876543",
+      "email": "nang.vu@nganhang.example",
+      "industry": "Tài chính",
+      "sourceChannel": "Hội thảo",
+      "campaign": "Chuyển đổi số",
+      "score": "45",
+      "rating": "Ấm",
+      "estimatedValue": "1200000000",
+      "slaDueOn": "2027-01-05",
+      "nextFollowUpOn": "2027-01-07",
+      "branch": "HN",
+      "team": "HN-KD1",
+      "owner": "sales-hn-1"
+    },
+    "businessKey": "TN-1002"
+  },
+  {
+    "sampleKey": "opp-hcm",
+    "typeKey": "crmpro_opportunity",
+    "data": {
+      "code": "CH-1001",
+      "name": "Triển khai nền tảng cho khối bán lẻ",
+      "customer": "$sample:cust-hcm",
+      "contact": "$sample:contact-hcm-1",
+      "amount": "630000000",
+      "probability": "60",
+      "forecastCategory": "Pipeline",
+      "expectedClose": "2027-02-15",
+      "nextStep": "Gửi báo giá bản 2",
+      "nextStepDueOn": "2027-01-06",
+      "slaDueOn": "2027-01-10",
+      "sourceChannel": "Giới thiệu",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    },
+    "businessKey": "CH-1001"
+  },
+  {
+    "sampleKey": "opp-hn",
+    "typeKey": "crmpro_opportunity",
+    "data": {
+      "code": "CH-1002",
+      "name": "Nâng cấp hệ thống phê duyệt",
+      "customer": "$sample:cust-hn",
+      "contact": "$sample:contact-hn-1",
+      "amount": "900000000",
+      "probability": "30",
+      "forecastCategory": "Pipeline",
+      "expectedClose": "2027-03-31",
+      "nextStep": "Họp khảo sát",
+      "nextStepDueOn": "2027-01-08",
+      "slaDueOn": "2027-01-12",
+      "sourceChannel": "Hội thảo",
+      "branch": "HN",
+      "team": "HN-KD1",
+      "owner": "sales-hn-1"
+    },
+    "businessKey": "CH-1002"
+  },
+  {
+    "sampleKey": "quote-hcm",
+    "typeKey": "crmpro_quote",
+    "data": {
+      "code": "BG-1001",
+      "customer": "$sample:cust-hcm",
+      "contact": "$sample:contact-hcm-1",
+      "opportunity": "$sample:opp-hcm",
+      "versionNo": "1",
+      "issuedOn": "2026-12-24",
+      "validUntil": "2027-01-23",
+      "currency": "VND",
+      "discountPercent": "5",
+      "paymentTerms": "50% khi ký, 50% khi nghiệm thu",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    },
+    "businessKey": "BG-1001"
+  },
+  {
+    "sampleKey": "quote-hcm-l1",
+    "typeKey": "crmpro_quote_line",
+    "data": {
+      "product": "$sample:prod-platform",
+      "itemName": "Nền tảng quy trình (năm)",
+      "unit": "gói/năm",
+      "qty": "1",
+      "unitPrice": "450000000",
+      "discountPercent": "0",
+      "taxRate": "10"
+    },
+    "parentSampleKey": "quote-hcm"
+  },
+  {
+    "sampleKey": "quote-hcm-l2",
+    "typeKey": "crmpro_quote_line",
+    "data": {
+      "product": "$sample:prod-impl",
+      "itemName": "Triển khai và đào tạo",
+      "unit": "đợt",
+      "qty": "1",
+      "unitPrice": "180000000",
+      "discountPercent": "0",
+      "taxRate": "10"
+    },
+    "parentSampleKey": "quote-hcm"
+  },
+  {
+    "sampleKey": "contract-hcm",
+    "typeKey": "crmpro_contract",
+    "data": {
+      "code": "HD-1001",
+      "name": "Hợp đồng nền tảng quy trình 2027",
+      "customer": "$sample:cust-hcm",
+      "contact": "$sample:contact-hcm-1",
+      "opportunity": "$sample:opp-hcm",
+      "quote": "$sample:quote-hcm",
+      "contractType": "Dịch vụ",
+      "valueAmount": "693000000",
+      "currency": "VND",
+      "signedOn": "2026-12-20",
+      "startOn": "2027-01-01",
+      "endOn": "2027-12-31",
+      "renewalNoticeDays": "30",
+      "renewalDueOn": "2027-12-01",
+      "paymentTerms": "Theo tiến độ",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    },
+    "businessKey": "HD-1001"
+  },
+  {
+    "sampleKey": "addendum-hcm",
+    "typeKey": "crmpro_contract_addendum",
+    "data": {
+      "code": "PL-1001",
+      "contract": "$sample:contract-hcm",
+      "customer": "$sample:cust-hcm",
+      "title": "Bổ sung hỗ trợ ưu tiên",
+      "effectiveOn": "2027-02-01",
+      "valueDelta": "99000000",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    },
+    "businessKey": "PL-1001"
+  },
+  {
+    "sampleKey": "order-hcm",
+    "typeKey": "crmpro_order",
+    "data": {
+      "code": "DH-1001",
+      "customer": "$sample:cust-hcm",
+      "contract": "$sample:contract-hcm",
+      "quote": "$sample:quote-hcm",
+      "opportunity": "$sample:opp-hcm",
+      "orderedOn": "2026-12-22",
+      "deliveryDueOn": "2027-01-15",
+      "currency": "VND",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    },
+    "businessKey": "DH-1001"
+  },
+  {
+    "sampleKey": "order-hcm-l1",
+    "typeKey": "crmpro_order_line",
+    "data": {
+      "product": "$sample:prod-platform",
+      "itemName": "Nền tảng quy trình (năm)",
+      "unit": "gói/năm",
+      "qty": "1",
+      "unitPrice": "450000000",
+      "discountPercent": "5",
+      "taxRate": "10"
+    },
+    "parentSampleKey": "order-hcm"
+  },
+  {
+    "sampleKey": "act-call",
+    "typeKey": "crmpro_activity",
+    "data": {
+      "subject": "Gọi xác nhận báo giá",
+      "kind": "CALL",
+      "customer": "$sample:cust-hcm",
+      "contact": "$sample:contact-hcm-1",
+      "opportunity": "$sample:opp-hcm",
+      "priority": "HIGH",
+      "dueOn": "2027-01-05",
+      "progressPercent": "0",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    }
+  },
+  {
+    "sampleKey": "act-meeting",
+    "typeKey": "crmpro_activity",
+    "data": {
+      "subject": "Họp demo với Ban CNTT",
+      "kind": "MEETING",
+      "customer": "$sample:cust-hn",
+      "contact": "$sample:contact-hn-1",
+      "opportunity": "$sample:opp-hn",
+      "priority": "NORMAL",
+      "dueOn": "2027-01-08",
+      "progressPercent": "20",
+      "branch": "HN",
+      "team": "HN-KD1",
+      "owner": "sales-hn-1"
+    }
+  },
+  {
+    "sampleKey": "act-email",
+    "typeKey": "crmpro_activity",
+    "data": {
+      "subject": "Gửi tài liệu giới thiệu",
+      "kind": "EMAIL",
+      "customer": "$sample:cust-hcm",
+      "opportunity": "$sample:opp-hcm",
+      "priority": "NORMAL",
+      "dueOn": "2027-01-04",
+      "progressPercent": "50",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    }
+  },
+  {
+    "sampleKey": "act-note",
+    "typeKey": "crmpro_activity",
+    "data": {
+      "subject": "Ghi chú: khách quan tâm báo cáo SLA",
+      "kind": "NOTE",
+      "customer": "$sample:cust-hcm",
+      "priority": "LOW",
+      "dueOn": "2026-12-24",
+      "progressPercent": "100",
+      "outcome": "Đã ghi nhận",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    }
+  },
+  {
+    "sampleKey": "att-logo",
+    "typeKey": "crmpro_attachment",
+    "data": {
+      "title": "Ảnh mặt tiền cửa hàng mẫu",
+      "kind": "IMAGE",
+      "customer": "$sample:cust-hcm",
+      "fileRef": "sample-customer-photo",
+      "fileName": "mat-tien.jpg",
+      "mimeType": "image/jpeg",
+      "sizeBytes": "245760",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    }
+  },
+  {
+    "sampleKey": "att-contract",
+    "typeKey": "crmpro_attachment",
+    "data": {
+      "title": "Bản scan hợp đồng đã ký",
+      "kind": "FILE",
+      "customer": "$sample:cust-hcm",
+      "contract": "$sample:contract-hcm",
+      "fileRef": "sample-contract-scan",
+      "fileName": "hop-dong-1001.pdf",
+      "mimeType": "application/pdf",
+      "sizeBytes": "1048576",
+      "branch": "HCM",
+      "team": "HCM-KD1",
+      "owner": "sales-hcm-1"
+    }
+  }
+]

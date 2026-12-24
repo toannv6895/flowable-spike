@@ -1,0 +1,1033 @@
+[
+  {
+    "actionKey": "crmpro_lead_contact",
+    "labels": {
+      "vi": "Đã liên hệ",
+      "en": "Mark contacted"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_lead",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "contact",
+        "transitionName": "contact"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_lead_qualify",
+    "labels": {
+      "vi": "Đủ điều kiện",
+      "en": "Qualify lead"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_lead",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "qualify",
+        "transitionName": "qualify"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_lead_disqualify",
+    "labels": {
+      "vi": "Loại bỏ tiềm năng",
+      "en": "Disqualify lead"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_lead",
+    "inputs": [
+      {
+        "name": "reason",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "update",
+        "stepId": "set_reason",
+        "fieldValues": {
+          "disqualifyReason": {
+            "kind": "input",
+            "inputName": "reason"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "disqualify",
+        "transitionName": "disqualify"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_lead_convert",
+    "labels": {
+      "vi": "Chuyển thành khách + cơ hội",
+      "en": "Convert to customer + opportunity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_lead",
+    "inputs": [
+      {
+        "name": "customerCode",
+        "required": true
+      },
+      {
+        "name": "opportunityCode",
+        "required": true
+      },
+      {
+        "name": "opportunityName",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_convertible",
+        "expression": "$record.status == 'QUALIFIED' || $record.status == 'CONTACTED'",
+        "errorCode": "GUARD_LEAD_NOT_QUALIFIED",
+        "message": "Tiềm năng phải ở trạng thái đã liên hệ/đủ điều kiện mới chuyển đổi"
+      },
+      {
+        "kind": "create",
+        "stepId": "customer",
+        "typeKey": "crmpro_customer",
+        "fieldValues": {
+          "code": {
+            "kind": "input",
+            "inputName": "customerCode"
+          },
+          "customerKind": {
+            "kind": "expression",
+            "expression": "$record.leadKind"
+          },
+          "name": {
+            "kind": "expression",
+            "expression": "$record.companyName != null ? $record.companyName : $record.fullName"
+          },
+          "taxCode": {
+            "kind": "expression",
+            "expression": "$record.taxCode"
+          },
+          "industry": {
+            "kind": "expression",
+            "expression": "$record.industry"
+          },
+          "phone": {
+            "kind": "expression",
+            "expression": "$record.phone"
+          },
+          "email": {
+            "kind": "expression",
+            "expression": "$record.email"
+          },
+          "sourceChannel": {
+            "kind": "expression",
+            "expression": "$record.sourceChannel"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "team": {
+            "kind": "expression",
+            "expression": "$record.team"
+          },
+          "owner": {
+            "kind": "expression",
+            "expression": "$record.owner"
+          }
+        }
+      },
+      {
+        "kind": "create",
+        "stepId": "contact",
+        "typeKey": "crmpro_contact",
+        "fieldValues": {
+          "customer": {
+            "kind": "step",
+            "stepId": "customer"
+          },
+          "customerCode": {
+            "kind": "input",
+            "inputName": "customerCode"
+          },
+          "fullName": {
+            "kind": "expression",
+            "expression": "$record.fullName"
+          },
+          "jobTitle": {
+            "kind": "expression",
+            "expression": "$record.jobTitle"
+          },
+          "role": {
+            "kind": "literal",
+            "value": "DECISION_MAKER"
+          },
+          "isPrimary": {
+            "kind": "literal",
+            "value": true
+          },
+          "phone": {
+            "kind": "expression",
+            "expression": "$record.phone"
+          },
+          "email": {
+            "kind": "expression",
+            "expression": "$record.email"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "team": {
+            "kind": "expression",
+            "expression": "$record.team"
+          },
+          "owner": {
+            "kind": "expression",
+            "expression": "$record.owner"
+          }
+        }
+      },
+      {
+        "kind": "create",
+        "stepId": "opportunity",
+        "typeKey": "crmpro_opportunity",
+        "fieldValues": {
+          "code": {
+            "kind": "input",
+            "inputName": "opportunityCode"
+          },
+          "name": {
+            "kind": "input",
+            "inputName": "opportunityName"
+          },
+          "customer": {
+            "kind": "step",
+            "stepId": "customer"
+          },
+          "contact": {
+            "kind": "step",
+            "stepId": "contact"
+          },
+          "leadCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "amount": {
+            "kind": "expression",
+            "expression": "$record.estimatedValue"
+          },
+          "probability": {
+            "kind": "literal",
+            "value": "30"
+          },
+          "nextStep": {
+            "kind": "literal",
+            "value": "Khảo sát nhu cầu"
+          },
+          "sourceChannel": {
+            "kind": "expression",
+            "expression": "$record.sourceChannel"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "team": {
+            "kind": "expression",
+            "expression": "$record.team"
+          },
+          "owner": {
+            "kind": "expression",
+            "expression": "$record.owner"
+          }
+        }
+      },
+      {
+        "kind": "update",
+        "stepId": "link_lead",
+        "fieldValues": {
+          "convertedCustomer": {
+            "kind": "step",
+            "stepId": "customer"
+          },
+          "convertedContact": {
+            "kind": "step",
+            "stepId": "contact"
+          },
+          "convertedOpportunity": {
+            "kind": "step",
+            "stepId": "opportunity"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "convert",
+        "transitionName": "convert"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_opp_qualify",
+    "labels": {
+      "vi": "Xác nhận nhu cầu",
+      "en": "Qualify opportunity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_opportunity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "qualify",
+        "transitionName": "qualify"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_opp_propose",
+    "labels": {
+      "vi": "Chuyển báo giá",
+      "en": "Move to proposal"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_opportunity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "propose",
+        "transitionName": "propose"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_opp_negotiate",
+    "labels": {
+      "vi": "Chuyển đàm phán",
+      "en": "Move to negotiation"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_opportunity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "negotiate",
+        "transitionName": "negotiate"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_opp_win",
+    "labels": {
+      "vi": "Thắng cơ hội",
+      "en": "Win opportunity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_opportunity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "win",
+        "transitionName": "win"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_opp_lose",
+    "labels": {
+      "vi": "Thua cơ hội",
+      "en": "Lose opportunity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_opportunity",
+    "inputs": [
+      {
+        "name": "reason",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "update",
+        "stepId": "set_reason",
+        "fieldValues": {
+          "lossReason": {
+            "kind": "input",
+            "inputName": "reason"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "lose",
+        "transitionName": "lose"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_opp_reopen",
+    "labels": {
+      "vi": "Mở lại cơ hội",
+      "en": "Reopen opportunity"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_opportunity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "reopen",
+        "transitionName": "reopen"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_opp_followup",
+    "labels": {
+      "vi": "Tạo việc chăm sóc",
+      "en": "Create follow-up activity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_opportunity",
+    "inputs": [
+      {
+        "name": "subject",
+        "required": true
+      },
+      {
+        "name": "kind",
+        "required": true
+      },
+      {
+        "name": "dueOn",
+        "required": false
+      }
+    ],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "activity",
+        "typeKey": "crmpro_activity",
+        "fieldValues": {
+          "subject": {
+            "kind": "input",
+            "inputName": "subject"
+          },
+          "kind": {
+            "kind": "input",
+            "inputName": "kind"
+          },
+          "customer": {
+            "kind": "expression",
+            "expression": "$record.customer.id"
+          },
+          "contact": {
+            "kind": "expression",
+            "expression": "$record.contact.id"
+          },
+          "opportunity": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "dueOn": {
+            "kind": "input",
+            "inputName": "dueOn"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "team": {
+            "kind": "expression",
+            "expression": "$record.team"
+          },
+          "owner": {
+            "kind": "expression",
+            "expression": "$record.owner"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_quote_submit",
+    "labels": {
+      "vi": "Gửi duyệt báo giá",
+      "en": "Submit quote"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_quote",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "submit",
+        "transitionName": "submit"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_quote_approve",
+    "labels": {
+      "vi": "Duyệt báo giá",
+      "en": "Approve quote"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_quote",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_total",
+        "expression": "$record.totalAmount > 0",
+        "errorCode": "GUARD_QUOTE_TOTAL",
+        "message": "Báo giá phải có tổng tiền dương"
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "crmpro_quote_reject",
+    "labels": {
+      "vi": "Từ chối duyệt báo giá",
+      "en": "Reject quote"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_quote",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "reject",
+        "transitionName": "reject"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_quote_send",
+    "labels": {
+      "vi": "Gửi báo giá cho khách",
+      "en": "Send quote"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_quote",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "send",
+        "transitionName": "send"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_quote_accept",
+    "labels": {
+      "vi": "Khách chấp nhận báo giá",
+      "en": "Accept quote"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_quote",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "accept",
+        "transitionName": "accept"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_quote_new_version",
+    "labels": {
+      "vi": "Tạo phiên bản báo giá mới",
+      "en": "New quote version"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_quote",
+    "inputs": [
+      {
+        "name": "newCode",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "new_quote",
+        "typeKey": "crmpro_quote",
+        "fieldValues": {
+          "code": {
+            "kind": "input",
+            "inputName": "newCode"
+          },
+          "customer": {
+            "kind": "expression",
+            "expression": "$record.customer.id"
+          },
+          "contact": {
+            "kind": "expression",
+            "expression": "$record.contact.id"
+          },
+          "opportunity": {
+            "kind": "expression",
+            "expression": "$record.opportunity.id"
+          },
+          "previousVersion": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "versionNo": {
+            "kind": "expression",
+            "expression": "$record.versionNo + 1"
+          },
+          "currency": {
+            "kind": "expression",
+            "expression": "$record.currency"
+          },
+          "discountPercent": {
+            "kind": "expression",
+            "expression": "$record.discountPercent"
+          },
+          "paymentTerms": {
+            "kind": "expression",
+            "expression": "$record.paymentTerms"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "team": {
+            "kind": "expression",
+            "expression": "$record.team"
+          },
+          "owner": {
+            "kind": "expression",
+            "expression": "$record.owner"
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "copy_lines",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "create",
+          "stepId": "copy_lines",
+          "typeKey": "crmpro_quote_line",
+          "parentStepId": "new_quote",
+          "fieldValues": {
+            "product": {
+              "kind": "item",
+              "fieldName": "product"
+            },
+            "itemName": {
+              "kind": "item",
+              "fieldName": "itemName"
+            },
+            "unit": {
+              "kind": "item",
+              "fieldName": "unit"
+            },
+            "qty": {
+              "kind": "item",
+              "fieldName": "qty"
+            },
+            "unitPrice": {
+              "kind": "item",
+              "fieldName": "unitPrice"
+            },
+            "discountPercent": {
+              "kind": "item",
+              "fieldName": "discountPercent"
+            },
+            "taxRate": {
+              "kind": "item",
+              "fieldName": "taxRate"
+            }
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "supersede",
+        "transitionName": "supersede"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_contract_submit",
+    "labels": {
+      "vi": "Gửi duyệt hợp đồng",
+      "en": "Submit contract"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_contract",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "submit",
+        "transitionName": "submit"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_contract_approve",
+    "labels": {
+      "vi": "Duyệt hợp đồng",
+      "en": "Approve contract"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_contract",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "crmpro_contract_activate",
+    "labels": {
+      "vi": "Kích hoạt hợp đồng",
+      "en": "Activate contract"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_contract",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "activate",
+        "transitionName": "activate"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_contract_terminate",
+    "labels": {
+      "vi": "Chấm dứt hợp đồng",
+      "en": "Terminate contract"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_contract",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "terminate",
+        "transitionName": "terminate"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_contract_renewal_reminder",
+    "labels": {
+      "vi": "Tạo nhắc gia hạn",
+      "en": "Create renewal reminder"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_contract",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "reminder",
+        "typeKey": "crmpro_activity",
+        "fieldValues": {
+          "subject": {
+            "kind": "expression",
+            "expression": "'Nhắc gia hạn hợp đồng ' + $record.code"
+          },
+          "kind": {
+            "kind": "literal",
+            "value": "TASK"
+          },
+          "customer": {
+            "kind": "expression",
+            "expression": "$record.customer.id"
+          },
+          "contact": {
+            "kind": "expression",
+            "expression": "$record.contact.id"
+          },
+          "contract": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "dueOn": {
+            "kind": "expression",
+            "expression": "$record.renewalDueOn"
+          },
+          "priority": {
+            "kind": "literal",
+            "value": "HIGH"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "team": {
+            "kind": "expression",
+            "expression": "$record.team"
+          },
+          "owner": {
+            "kind": "expression",
+            "expression": "$record.owner"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_order_confirm",
+    "labels": {
+      "vi": "Xác nhận đơn",
+      "en": "Confirm order"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "confirm",
+        "transitionName": "confirm"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_order_deliver",
+    "labels": {
+      "vi": "Bắt đầu giao",
+      "en": "Start delivery"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "deliver",
+        "transitionName": "deliver"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_order_delivered",
+    "labels": {
+      "vi": "Đã giao",
+      "en": "Delivered"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "delivered",
+        "transitionName": "delivered"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_order_invoice",
+    "labels": {
+      "vi": "Xuất hoá đơn",
+      "en": "Invoice order"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "invoice",
+        "transitionName": "invoice"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_activity_start",
+    "labels": {
+      "vi": "Bắt đầu hoạt động",
+      "en": "Start activity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_activity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "start",
+        "transitionName": "start"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_activity_complete",
+    "labels": {
+      "vi": "Hoàn thành hoạt động",
+      "en": "Complete activity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_activity",
+    "inputs": [
+      {
+        "name": "outcome",
+        "required": false
+      }
+    ],
+    "steps": [
+      {
+        "kind": "update",
+        "stepId": "set_progress",
+        "fieldValues": {
+          "progressPercent": {
+            "kind": "literal",
+            "value": "100"
+          },
+          "outcome": {
+            "kind": "input",
+            "inputName": "outcome"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "complete",
+        "transitionName": "complete"
+      }
+    ]
+  },
+  {
+    "actionKey": "crmpro_activity_cancel",
+    "labels": {
+      "vi": "Huỷ hoạt động",
+      "en": "Cancel activity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crmpro_activity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  }
+]

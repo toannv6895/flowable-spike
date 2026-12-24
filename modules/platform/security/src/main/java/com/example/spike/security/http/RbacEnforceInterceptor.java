@@ -395,6 +395,13 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             return new Route(RbacSurface.HUB, "identity:role:admin",
                     groups.contains("admin"), "admin");
         }
+        // Render mẫu in là đọc dữ liệu bản ghi (cổng READ theo
+        // hàng áp trong service), không phải authoring Design;
+        // người dùng Work có data:record:view phải in được.
+        if (under(path, "/api/record-print-templates")
+                && path.contains("/render/")) {
+            return dataRecord("data:record:view", named);
+        }
         // Định nghĩa là authoring Design, không phải dữ liệu Work.
         if (under(path, "/api/records/definitions")
                 || under(path, "/api/record-actions/definitions")

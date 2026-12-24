@@ -1,0 +1,44 @@
+[
+  {
+    "group": "sales",
+    "labels": {
+      "vi": "CRM Pro — kinh doanh",
+      "en": "CRM Pro — sales"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:task:complete",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "manager",
+    "labels": {
+      "vi": "CRM Pro — quản lý",
+      "en": "CRM Pro — manager"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:task:complete",
+      "work:case:view",
+      "work:case:update",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "identity:user:view",
+      "identity:group:view"
+    ]
+  }
+]

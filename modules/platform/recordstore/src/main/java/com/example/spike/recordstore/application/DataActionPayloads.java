@@ -365,14 +365,11 @@ public final class DataActionPayloads {
                             + " thiếu cha (parentId/parentStepId/đích "
                             + "chính)");
                 }
-                if (forEach.inner() instanceof
-                        DataActionCommand.Step.CreateStep create
-                        && (create.parentId() != null
-                        || create.parentStepId() != null)) {
-                    throw invalid("Bước create trong forEach tập con "
-                            + forEach.stepId() + " không khai cha riêng "
-                            + "(cha là từng dòng con)");
-                }
+                // Create trong forEach tập con mặc định là dòng con
+                // của từng phần tử; khai parentStepId/parentId tường
+                // minh thì nhân dòng sang cha đích đó (vd phiên bản
+                // chứng từ mới) — parentStepId phải là bước create
+                // trước, kiểm ở validateStep của bước trong.
             }
         }
         validateStep(command, forEach.inner(), createdSteps, true);

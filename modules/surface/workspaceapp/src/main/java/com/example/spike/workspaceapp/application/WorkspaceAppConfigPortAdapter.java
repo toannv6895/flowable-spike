@@ -29,4 +29,12 @@ public class WorkspaceAppConfigPortAdapter
                                 JsonNode snapshot) {
         configService.restoreSnapshot(tenantId, appKey, snapshot);
     }
+
+    @Override
+    public void ensurePageMount(String tenantId, String appKey,
+                                String pageKey,
+                                Map<String, String> labels) {
+        configService.ensurePageMount(tenantId, appKey, pageKey,
+                labels);
+    }
 }

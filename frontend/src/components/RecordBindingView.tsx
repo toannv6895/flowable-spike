@@ -6,6 +6,7 @@ import { recordBuilderApi } from '../api/recordBuilder';
 import { FormComponent, Locale, resolveLabel } from '../formspike/schema';
 import {
   effectiveRecordListConfig, isRecordBindingComplete, resolveRecordId,
+  resolveRecordListFilter,
   selectedIdsFromValue,
 } from '../formspike/recordBinding';
 import { Btn } from '../ui';
@@ -249,7 +250,10 @@ export function RecordBindingView({ identity, component, values, locale,
     return <NeutralEmpty text={tr('formBuilder.recordNotSelected')} />;
   }
   const typeKey = binding.typeKey ?? '';
-  const listConfig = effectiveRecordListConfig(component);
+  const listConfig = {
+    ...effectiveRecordListConfig(component),
+    fixedFilter: resolveRecordListFilter(binding, values),
+  };
   let body: React.ReactNode;
   if (printing) {
     body = (

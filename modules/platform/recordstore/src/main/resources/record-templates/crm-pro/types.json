@@ -1,0 +1,3354 @@
+[
+  {
+    "typeKey": "crmpro_branch",
+    "labels": {
+      "vi": "Chi nhánh",
+      "en": "Branch"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã chi nhánh",
+          "en": "Branch code"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên chi nhánh",
+          "en": "Branch name"
+        },
+        "order": 2,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "order": 3,
+        "indexed": true
+      },
+      {
+        "name": "manager",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Quản lý",
+          "en": "Manager"
+        },
+        "order": 4,
+        "indexed": true
+      },
+      {
+        "name": "address",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Địa chỉ",
+          "en": "Address"
+        },
+        "order": 5,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "phone",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điện thoại",
+          "en": "Phone"
+        },
+        "order": 6,
+        "sensitive": true,
+        "projectable": false
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "crmpro_team",
+    "labels": {
+      "vi": "Đội kinh doanh",
+      "en": "Sales team"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã đội",
+          "en": "Team code"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên đội",
+          "en": "Team name"
+        },
+        "order": 2,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 3,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "leader",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Trưởng đội",
+          "en": "Team leader"
+        },
+        "order": 4,
+        "indexed": true
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "crmpro_customer",
+    "labels": {
+      "vi": "Khách hàng",
+      "en": "Customer"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã khách hàng",
+          "en": "Customer code"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "customerKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại khách",
+          "en": "Customer kind"
+        },
+        "order": 2,
+        "required": true,
+        "indexed": true,
+        "defaultExpression": "'ORG'"
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên khách hàng",
+          "en": "Customer name"
+        },
+        "order": 3,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "taxCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã số thuế",
+          "en": "Tax code"
+        },
+        "order": 4,
+        "unique": true,
+        "indexed": true,
+        "sensitive": true,
+        "projectable": false,
+        "pattern": "^[0-9]{10}(-[0-9]{3})?$"
+      },
+      {
+        "name": "idNumber",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số giấy tờ cá nhân",
+          "en": "Personal ID number"
+        },
+        "order": 5,
+        "unique": true,
+        "indexed": true,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "industry",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ngành",
+          "en": "Industry"
+        },
+        "order": 6
+      },
+      {
+        "name": "segment",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phân khúc",
+          "en": "Segment"
+        },
+        "order": 7,
+        "indexed": true
+      },
+      {
+        "name": "rating",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Hạng",
+          "en": "Rating"
+        },
+        "order": 8
+      },
+      {
+        "name": "phone",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điện thoại",
+          "en": "Phone"
+        },
+        "order": 9,
+        "sensitive": true,
+        "searchable": true,
+        "projectable": false
+      },
+      {
+        "name": "email",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Email",
+          "en": "Email"
+        },
+        "order": 10,
+        "sensitive": true,
+        "searchable": true,
+        "projectable": false
+      },
+      {
+        "name": "website",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Website",
+          "en": "Website"
+        },
+        "order": 11
+      },
+      {
+        "name": "address",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Địa chỉ",
+          "en": "Address"
+        },
+        "order": 12,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "sourceChannel",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nguồn",
+          "en": "Source"
+        },
+        "order": 13
+      },
+      {
+        "name": "avatarFile",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ảnh đại diện (mã tệp)",
+          "en": "Avatar file reference"
+        },
+        "order": 14,
+        "projectable": false
+      },
+      {
+        "name": "lastActivityOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Chăm sóc gần nhất",
+          "en": "Last activity on"
+        },
+        "order": 15
+      },
+      {
+        "name": "nextFollowUpOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hẹn chăm sóc tiếp",
+          "en": "Next follow-up on"
+        },
+        "order": 16,
+        "indexed": true
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 17,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 18,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 19
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 20,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "suspend",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "SUSPENDED",
+        "labels": {
+          "vi": "Tạm ngừng",
+          "en": "Suspend"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "reactivate",
+        "fromStatuses": [
+          "SUSPENDED"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt lại",
+          "en": "Reactivate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "name": "customerTaxOrId",
+        "kind": "expression",
+        "expression": "(customerKind == 'ORG' && taxCode != null) || (customerKind == 'INDIVIDUAL' && idNumber != null) || (customerKind != 'ORG' && customerKind != 'INDIVIDUAL')",
+        "messages": {
+          "vi": "Khách tổ chức cần mã số thuế, khách cá nhân cần số giấy tờ (chống trùng)",
+          "en": "Organisation needs tax code, individual needs personal ID (duplicate guard)"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "crmpro_contact",
+    "labels": {
+      "vi": "Liên hệ",
+      "en": "Contact"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "order": 1,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_customer",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "customerCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã khách hàng",
+          "en": "Customer code"
+        },
+        "order": 2
+      },
+      {
+        "name": "fullName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Họ tên",
+          "en": "Full name"
+        },
+        "order": 3,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "role",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vai trò",
+          "en": "Role"
+        },
+        "order": 4,
+        "required": true,
+        "indexed": true,
+        "defaultExpression": "'USER'"
+      },
+      {
+        "name": "isPrimary",
+        "typeRef": "boolean",
+        "labels": {
+          "vi": "Liên hệ chính",
+          "en": "Primary contact"
+        },
+        "order": 5,
+        "defaultExpression": "false"
+      },
+      {
+        "name": "jobTitle",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chức danh",
+          "en": "Job title"
+        },
+        "order": 6
+      },
+      {
+        "name": "department",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phòng ban",
+          "en": "Department"
+        },
+        "order": 7
+      },
+      {
+        "name": "phone",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điện thoại",
+          "en": "Phone"
+        },
+        "order": 8,
+        "sensitive": true,
+        "searchable": true,
+        "projectable": false
+      },
+      {
+        "name": "email",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Email",
+          "en": "Email"
+        },
+        "order": 9,
+        "sensitive": true,
+        "searchable": true,
+        "projectable": false
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 10,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 11,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 12
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 13,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "deactivate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "INACTIVE",
+        "labels": {
+          "vi": "Ngừng liên hệ",
+          "en": "Deactivate"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "INACTIVE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "crmpro_lead",
+    "labels": {
+      "vi": "Khách tiềm năng",
+      "en": "Lead"
+    },
+    "initialStatus": "NEW",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã tiềm năng",
+          "en": "Lead code"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "leadKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại",
+          "en": "Lead kind"
+        },
+        "order": 2,
+        "indexed": true,
+        "defaultExpression": "'ORG'"
+      },
+      {
+        "name": "companyName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tổ chức",
+          "en": "Company"
+        },
+        "order": 3,
+        "searchable": true
+      },
+      {
+        "name": "fullName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Người liên hệ",
+          "en": "Contact person"
+        },
+        "order": 4,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "jobTitle",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chức danh",
+          "en": "Job title"
+        },
+        "order": 5
+      },
+      {
+        "name": "taxCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã số thuế",
+          "en": "Tax code"
+        },
+        "order": 6,
+        "indexed": true,
+        "sensitive": true,
+        "projectable": false,
+        "pattern": "^[0-9]{10}(-[0-9]{3})?$"
+      },
+      {
+        "name": "phone",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điện thoại",
+          "en": "Phone"
+        },
+        "order": 7,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "email",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Email",
+          "en": "Email"
+        },
+        "order": 8,
+        "sensitive": true,
+        "searchable": true,
+        "projectable": false
+      },
+      {
+        "name": "industry",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ngành",
+          "en": "Industry"
+        },
+        "order": 9
+      },
+      {
+        "name": "sourceChannel",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nguồn",
+          "en": "Source"
+        },
+        "order": 10,
+        "indexed": true
+      },
+      {
+        "name": "campaign",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chiến dịch",
+          "en": "Campaign"
+        },
+        "order": 11
+      },
+      {
+        "name": "score",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Điểm",
+          "en": "Score"
+        },
+        "order": 12,
+        "minValue": "0",
+        "maxValue": "100"
+      },
+      {
+        "name": "rating",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mức độ",
+          "en": "Rating"
+        },
+        "order": 13
+      },
+      {
+        "name": "estimatedValue",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá trị dự kiến",
+          "en": "Estimated value"
+        },
+        "order": 14,
+        "aggregatable": true,
+        "minValue": "0"
+      },
+      {
+        "name": "slaDueOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn xử lý (SLA)",
+          "en": "SLA due on"
+        },
+        "order": 15,
+        "indexed": true
+      },
+      {
+        "name": "lastContactOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Liên hệ gần nhất",
+          "en": "Last contact on"
+        },
+        "order": 16
+      },
+      {
+        "name": "nextFollowUpOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hẹn tiếp theo",
+          "en": "Next follow-up on"
+        },
+        "order": 17,
+        "indexed": true
+      },
+      {
+        "name": "disqualifyReason",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Lý do loại",
+          "en": "Disqualify reason"
+        },
+        "order": 18
+      },
+      {
+        "name": "convertedCustomer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách đã chuyển",
+          "en": "Converted customer"
+        },
+        "order": 19,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_customer",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "convertedContact",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Liên hệ đã chuyển",
+          "en": "Converted contact"
+        },
+        "order": 20,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_contact",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "convertedOpportunity",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Cơ hội đã chuyển",
+          "en": "Converted opportunity"
+        },
+        "order": 21,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_opportunity",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 22,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 23,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 24
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 25,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "contact",
+        "fromStatuses": [
+          "NEW"
+        ],
+        "toStatus": "CONTACTED",
+        "labels": {
+          "vi": "Đã liên hệ",
+          "en": "Mark contacted"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "qualify",
+        "fromStatuses": [
+          "NEW",
+          "CONTACTED"
+        ],
+        "toStatus": "QUALIFIED",
+        "labels": {
+          "vi": "Đủ điều kiện",
+          "en": "Qualify"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "score == null || score >= 0"
+      },
+      {
+        "name": "disqualify",
+        "fromStatuses": [
+          "NEW",
+          "CONTACTED",
+          "QUALIFIED"
+        ],
+        "toStatus": "DISQUALIFIED",
+        "labels": {
+          "vi": "Loại bỏ",
+          "en": "Disqualify"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "disqualifyReason != null"
+      },
+      {
+        "name": "convert",
+        "fromStatuses": [
+          "QUALIFIED",
+          "CONTACTED"
+        ],
+        "toStatus": "CONVERTED",
+        "labels": {
+          "vi": "Đã chuyển đổi",
+          "en": "Converted"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reopen",
+        "fromStatuses": [
+          "DISQUALIFIED"
+        ],
+        "toStatus": "NEW",
+        "labels": {
+          "vi": "Mở lại",
+          "en": "Reopen"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "crmpro_opportunity",
+    "labels": {
+      "vi": "Cơ hội",
+      "en": "Opportunity"
+    },
+    "initialStatus": "NEW",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã cơ hội",
+          "en": "Opportunity code"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên cơ hội",
+          "en": "Opportunity name"
+        },
+        "order": 2,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "order": 3,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_customer",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "contact",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Liên hệ",
+          "en": "Contact"
+        },
+        "order": 4,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_contact",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "leadCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã tiềm năng nguồn",
+          "en": "Source lead code"
+        },
+        "order": 5
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá trị",
+          "en": "Amount"
+        },
+        "order": 6,
+        "aggregatable": true,
+        "minValue": "0"
+      },
+      {
+        "name": "probability",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Xác suất %",
+          "en": "Probability %"
+        },
+        "order": 7,
+        "minValue": "0",
+        "maxValue": "100"
+      },
+      {
+        "name": "weightedAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá trị trọng số",
+          "en": "Weighted amount"
+        },
+        "order": 8,
+        "aggregatable": true,
+        "computedExpression": "amount * probability / 100"
+      },
+      {
+        "name": "forecastCategory",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nhóm dự báo",
+          "en": "Forecast category"
+        },
+        "order": 9
+      },
+      {
+        "name": "expectedClose",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày chốt dự kiến",
+          "en": "Expected close"
+        },
+        "order": 10,
+        "indexed": true
+      },
+      {
+        "name": "nextStep",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Việc tiếp theo",
+          "en": "Next step"
+        },
+        "order": 11
+      },
+      {
+        "name": "nextStepDueOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn việc tiếp theo",
+          "en": "Next step due on"
+        },
+        "order": 12,
+        "indexed": true
+      },
+      {
+        "name": "slaDueOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn SLA giai đoạn",
+          "en": "Stage SLA due on"
+        },
+        "order": 13
+      },
+      {
+        "name": "sourceChannel",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nguồn",
+          "en": "Source"
+        },
+        "order": 14
+      },
+      {
+        "name": "competitor",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đối thủ",
+          "en": "Competitor"
+        },
+        "order": 15
+      },
+      {
+        "name": "lossReason",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Lý do thua",
+          "en": "Loss reason"
+        },
+        "order": 16,
+        "indexed": true
+      },
+      {
+        "name": "winReason",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Lý do thắng",
+          "en": "Win reason"
+        },
+        "order": 17
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 18,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 19,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 20
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 21,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "qualify",
+        "fromStatuses": [
+          "NEW"
+        ],
+        "toStatus": "QUALIFIED",
+        "labels": {
+          "vi": "Xác nhận nhu cầu",
+          "en": "Qualify"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "amount > 0"
+      },
+      {
+        "name": "propose",
+        "fromStatuses": [
+          "QUALIFIED"
+        ],
+        "toStatus": "PROPOSAL",
+        "labels": {
+          "vi": "Báo giá",
+          "en": "Propose"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "amount > 0 && probability >= 30"
+      },
+      {
+        "name": "negotiate",
+        "fromStatuses": [
+          "PROPOSAL"
+        ],
+        "toStatus": "NEGOTIATION",
+        "labels": {
+          "vi": "Đàm phán",
+          "en": "Negotiate"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "probability >= 50"
+      },
+      {
+        "name": "win",
+        "fromStatuses": [
+          "QUALIFIED",
+          "PROPOSAL",
+          "NEGOTIATION"
+        ],
+        "toStatus": "WON",
+        "labels": {
+          "vi": "Thắng",
+          "en": "Win"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "amount > 0"
+      },
+      {
+        "name": "lose",
+        "fromStatuses": [
+          "NEW",
+          "QUALIFIED",
+          "PROPOSAL",
+          "NEGOTIATION"
+        ],
+        "toStatus": "LOST",
+        "labels": {
+          "vi": "Thua",
+          "en": "Lose"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "lossReason != null"
+      },
+      {
+        "name": "reopen",
+        "fromStatuses": [
+          "WON",
+          "LOST"
+        ],
+        "toStatus": "NEGOTIATION",
+        "labels": {
+          "vi": "Mở lại",
+          "en": "Reopen"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ],
+    "lockedStatuses": [
+      "WON",
+      "LOST"
+    ]
+  },
+  {
+    "typeKey": "crmpro_product",
+    "labels": {
+      "vi": "Sản phẩm/Dịch vụ",
+      "en": "Product/Service"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên",
+          "en": "Name"
+        },
+        "order": 2,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "unit",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Unit"
+        },
+        "order": 3
+      },
+      {
+        "name": "listPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá niêm yết",
+          "en": "List price"
+        },
+        "order": 4,
+        "aggregatable": true,
+        "minValue": "0"
+      },
+      {
+        "name": "taxRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thuế suất %",
+          "en": "Tax rate %"
+        },
+        "order": 5,
+        "minValue": "0",
+        "maxValue": "100"
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 6,
+        "required": true,
+        "indexed": true
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "crmpro_quote_line",
+    "labels": {
+      "vi": "Dòng báo giá",
+      "en": "Quote line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "product",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Sản phẩm/Dịch vụ",
+          "en": "Product/Service"
+        },
+        "order": 1,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_product",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "itemName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên dòng",
+          "en": "Line name"
+        },
+        "order": 2,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "unit",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Unit"
+        },
+        "order": 3
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "order": 4,
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "order": 5,
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "discountPercent",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu %",
+          "en": "Discount %"
+        },
+        "order": 6,
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0"
+      },
+      {
+        "name": "taxRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thuế suất %",
+          "en": "Tax rate %"
+        },
+        "order": 7,
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0"
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "order": 8,
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice * (100 - discountPercent) / 100"
+      },
+      {
+        "name": "taxAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền thuế",
+          "en": "Tax amount"
+        },
+        "order": 9,
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice * (100 - discountPercent) / 100 * taxRate / 100"
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "crmpro_quote",
+    "labels": {
+      "vi": "Báo giá",
+      "en": "Quote"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số báo giá",
+          "en": "Quote number"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "order": 2,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_customer",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "contact",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Liên hệ",
+          "en": "Contact"
+        },
+        "order": 3,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_contact",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "opportunity",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Cơ hội",
+          "en": "Opportunity"
+        },
+        "order": 4,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_opportunity",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true
+      },
+      {
+        "name": "previousVersion",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Phiên bản trước",
+          "en": "Previous version"
+        },
+        "order": 5,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_quote",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "versionNo",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Phiên bản",
+          "en": "Version"
+        },
+        "order": 6,
+        "required": true,
+        "minValue": "1",
+        "defaultExpression": "1"
+      },
+      {
+        "name": "issuedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày lập",
+          "en": "Issued on"
+        },
+        "order": 7
+      },
+      {
+        "name": "validUntil",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hiệu lực đến",
+          "en": "Valid until"
+        },
+        "order": 8,
+        "indexed": true
+      },
+      {
+        "name": "currency",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tiền tệ",
+          "en": "Currency"
+        },
+        "order": 9,
+        "defaultExpression": "'VND'"
+      },
+      {
+        "name": "discountPercent",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu tổng %",
+          "en": "Overall discount %"
+        },
+        "order": 10,
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0"
+      },
+      {
+        "name": "lines",
+        "labels": {
+          "vi": "Dòng báo giá",
+          "en": "Quote lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "crmpro_quote_line",
+          "orderBy": "amount"
+        },
+        "order": 99
+      },
+      {
+        "name": "subtotalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tạm tính",
+          "en": "Subtotal"
+        },
+        "order": 11,
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "crmpro_quote_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 0
+        }
+      },
+      {
+        "name": "taxAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng thuế",
+          "en": "Total tax"
+        },
+        "order": 12,
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "crmpro_quote_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "taxAmount",
+          "scale": 0
+        }
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng cộng",
+          "en": "Total"
+        },
+        "order": 13,
+        "aggregatable": true,
+        "computedExpression": "subtotalAmount * (100 - discountPercent) / 100 + taxAmount"
+      },
+      {
+        "name": "paymentTerms",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment terms"
+        },
+        "order": 14
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 15,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 16,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 17
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 18,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "submit",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "PENDING_APPROVAL",
+        "labels": {
+          "vi": "Gửi duyệt",
+          "en": "Submit for approval"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "totalAmount > 0"
+      },
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "PENDING_APPROVAL"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "manager"
+        ],
+        "actionOnly": true,
+        "guardExpression": "totalAmount > 0"
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "PENDING_APPROVAL"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Từ chối duyệt",
+          "en": "Reject approval"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "revise",
+        "fromStatuses": [
+          "REJECTED"
+        ],
+        "toStatus": "DRAFT",
+        "labels": {
+          "vi": "Sửa lại",
+          "en": "Revise"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "send",
+        "fromStatuses": [
+          "APPROVED"
+        ],
+        "toStatus": "SENT",
+        "labels": {
+          "vi": "Gửi khách",
+          "en": "Send to customer"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "accept",
+        "fromStatuses": [
+          "SENT",
+          "APPROVED"
+        ],
+        "toStatus": "ACCEPTED",
+        "labels": {
+          "vi": "Khách chấp nhận",
+          "en": "Customer accepted"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "expire",
+        "fromStatuses": [
+          "APPROVED",
+          "SENT"
+        ],
+        "toStatus": "EXPIRED",
+        "labels": {
+          "vi": "Hết hiệu lực",
+          "en": "Expire"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "supersede",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED",
+          "SENT",
+          "ACCEPTED"
+        ],
+        "toStatus": "SUPERSEDED",
+        "labels": {
+          "vi": "Thay phiên bản",
+          "en": "Superseded"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "SENT",
+      "ACCEPTED",
+      "EXPIRED",
+      "SUPERSEDED"
+    ],
+    "constraints": [
+      {
+        "name": "quoteValidRange",
+        "kind": "expression",
+        "expression": "validUntil == null || issuedOn == null || validUntil >= issuedOn",
+        "messages": {
+          "vi": "Hiệu lực đến phải từ ngày lập trở đi",
+          "en": "Valid until must be on/after issued date"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "crmpro_contract",
+    "labels": {
+      "vi": "Hợp đồng",
+      "en": "Contract"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số hợp đồng",
+          "en": "Contract number"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên hợp đồng",
+          "en": "Contract name"
+        },
+        "order": 2,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "order": 3,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_customer",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "contact",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Liên hệ",
+          "en": "Contact"
+        },
+        "order": 4,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_contact",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "opportunity",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Cơ hội",
+          "en": "Opportunity"
+        },
+        "order": 5,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_opportunity",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "quote",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Báo giá",
+          "en": "Quote"
+        },
+        "order": 6,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_quote",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "contractType",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hợp đồng",
+          "en": "Contract type"
+        },
+        "order": 7
+      },
+      {
+        "name": "valueAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá trị",
+          "en": "Value"
+        },
+        "order": 8,
+        "aggregatable": true,
+        "minValue": "0"
+      },
+      {
+        "name": "currency",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tiền tệ",
+          "en": "Currency"
+        },
+        "order": 9,
+        "defaultExpression": "'VND'"
+      },
+      {
+        "name": "signedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày ký",
+          "en": "Signed on"
+        },
+        "order": 10
+      },
+      {
+        "name": "startOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Bắt đầu",
+          "en": "Start on"
+        },
+        "order": 11
+      },
+      {
+        "name": "endOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Kết thúc",
+          "en": "End on"
+        },
+        "order": 12,
+        "indexed": true
+      },
+      {
+        "name": "renewalNoticeDays",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Nhắc gia hạn trước (ngày)",
+          "en": "Renewal notice days"
+        },
+        "order": 13,
+        "minValue": "0",
+        "defaultExpression": "30"
+      },
+      {
+        "name": "renewalDueOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn nhắc gia hạn",
+          "en": "Renewal reminder due"
+        },
+        "order": 14,
+        "indexed": true
+      },
+      {
+        "name": "paymentTerms",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment terms"
+        },
+        "order": 15
+      },
+      {
+        "name": "fileRef",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tệp hợp đồng (mã tệp)",
+          "en": "Contract file reference"
+        },
+        "order": 16,
+        "projectable": false
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 17,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 18,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 19
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 20,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "submit",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "PENDING_APPROVAL",
+        "labels": {
+          "vi": "Gửi duyệt",
+          "en": "Submit for approval"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "valueAmount > 0"
+      },
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "PENDING_APPROVAL"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "PENDING_APPROVAL"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Từ chối duyệt",
+          "en": "Reject approval"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "revise",
+        "fromStatuses": [
+          "REJECTED"
+        ],
+        "toStatus": "DRAFT",
+        "labels": {
+          "vi": "Sửa lại",
+          "en": "Revise"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "APPROVED"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt hiệu lực",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "startOn != null && endOn != null && endOn >= startOn"
+      },
+      {
+        "name": "expire",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "EXPIRED",
+        "labels": {
+          "vi": "Hết hạn",
+          "en": "Expire"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "terminate",
+        "fromStatuses": [
+          "ACTIVE",
+          "APPROVED"
+        ],
+        "toStatus": "TERMINATED",
+        "labels": {
+          "vi": "Chấm dứt",
+          "en": "Terminate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "renew",
+        "fromStatuses": [
+          "ACTIVE",
+          "EXPIRED"
+        ],
+        "toStatus": "RENEWED",
+        "labels": {
+          "vi": "Đã gia hạn",
+          "en": "Renewed"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      }
+    ],
+    "lockedStatuses": [
+      "ACTIVE",
+      "EXPIRED",
+      "TERMINATED",
+      "RENEWED"
+    ],
+    "constraints": [
+      {
+        "name": "contractDateRange",
+        "kind": "expression",
+        "expression": "endOn == null || startOn == null || endOn >= startOn",
+        "messages": {
+          "vi": "Ngày kết thúc phải từ ngày bắt đầu trở đi",
+          "en": "End date must be on/after start date"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "crmpro_contract_addendum",
+    "labels": {
+      "vi": "Phụ lục hợp đồng",
+      "en": "Contract addendum"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số phụ lục",
+          "en": "Addendum number"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "contract",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hợp đồng",
+          "en": "Contract"
+        },
+        "order": 2,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_contract",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "order": 3,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_customer",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "title",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tiêu đề",
+          "en": "Title"
+        },
+        "order": 4,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "effectiveOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hiệu lực từ",
+          "en": "Effective on"
+        },
+        "order": 5
+      },
+      {
+        "name": "valueDelta",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thay đổi giá trị",
+          "en": "Value change"
+        },
+        "order": 6,
+        "aggregatable": true
+      },
+      {
+        "name": "newEndOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày kết thúc mới",
+          "en": "New end date"
+        },
+        "order": 7
+      },
+      {
+        "name": "fileRef",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tệp phụ lục (mã tệp)",
+          "en": "Addendum file reference"
+        },
+        "order": 8,
+        "projectable": false
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 9,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 10,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 11
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 12,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "ACTIVE"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "crmpro_order_line",
+    "labels": {
+      "vi": "Dòng đơn hàng",
+      "en": "Order line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "product",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Sản phẩm/Dịch vụ",
+          "en": "Product/Service"
+        },
+        "order": 1,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_product",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "itemName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên dòng",
+          "en": "Line name"
+        },
+        "order": 2,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "unit",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Unit"
+        },
+        "order": 3
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "order": 4,
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "order": 5,
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "discountPercent",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu %",
+          "en": "Discount %"
+        },
+        "order": 6,
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0"
+      },
+      {
+        "name": "taxRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thuế suất %",
+          "en": "Tax rate %"
+        },
+        "order": 7,
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0"
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "order": 8,
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice * (100 - discountPercent) / 100"
+      },
+      {
+        "name": "taxAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền thuế",
+          "en": "Tax amount"
+        },
+        "order": 9,
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice * (100 - discountPercent) / 100 * taxRate / 100"
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "crmpro_order",
+    "labels": {
+      "vi": "Đơn hàng",
+      "en": "Sales order"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số đơn",
+          "en": "Order number"
+        },
+        "order": 1,
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "order": 2,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_customer",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "contract",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hợp đồng",
+          "en": "Contract"
+        },
+        "order": 3,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_contract",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "quote",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Báo giá",
+          "en": "Quote"
+        },
+        "order": 4,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_quote",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "opportunity",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Cơ hội",
+          "en": "Opportunity"
+        },
+        "order": 5,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_opportunity",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "orderedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày đặt",
+          "en": "Ordered on"
+        },
+        "order": 6
+      },
+      {
+        "name": "deliveryDueOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn giao",
+          "en": "Delivery due on"
+        },
+        "order": 7,
+        "indexed": true
+      },
+      {
+        "name": "currency",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tiền tệ",
+          "en": "Currency"
+        },
+        "order": 8,
+        "defaultExpression": "'VND'"
+      },
+      {
+        "name": "lines",
+        "labels": {
+          "vi": "Dòng đơn",
+          "en": "Order lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "crmpro_order_line",
+          "orderBy": "amount"
+        },
+        "order": 99
+      },
+      {
+        "name": "subtotalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tạm tính",
+          "en": "Subtotal"
+        },
+        "order": 9,
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "crmpro_order_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 0
+        }
+      },
+      {
+        "name": "taxAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng thuế",
+          "en": "Total tax"
+        },
+        "order": 10,
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "crmpro_order_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "taxAmount",
+          "scale": 0
+        }
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng cộng",
+          "en": "Total"
+        },
+        "order": 11,
+        "aggregatable": true,
+        "computedExpression": "subtotalAmount + taxAmount"
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 12,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 13,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 14
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 15,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "confirm",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "CONFIRMED",
+        "labels": {
+          "vi": "Xác nhận đơn",
+          "en": "Confirm order"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "totalAmount > 0"
+      },
+      {
+        "name": "deliver",
+        "fromStatuses": [
+          "CONFIRMED"
+        ],
+        "toStatus": "DELIVERING",
+        "labels": {
+          "vi": "Bắt đầu giao",
+          "en": "Start delivery"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "delivered",
+        "fromStatuses": [
+          "DELIVERING",
+          "CONFIRMED"
+        ],
+        "toStatus": "DELIVERED",
+        "labels": {
+          "vi": "Đã giao",
+          "en": "Delivered"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "invoice",
+        "fromStatuses": [
+          "DELIVERED"
+        ],
+        "toStatus": "INVOICED",
+        "labels": {
+          "vi": "Đã xuất hoá đơn",
+          "en": "Invoiced"
+        },
+        "callerGroups": [
+          "manager",
+          "sales"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "CONFIRMED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ đơn",
+          "en": "Cancel order"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ],
+    "lockedStatuses": [
+      "INVOICED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "crmpro_activity",
+    "labels": {
+      "vi": "Hoạt động chăm sóc",
+      "en": "Care activity"
+    },
+    "initialStatus": "OPEN",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "subject",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nội dung",
+          "en": "Subject"
+        },
+        "order": 1,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "kind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại",
+          "en": "Kind"
+        },
+        "order": 2,
+        "required": true,
+        "indexed": true,
+        "defaultExpression": "'TASK'"
+      },
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "order": 3,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_customer",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true
+      },
+      {
+        "name": "contact",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Liên hệ",
+          "en": "Contact"
+        },
+        "order": 4,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_contact",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "opportunity",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Cơ hội",
+          "en": "Opportunity"
+        },
+        "order": 5,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_opportunity",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true
+      },
+      {
+        "name": "lead",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Tiềm năng",
+          "en": "Lead"
+        },
+        "order": 6,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_lead",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "contract",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hợp đồng",
+          "en": "Contract"
+        },
+        "order": 7,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_contract",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "priority",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ưu tiên",
+          "en": "Priority"
+        },
+        "order": 8,
+        "defaultExpression": "'NORMAL'"
+      },
+      {
+        "name": "dueOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn",
+          "en": "Due on"
+        },
+        "order": 9,
+        "indexed": true
+      },
+      {
+        "name": "startedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Bắt đầu",
+          "en": "Started on"
+        },
+        "order": 10
+      },
+      {
+        "name": "completedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hoàn thành",
+          "en": "Completed on"
+        },
+        "order": 11
+      },
+      {
+        "name": "progressPercent",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Tiến độ %",
+          "en": "Progress %"
+        },
+        "order": 12,
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0"
+      },
+      {
+        "name": "outcome",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Kết quả",
+          "en": "Outcome"
+        },
+        "order": 13
+      },
+      {
+        "name": "attachmentRef",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tệp đính kèm (mã tệp)",
+          "en": "Attachment file reference"
+        },
+        "order": 14,
+        "projectable": false
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 15,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 16,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 17
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 18,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "start",
+        "fromStatuses": [
+          "OPEN"
+        ],
+        "toStatus": "IN_PROGRESS",
+        "labels": {
+          "vi": "Bắt đầu",
+          "en": "Start"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "complete",
+        "fromStatuses": [
+          "OPEN",
+          "IN_PROGRESS"
+        ],
+        "toStatus": "DONE",
+        "labels": {
+          "vi": "Hoàn thành",
+          "en": "Complete"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "OPEN",
+          "IN_PROGRESS"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "reopen",
+        "fromStatuses": [
+          "DONE",
+          "CANCELLED"
+        ],
+        "toStatus": "OPEN",
+        "labels": {
+          "vi": "Mở lại",
+          "en": "Reopen"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "crmpro_attachment",
+    "labels": {
+      "vi": "Tệp đính kèm",
+      "en": "Attachment"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "title",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tiêu đề",
+          "en": "Title"
+        },
+        "order": 1,
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "kind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại tệp",
+          "en": "File kind"
+        },
+        "order": 2,
+        "required": true,
+        "indexed": true,
+        "defaultExpression": "'FILE'"
+      },
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "order": 3,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_customer",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true
+      },
+      {
+        "name": "contract",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hợp đồng",
+          "en": "Contract"
+        },
+        "order": 4,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_contract",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true
+      },
+      {
+        "name": "activity",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hoạt động",
+          "en": "Activity"
+        },
+        "order": 5,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_activity",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "opportunity",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Cơ hội",
+          "en": "Opportunity"
+        },
+        "order": 6,
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crmpro_opportunity",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "fileRef",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã tệp",
+          "en": "File reference"
+        },
+        "order": 7,
+        "required": true,
+        "projectable": false
+      },
+      {
+        "name": "fileName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên tệp",
+          "en": "File name"
+        },
+        "order": 8
+      },
+      {
+        "name": "mimeType",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Định dạng",
+          "en": "MIME type"
+        },
+        "order": 9
+      },
+      {
+        "name": "sizeBytes",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Dung lượng (byte)",
+          "en": "Size (bytes)"
+        },
+        "order": 10,
+        "minValue": "0"
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "order": 11,
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "order": 12,
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "team",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đội",
+          "en": "Team"
+        },
+        "order": 13
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "order": 14,
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "archive",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "ARCHIVED",
+        "labels": {
+          "vi": "Lưu trữ",
+          "en": "Archive"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      }
+    ]
+  }
+]

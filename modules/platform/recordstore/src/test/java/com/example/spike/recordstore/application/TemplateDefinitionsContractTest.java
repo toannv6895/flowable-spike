@@ -37,7 +37,11 @@ class TemplateDefinitionsContractTest {
     private static final Set<String> EXISTING_TYPES = Set.of(
             "heading", "text", "number", "date", "textarea", "hidden",
             "datatable", "kpi", "scopeDetail", "masterDetail", "list",
-            "chart", "button", "actionButton", "work-action", "record", "currency");
+            "chart", "button", "actionButton", "work-action", "record",
+            // Element hiện có thêm cho gói giàu (CRM Pro): container
+            // tabs + nhập liệu lookup/select/currency/dateRange/file.
+            "tabs", "panel", "select", "lookup", "currency",
+            "dateRange", "file", "switch");
     private static final Set<String> PAGE_ONLY = Set.of(
             "datatable", "kpi", "scopeDetail", "record");
     private static final Set<String> EVENT_KINDS = Set.of(
@@ -64,6 +68,11 @@ class TemplateDefinitionsContractTest {
     @Test
     void erpDefinitionsMatchPackage() throws Exception {
         checkPackage("erp", 31, 30);
+    }
+
+    @Test
+    void crmProDefinitionsMatchPackage() throws Exception {
+        checkPackage("crm-pro", 15, 29);
     }
 
     @Test
@@ -183,7 +192,9 @@ class TemplateDefinitionsContractTest {
         Set<String> ids = new HashSet<>();
         Set<String> selectionVariables = new HashSet<>();
         Set<String> hiddenVariables = new HashSet<>();
-        for (JsonNode component : schema.get("components")) {
+        java.util.List<JsonNode> flat = new java.util.ArrayList<>();
+        flattenComponents(schema.get("components"), flat);
+        for (JsonNode component : flat) {
             assertTrue(ids.add(text(component, "id")),
                     pkg + " " + definitionKey + " trùng id");
             JsonNode binding = component.get("recordBinding");
@@ -196,7 +207,7 @@ class TemplateDefinitionsContractTest {
                 hiddenVariables.add(text(component, "variable"));
             }
         }
-        for (JsonNode component : schema.get("components")) {
+        for (JsonNode component : flat) {
             String where = pkg + " " + definitionKey + " "
                     + text(component, "id");
             String type = text(component, "type");
@@ -272,6 +283,28 @@ class TemplateDefinitionsContractTest {
                             || "status".equals(text(column, "name")),
                             where + " cột ngoài gói: "
                                     + text(column, "name"));
+                }
+            }
+        }
+    }
+
+    /** Component trong container (tabs/panel/...) duyệt đệ quy. */
+    private void flattenComponents(JsonNode components,
+            java.util.List<JsonNode> out) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode component : components) {
+            out.add(component);
+            flattenComponents(component.get("components"), out);
+            for (String groupField : new String[] {"tabs",
+                    "sections", "steps"}) {
+                JsonNode groups = component.get(groupField);
+                if (groups != null && groups.isArray()) {
+                    for (JsonNode group : groups) {
+                        flattenComponents(group.get("components"),
+                                out);
+                    }
                 }
             }
         }

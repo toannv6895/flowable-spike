@@ -1,0 +1,30 @@
+{
+  "templateKey": "crm-pro",
+  "version": 1,
+  "labels": {
+    "vi": "CRM Pro",
+    "en": "CRM Pro"
+  },
+  "descriptions": {
+    "vi": "Khách hàng 360°, liên hệ nhiều vai trò, tiềm năng chuyển đổi, pipeline Kanban, báo giá nhiều phiên bản có duyệt, hợp đồng/phụ lục/nhắc gia hạn, đơn hàng, chăm sóc và dòng thời gian hợp nhất, tệp đính kèm, báo cáo dự báo trọng số, phân quyền theo chi nhánh",
+    "en": "Customer 360, multi-role contacts, lead conversion, Kanban pipeline, versioned approved quotes, contracts/addenda/renewal reminders, orders, care activities with unified timeline, attachments, weighted forecast reports, branch-scoped access"
+  },
+  "domainLabels": {
+    "vi": "Kinh doanh",
+    "en": "Sales"
+  },
+  "workspace": {
+    "key": "crmPro",
+    "labels": {
+      "vi": "CRM Pro",
+      "en": "CRM Pro"
+    }
+  },
+  "app": {
+    "key": "crmProApp",
+    "labels": {
+      "vi": "CRM Pro",
+      "en": "CRM Pro"
+    }
+  }
+}

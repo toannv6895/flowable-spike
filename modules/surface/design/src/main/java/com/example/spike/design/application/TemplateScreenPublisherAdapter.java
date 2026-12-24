@@ -38,6 +38,9 @@ public class TemplateScreenPublisherAdapter
     private ObjectProvider<
             com.example.spike.design.api.AppPermissionPort>
             governanceProvider;
+    private ObjectProvider<
+            com.example.spike.design.api.WorkspaceAppConfigPort>
+            workspaceAppProvider;
 
     public TemplateScreenPublisherAdapter(FormDefinitions forms,
                                           PageDefinitions pages,
@@ -54,6 +57,15 @@ public class TemplateScreenPublisherAdapter
                     com.example.spike.design.api.AppPermissionPort>
                     governanceProvider) {
         this.governanceProvider = governanceProvider;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setWorkspaceApp(
+            ObjectProvider<
+                    com.example.spike.design.api.WorkspaceAppConfigPort>
+                    workspaceAppProvider) {
+        this.workspaceAppProvider = workspaceAppProvider;
     }
 
     @Override
@@ -96,6 +108,18 @@ public class TemplateScreenPublisherAdapter
             registry.assignModelToApp(tenantId, screen.modelType(),
                     screen.key(), screen.workspaceKey(),
                     screen.appKey(), actor);
+            if ("page".equals(screen.modelType())) {
+                // Đăng ký model vào app chưa đủ để người dùng Work
+                // mở được: Trang mẫu phải được gắn vào Workspace
+                // App. Idempotent, không ghi đè cấu hình đã sửa.
+                var workspaceApp = workspaceAppProvider == null
+                        ? null : workspaceAppProvider.getIfAvailable();
+                if (workspaceApp != null) {
+                    workspaceApp.ensurePageMount(tenantId,
+                            screen.appKey(), screen.key(),
+                            screen.labels());
+                }
+            }
             var governance = governanceProvider == null ? null
                     : governanceProvider.getIfAvailable();
             if (governance != null) {
