@@ -4276,6 +4276,33 @@ function BuilderItem(props: BuilderListProps & {
  *  Canvas = preview = runtime về nhãn/trạng thái (sổ tay §4): radio hiện
  *  nhãn lựa chọn, switch là công tắc, progress có %, badge đủ tương phản,
  *  KPI/chart không lặp nhãn làm placeholder, binding không lộ biến thô. */
+
+/** MockControl lớp chung: mock canvas gắn cùng hook spec với runtime
+ *  (data-ds-kind/part/slot/mock-of/state) để linter quy chuẩn đo được;
+ *  part là flex item riêng, icon svg CanonicalIcon/CSS, cấm glyph text. */
+function MockControl({ kind, state = 'closed', className, style, children }: {
+  kind: string; state?: string; className?: string;
+  style?: React.CSSProperties; children?: React.ReactNode;
+}) {
+  return (
+    <span data-mock data-ds-kind={kind} data-ds-mock-of={kind}
+      data-ds-state={state} className={className} style={style}>
+      {children}
+    </span>
+  );
+}
+
+function MockPart({ part, slot, className, children }: {
+  part: string; slot: number; className?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <span data-ds-part={part} data-ds-slot={slot} className={className}>
+      {children}
+    </span>
+  );
+}
+
 function CanvasMock({ component, locale, currentUser }: {
   component: FormComponent; locale: Locale; currentUser?: string;
 }) {
@@ -4303,31 +4330,51 @@ function CanvasMock({ component, locale, currentUser }: {
     case 'blankSpace': return <span data-mock className="builder-mock muted">{tr('common.empty')}</span>;
     case 'checkbox':
       return (
-        <span data-mock className="builder-mock mock-check">
-          <span className="mock-checkbox" aria-hidden /> {label}
-        </span>
+        <MockControl kind="checkbox"
+          state={component.defaultValue ? 'checked' : 'closed'}
+          className="builder-mock mock-check">
+          <MockPart part="handle" slot={0}
+            className={`mock-checkbox${component.defaultValue ? ' is-checked' : ''}`} />
+          <MockPart part="value" slot={1}>{label}</MockPart>
+        </MockControl>
       );
     case 'switch':
       return (
-        <span data-mock className="builder-mock mock-check">
-          <span className="mock-switch" aria-hidden><i /></span> {label}
-        </span>
+        <MockControl kind="switch"
+          state={component.defaultValue ? 'checked' : 'closed'}
+          className="builder-mock mock-check">
+          <MockPart part="handle" slot={0}
+            className={`mock-switch${component.defaultValue ? ' is-on' : ''}`}>
+            <i />
+          </MockPart>
+          <MockPart part="value" slot={1}>{label}</MockPart>
+        </MockControl>
       );
     case 'radio': case 'checkboxGroup':
       return (
-        <span data-mock className="builder-mock mock-options">
+        <MockControl kind="radio" className="builder-mock mock-options">
           {(options.length > 0 ? options.slice(0, 4) : [null, null]).map(
-            (option, index) => (
-              <span key={index} className="mock-option">
-                <span aria-hidden>{component.type === 'radio'
-                  ? (index === 0 ? '◉' : '○')
-                  : (index === 0 ? '☑' : '☐')}</span>{' '}
-                {option
-                  ? canvasDisplayText(resolveLabel(option.label, locale), currentUser)
-                  : '…'}
-              </span>
-            ))}
-        </span>
+            (option, index) => {
+              const selected = option !== null
+                && component.defaultValue !== undefined
+                && String(component.defaultValue) === String(
+                  (option as { value?: unknown }).value ?? '');
+              return (
+                <span key={index} className="mock-option">
+                  <MockPart part="handle" slot={0}
+                    className={component.type === 'radio'
+                      ? `mock-radio${selected ? ' is-checked' : ''}`
+                      : `mock-checkbox${selected ? ' is-checked' : ''}`} />
+                  <MockPart part="value" slot={1}>
+                    {option
+                      ? canvasDisplayText(
+                        resolveLabel(option.label, locale), currentUser)
+                      : '…'}
+                  </MockPart>
+                </span>
+              );
+            })}
+        </MockControl>
       );
     case 'select': case 'multiSelect': case 'userPicker': case 'person':
     case 'groupOfPeople': case 'dataObjectSelect': case 'serviceModelSelect':
@@ -4335,25 +4382,74 @@ function CanvasMock({ component, locale, currentUser }: {
       // placeholder + glyph một text node làm space-between vô hiệu,
       // mũi tên dính trái khi placeholder trống (không config trái).
       return (
-        <span data-mock className="builder-mock mock-input mock-select">
-          <span className="mock-input-text">{placeholder}</span>
-          <CanonicalIcon action="chevronDown" className="mock-input-suffix" />
-        </span>
+        <MockControl kind="select"
+          className="builder-mock mock-input mock-select">
+          <MockPart part="value" slot={1} className="mock-input-text">
+            {placeholder}
+          </MockPart>
+          <MockPart part="suffix" slot={3} className="mock-input-suffix">
+            <CanonicalIcon action="chevronDown" />
+          </MockPart>
+        </MockControl>
       );
     case 'textarea': case 'richText':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
     case 'date':
       return (
-        <span data-mock className="builder-mock mock-input mock-select">
-          <span className="mock-input-text">{placeholder}</span>
-          <CanonicalIcon action="calendar" className="mock-input-suffix" />
-        </span>
+        <MockControl kind="date-picker"
+          className="builder-mock mock-input mock-select">
+          <MockPart part="value" slot={0} className="mock-input-text">
+            {placeholder}
+          </MockPart>
+          <MockPart part="suffix" slot={2} className="mock-input-suffix">
+            <CanonicalIcon action="calendar" />
+          </MockPart>
+        </MockControl>
       );
     case 'number': case 'slider':
-      return <span data-mock className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;
-    case 'password': return <span data-mock className="builder-mock mock-input">••••••••</span>;
+      return component.type === 'slider' ? (
+        <MockControl kind="slider" className="builder-mock mock-slider">
+          <MockPart part="track" slot={0} className="mock-slider-track">
+            <i />
+          </MockPart>
+        </MockControl>
+      ) : (
+        <MockControl kind="number"
+          className="builder-mock mock-input mock-select">
+          <MockPart part="value" slot={0} className="mock-input-text">
+            {placeholder}
+          </MockPart>
+          <MockPart part="stepper" slot={1} className="mock-stepper">
+            <CanonicalIcon action="chevronUp" />
+            <CanonicalIcon action="chevronDown" />
+          </MockPart>
+        </MockControl>
+      );
+    case 'password':
+      return (
+        <MockControl kind="password"
+          className="builder-mock mock-input mock-select">
+          <MockPart part="value" slot={0} className="mock-input-text">
+            ••••••••
+          </MockPart>
+          <MockPart part="suffix" slot={1} className="mock-input-suffix">
+            <CanonicalIcon action="eye" />
+          </MockPart>
+        </MockControl>
+      );
     case 'file': case 'signature':
-      return <span data-mock className="builder-mock mock-dashed">{component.type === 'file' ? `⇪ ${tr('formBuilder.file')}` : tr('formBuilder.sign')}</span>;
+      return (
+        <MockControl kind="file" className="builder-mock mock-dashed">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon
+              action={component.type === 'file' ? 'upload' : 'edit'} />
+          </MockPart>
+          <MockPart part="value" slot={1}>
+            {component.type === 'file'
+              ? tr('formBuilder.file') : tr('formBuilder.sign')}
+          </MockPart>
+        </MockControl>
+      );
     case 'button': case 'actionButton': case 'createInstanceButton':
     case 'userEventListenerButton': case 'expressionButton': case 'serviceButton':
     case 'modal':
@@ -4367,7 +4463,15 @@ function CanvasMock({ component, locale, currentUser }: {
             : label}
         </span>
       );
-    case 'link': return <span data-mock className="builder-mock mock-link">{label} ↗</span>;
+    case 'link':
+      return (
+        <MockControl kind="link" className="builder-mock mock-link">
+          <MockPart part="value" slot={0}>{label}</MockPart>
+          <MockPart part="suffix" slot={1} className="mock-input-suffix">
+            <CanonicalIcon action="external" />
+          </MockPart>
+        </MockControl>
+      );
     case 'badge':
       return (
         <span data-mock className="builder-mock mock-badge-row">
@@ -4381,22 +4485,41 @@ function CanvasMock({ component, locale, currentUser }: {
       );
     case 'alert':
       return (
-        <span data-mock className={componentClassName(component, 'builder-mock mock-alert')}
+        <MockControl kind="alert"
+          className={componentClassName(component, 'builder-mock mock-alert')}
           style={componentCssStyle(component.style)}>
-          ! {canvasDisplayText(resolveLabel(component.text, locale), currentUser) || label}
-        </span>
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action={component.level === 'danger'
+              || component.level === 'warning' ? 'warning' : 'info'} />
+          </MockPart>
+          <MockPart part="value" slot={1}>
+            {canvasDisplayText(resolveLabel(component.text, locale), currentUser) || label}
+          </MockPart>
+        </MockControl>
       );
     case 'progress': {
-      const value = Math.max(0, Math.min(100, component.value ?? 40));
+      const value = Math.max(0, Math.min(100, component.value ?? 0));
       return (
-        <span data-mock className="builder-mock mock-progress-row">
-          <span className="mock-progress"><i style={{ width: `${value}%` }} /></span>
-          <span className="mock-progress-value">{value}%</span>
-        </span>
+        <MockControl kind="progress"
+          className="builder-mock mock-progress-row">
+          <MockPart part="track" slot={0} className="mock-progress">
+            <i style={{ width: `${value}%` }} />
+          </MockPart>
+          <MockPart part="value" slot={1} className="mock-progress-value">
+            {value}%
+          </MockPart>
+        </MockControl>
       );
     }
     case 'image': case 'imageGallery': case 'documentGallery':
-      return <span data-mock className="builder-mock mock-dashed">▣ {label}</span>;
+      return (
+        <MockControl kind="file" className="builder-mock mock-dashed">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action="eye" />
+          </MockPart>
+          <MockPart part="value" slot={1}>{label}</MockPart>
+        </MockControl>
+      );
     case 'kpi': {
       // Datasource tĩnh: đếm/tổng thật từ items khai trong definition;
       // nguồn động chưa tải thì empty state trung tính, không số giả.
@@ -4440,7 +4563,7 @@ function CanvasMock({ component, locale, currentUser }: {
       }
       return (
         <span data-mock className="builder-mock mock-empty-data">
-          <span aria-hidden>▥</span>
+          <CanonicalIcon action="grid" />
           <span className="muted">{tr('form.noChartData')}</span>
         </span>
       );
@@ -4448,7 +4571,7 @@ function CanvasMock({ component, locale, currentUser }: {
     case 'record':
       return (
         <span data-mock className="builder-mock mock-empty-data">
-          <span aria-hidden>▤</span>
+          <CanonicalIcon action="grid" />
           <span className="muted">{label}</span>
         </span>
       );

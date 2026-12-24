@@ -9,8 +9,9 @@ const builder = readFileSync('src/components/FormBuilder.tsx', 'utf8');
 describe('dropdown arrow right gate', () => {
   it('mock select/date tách text và suffix, không glyph một text node', () => {
     expect(builder).toContain('mock-input mock-select');
-    expect(builder).toContain('<CanonicalIcon action="chevronDown" className="mock-input-suffix" />');
-    expect(builder).toContain('<CanonicalIcon action="calendar" className="mock-input-suffix" />');
+    expect(builder).toContain('<MockPart part="suffix" slot={3} className="mock-input-suffix">');
+    expect(builder).toContain('<CanonicalIcon action="chevronDown" />');
+    expect(builder).toContain('<CanonicalIcon action="calendar" />');
     expect(builder).not.toContain('{placeholder} ▾');
     expect(builder).not.toContain('{placeholder} ▦');
   });
