@@ -96,6 +96,7 @@ export function starterDefinition(
     contentHash: null,
     labels,
     transitions: [],
+    constraints: [],
   };
   if (template === 'catalog') {
     base.fields = [
@@ -120,6 +121,7 @@ export function starterDefinition(
       name: 'approve', fromStatuses: ['draft'], toStatus: 'approved',
       guardExpression: 'sum(lines.amount) > 0',
       labels: { vi: 'Duyệt', en: 'Approve' }, callerGroups: [],
+      actionOnly: false,
     }];
   } else if (template === 'movement') {
     base.fields = [
@@ -527,7 +529,7 @@ export function lifecycleStatuses(
 export function emptyTransition(): StateTransitionDef {
   return {
     name: '', fromStatuses: [], toStatus: '', guardExpression: null,
-    labels: {}, callerGroups: [],
+    labels: {}, callerGroups: [], actionOnly: false,
   };
 }
 

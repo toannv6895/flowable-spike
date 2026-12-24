@@ -190,6 +190,47 @@
             "variant": "primary"
           },
           {
+            "actionKey": "cancel_leave",
+            "confirm": {
+              "message": {
+                "en": "Cancelling an approved request restores the leave balance.",
+                "vi": "Huỷ đơn đã duyệt sẽ hoàn lại số dư phép."
+              },
+              "title": {
+                "en": "Cancel leave",
+                "vi": "Huỷ đơn phép"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "leaveTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "leaveDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "leaveHistory"
+                }
+              ]
+            },
+            "id": "leaveCancel",
+            "label": {
+              "en": "Cancel leave",
+              "vi": "Huỷ đơn phép"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedLeaveId",
+              "typeKey": "leave_request"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "primary"
+          },
+          {
             "id": "leavePrint",
             "label": {
               "en": "Print leave request",
@@ -401,26 +442,17 @@
               "en": "Days",
               "vi": "Số ngày"
             },
-            "required": true,
+            "required": false,
             "span": 6,
             "type": "number",
-            "validations": [
-              {
-                "message": {
-                  "en": "Days must not be negative",
-                  "vi": "Số ngày không được âm"
-                },
-                "type": "min",
-                "value": 0
-              }
-            ],
             "valueSource": {
               "field": "days",
               "kind": "recordField",
               "recordIdVariable": "recordId",
               "typeKey": "leave_request"
             },
-            "variable": "days"
+            "variable": "days",
+            "disabled": true
           },
           {
             "id": "leaveFrom",
@@ -655,6 +687,412 @@
         "name": {
           "en": "Employee",
           "vi": "Nhân viên"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "salaryAdvancePage",
+      "modelType": "page",
+      "name": {
+        "en": "Salary advances",
+        "vi": "Ứng lương"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "advanceHeading",
+            "label": {
+              "en": "Salary advances",
+              "vi": "Ứng lương"
+            },
+            "type": "heading"
+          },
+          {
+            "id": "advanceTable",
+            "label": {
+              "en": "Salary advance list",
+              "vi": "Danh sách ứng lương"
+            },
+            "type": "datatable",
+            "excelMode": "export",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "salary_advance",
+              "pageSize": 20,
+              "showTotal": true,
+              "selectable": "single",
+              "selectionVariable": "selectedAdvanceId",
+              "searchFields": [
+                "code",
+                "employeeCode",
+                "orgUnit",
+                "period"
+              ],
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số phiếu",
+                    "en": "Advance number"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "employeeCode",
+                  "label": {
+                    "vi": "Mã nhân viên",
+                    "en": "Employee code"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "orgUnit",
+                  "label": {
+                    "vi": "Đơn vị",
+                    "en": "Org unit"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "cellType": "number",
+                  "sortable": true
+                },
+                {
+                  "name": "period",
+                  "label": {
+                    "vi": "Kỳ lương",
+                    "en": "Period"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "cellType": "badge"
+                }
+              ]
+            }
+          },
+          {
+            "id": "advanceDetail",
+            "label": {
+              "en": "Salary advance detail",
+              "vi": "Chi tiết ứng lương"
+            },
+            "type": "scopeDetail",
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "salary_advance",
+              "mode": "view",
+              "recordIdVariable": "selectedAdvanceId",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "employee"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "amount"
+                },
+                {
+                  "name": "period"
+                }
+              ]
+            }
+          },
+          {
+            "id": "advanceApprove",
+            "type": "actionButton",
+            "actionKey": "approve_salary_advance",
+            "span": 4,
+            "variant": "primary",
+            "label": {
+              "vi": "Duyệt ứng lương",
+              "en": "Approve advance"
+            },
+            "recordBinding": {
+              "typeKey": "salary_advance",
+              "recordIdVariable": "selectedAdvanceId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "advancePay",
+            "type": "actionButton",
+            "actionKey": "pay_salary_advance",
+            "span": 4,
+            "variant": "default",
+            "label": {
+              "vi": "Chi ứng lương",
+              "en": "Pay advance"
+            },
+            "recordBinding": {
+              "typeKey": "salary_advance",
+              "recordIdVariable": "selectedAdvanceId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "advanceSettle",
+            "type": "actionButton",
+            "actionKey": "settle_salary_advance",
+            "span": 4,
+            "variant": "default",
+            "label": {
+              "vi": "Quyết toán",
+              "en": "Settle advance"
+            },
+            "recordBinding": {
+              "typeKey": "salary_advance",
+              "recordIdVariable": "selectedAdvanceId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "advanceCancel",
+            "type": "actionButton",
+            "actionKey": "cancel_salary_advance",
+            "span": 4,
+            "variant": "default",
+            "label": {
+              "vi": "Huỷ ứng lương",
+              "en": "Cancel advance"
+            },
+            "recordBinding": {
+              "typeKey": "salary_advance",
+              "recordIdVariable": "selectedAdvanceId"
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "advanceHistory"
+                }
+              ]
+            }
+          },
+          {
+            "id": "advanceHistory",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "type": "list",
+            "recordBinding": {
+              "typeKey": "salary_advance",
+              "limit": 50,
+              "recordIdVariable": "selectedAdvanceId"
+            }
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "salaryAdvancePage",
+        "modelType": "page",
+        "name": {
+          "en": "Salary advances",
+          "vi": "Ứng lương"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "salaryAdvanceForm",
+      "modelType": "form",
+      "name": {
+        "en": "Salary advance",
+        "vi": "Ứng lương"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recordId",
+            "label": "",
+            "type": "hidden",
+            "variable": "recordId"
+          },
+          {
+            "id": "advanceCode",
+            "label": {
+              "vi": "Số phiếu",
+              "en": "Advance number"
+            },
+            "type": "text",
+            "span": 6,
+            "required": true,
+            "variable": "code",
+            "valueSource": {
+              "field": "code",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "salary_advance"
+            }
+          },
+          {
+            "id": "advanceAmount",
+            "label": {
+              "vi": "Số tiền ứng",
+              "en": "Advance amount"
+            },
+            "type": "number",
+            "span": 6,
+            "required": true,
+            "variable": "amount",
+            "valueSource": {
+              "field": "amount",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "salary_advance"
+            }
+          },
+          {
+            "id": "advancePeriod",
+            "label": {
+              "vi": "Kỳ lương (YYYY-MM)",
+              "en": "Period (YYYY-MM)"
+            },
+            "type": "text",
+            "span": 6,
+            "required": true,
+            "variable": "period",
+            "valueSource": {
+              "field": "period",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "salary_advance"
+            }
+          },
+          {
+            "id": "advanceReason",
+            "label": {
+              "vi": "Lý do",
+              "en": "Reason"
+            },
+            "type": "textarea",
+            "span": 12,
+            "required": false,
+            "variable": "reason",
+            "valueSource": {
+              "field": "reason",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "salary_advance"
+            }
+          },
+          {
+            "id": "advanceApproveForm",
+            "type": "work-action",
+            "actionKey": "approve_salary_advance",
+            "variant": "primary",
+            "label": {
+              "vi": "Duyệt ứng lương",
+              "en": "Approve advance"
+            },
+            "recordBinding": {
+              "typeKey": "salary_advance",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "advanceHistoryForm",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "type": "list",
+            "recordBinding": {
+              "typeKey": "salary_advance",
+              "limit": 50,
+              "recordIdVariable": "recordId"
+            }
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "salaryAdvanceForm",
+        "modelType": "form",
+        "name": {
+          "en": "Salary advance",
+          "vi": "Ứng lương"
         },
         "outcomes": [],
         "schemaVersion": 2

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocale } from '../../i18n';
-import { Btn, IconBtn, TextField } from '../../ui';
+import { Btn, CheckboxField, IconBtn, TextField } from '../../ui';
 import { CanonicalIcon } from '../../icons';
 import type {
   RecordTypeDefinition, StateTransitionDef,
@@ -139,6 +139,13 @@ function TransitionRow({
         label={t('callerGroups')}
         value={transition.callerGroups ?? []}
         onChange={(groups) => set({ callerGroups: groups })}
+      />
+      <CheckboxField
+        label={t('actionOnly')}
+        checked={transition.actionOnly === true}
+        onChange={(event) => set({
+          actionOnly: event.target.checked,
+        })}
       />
       <p className="rb-muted">{t('guard')}</p>
       <FieldOperatorValuePicker

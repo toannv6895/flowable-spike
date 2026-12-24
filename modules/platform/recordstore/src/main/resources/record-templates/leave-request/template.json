@@ -1,13 +1,13 @@
 {
   "templateKey": "leave-request",
-  "version": 1,
+  "version": 2,
   "labels": {
     "vi": "Ngày phép",
     "en": "Leave request"
   },
   "descriptions": {
-    "vi": "Đơn phép, số dư phép biến động, duyệt trưởng đơn vị, phạm vi theo đơn vị tổ chức",
-    "en": "Leave requests, movement-based balance, unit-manager approval, org-unit scope"
+    "vi": "Đơn phép theo ngày làm việc/nửa ngày, huỷ hoàn số dư, ứng lương có trần theo lương và một phiếu mỗi kỳ",
+    "en": "Working-day leave with half days and balance-restoring cancellation, salary advances capped by salary, one per period"
   },
   "domainLabels": {
     "vi": "Nhân sự",

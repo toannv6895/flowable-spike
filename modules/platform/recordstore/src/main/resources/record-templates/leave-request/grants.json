@@ -8,7 +8,9 @@
     ],
     "rowPredicate": "{\"op\": \"cmp\", \"field\": \"code\", \"cmp\": \"eq\", \"subjectAttr\": \"employeeId\"}",
     "fieldDefault": "READ",
-    "fieldOverrides": {},
+    "fieldOverrides": {
+      "baseSalary": "HIDDEN"
+    },
     "actions": []
   },
   {
@@ -36,7 +38,10 @@
     ],
     "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
     "fieldDefault": "READ",
-    "fieldOverrides": {},
+    "fieldOverrides": {
+      "baseSalary": "HIDDEN",
+      "advanceOutstanding": "HIDDEN"
+    },
     "actions": []
   },
   {
@@ -45,6 +50,7 @@
     "typeKey": "leave_request",
     "operations": [
       "READ",
+      "UPDATE",
       "TRANSITION"
     ],
     "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
@@ -53,7 +59,8 @@
       "reason": "HIDDEN"
     },
     "actions": [
-      "approve_leave"
+      "approve_leave",
+      "cancel_leave"
     ]
   },
   {
@@ -80,6 +87,8 @@
     "typeKey": "leave_request",
     "operations": [
       "READ",
+      "UPDATE",
+      "TRANSITION",
       "EXPORT",
       "AGGREGATE"
     ],
@@ -88,6 +97,94 @@
     "fieldOverrides": {
       "reason": "HIDDEN"
     },
+    "actions": [
+      "cancel_leave"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "staff",
+    "typeKey": "salary_advance",
+    "operations": [
+      "READ",
+      "CREATE"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"employeeCode\", \"cmp\": \"eq\", \"subjectAttr\": \"employeeId\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {
+      "reason": "WRITE"
+    },
     "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "salary_advance",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "reason": "HIDDEN"
+    },
+    "actions": [
+      "approve_salary_advance",
+      "cancel_salary_advance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "hr",
+    "typeKey": "salary_advance",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "reason": "HIDDEN"
+    },
+    "actions": [
+      "cancel_salary_advance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "payroll",
+    "typeKey": "employee",
+    "operations": [
+      "READ",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "payroll",
+    "typeKey": "salary_advance",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "pay_salary_advance",
+      "settle_salary_advance"
+    ]
   }
 ]

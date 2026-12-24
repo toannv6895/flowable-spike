@@ -13,6 +13,7 @@ import java.util.Optional;
 import com.example.spike.expression.api.ExpressionSource;
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
+import com.example.spike.recordmodel.api.RecordConstraint;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordmodel.api.StateTransition;
 import com.example.spike.recordstore.domain.DefinitionSnapshot;
@@ -119,7 +120,8 @@ final class DefinitionRepository {
                     text(root, "dictionaryKey"), fields, allowed,
                     text(root, "initialStatus"), text(root, "contentHash"),
                     parseLabels(root.get("labels")),
-                    parseTransitions(root.get("transitions")));
+                    parseTransitions(root.get("transitions")),
+                    parseConstraints(root.get("constraints")));
             return new DefinitionSnapshot(definition);
         } catch (Exception e) {
             throw new IllegalStateException(
@@ -243,7 +245,35 @@ final class DefinitionRepository {
                         parseLabels(item.get("labels")),
                         parseStringList(item.has("callerGroups")
                                 ? item.get("callerGroups").toString()
-                                : null)));
+                                : null),
+                        item.hasNonNull("actionOnly")
+                                ? item.get("actionOnly").asBoolean()
+                                : null));
+            }
+        }
+        return out;
+    }
+
+    private List<RecordConstraint> parseConstraints(JsonNode node)
+            throws Exception {
+        if (node == null || !node.isArray()) {
+            return List.of();
+        }
+        List<RecordConstraint> out = new ArrayList<>();
+        for (JsonNode item : node) {
+            if (item != null && item.isObject()) {
+                out.add(new RecordConstraint(
+                        text(item, "name"), text(item, "kind"),
+                        text(item, "expression"),
+                        parseStringList(item.has("groupFields")
+                                ? item.get("groupFields").toString()
+                                : null),
+                        text(item, "startField"),
+                        text(item, "endField"),
+                        parseStringList(item.has("statuses")
+                                ? item.get("statuses").toString()
+                                : null),
+                        parseLabels(item.get("messages"))));
             }
         }
         return out;

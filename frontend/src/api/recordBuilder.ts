@@ -70,6 +70,19 @@ export interface StateTransitionDef {
   guardExpression: string | null;
   labels: Record<string, string>;
   callerGroups: string[];
+  /** Chỉ chiếm qua hành động khai báo, không gọi transition trực tiếp. */
+  actionOnly?: boolean | null;
+}
+
+export interface RecordConstraintDef {
+  name: string;
+  kind: 'expression' | 'noOverlap' | 'uniqueWhen' | string;
+  expression: string | null;
+  groupFields: string[];
+  startField: string | null;
+  endField: string | null;
+  statuses: string[];
+  messages: Record<string, string>;
 }
 
 export interface RecordTypeDefinition {
@@ -84,6 +97,7 @@ export interface RecordTypeDefinition {
   contentHash: string | null;
   labels: Record<string, string>;
   transitions: StateTransitionDef[];
+  constraints?: RecordConstraintDef[];
 }
 
 export interface DefinitionIssue {

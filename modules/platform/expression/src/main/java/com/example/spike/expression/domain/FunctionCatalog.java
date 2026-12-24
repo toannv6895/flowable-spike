@@ -32,6 +32,7 @@ final class FunctionCatalog {
             Map.entry("coalesce", new int[] {1, -1}),
             Map.entry("date", new int[] {1, 1}),
             Map.entry("daysBetween", new int[] {2, 2}),
+            Map.entry("workingDays", new int[] {2, 3}),
             Map.entry("addDays", new int[] {2, 2}),
             Map.entry("year", new int[] {1, 1}),
             Map.entry("month", new int[] {1, 1}),

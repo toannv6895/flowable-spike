@@ -218,6 +218,44 @@ final class QueryCompiler {
 
     private String comparison(RecordQuery.FilterNode.Comparison cmp,
                               String alias, List<Object> params) {
+        if ("status".equals(cmp.field())) {
+            // Trường hệ thống vòng đời: lọc theo trạng thái là nhu
+            // cầu báo cáo/danh sách cơ bản (vd chỉ đơn đã duyệt);
+            // cổng phân quyền đã xếp status vào trường hệ thống
+            // truy vấn được, hàng vẫn bị predicate phạm vi chặn.
+            if (access != null && gate != null) {
+                gate.assertFieldQueryable(access, "status");
+            }
+            String expr = alias + ".status";
+            return switch (cmp.op()) {
+                case EQ -> {
+                    params.add(statusValue(cmp.value()));
+                    yield expr + " = ?";
+                }
+                case NE -> {
+                    params.add(statusValue(cmp.value()));
+                    yield expr + " <> ?";
+                }
+                case IN -> {
+                    if (!(cmp.value() instanceof List<?> values)
+                            || values.isEmpty()
+                            || values.size() > MAX_IN_VALUES) {
+                        throw notAllowed("Trường status: danh sách IN"
+                                + " cần 1.." + MAX_IN_VALUES
+                                + " giá trị");
+                    }
+                    List<String> marks = new ArrayList<>();
+                    for (Object item : values) {
+                        params.add(statusValue(item));
+                        marks.add("?");
+                    }
+                    yield expr + " IN ("
+                            + String.join(", ", marks) + ")";
+                }
+                default -> throw notAllowed(
+                        "Trường status chỉ lọc eq/ne/in");
+            };
+        }
         FieldDef field = requireField(cmp.field());
         FieldTypes.StorageKind kind = FieldTypes.storageKind(field);
         if (kind == FieldTypes.StorageKind.OTHER
@@ -239,6 +277,13 @@ final class QueryCompiler {
             case CONTAINS -> contains(expr, field, cmp.value(), params);
             case STARTS_WITH -> startsWith(expr, field, cmp.value(), params);
         };
+    }
+
+    private String statusValue(Object value) {
+        if (value instanceof String text && !text.isBlank()) {
+            return text.trim();
+        }
+        throw notAllowed("Trường status: cần chuỗi trạng thái");
     }
 
     private String ordered(String sql, FieldDef field,

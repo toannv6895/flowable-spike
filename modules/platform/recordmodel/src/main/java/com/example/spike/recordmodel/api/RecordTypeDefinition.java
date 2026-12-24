@@ -22,7 +22,8 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                                    String initialStatus,
                                    String contentHash,
                                    Map<String, String> labels,
-                                   List<StateTransition> transitions) {
+                                   List<StateTransition> transitions,
+                                   List<RecordConstraint> constraints) {
 
     /** Tương thích GĐ1: định nghĩa chưa khai máy trạng thái. */
     public RecordTypeDefinition(String tenantId, String typeKey,
@@ -35,7 +36,22 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                                 Map<String, String> labels) {
         this(tenantId, typeKey, version, status, dictionaryKey, fields,
                 allowedGroups, initialStatus, contentHash, labels,
-                List.of());
+                List.of(), List.of());
+    }
+
+    /** Tương thích: định nghĩa chưa khai ràng buộc bản ghi. */
+    public RecordTypeDefinition(String tenantId, String typeKey,
+                                int version, DefinitionStatus status,
+                                String dictionaryKey,
+                                List<FieldDef> fields,
+                                List<String> allowedGroups,
+                                String initialStatus,
+                                String contentHash,
+                                Map<String, String> labels,
+                                List<StateTransition> transitions) {
+        this(tenantId, typeKey, version, status, dictionaryKey, fields,
+                allowedGroups, initialStatus, contentHash, labels,
+                transitions, List.of());
     }
 
     public enum DefinitionStatus { DRAFT, PUBLISHED, RETIRED }
@@ -69,6 +85,12 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                 .filter(t -> t != null && name != null
                         && name.equals(t.name()))
                 .findFirst().orElse(null);
+    }
+
+    /** Rỗng = không ràng buộc khai báo nào ngoài trường/unique. */
+    @JsonIgnore
+    public List<RecordConstraint> safeConstraints() {
+        return constraints == null ? List.of() : constraints;
     }
 
     @JsonIgnore
