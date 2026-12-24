@@ -19,6 +19,40 @@ import com.example.spike.security.api.RbacModels.SodRuleView;
  */
 public interface RbacStore {
 
+    String PENDING_GRANT_PENDING = "pending";
+    String PENDING_GRANT_APPLIED = "applied";
+    String PENDING_GRANT_REJECTED = "rejected";
+    String PENDING_GRANT_SUPERSEDED = "superseded";
+    String PENDING_GRANT_BLOCKED = "blocked";
+    String PENDING_GRANT_EXPIRED = "expired";
+
+    /**
+     * Gán chủ thể theo tính năng đang chờ duyệt hai người (lát
+     * matrix): yêu cầu cấp quyền nhạy cảm lưu bền theo
+     * {@code approvalId} của publish role quản lý; người thứ
+     * hai duyệt thì hệ thống tự gán, từ chối/hết hạn/draft đổi
+     * thì không gán. {@code blocked} là duyệt xong nhưng gán bị
+     * chặn SoD/xung đột — ghi rõ, không âm thầm bỏ. Record ở
+     * application (không phải api) vì chưa module nào ngoài
+     * security tiêu thụ, giữ api surface không tăng.
+     */
+    record PendingSubjectGrantView(long id, String tenantId,
+                                   long approvalId,
+                                   String permission,
+                                   String roleKey,
+                                   String subjectType,
+                                   String subjectId,
+                                   String effect, String reason,
+                                   Instant expiresAt,
+                                   String requestedBy,
+                                   String status,
+                                   Long assignmentId,
+                                   String decidedBy,
+                                   String decisionDetail,
+                                   Instant createdAt,
+                                   Instant decidedAt) {
+    }
+
     /** Một version role như lưu trữ. */
     record RoleRow(String tenantId, String roleKey, int version,
                    String status, String contentHash,
@@ -112,4 +146,43 @@ public interface RbacStore {
     /** Draft đổi nội dung: mọi yêu cầu pending của role hết hiệu lực. */
     void supersedePublishApprovals(String tenantId, String roleKey,
                                    Instant now);
+
+    // ---- gán chủ thể chờ duyệt hai người (lát matrix) --------------
+
+    /**
+     * Lưu gán chờ duyệt; trùng (approval, chủ thể) còn pending
+     * thì trả id hàng cũ, không tạo trùng.
+     */
+    long insertPendingSubjectGrant(String tenantId, long approvalId,
+                                   String permission, String roleKey,
+                                   String subjectType,
+                                   String subjectId, String effect,
+                                   String reason, Instant expiresAt,
+                                   String requestedBy, Instant now);
+
+    List<PendingSubjectGrantView> listPendingSubjectGrants(
+            String tenantId, String status);
+
+    List<PendingSubjectGrantView> listPendingSubjectGrantsForApproval(
+            String tenantId, long approvalId);
+
+    /** Chuyển pending -> trạng thái cuối; false nếu không còn pending. */
+    boolean decidePendingSubjectGrant(String tenantId, long id,
+                                      String status,
+                                      Long assignmentId,
+                                      String decidedBy,
+                                      String decisionDetail,
+                                      Instant now);
+
+    /** Mọi gán pending của một yêu cầu duyệt -> trạng thái cuối. */
+    void decidePendingSubjectGrantsForApproval(String tenantId,
+                                               long approvalId,
+                                               String status,
+                                               String decidedBy,
+                                               String decisionDetail,
+                                               Instant now);
+
+    /** Draft đổi/xoá: gán pending của role hết hiệu lực. */
+    void supersedePendingSubjectGrants(String tenantId,
+                                       String roleKey, Instant now);
 }

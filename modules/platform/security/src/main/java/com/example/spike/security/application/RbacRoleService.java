@@ -36,6 +36,7 @@ import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.org.api.OrgDirectory;
+import com.example.spike.security.application.RbacStore.PendingSubjectGrantView;
 import com.example.spike.security.api.RbacModels.PermissionDef;
 import com.example.spike.security.api.RbacModels.PublishApprovalView;
 import com.example.spike.security.api.RbacModels.PublishOutcome;
@@ -418,6 +419,8 @@ public class RbacRoleService implements RbacAccess {
             // Nội dung draft đã đổi: yêu cầu duyệt hai người đang
             // chờ trên hash cũ hết hiệu lực, phải yêu cầu lại.
             store.supersedePublishApprovals(tenantId, roleKey, now);
+            store.supersedePendingSubjectGrants(tenantId, roleKey,
+                    now);
             audit(tenantId, actor, "rbac-role.update", roleKey,
                     AuditDefaults.SUCCESS,
                     "draft v" + draft.get().version());
@@ -503,6 +506,8 @@ public class RbacRoleService implements RbacAccess {
                         approval.roleKey(), draft.definition()))) {
             store.supersedePublishApprovals(tenantId,
                     approval.roleKey(), Instant.now());
+            store.supersedePendingSubjectGrants(tenantId,
+                    approval.roleKey(), Instant.now());
             throw RbacException.conflict(
                     "Bản nháp đã thay đổi, yêu cầu duyệt hết hiệu lực");
         }
@@ -524,7 +529,127 @@ public class RbacRoleService implements RbacAccess {
                 approval.roleKey(), AuditDefaults.SUCCESS,
                 "publish approved id=" + approvalId + " requestedBy="
                         + approval.requestedBy());
+        // Lát matrix: gán chủ thể chờ theo yêu cầu duyệt này tự
+        // áp dụng ngay, không bắt gửi lại subjectChange.
+        applyPendingSubjectGrants(tenantId, approver, approvalId);
         return published;
+    }
+
+    /** Gán chủ thể chờ duyệt hai người của tenant (lát matrix). */
+    @Transactional(readOnly = true)
+    public List<PendingSubjectGrantView> listPendingSubjectGrants(
+                    String tenantId, String status) {
+        return store.listPendingSubjectGrants(tenantId, status);
+    }
+
+    /**
+     * Áp gán chờ duyệt sau khi publish được duyệt. Từng gán độc
+     * lập: hết hạn dùng thì expired; chủ thể trùng người duyệt
+     * hoặc người yêu cầu gán thì blocked (SoD động — người duyệt
+     * không tự cấp cho mình, người yêu cầu thứ hai gắn vào cùng
+     * yêu cầu duyệt không tự duyệt gán của mình); xung đột SoD
+     * tĩnh/chủ thể không còn tồn tại cũng blocked kèm audit,
+     * không làm hỏng publish đã duyệt.
+     */
+    private void applyPendingSubjectGrants(String tenantId,
+                                           String approver,
+                                           long approvalId) {
+        Instant now = Instant.now();
+        for (var grant : store
+                .listPendingSubjectGrantsForApproval(tenantId,
+                        approvalId)) {
+            if (!RbacStore.PENDING_GRANT_PENDING
+                    .equals(grant.status())) {
+                continue;
+            }
+            if (grant.expiresAt() != null
+                    && !grant.expiresAt().isAfter(now)) {
+                store.decidePendingSubjectGrant(tenantId, grant.id(),
+                        RbacStore.PENDING_GRANT_EXPIRED, null,
+                        approver, "grant expiry passed", now);
+                audit(tenantId, approver, "rbac-role.approve",
+                        grant.roleKey(), AuditDefaults.DENIED,
+                        "pending subject grant expired id="
+                                + grant.id() + " subject="
+                                + grant.subjectType() + ":"
+                                + grant.subjectId());
+                continue;
+            }
+            boolean selfGrant = approver != null
+                    && (approver.equals(grant.requestedBy())
+                            || RbacModels.SUBJECT_USER
+                                    .equals(grant.subjectType())
+                                    && approver.equals(
+                                            grant.subjectId())
+                            || RbacModels.SUBJECT_GROUP
+                                    .equals(grant.subjectType())
+                                    && membership != null
+                                    && membership.groupsForUser(
+                                            tenantId, approver)
+                                            .contains(
+                                                    grant.subjectId()));
+            if (selfGrant) {
+                store.decidePendingSubjectGrant(tenantId, grant.id(),
+                        RbacStore.PENDING_GRANT_BLOCKED, null,
+                        approver, "sod-dynamic-self-approval", now);
+                audit(tenantId, approver, "rbac-role.approve",
+                        grant.roleKey(), AuditDefaults.DENIED,
+                        "pending subject grant blocked sod id="
+                                + grant.id() + " subject="
+                                + grant.subjectType() + ":"
+                                + grant.subjectId()
+                                + " requestedBy="
+                                + grant.requestedBy());
+                continue;
+            }
+            var existing = store.listAssignments(tenantId,
+                    grant.roleKey()).stream()
+                    .filter(a -> a.subjectType()
+                            .equals(grant.subjectType())
+                            && a.subjectId().equals(grant.subjectId())
+                            && a.scope().tenantScope()
+                            && a.activeAt(now))
+                    .findFirst();
+            if (existing.isPresent()) {
+                store.decidePendingSubjectGrant(tenantId, grant.id(),
+                        RbacStore.PENDING_GRANT_APPLIED,
+                        existing.get().id(), approver,
+                        "already assigned", now);
+                continue;
+            }
+            try {
+                AssignmentView assigned = assign(tenantId, approver,
+                        Set.of(), grant.roleKey(),
+                        grant.subjectType(), grant.subjectId(),
+                        Scope.tenant(), grant.expiresAt(),
+                        grant.reason());
+                store.decidePendingSubjectGrant(tenantId, grant.id(),
+                        RbacStore.PENDING_GRANT_APPLIED,
+                        assigned.id(), approver,
+                        "approved by second person", Instant.now());
+                audit(tenantId, approver, "rbac-role.approve",
+                        grant.roleKey(), AuditDefaults.SUCCESS,
+                        "pending subject grant applied id="
+                                + grant.id() + " subject="
+                                + grant.subjectType() + ":"
+                                + grant.subjectId()
+                                + " permission=" + grant.permission()
+                                + " requestedBy="
+                                + grant.requestedBy()
+                                + " assignment=" + assigned.id());
+            } catch (RbacException e) {
+                store.decidePendingSubjectGrant(tenantId, grant.id(),
+                        RbacStore.PENDING_GRANT_BLOCKED, null,
+                        approver, e.getErrorCode(), Instant.now());
+                audit(tenantId, approver, "rbac-role.approve",
+                        grant.roleKey(), AuditDefaults.DENIED,
+                        "pending subject grant blocked id="
+                                + grant.id() + " subject="
+                                + grant.subjectType() + ":"
+                                + grant.subjectId() + " error="
+                                + e.getErrorCode());
+            }
+        }
     }
 
     /** Từ chối (hoặc người yêu cầu tự huỷ) yêu cầu duyệt publish. */
@@ -537,6 +662,10 @@ public class RbacRoleService implements RbacAccess {
         store.decidePublishApproval(tenantId, approvalId,
                 RbacModels.APPROVAL_REJECTED, actor,
                 reason == null ? null : reason.trim(), Instant.now());
+        store.decidePendingSubjectGrantsForApproval(tenantId,
+                approvalId, RbacStore.PENDING_GRANT_REJECTED, actor,
+                reason == null ? "approval rejected"
+                        : reason.trim(), Instant.now());
         audit(tenantId, actor, "rbac-role.reject", null,
                 AuditDefaults.SUCCESS,
                 "publish rejected id=" + approvalId);
@@ -557,6 +686,9 @@ public class RbacRoleService implements RbacAccess {
             store.decidePublishApproval(tenantId, approvalId,
                     RbacModels.APPROVAL_SUPERSEDED, null,
                     "expired", Instant.now());
+            store.decidePendingSubjectGrantsForApproval(tenantId,
+                    approvalId, RbacStore.PENDING_GRANT_EXPIRED,
+                    null, "approval expired", Instant.now());
             throw RbacException.conflict(
                     "Yêu cầu duyệt đã quá hạn, hãy yêu cầu lại");
         }
@@ -632,6 +764,8 @@ public class RbacRoleService implements RbacAccess {
                         "Vai trò không có bản nháp để xoá"));
         store.deleteDraft(tenantId, roleKey, draft.version());
         store.supersedePublishApprovals(tenantId, roleKey,
+                Instant.now());
+        store.supersedePendingSubjectGrants(tenantId, roleKey,
                 Instant.now());
         audit(tenantId, actor, "rbac-role.delete", roleKey,
                 AuditDefaults.SUCCESS,

@@ -403,17 +403,26 @@ class RbacFeatureAccessServiceTest {
 
         service.approvePublish("tenant-a", "admin-2",
                 result.pendingApprovals().get(0).approvalId());
-        // Duyệt publish không tự gán: phải gửi lại subjectChange.
+        // Lát matrix: duyệt xong tự gán, không gửi lại.
         assertThat(service.listAssignments("tenant-a",
-                "feat-hub-secret-write")).isEmpty();
-        var retry = feature.changes("tenant-a", "admin-1",
-                Set.of("admin"), "hub:secret:write",
-                new ChangesRequest("xoay secret", expiry(), List.of(),
-                        List.of(new SubjectChange("user", "u-ops",
-                                true))));
-        assertThat(retry.pendingApprovals()).isEmpty();
-        assertThat(retry.applied()).hasSize(1);
+                "feat-hub-secret-write")).hasSize(1);
         assertThat(service.decide("tenant-a", "u-ops", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isTrue();
+        assertThat(service.listPendingSubjectGrants("tenant-a",
+                "applied")).hasSize(1);
+        // Cấp tiếp cho chủ thể khác vẫn qua duyệt hai người dù
+        // role quản lý đã publish.
+        var second = feature.changes("tenant-a", "admin-1",
+                Set.of("admin"), "hub:secret:write",
+                new ChangesRequest("xoay secret 2", expiry(),
+                        List.of(), List.of(new SubjectChange("user",
+                                "u-ops-2", true))));
+        assertThat(second.pendingApprovals()).hasSize(1);
+        assertThat(service.decide("tenant-a", "u-ops-2", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isFalse();
+        service.approvePublish("tenant-a", "admin-2",
+                second.pendingApprovals().get(0).approvalId());
+        assertThat(service.decide("tenant-a", "u-ops-2", Set.of(),
                 "hub:secret:write", List.of()).allowed()).isTrue();
     }
 

@@ -44,6 +44,14 @@ class RbacEnforcePgTest {
         environment.setProperty("spring.flyway.enabled", "false");
         new RbacSchemaInitializer(jdbc, environment)
                 .afterPropertiesSet();
+        jdbc.update("delete from rbac_pending_subject_grant "
+                + "where tenant_id = 'tenant-pg-matrix'");
+        jdbc.update("delete from rbac_publish_approval "
+                + "where tenant_id = 'tenant-pg-matrix'");
+        jdbc.update("delete from rbac_role_assignment "
+                + "where tenant_id = 'tenant-pg-matrix'");
+        jdbc.update("delete from rbac_role "
+                + "where tenant_id = 'tenant-pg-matrix'");
         jdbc.update("delete from rbac_shadow_decision "
                 + "where tenant_id = 'tenant-pg-rbac2'");
         jdbc.update("delete from rbac_role_assignment "
@@ -61,7 +69,8 @@ class RbacEnforcePgTest {
         RbacSurfaceGate gate = new RbacSurfaceGate(service, seeder,
                 true, true, true, true);
         var first = seeder.ensureSeeded("tenant-pg-rbac2");
-        assertThat(first.rolesCreated()).isEqualTo(9);
+        assertThat(first.rolesCreated()).isEqualTo(
+                RbacSystemRoles.roles().size());
         var second = new RbacSystemRoleSeeder(store)
                 .ensureSeeded("tenant-pg-rbac2");
         assertThat(second.rolesCreated()).isZero();
@@ -108,5 +117,37 @@ class RbacEnforcePgTest {
                 100)).isEmpty();
         assertThat(service.shadowDecisions("tenant-pg-rbac2", false,
                 100)).hasSize(checks.size());
+    }
+
+    @Test
+    void matrixPendingGrantOnPostgres() {
+        JdbcRbacStore store = new JdbcRbacStore(jdbc);
+        PermissionRegistry registry = new PermissionRegistry(
+                List.of());
+        RbacRoleService service = new RbacRoleService(store,
+                registry, true);
+        RbacFeatureAccessService feature =
+                new RbacFeatureAccessService(store, registry,
+                        service);
+        RbacMatrixService matrix = new RbacMatrixService(store,
+                registry, feature);
+        var result = matrix.applyCells("tenant-pg-matrix",
+                "admin-1", Set.of("admin"),
+                new RbacMatrixService.CellsRequest("xoay secret",
+                        java.time.Instant.now()
+                                .plusSeconds(86400),
+                        List.of(new RbacMatrixService.CellChange(
+                                "hub:secret:write", null, "user",
+                                "u-ops", "allow"))));
+        assertThat(result.pendingCount()).isEqualTo(1);
+        long approvalId = result.results().get(0)
+                .pendingApprovals().get(0).approvalId();
+        service.approvePublish("tenant-pg-matrix", "admin-2",
+                approvalId);
+        assertThat(service.decide("tenant-pg-matrix", "u-ops",
+                Set.of(), "hub:secret:write", List.of()).allowed())
+                .isTrue();
+        assertThat(service.listPendingSubjectGrants(
+                "tenant-pg-matrix", "applied")).hasSize(1);
     }
 }

@@ -49,8 +49,12 @@ class RbacControllerTest {
         PermissionRegistry registry = new PermissionRegistry(List.of());
         RbacRoleService service = new RbacRoleService(store, registry,
                 true);
-        controller = new RbacController(service,
-                new RbacFeatureAccessService(store, registry, service),
+        RbacFeatureAccessService feature =
+                new RbacFeatureAccessService(store, registry,
+                        service);
+        controller = new RbacController(service, feature,
+                new com.example.spike.security.application
+                        .RbacMatrixService(store, registry, feature),
                 new com.example.spike.security.application
                         .RbacSystemRoleSeeder(store));
     }
@@ -329,6 +333,85 @@ class RbacControllerTest {
         assertThat(controller.preview("admin-1", "tenant-a", "admin",
                 new PreviewRequest("u-ops", "hub:secret:write"))
                 .decision().allowed()).isFalse();
+    }
+
+    @Test
+    void matrixCellsClaimsAndPendingEndpoints() {
+        // Reader đọc ma trận + claims mapping, không ghi ô được.
+        var matrix = controller.matrix("reader-1", "tenant-a",
+                "hub:role:read", "work", "work:case", null, false,
+                null);
+        assertThat(matrix.tenantId()).isEqualTo("tenant-a");
+        assertThat(matrix.rows()).extracting(
+                com.example.spike.security.application
+                        .RbacMatrixService.Row::permission)
+                .contains("work:case:view", "work:case:delete");
+        assertThat(controller.claimsMapping("reader-1", "tenant-a",
+                "hub:role:read")).containsKey("subjectMatch");
+        var cells = new com.example.spike.security.application
+                .RbacMatrixService.CellsRequest("ma trận",
+                        java.time.Instant.now().plusSeconds(86400),
+                        List.of(new com.example.spike.security
+                                .application.RbacMatrixService
+                                .CellChange("work:case:view", null,
+                                        "user", "u-matrix",
+                                        "allow")));
+        assertThatThrownBy(() -> controller.matrixCells("reader-1",
+                "tenant-a", "hub:role:read", cells, null))
+                .isInstanceOf(RbacException.class)
+                .extracting(e -> ((RbacException) e).getStatus())
+                .isEqualTo(403);
+        // Danh tính rỗng: ma trận 403 fail-closed.
+        assertThatThrownBy(() -> controller.matrix(null, null, null,
+                null, null, null, false, null))
+                .isInstanceOf(RbacException.class)
+                .extracting(e -> ((RbacException) e).getStatus())
+                .isEqualTo(403);
+
+        var applied = controller.matrixCells("admin-1", "tenant-a",
+                "admin", cells, null);
+        assertThat(applied.getStatusCode().value()).isEqualTo(200);
+        assertThat(applied.getBody().appliedCount()).isEqualTo(1);
+
+        // Ô nhạy cảm: 202 + pending grant đọc được ở cấp quản trị,
+        // tenant khác không thấy.
+        java.util.List<String> stepUpActions =
+                new java.util.ArrayList<>();
+        controller.setStepUp(stepUpRecording(stepUpActions));
+        var pending = controller.matrixCells("admin-1", "tenant-a",
+                "admin",
+                new com.example.spike.security.application
+                        .RbacMatrixService.CellsRequest("xoay secret",
+                                java.time.Instant.now()
+                                        .plusSeconds(86400),
+                                List.of(new com.example.spike
+                                        .security.application
+                                        .RbacMatrixService.CellChange(
+                                                "hub:secret:write",
+                                                null, "user", "u-ops",
+                                                "allow"))),
+                null);
+        assertThat(pending.getStatusCode().value()).isEqualTo(202);
+        assertThat(pending.getBody().pendingCount()).isEqualTo(1);
+        assertThat(stepUpActions).containsExactly("rbac-admin");
+        assertThat(controller.pendingSubjectGrants("admin-1",
+                "tenant-a", "admin", "pending")).hasSize(1);
+        assertThat(controller.pendingSubjectGrants("admin-2",
+                "tenant-b", "admin", "pending")).isEmpty();
+
+        // Preview claims: groups+roles gộp, không membership bean
+        // thì cảnh báo chưa đối chiếu canonical.
+        var claims = controller.previewClaims("reader-1",
+                "tenant-a", "hub:role:read",
+                new RbacController.ClaimsPreviewRequest("u-matrix",
+                        "work:case:view", List.of("sales-team"),
+                        List.of("auditors"), List.of()));
+        assertThat(claims.mappedAuthorities())
+                .containsExactly("auditors", "sales-team");
+        assertThat(claims.canonicalResolved()).isFalse();
+        assertThat(claims.warnings()).isNotEmpty();
+        // Gán trực tiếp user vẫn mở quyền trong preview claims.
+        assertThat(claims.decision().allowed()).isTrue();
     }
 
     private static com.example.spike.identity.api.StepUpGuard
