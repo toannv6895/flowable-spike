@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=716
+# total=726
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -48,6 +48,7 @@ DELETE /api/platform-api/test-models/{key}
 DELETE /api/platform-api/user-models/{key}
 DELETE /api/rbac/roles/{roleKey}/assignments/{assignmentId}
 DELETE /api/rbac/roles/{roleKey}/draft
+DELETE /api/rbac/sod-rules/{ruleKey}
 DELETE /api/records/{typeKey}/instances/{id}
 DELETE /api/search/variable-extractors/{type}/{definitionKey}
 DELETE /api/service-registry/definitions/{key}
@@ -193,6 +194,7 @@ GET /api/identity/admin/environments
 GET /api/identity/admin/group-mappings
 GET /api/identity/admin/provider
 GET /api/identity/admin/provider/audit
+GET /api/identity/admin/provider/profile
 GET /api/identity/admin/sync
 GET /api/identity/admin/sync/runs
 GET /api/identity/callback
@@ -282,12 +284,15 @@ GET /api/platform-api/test-models/{key}
 GET /api/platform-api/user-models
 GET /api/platform-api/user-models/{key}
 GET /api/platform-api/{kind}/{scopeId}/document-definitions
+GET /api/rbac/me/permissions
 GET /api/rbac/permissions
+GET /api/rbac/publish-approvals
 GET /api/rbac/roles
 GET /api/rbac/roles/{roleKey}
 GET /api/rbac/roles/{roleKey}/assignments
 GET /api/rbac/roles/{roleKey}/versions
 GET /api/rbac/shadow/decisions
+GET /api/rbac/sod-rules
 GET /api/record-actions/available
 GET /api/record-actions/definitions
 GET /api/record-actions/definitions/{key}
@@ -556,11 +561,15 @@ POST /api/platform-api/template-models/{key}/editor/inspect
 POST /api/platform-api/test-models/{key}/run
 POST /api/platform-api/user-models/{key}/resolve
 POST /api/rbac/effective-permissions
+POST /api/rbac/publish-approvals/{approvalId}/approve
+POST /api/rbac/publish-approvals/{approvalId}/reject
 POST /api/rbac/roles/{roleKey}/assignments
 POST /api/rbac/roles/{roleKey}/publish
 POST /api/rbac/roles/{roleKey}/retire
 POST /api/rbac/shadow/compare
 POST /api/rbac/simulate
+POST /api/rbac/system-roles/allowed-groups
+POST /api/rbac/system-roles/seed
 POST /api/record-actions/definitions
 POST /api/record-actions/definitions/{key}/publish
 POST /api/record-actions/definitions/{key}/retire
@@ -699,6 +708,7 @@ PUT /api/platform-api/template-models/{key}
 PUT /api/platform-api/test-models/{key}
 PUT /api/platform-api/user-models/{key}
 PUT /api/rbac/roles/{roleKey}/draft
+PUT /api/rbac/sod-rules/{ruleKey}
 PUT /api/record-actions/definitions/{key}
 PUT /api/record-print-templates/{key}
 PUT /api/record-reports/definitions/{key}

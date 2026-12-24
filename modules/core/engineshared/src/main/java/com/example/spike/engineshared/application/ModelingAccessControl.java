@@ -8,6 +8,8 @@ import com.example.spike.engineshared.api.ErrorCodes;
 import com.example.spike.engineshared.api.EngineDefaults;
 import com.example.spike.engineshared.api.EngineException;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 
 /**
  * Identity resolution and permission gate for the Modeling/Design APIs
@@ -52,7 +54,13 @@ public class ModelingAccessControl implements EngineAccess {
                         .map(String::trim).filter(g -> !g.isEmpty())
                         .collect(java.util.stream.Collectors.toCollection(
                                 java.util.LinkedHashSet::new));
-        return new Identity(blankToNull(user), blankToNull(tenant), groups);
+        var attributes = RequestContextHolder.getRequestAttributes();
+        Object extra = attributes == null ? null
+                : attributes.getAttribute(
+                        "rbac.gate.augmentedGroups",
+                        RequestAttributes.SCOPE_REQUEST);
+        return new Identity(blankToNull(user), blankToNull(tenant),
+                mergeAugmented(extra, groups));
     }
 
     /** Read gate: access-design / access-modeling / admin. */
@@ -84,6 +92,22 @@ public class ModelingAccessControl implements EngineAccess {
         throw new EngineException(ErrorCodes.FORBIDDEN, 403,
                 "You do not have permission for this action. "
                         + "Ask an administrator to grant access.");
+    }
+
+    /** Group bổ sung từ cổng RBAC (attribute do interceptor đặt). */
+    private static Set<String> mergeAugmented(Object extra,
+                                              Set<String> groups) {
+        if (!(extra instanceof Set<?> extraGroups)
+                || extraGroups.isEmpty()) {
+            return groups;
+        }
+        Set<String> merged = new java.util.LinkedHashSet<>(groups);
+        for (Object group : extraGroups) {
+            if (group instanceof String text && !text.isBlank()) {
+                merged.add(text);
+            }
+        }
+        return merged;
     }
 
     private String blankToNull(String value) {

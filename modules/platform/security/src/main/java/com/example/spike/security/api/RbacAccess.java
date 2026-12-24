@@ -38,4 +38,34 @@ public interface RbacAccess {
                                Set<String> groups, String permission,
                                List<Scope> scopePath,
                                boolean legacyAllowed);
+
+    /**
+     * Ghi một quyết định differential đã tính ở cổng bề mặt (lát
+     * 2) vào nhật ký shadow. Lỗi ghi không phá đường chính; tắt
+     * shadow thì không ghi.
+     */
+    void recordDecision(String tenantId, String userId,
+                        String permission, boolean legacyAllowed,
+                        boolean rbacAllowed, String reason);
+    /** Permission có thuộc nhóm nhạy cảm (step-up/SoD) không. */
+    default boolean isSensitive(String permission) {
+        return false;
+    }
+
+    /**
+     * Quyết định cho hành động nhạy cảm kèm SoD động: người thực
+     * hiện không được là người tạo/yêu cầu phía bên kia
+     * ({@code counterpartUserId}, ví dụ người tạo hồ sơ/yêu cầu
+     * duyệt) khi permission nhạy cảm — tự duyệt việc của mình bị
+     * deny {@code sod-dynamic-self-approval} kể cả khi role cho
+     * phép. Cổng enforce từng module gọi cổng này thay cho
+     * {@link #decide} ở hành động nhạy cảm có phía đối tác.
+     */
+    default Decision decideSensitive(String tenantId, String userId,
+                                     Set<String> groups,
+                                     String permission,
+                                     List<Scope> scopePath,
+                                     String counterpartUserId) {
+        return decide(tenantId, userId, groups, permission, scopePath);
+    }
 }

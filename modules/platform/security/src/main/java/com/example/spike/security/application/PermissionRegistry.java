@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Component;
@@ -26,6 +27,23 @@ public class PermissionRegistry {
     private static final Pattern SEGMENT =
             Pattern.compile("[a-z][a-z0-9-]*");
 
+    /**
+     * Hành động luôn nhạy cảm (own-decision lát 2): quản trị, xoá,
+     * xuất dữ liệu, duyệt, phát hành, dựng lại, bổ sung ngược.
+     * Permission nhạy cảm kéo theo step-up + duyệt hai người khi
+     * publish + SoD động; module đăng ký permission mới với các
+     * hành động này tự động được bảo vệ, không cần khai thêm.
+     */
+    private static final Set<String> SENSITIVE_ACTIONS = Set.of(
+            "admin", "delete", "export", "approve", "publish",
+            "rebuild", "backfill");
+
+    /** Nhạy cảm tường minh ngoài luật hành động ở trên. */
+    private static final Set<String> SENSITIVE_KEYS = Set.of(
+            "hub:secret:write", "hub:oauth:write",
+            "inspect:instance:update", "inspect:variable:update",
+            "identity:user:update", "identity:group:update");
+
     private final List<PermissionDef> permissions;
     private final Map<String, PermissionDef> byKey;
 
@@ -33,7 +51,7 @@ public class PermissionRegistry {
             List<PermissionContribution> contributions) {
         Map<String, PermissionDef> merged = new LinkedHashMap<>();
         for (PermissionDef def : builtInCatalog()) {
-            merged.put(def.key(), def);
+            merged.put(def.key(), withSensitivity(def));
         }
         if (contributions != null) {
             for (PermissionContribution contribution : contributions) {
@@ -43,7 +61,8 @@ public class PermissionRegistry {
                 }
                 for (PermissionDef def : contribution.permissions()) {
                     if (def != null && isConcreteKey(def.key())) {
-                        merged.putIfAbsent(def.key(), def);
+                        merged.putIfAbsent(def.key(),
+                                withSensitivity(def));
                     }
                 }
             }
@@ -62,6 +81,46 @@ public class PermissionRegistry {
         return permission != null && byKey.containsKey(permission);
     }
 
+    /** Permission cụ thể có nhạy cảm không (chưa đăng ký: false). */
+    public boolean isSensitive(String permission) {
+        PermissionDef def = permission == null ? null
+                : byKey.get(permission);
+        return def != null && def.sensitive();
+    }
+
+    /**
+     * Mẫu grant có chạm permission nhạy cảm nào đã đăng ký không
+     * (mẫu wildcard bao phủ cả permission nhạy cảm thì tính là
+     * nhạy cảm — fail-closed cho step-up/duyệt hai người).
+     */
+    public boolean isSensitiveGrant(String pattern) {
+        if (pattern == null) {
+            return false;
+        }
+        return permissions.stream().anyMatch(def -> def.sensitive()
+                && RbacDecisionEngine.permissionMatches(pattern,
+                        def.key()));
+    }
+
+    /** Luật nhạy cảm dùng chung cho catalog nền + đóng góp module. */
+    public static boolean sensitiveKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        if (SENSITIVE_KEYS.contains(key)) {
+            return true;
+        }
+        String[] parts = key.split(":", -1);
+        return parts.length == 3
+                && SENSITIVE_ACTIONS.contains(parts[2]);
+    }
+
+    private static PermissionDef withSensitivity(PermissionDef def) {
+        boolean sensitive = def.sensitive() || sensitiveKey(def.key());
+        return sensitive == def.sensitive() ? def
+                : new PermissionDef(def.key(), def.description(), true);
+    }
+
     /**
      * Mẫu grant hợp lệ: ba segment, module không phải {@code *},
      * resource/action là segment thường hoặc {@code *}, và mẫu
@@ -72,10 +131,11 @@ public class PermissionRegistry {
             return false;
         }
         String[] parts = pattern.split(":", -1);
-        if (parts.length != 3 || !SEGMENT.matcher(parts[0]).matches()) {
+        if ((parts.length != 3 && parts.length != 4)
+                || !SEGMENT.matcher(parts[0]).matches()) {
             return false;
         }
-        for (int i = 1; i < 3; i++) {
+        for (int i = 1; i < parts.length; i++) {
             if (!"*".equals(parts[i])
                     && !SEGMENT.matcher(parts[i]).matches()) {
                 return false;
@@ -90,7 +150,7 @@ public class PermissionRegistry {
             return false;
         }
         String[] parts = key.split(":", -1);
-        if (parts.length != 3) {
+        if (parts.length != 3 && parts.length != 4) {
             return false;
         }
         for (String part : parts) {
@@ -104,7 +164,46 @@ public class PermissionRegistry {
     private static List<PermissionDef> builtInCatalog() {
         return List.of(
                 // Hub: nguyên văn permission đang enforce hiện tại.
+                def("hub:access:read", "Vào Hub (đọc)"),
+                def("hub:access:write", "Vận hành Hub (ghi)"),
+                def("hub:role:read", "Xem vai trò Hub"),
+                def("hub:role:write", "Quản trị vai trò Hub"),
+                def("hub:environment:read", "Xem môi trường"),
+                def("hub:environment:write", "Quản trị môi trường"),
                 def("hub:job:read", "Xem job vận hành"),
+                def("hub:job:execute", "Chạy job vận hành"),
+                def("hub:job:delete", "Xoá job vận hành"),
+                def("hub:job:reschedule", "Đổi lịch job"),
+                def("hub:job:retry", "Chạy lại job lỗi"),
+                def("hub:job:move", "Chuyển job"),
+                def("hub:deployment:delete", "Xoá deployment"),
+                def("hub:definition:read", "Xem định nghĩa Hub"),
+                def("hub:definition:update", "Sửa định nghĩa Hub"),
+                def("hub:instance:work:read", "Xem instance Hub"),
+                def("hub:instance:work:suspend",
+                        "Tạm dừng instance"),
+                def("hub:instance:work:activate",
+                        "Kích hoạt instance"),
+                def("hub:instance:work:terminate",
+                        "Kết thúc instance"),
+                def("hub:instance:work:delete", "Xoá instance"),
+                def("hub:instance:work:migrate",
+                        "Di trú instance"),
+                def("hub:instance:housekeeping:read",
+                        "Xem dọn dẹp Hub"),
+                def("hub:instance:housekeeping:update",
+                        "Cấu hình dọn dẹp Hub"),
+                def("hub:instance:housekeeping:execute",
+                        "Chạy dọn dẹp Hub"),
+                def("hub:permission:audit:read",
+                        "Xem kiểm toán Hub"),
+                def("hub:tenant-variable:read",
+                        "Xem biến tenant"),
+                def("hub:tenant-variable:write",
+                        "Sửa biến tenant"),
+                def("hub:incident:read", "Xem sự cố Hub"),
+                def("hub:batch:read", "Xem lô Hub"),
+                def("hub:system:read", "Xem hệ thống Hub"),
                 def("hub:deployment:read", "Xem deployment"),
                 def("hub:content:read", "Xem nội dung Hub"),
                 def("hub:content:delete", "Xoá nội dung Hub"),
@@ -148,6 +247,7 @@ public class PermissionRegistry {
                 def("work:task:update", "Sửa việc"),
                 def("work:task:assign", "Phân công việc"),
                 def("work:task:complete", "Hoàn thành việc"),
+                def("work:task:delete", "Xoá việc"),
                 def("work:document:view", "Xem tài liệu"),
                 def("work:document:create", "Thêm tài liệu"),
                 def("work:document:delete", "Xoá tài liệu"),
@@ -174,7 +274,10 @@ public class PermissionRegistry {
                 def("dashboard:dashboard:view", "Xem tổng quan"),
                 def("dashboard:dashboard:create", "Tạo tổng quan"),
                 def("dashboard:dashboard:update", "Sửa tổng quan"),
-                def("dashboard:dashboard:delete", "Xoá tổng quan"));
+                def("dashboard:dashboard:delete", "Xoá tổng quan"),
+                def("sla:sla:view", "Xem SLA"),
+                def("sla:sla:update", "Sửa SLA"),
+                def("sla:sla:delete", "Xoá SLA"));
     }
 
     private static PermissionDef def(String key, String description) {

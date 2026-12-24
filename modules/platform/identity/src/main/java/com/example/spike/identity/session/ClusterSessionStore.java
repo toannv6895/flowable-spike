@@ -47,10 +47,18 @@ public class ClusterSessionStore {
 
     public record PendingRow(String nonce, String codeVerifier,
                              String returnTo, Instant expiresAt,
-                             String tenantId) {
+                             String tenantId, String environmentKey) {
+        public PendingRow(String nonce, String codeVerifier,
+                          String returnTo, Instant expiresAt,
+                          String tenantId) {
+            this(nonce, codeVerifier, returnTo, expiresAt,
+                    tenantId, null);
+        }
+
         public PendingRow(String nonce, String codeVerifier,
                           String returnTo, Instant expiresAt) {
-            this(nonce, codeVerifier, returnTo, expiresAt, null);
+            this(nonce, codeVerifier, returnTo, expiresAt, null,
+                    null);
         }
     }
 
@@ -236,6 +244,7 @@ public class ClusterSessionStore {
         entity.setReturnTo(row.returnTo());
         entity.setExpiresAt(row.expiresAt());
         entity.setTenantId(row.tenantId());
+        entity.setEnvironmentKey(row.environmentKey());
         pending.save(entity);
     }
 
@@ -267,7 +276,8 @@ public class ClusterSessionStore {
                     crypto.decrypt(entity.getCodeVerifier(),
                             aad(entity.getTenantId(), hash, "code_verifier")),
                     entity.getReturnTo(), entity.getExpiresAt(),
-                    entity.getTenantId()));
+                    entity.getTenantId(),
+                    entity.getEnvironmentKey()));
         } catch (SessionCrypto.SessionInvalidException e) {
             return Optional.empty();
         }

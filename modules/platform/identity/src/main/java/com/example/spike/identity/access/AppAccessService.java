@@ -43,7 +43,7 @@ public class AppAccessService {
     public static final List<String> SENSITIVE_ACTIONS = List.of(
             "deploy", "rollback", "identity-config",
             "identity-rollback", "authority-large",
-            "deprovision-policy", "token-propagation");
+            "deprovision-policy", "token-propagation", "rbac-admin");
     /**
      * STEPUP R1 alias: a policy configured before rollback actions
      * existed (actions=[deploy] / [identity-config]) must keep
@@ -53,7 +53,11 @@ public class AppAccessService {
      */
     private static final Map<String, String> STEP_UP_ACTION_ALIASES =
             Map.of("rollback", "deploy",
-                    "identity-rollback", "identity-config");
+                    "identity-rollback", "identity-config",
+                    // RBAC nhạy cảm cùng lớp hệ quả quản trị danh
+                    // tính: policy cũ gate identity-config thì
+                    // gate luôn rbac-admin.
+                    "rbac-admin", "identity-config");
     /** Default max auth age when a PUT omits it / a legacy row is null. */
     public static final long DEFAULT_MAX_AUTH_AGE_SECONDS = 900L;
     /**

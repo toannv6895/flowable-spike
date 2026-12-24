@@ -5358,6 +5358,37 @@ body .ant-input-number .ant-input-number-input{
 .hub-rbac-sim-list li span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hub-rbac-sim-list li span:last-child{flex:0 0 auto;font-size:12px}
 .hub-rbac-sim-hidden{margin:8px 0 0;font-size:12px}
+/* Lát 2 RBAC: duyệt hai người/step-up, tab, ma trận catalog,
+   lịch sử version, mô phỏng menu ẩn. */
+.hub-rbac-approval{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px;min-width:0}
+.hub-rbac-tabs{overflow-x:auto;margin:0 0 12px;padding-bottom:2px;scrollbar-width:thin}
+.hub-rbac-legend{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px}
+.hub-rbac-legend .hub-search{flex:1 1 200px;max-width:320px}
+.hub-rbac-module-table{margin-bottom:12px}
+.hub-rbac-catalog{min-width:420px;table-layout:auto}
+.hub-rbac-catalog th:first-child{width:150px;min-width:150px}
+.hub-rbac-catalog th:not(:first-child),.hub-rbac-catalog td{width:84px}
+.hub-rbac-row{flex-wrap:wrap}
+.hub-rbac-row .hub-row-main{flex:1 1 150px}
+.hub-rbac-explain li span:first-child{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;min-width:0;flex:1 1 auto}
+.hub-rbac-extra h4{margin:4px 0 8px;font-size:14px}
+.hub-rbac-chip-x{border:none;background:none;cursor:pointer;color:inherit;padding:0 0 0 6px;font-size:11px}
+.hub-rbac-cell{width:34px;height:28px;border:1px solid var(--border,#d9dee3);border-radius:6px;background:var(--surface,#fff);color:var(--muted,#6b7280);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:2px;font-size:13px}
+.hub-rbac-cell.allow{background:#e6f4ea;border-color:#15803d;color:#15803d}
+.hub-rbac-cell.deny{background:#fdecec;border-color:#b91c1c;color:#b91c1c}
+.hub-rbac-cell:disabled{cursor:default;opacity:.75}
+.hub-rbac-history{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.hub-rbac-version{border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:10px 12px;min-width:0}
+.hub-rbac-version-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hub-rbac-version-head .ant-btn{margin-left:auto}
+.hub-rbac-version-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0;font-size:12px}
+.hub-rbac-sim-menus{margin-top:14px;min-width:0}
+.hub-rbac-sim-menus p{margin:8px 0 0;overflow-wrap:anywhere}
+@media (max-width:480px){
+  .hub-rbac-catalog{min-width:400px}
+  .hub-rbac-version-head .ant-btn{margin-left:0}
+  .hub-rbac-legend .hub-search{max-width:none}
+}
 .hub-env-actions{margin-left:auto;display:inline-flex;align-items:center;gap:8px}
 .hub-env-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;min-width:0}
 .hub-env-card h4{margin:0 0 12px;font-size:14px;display:flex;align-items:center;gap:8px}

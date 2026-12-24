@@ -51,12 +51,11 @@ không có observed parity để đối chiếu).
 
 ## Chưa làm / giới hạn (partial)
 
-- Login BFF chưa ràng buộc theo môi trường khi khởi tạo
-  (discovery theo tenant hint như cũ); session tạo ra bị ràng
-  buộc tenant/nhóm ở mọi request sau đó. Redirect URI theo môi
-  trường đã validate nhưng luồng login vẫn dùng provider theo
-  tenant của TenantProviderRegistry, chưa chọn client theo
-  môi trường.
+- Login BFF theo host đã nối ở lát hẹp 2026-12-24
+  (`docs/control-plane-narrow-slice-2026-12-24.md`): chọn client
+  theo binding môi trường, pending gắn environment, callback
+  lệch environment fail-closed. Chưa chạy IdP/DNS/TLS thật;
+  refresh token vẫn theo tenant profile.
 - Secret write-only đã test bằng unit test; trên stack dev mặc
   định tenant secret store tắt (thiếu
   `spike.secrets.tenant.encryption-key-ref`) nên đường ghi

@@ -610,12 +610,14 @@ class ArchitectureRatchetTest {
             // before 6a (observed), so the allowlist records the real
             // consumer instead of splitting a seventh audit contract.
             // ADR-0008: recordstore joins for record-export audit.
+            // Hub RBAC lat2 (QA D-07): security joins for RBAC
+            // admin audit (AUTHORITY), architect ratify at merge.
             Map.entry("com.example.spike.audit.api.AuditTrail",
                     Set.of("audit", "assignment", "comments", "content",
                             "dataobject", "design", "eventregistry", "form",
                             "governance", "history", "hub", "identity",
-                            "inspect", "page", "recordstore", "sla",
-                            "work")),
+                            "inspect", "page", "recordstore", "security",
+                            "sla", "work")),
             Map.entry("com.example.spike.audit.api.AuditTrailReader",
                     Set.of("audit", "hub", "inspect")),
             Map.entry("com.example.spike.audit.api.AuditSearch",
@@ -672,9 +674,12 @@ class ArchitectureRatchetTest {
                             "dashboard", "design")),
             Map.entry("com.example.spike.org.api.OrgProfileSync",
                     Set.of("org", "identity")),
+            // Hub RBAC lat2: recordstore SubjectAttributes provider
+            // reads org profile; security reads membership/step-up.
+            // Architect ratify at merge.
             Map.entry("com.example.spike.org.api.OrgDirectory",
                     Set.of("org", "assignment", "sla", "security", "form",
-                            "notification", "identity")),
+                            "notification", "identity", "recordstore")),
             // Core-define integrator 2026-12-24: design so hash
             // canonical khi publish man hinh template (khong ghi
             // de trung ma khac noi dung).
@@ -695,11 +700,11 @@ class ArchitectureRatchetTest {
                             "notification", "bpmn")),
             Map.entry("com.example.spike.identity.api.CanonicalMembership",
                     Set.of("identity", "assignment", "content", "history",
-                            "hub", "search", "work")),
+                            "hub", "search", "work", "security")),
             Map.entry("com.example.spike.identity.api.IdentityDirectory",
                     Set.of("identity", "comments", "form", "hub")),
             Map.entry("com.example.spike.identity.api.StepUpGuard",
-                    Set.of("identity", "design")),
+                    Set.of("identity", "design", "security")),
             Map.entry("com.example.spike.identity.api.GroupMembers",
                     Set.of("identity", "notification")),
             // Step 8a-3 #8: org routing reaches availability only

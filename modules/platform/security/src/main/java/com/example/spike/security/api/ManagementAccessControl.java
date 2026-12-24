@@ -40,10 +40,18 @@ public class ManagementAccessControl {
     }
 
     public Identity identity(String user, String tenant, String groupsHeader) {
+        // Dedupe group trước parse LEGACY_SET_OF (group trùng là
+        // nhiễu caller, không phải 403/500).
+        String deduped = groupsHeader == null ? null
+                : String.join(",", new java.util.LinkedHashSet<>(
+                        java.util.Arrays.stream(groupsHeader.split(","))
+                                .map(String::trim)
+                                .filter(g -> !g.isEmpty())
+                                .toList()));
         HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
-                groupsHeader, HeaderIdentity.Policy.LEGACY_SET_OF);
+                deduped, HeaderIdentity.Policy.LEGACY_SET_OF);
         return new Identity(parsed.userId(), parsed.tenantId(),
-                parsed.groups());
+                HeaderIdentity.augmentedGroups(parsed.groups()));
     }
 
     public void requireDesign(Identity identity, Supplier<RuntimeException> forbidden) {

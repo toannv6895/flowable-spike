@@ -3,10 +3,40 @@ import type { MessageKey } from '../../i18n';
 // Logic thuần RBAC Hub + Môi trường; API thật qua adapter hubApi
 // (/api/rbac/**, /api/identity/admin/environments).
 
-export type PermAction = 'view' | 'edit' | 'delete';
-export const PERM_ACTIONS: PermAction[] = ['view', 'edit', 'delete'];
+export interface RbacGrant {
+  permission: string;
+  effect: 'allow' | 'deny' | string;
+  scope: { type: string; key: string };
+}
 
-export type PermissionMap = Record<string, PermAction[]>;
+export interface PermissionDef {
+  key: string; description?: string; sensitive?: boolean;
+}
+
+export interface RoleAssignment {
+  id: number; subjectType: string; subjectId: string;
+  scope?: { type: string; key: string };
+  expiresAt?: string | null; reason?: string | null;
+}
+
+export interface PublishApproval {
+  id: number; roleKey: string; draftVersion: number;
+  requestedBy: string; status: string;
+  expiresAt?: string | null; createdAt?: string | null;
+}
+
+export interface RoleVersion {
+  version: number; status: string;
+  contentHash?: string | null;
+  definition: {
+    displayName: string; description?: string | null;
+    grants: RbacGrant[];
+  };
+  createdBy?: string | null; updatedBy?: string | null;
+  publishedBy?: string | null;
+  createdAt?: string | null; updatedAt?: string | null;
+  publishedAt?: string | null;
+}
 
 export interface HubRole {
   id: string;
@@ -15,169 +45,21 @@ export interface HubRole {
   /** Vai hệ thống: không xoá, ma trận khoá. */
   system?: boolean;
   version: number;
-  permissions: PermissionMap;
+  status?: string;
+  contentHash?: string | null;
+  /** Grant thật từ /api/rbac (ma trận catalog, giữ nguyên
+   * deny/scope/wildcard khi lưu — QA D-03). */
+  grants?: RbacGrant[];
+  assignments?: RoleAssignment[];
+  createdBy?: string | null; updatedBy?: string | null;
+  publishedBy?: string | null;
+  publishedAt?: string | null; updatedAt?: string | null;
+  /** Có bản nháp chưa phát hành (listRoles ưu tiên published). */
+  draftVersion?: number | null;
+  /** Publish nhay cam dang cho nguoi thu hai duyet (202). */
+  pendingApproval?: PublishApproval | null;
   userIds: string[];
   groupIds: string[];
-}
-
-export interface PermissionScreen {
-  id: string;
-  labelKey: MessageKey;
-}
-
-export interface PermissionModule {
-  id: string;
-  labelKey: MessageKey;
-  screens: PermissionScreen[];
-}
-
-/** Ma trận theo module/màn hình [own-decision: catalog cố định ở
- * frontend cho tới khi backend trả catalog riêng]. */
-export const PERMISSION_MODULES: PermissionModule[] = [
-  {
-    id: 'design', labelKey: 'hub.permModDesign',
-    screens: [
-      { id: 'design.models', labelKey: 'hub.permModels' },
-      { id: 'design.forms', labelKey: 'hub.permForms' },
-      { id: 'design.pages', labelKey: 'hub.permPages' },
-      { id: 'design.sla', labelKey: 'hub.permSla' },
-    ],
-  },
-  {
-    id: 'work', labelKey: 'hub.permModWork',
-    screens: [
-      { id: 'work.tasks', labelKey: 'hub.permTasks' },
-      { id: 'work.cases', labelKey: 'hub.permCases' },
-      { id: 'work.dashboard', labelKey: 'hub.permDashboard' },
-    ],
-  },
-  {
-    id: 'hub', labelKey: 'common.hub',
-    screens: [
-      { id: 'hub.instances', labelKey: 'hub.sectionInstances' },
-      { id: 'hub.jobs', labelKey: 'hub.sectionJobs' },
-      { id: 'hub.deployments', labelKey: 'hub.sectionDeployments' },
-      { id: 'hub.content', labelKey: 'hub.sectionContent' },
-      { id: 'hub.audit', labelKey: 'hub.sectionAudit' },
-      { id: 'hub.logs', labelKey: 'hub.sectionLogs' },
-    ],
-  },
-  {
-    id: 'inspect', labelKey: 'hub.permModInspect',
-    screens: [
-      { id: 'inspect.runtime', labelKey: 'hub.permInspectRuntime' },
-    ],
-  },
-  {
-    id: 'admin', labelKey: 'hub.permModAdmin',
-    screens: [
-      { id: 'admin.identity', labelKey: 'hub.sectionIdentity' },
-      { id: 'admin.security', labelKey: 'hub.sectionSecurity' },
-      { id: 'admin.environment', labelKey: 'hub.sectionEnvironment' },
-    ],
-  },
-];
-
-export const ALL_SCREENS: PermissionScreen[] =
-  PERMISSION_MODULES.flatMap((m) => m.screens);
-
-export function hasPerm(perms: PermissionMap, screen: string,
-                        action: PermAction): boolean {
-  return (perms[screen] ?? []).includes(action);
-}
-
-/**
- * Bật Sửa/Xoá kéo theo Xem; tắt Xem xoá cả Sửa/Xoá của màn đó.
- * Trả bản sao mới, không sửa map gốc.
- */
-export function togglePermission(
-  perms: PermissionMap, screen: string, action: PermAction,
-  on: boolean,
-): PermissionMap {
-  const next: PermissionMap = {};
-  for (const [key, value] of Object.entries(perms)) {
-    next[key] = [...value];
-  }
-  if (!on && action === 'view') {
-    delete next[screen];
-    return next;
-  }
-  const current = new Set(next[screen] ?? []);
-  if (on) {
-    current.add(action);
-    current.add('view');
-  } else {
-    current.delete(action);
-  }
-  const ordered = PERM_ACTIONS.filter((a) => current.has(a));
-  if (ordered.length === 0) delete next[screen];
-  else next[screen] = ordered;
-  return next;
-}
-
-export type ModuleState = 'all' | 'some' | 'none';
-
-export function moduleState(perms: PermissionMap,
-                            module: PermissionModule,
-                            action: PermAction): ModuleState {
-  const granted = module.screens
-    .filter((s) => hasPerm(perms, s.id, action)).length;
-  if (granted === 0) return 'none';
-  return granted === module.screens.length ? 'all' : 'some';
-}
-
-export function toggleModule(
-  perms: PermissionMap, module: PermissionModule,
-  action: PermAction, on: boolean,
-): PermissionMap {
-  let next = perms;
-  for (const screen of module.screens) {
-    next = togglePermission(next, screen.id, action, on);
-  }
-  return next;
-}
-
-export function countPermissions(perms: PermissionMap): number {
-  return Object.values(perms).reduce((sum, v) => sum + v.length, 0);
-}
-
-export function visibleScreenIds(perms: PermissionMap): string[] {
-  return ALL_SCREENS.filter((s) => hasPerm(perms, s.id, 'view'))
-    .map((s) => s.id);
-}
-
-export interface Simulation {
-  roleNames: string[];
-  /** Màn user thấy (Xem) kèm hành động hợp nhất mọi vai. */
-  screens: { screen: PermissionScreen; module: PermissionModule;
-    actions: PermAction[] }[];
-  hiddenCount: number;
-}
-
-/** Mô phỏng: hợp nhất vai gán trực tiếp + vai qua nhóm của user. */
-export function simulateUser(
-  roles: HubRole[], userId: string, userGroups: string[],
-): Simulation {
-  const mine = roles.filter((role) => role.userIds.includes(userId)
-    || role.groupIds.some((g) => userGroups.includes(g)));
-  const union: PermissionMap = {};
-  for (const role of mine) {
-    for (const [screen, actions] of Object.entries(role.permissions)) {
-      const merged = new Set([...(union[screen] ?? []), ...actions]);
-      union[screen] = PERM_ACTIONS.filter((a) => merged.has(a));
-    }
-  }
-  const screens = PERMISSION_MODULES.flatMap((module) =>
-    module.screens
-      .filter((s) => hasPerm(union, s.id, 'view'))
-      .map((screen) => ({
-        screen, module, actions: union[screen.id] ?? [],
-      })));
-  return {
-    roleNames: mine.map((r) => r.name),
-    screens,
-    hiddenCount: ALL_SCREENS.length - screens.length,
-  };
 }
 
 export function roleNameError(
@@ -236,4 +118,235 @@ export function ssoError(env: HubEnvironment): boolean {
   if (sso.mode === 'saml') return false;
   return !(sso.clientId ?? '').trim()
     || !/^secret:\/\/\S+$/.test((sso.clientSecretRef ?? '').trim());
+}
+
+
+// --- Lát 2: ma trận catalog thật + lịch sử + mô phỏng API -------
+
+/** Permission nhạy cảm (khớp registry backend lát 2: cờ
+ * {@code sensitive} của catalog là nguồn chuẩn; hàm này là dự
+ * phòng theo cùng quy tắc hành động + danh sách tường minh khi
+ * catalog chưa nạp). Publish draft chạm permission nhạy cảm trả
+ * 202 chờ duyệt hai người + step-up ở backend. */
+export const SENSITIVE_PERMISSIONS = new Set([
+  'identity:role:admin', 'identity:provider:admin',
+  'governance:policy:admin', 'hub:secret:write',
+  'hub:oauth:write', 'audit:log:export',
+  'identity:user:update', 'identity:group:update',
+]);
+
+const SENSITIVE_ACTIONS = new Set([
+  'admin', 'delete', 'export', 'approve', 'publish', 'rebuild',
+  'backfill',
+]);
+
+export function isSensitivePermission(
+  key: string, catalogSensitive?: ReadonlySet<string>,
+): boolean {
+  if (catalogSensitive) return catalogSensitive.has(key);
+  const action = key.split(':').at(-1) ?? '';
+  return SENSITIVE_PERMISSIONS.has(key)
+    || SENSITIVE_ACTIONS.has(action)
+    || (key.startsWith('inspect:') && action === 'update');
+}
+
+export type GrantEffect = 'allow' | 'deny' | 'none';
+
+/** Mẫu grant khớp permission cụ thể (wildcard resource/action). */
+export function grantMatches(pattern: string,
+                             permission: string): boolean {
+  const p = pattern.split(':'); const k = permission.split(':');
+  return p.length === 3 && k.length === 3
+    && p.every((seg, i) => seg === '*' || seg === k[i]);
+}
+
+/** Hiệu lực hiển thị ở scope tenant: grant cụ thể thắng mẫu
+ * wildcard, cùng mức deny thắng allow (khớp engine). */
+export function grantEffect(grants: RbacGrant[],
+                            permission: string): GrantEffect {
+  const tenant = grants.filter(
+    (g) => !g.scope || g.scope.type === 'tenant');
+  const exact = tenant.filter((g) => g.permission === permission);
+  const pool = exact.length > 0 ? exact
+    : tenant.filter((g) => grantMatches(g.permission, permission));
+  if (pool.some((g) => g.effect === 'deny')) return 'deny';
+  if (pool.some((g) => g.effect === 'allow')) return 'allow';
+  return 'none';
+}
+
+/** Chu trình ô ma trận, không bao giờ xoá grant wildcard/scope
+ * hẹp: chỉ thêm/bỏ grant cụ thể scope tenant để ghi đè. */
+export function cycleGrant(grants: RbacGrant[],
+                           permission: string): RbacGrant[] {
+  const isExactTenant = (g: RbacGrant) =>
+    g.permission === permission
+    && (!g.scope || g.scope.type === 'tenant');
+  const exact = grants.filter(isExactTenant);
+  const kept = grants.filter((g) => !isExactTenant(g));
+  const add = (effect: string): RbacGrant[] => [...kept, {
+    permission, effect, scope: { type: 'tenant', key: '' },
+  }];
+  if (exact.some((g) => g.effect === 'allow')
+      && !exact.some((g) => g.effect === 'deny')) return add('deny');
+  if (exact.length > 0) return kept;
+  // Chưa có grant cụ thể: ghi đè ngược hiệu lực wildcard hiện tại.
+  return grantEffect(grants, permission) === 'allow'
+    ? add('deny') : add('allow');
+}
+
+/** Grant ngoài ma trận (wildcard hoặc scope hẹp): hiện riêng để
+ * admin thấy và gỡ chủ động, không mất lặng khi lưu (QA D-03). */
+export function nonMatrixGrants(grants: RbacGrant[],
+                                catalogKeys: Set<string>):
+    RbacGrant[] {
+  return grants.filter((g) => !catalogKeys.has(g.permission)
+    || (g.scope && g.scope.type !== 'tenant'));
+}
+
+export function removeGrant(grants: RbacGrant[],
+                            target: RbacGrant): RbacGrant[] {
+  return grants.filter((g) => !(g.permission === target.permission
+    && g.effect === target.effect
+    && (g.scope?.type ?? 'tenant') === (target.scope?.type ?? 'tenant')
+    && (g.scope?.key ?? '') === (target.scope?.key ?? '')));
+}
+
+/** Khoá vai từ tên; trùng khoá với vai khác bị chặn ở UI (D-09). */
+export function slugRoleKey(name: string): string {
+  const slug = name.toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return slug || `role-${Date.now()}`;
+}
+
+export interface CatalogModule {
+  module: string;
+  actions: string[];
+  resources: { resource: string;
+    permissions: Record<string, PermissionDef> }[];
+}
+
+/** Gom catalog module:resource:action thành ma trận theo module,
+ * hàng là resource, cột là action xuất hiện trong module. */
+export function groupCatalog(catalog: PermissionDef[]):
+    CatalogModule[] {
+  const byModule = new Map<string, Map<string,
+    Record<string, PermissionDef>>>();
+  for (const def of catalog) {
+    const [module, resource, action] = def.key.split(':');
+    if (!module || !resource || !action) continue;
+    if (!byModule.has(module)) byModule.set(module, new Map());
+    const resources = byModule.get(module)!;
+    if (!resources.has(resource)) resources.set(resource, {});
+    resources.get(resource)![action] = def;
+  }
+  return [...byModule.entries()].sort(([a], [b]) => a.localeCompare(b))
+    .map(([module, resources]) => ({
+      module,
+      actions: [...new Set([...resources.values()]
+        .flatMap((r) => Object.keys(r)))].sort(),
+      resources: [...resources.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([resource, permissions]) => ({ resource, permissions })),
+    }));
+}
+
+export interface GrantDiff {
+  added: RbacGrant[]; removed: RbacGrant[];
+  nameChanged: boolean; descriptionChanged: boolean;
+}
+
+function grantKey(g: RbacGrant): string {
+  return `${g.permission}|${g.effect}|${g.scope?.type ?? 'tenant'}|`
+    + `${g.scope?.key ?? ''}`;
+}
+
+/** Diff hai version: grant thêm/bỏ (đổi effect = bỏ cũ + thêm mới). */
+export function diffVersions(before: RoleVersion | null,
+                             after: RoleVersion): GrantDiff {
+  const beforeKeys = new Map((before?.definition.grants ?? [])
+    .map((g) => [grantKey(g), g]));
+  const afterKeys = new Map((after.definition.grants ?? [])
+    .map((g) => [grantKey(g), g]));
+  return {
+    added: [...afterKeys].filter(([k]) => !beforeKeys.has(k))
+      .map(([, g]) => g),
+    removed: [...beforeKeys].filter(([k]) => !afterKeys.has(k))
+      .map(([, g]) => g),
+    nameChanged: Boolean(before)
+      && before!.definition.displayName !== after.definition.displayName,
+    descriptionChanged: Boolean(before)
+      && (before!.definition.description ?? '')
+        !== (after.definition.description ?? ''),
+  };
+}
+
+export interface ApprovalState {
+  /** Permission nhạy cảm được thêm so với bản đang hiệu lực. */
+  sensitiveAdded: string[];
+  requiresTwoPerson: boolean;
+  requiresStepUp: boolean;
+}
+
+/** Trạng thái duyệt: backend yêu cầu duyệt hai người khi draft
+ * chạm bất kỳ permission nhạy cảm nào (allow), không chỉ phần
+ * thêm mới; {@code sensitiveAdded} vẫn liệt kê phần thêm để
+ * cảnh báo. Cờ sensitive lấy từ catalog thật khi có. */
+export function approvalState(
+  draftGrants: RbacGrant[], publishedGrants: RbacGrant[],
+  catalogSensitive?: ReadonlySet<string>,
+): ApprovalState {
+  const publishedAllow = new Set(publishedGrants
+    .filter((g) => g.effect === 'allow').map((g) => g.permission));
+  const sensitive = draftGrants.filter((g) => g.effect === 'allow'
+    && isSensitivePermission(g.permission, catalogSensitive));
+  const sensitiveAdded = [...new Set(sensitive
+    .filter((g) => !publishedAllow.has(g.permission))
+    .map((g) => g.permission))].sort();
+  return {
+    sensitiveAdded,
+    requiresTwoPerson: sensitive.length > 0,
+    requiresStepUp: sensitive.length > 0,
+  };
+}
+
+/** Menu/route Hub theo permission Xem hiệu lực (mô phỏng):
+ * section không có permission view tương ứng bị ẩn. */
+export const SECTION_VIEW_PERMISSIONS: {
+  section: string; labelKey: MessageKey; permission: string;
+}[] = [
+  { section: 'instances', labelKey: 'hub.sectionInstances',
+    permission: 'hub:content:read' },
+  { section: 'jobs', labelKey: 'hub.sectionJobs',
+    permission: 'hub:job:read' },
+  { section: 'deployments', labelKey: 'hub.sectionDeployments',
+    permission: 'hub:deployment:read' },
+  { section: 'content', labelKey: 'hub.sectionContent',
+    permission: 'hub:content:read' },
+  { section: 'indexes', labelKey: 'hub.sectionIndexes',
+    permission: 'hub:index:read' },
+  { section: 'identity', labelKey: 'hub.sectionIdentity',
+    permission: 'identity:user:view' },
+  { section: 'audit', labelKey: 'hub.sectionAudit',
+    permission: 'audit:log:view' },
+  { section: 'logs', labelKey: 'hub.sectionLogs',
+    permission: 'hub:log:read' },
+  { section: 'security', labelKey: 'hub.sectionSecurity',
+    permission: 'identity:role:view' },
+  { section: 'environment', labelKey: 'hub.sectionEnvironment',
+    permission: 'identity:provider:admin' },
+];
+
+export function menuVisibility(effective: string[]): {
+  visible: typeof SECTION_VIEW_PERMISSIONS;
+  hidden: typeof SECTION_VIEW_PERMISSIONS;
+} {
+  const granted = new Set(effective);
+  const admin = granted.has('identity:role:admin');
+  return {
+    visible: SECTION_VIEW_PERMISSIONS.filter(
+      (s) => admin || granted.has(s.permission)),
+    hidden: SECTION_VIEW_PERMISSIONS.filter(
+      (s) => !admin && !granted.has(s.permission)),
+  };
 }

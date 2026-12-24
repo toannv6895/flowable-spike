@@ -41,9 +41,11 @@ class RbacControllerTest {
         environment.setProperty("spring.flyway.enabled", "false");
         new RbacSchemaInitializer(jdbc, environment)
                 .afterPropertiesSet();
+        JdbcRbacStore store = new JdbcRbacStore(jdbc);
         controller = new RbacController(new RbacRoleService(
-                new JdbcRbacStore(jdbc),
-                new PermissionRegistry(List.of()), true));
+                store, new PermissionRegistry(List.of()), true),
+                new com.example.spike.security.application
+                        .RbacSystemRoleSeeder(store));
     }
 
     @Test
@@ -55,7 +57,7 @@ class RbacControllerTest {
         assertThatThrownBy(() -> controller.permissions("u1",
                 "tenant-a", "reader")).isInstanceOf(RbacException.class);
         assertThatThrownBy(() -> controller.saveDraft("u1", "tenant-a",
-                "reader", "sales", null))
+                "reader", "sales", null, null))
                 .isInstanceOf(RbacException.class);
         assertThatThrownBy(() -> controller.simulate("", "tenant-a",
                 "admin", null)).isInstanceOf(RbacException.class);
@@ -67,10 +69,11 @@ class RbacControllerTest {
                 List.of(new Grant("work:case:view", "allow",
                         Scope.tenant())));
         controller.saveDraft("admin-1", "tenant-a", "admin", "sales",
-                definition);
-        controller.publish("admin-1", "tenant-a", "admin", "sales");
+                definition, null);
+        controller.publish("admin-1", "tenant-a", "admin", "sales", null);
         controller.assign("admin-1", "tenant-a", "admin", "sales",
-                new AssignRequest("group", "sales-team", null));
+                new AssignRequest("group", "sales-team", null, null,
+                        null), null);
 
         var decision = controller.simulate("admin-1", "tenant-a",
                 "admin", new SimulateRequest("u1",
@@ -103,11 +106,153 @@ class RbacControllerTest {
     }
 
     @Test
+    void sensitivePublishAndAssignRequireStepUp() {
+        java.util.List<String> stepUpActions =
+                new java.util.ArrayList<>();
+        controller.setStepUp(new com.example.spike.identity.api
+                .StepUpGuard() {
+            @Override
+            public void require(String tenant, String action,
+                    jakarta.servlet.http.HttpServletRequest request) {
+                stepUpActions.add(action);
+            }
+
+            @Override
+            public void require(String tenant, String action,
+                    jakarta.servlet.http.HttpServletRequest request,
+                    Double amount) {
+                stepUpActions.add(action);
+            }
+
+            @Override
+            public void requireStepUpPolicyChange(String tenant,
+                    jakarta.servlet.http.HttpServletRequest request) {
+            }
+
+            @Override
+            public java.util.Map<String, Object> status(String tenant,
+                    String action,
+                    jakarta.servlet.http.HttpServletRequest request) {
+                return java.util.Map.of();
+            }
+        });
+        // Publish thường: không step-up.
+        controller.saveDraft("admin-1", "tenant-a", "admin", "reader",
+                new RoleDefinition("Đọc", "", List.of(new Grant(
+                        "work:case:view", "allow", Scope.tenant()))),
+                null);
+        var published = controller.publish("admin-1", "tenant-a",
+                "admin", "reader", null);
+        assertThat(published.getStatusCode().value()).isEqualTo(200);
+        assertThat(stepUpActions).isEmpty();
+        // Publish nhạy cảm: step-up + 202 chờ duyệt hai người.
+        controller.saveDraft("admin-1", "tenant-a", "admin",
+                "secret-admin", new RoleDefinition("Secret", "",
+                        List.of(new Grant("hub:secret:write", "allow",
+                                Scope.tenant()))), null);
+        var pending = controller.publish("admin-1", "tenant-a",
+                "admin", "secret-admin", null);
+        assertThat(pending.getStatusCode().value()).isEqualTo(202);
+        assertThat(stepUpActions).containsExactly("rbac-admin");
+        // Gán role nhạy cảm cũng step-up.
+        controller.assign("admin-1", "tenant-a", "admin",
+                "secret-admin", new AssignRequest("group", "ops",
+                        null, null, null), null);
+        assertThat(stepUpActions)
+                .containsExactly("rbac-admin", "rbac-admin");
+    }
+
+    @Test
+    void readerLevelReadsAndSimulatesButCannotWrite() {
+        var definition = new RoleDefinition("Kiểm toán", "",
+                List.of(new Grant("audit:log:view", "allow",
+                        Scope.tenant())));
+        controller.saveDraft("admin-1", "tenant-a", "admin", "auditor",
+                definition, null);
+        controller.publish("admin-1", "tenant-a", "admin", "auditor",
+                null);
+        controller.assign("admin-1", "tenant-a", "admin", "auditor",
+                new AssignRequest("user", "u-audit", null,
+                        java.time.Instant.now()
+                                .plus(java.time.Duration.ofDays(30)),
+                        "kiem toan dinh ky"), null);
+
+        for (String readerGroups : List.of("identity:role:view",
+                "hub:role:read")) {
+            // Danh sach chua auditor (seed he thong chi khi cham
+            // cong be mat/fallback, khong o duong legacy nay).
+            assertThat(controller.listRoles("reader-1", "tenant-a",
+                    readerGroups))
+                    .extracting(r -> r.roleKey())
+                    .contains("auditor");
+            assertThat(controller.permissions("reader-1", "tenant-a",
+                    readerGroups)).isNotEmpty();
+            assertThat(controller.listVersions("reader-1", "tenant-a",
+                    readerGroups, "auditor")).hasSize(1);
+            assertThat(controller.simulate("reader-1", "tenant-a",
+                    readerGroups, new SimulateRequest("u-audit",
+                            List.of(), "audit:log:view", List.of()))
+                    .allowed()).isTrue();
+            // Ghi vẫn fail-closed 403 ở cấp đọc.
+            assertThatThrownBy(() -> controller.saveDraft("reader-1",
+                    "tenant-a", readerGroups, "auditor", definition,
+                    null))
+                    .isInstanceOf(RbacException.class)
+                    .extracting(e -> ((RbacException) e).getStatus())
+                    .isEqualTo(403);
+            assertThatThrownBy(() -> controller.publish("reader-1",
+                    "tenant-a", readerGroups, "auditor", null))
+                    .isInstanceOf(RbacException.class);
+            assertThatThrownBy(() -> controller.assign("reader-1",
+                    "tenant-a", readerGroups, "auditor",
+                    new AssignRequest("user", "x", null, null, null),
+                    null))
+                    .isInstanceOf(RbacException.class);
+            // Shadow vẫn chỉ quản trị.
+            assertThatThrownBy(() -> controller.shadowDecisions(
+                    "reader-1", "tenant-a", readerGroups, false, 10))
+                    .isInstanceOf(RbacException.class);
+        }
+        // Operator Hub (access-hub) quản trị như UI canWrite.
+        assertThat(controller.permissions("op-1", "tenant-a",
+                "access-hub")).isNotEmpty();
+        controller.saveDraft("op-1", "tenant-a", "access-hub",
+                "auditor", definition, null);
+    }
+
+    @Test
     void roleAdminPermissionGroupAlsoAdministers() {
         assertThat(controller.permissions("admin-1", "tenant-a",
                 "identity:role:admin")).isNotEmpty();
         assertThat(controller.permissions("admin-1", "tenant-a",
                 "admin")).extracting(p -> p.key())
                 .contains("hub:oauth:write", "identity:role:admin");
+    }
+
+    @Test
+    void myPermissionsReflectsRoleAndLegacyGroups() {
+        var definition = new RoleDefinition("Xem SLA", "",
+                List.of(new Grant("sla:sla:view", "allow",
+                        Scope.tenant())));
+        controller.saveDraft("admin-1", "tenant-a", "admin",
+                "sla-viewer", definition, null);
+        controller.publish("admin-1", "tenant-a", "admin",
+                "sla-viewer", null);
+        controller.assign("admin-1", "tenant-a", "admin",
+                "sla-viewer",
+                new AssignRequest("user", "u-sla", null,
+                        java.time.Instant.now().plusSeconds(86400), "test"), null);
+        assertThat((List<String>) controller.myPermissions("u-sla",
+                "tenant-a", "access-forms").get("permissions"))
+                .contains("sla:sla:view");
+        assertThat((List<String>) controller.myPermissions("u-nosla",
+                "tenant-a", "access-forms").get("permissions"))
+                .doesNotContain("sla:sla:view");
+        assertThat((List<String>) controller.myPermissions("u-legacy",
+                "tenant-a", "access-slas").get("permissions"))
+                .contains("sla:sla:view");
+        assertThatThrownBy(() -> controller.myPermissions("",
+                "tenant-a", "access-slas"))
+                .isInstanceOf(RbacException.class);
     }
 }

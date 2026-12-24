@@ -20,6 +20,13 @@ import com.example.spike.web.api.HeaderIdentity;
 public class IdentityAdminController {
     private final IdentityAdminService service;
     private com.example.spike.identity.access.StepUpGuard stepUp;
+    private IdentityProfileService profileService;
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setProfileService(IdentityProfileService profileService) {
+        this.profileService = profileService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setStepUp(com.example.spike.identity.access.StepUpGuard stepUp) {
@@ -41,6 +48,28 @@ public class IdentityAdminController {
             String groups) {
         service.requireAdmin(parse(groups));
         return service.view(tenant);
+    }
+
+    /**
+     * IdentityProfile read model: versioned tenant profile with
+     * login/directory/resource clients separated and environment
+     * bindings; no secret value or reference is returned.
+     */
+    @GetMapping("/profile")
+    public Map<String, Object> profile(
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        service.requireAdmin(parse(groups));
+        if (profileService == null) {
+            throw new com.example.spike.identity.domain
+                    .IdentityException(
+                            com.example.spike.identity.domain
+                                    .ErrorCodes.FORBIDDEN, 503,
+                            "Identity profile is unavailable");
+        }
+        return profileService.profile(tenant);
     }
 
     @PutMapping

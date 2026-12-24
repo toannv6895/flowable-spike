@@ -42,6 +42,7 @@ export function canAccessHub(groups: string): boolean {
   const set = parseGroups(groups);
   return set.has('access-hub') || set.has('admin')
     || set.has('access-hub-readonly')
+    || set.has('identity:role:view') || set.has('identity:role:admin')
     || [...set].some((g) => g.startsWith('hub:'));
 }
 
@@ -130,6 +131,9 @@ export function canSeeSecurityPanel(
 ): boolean {
   const set = parseGroups(groups);
   if (set.has('access-hub') || set.has('admin')) return true;
+  // Cấp đọc/quản trị vai trò theo permission RBAC thật.
+  if (area === 'roles' && (set.has('identity:role:view')
+      || set.has('identity:role:admin'))) return true;
   const key = area === 'roles' ? 'role' : area;
   return [...set].some((g) => g === `hub:${key}:read`
     || g === `hub:${key}:write` || g === `hub:${key}:*`
@@ -141,6 +145,7 @@ export function canWriteSecurityPanel(
 ): boolean {
   const set = parseGroups(groups);
   if (set.has('access-hub') || set.has('admin')) return true;
+  if (area === 'roles' && set.has('identity:role:admin')) return true;
   const key = area === 'roles' ? 'role' : area;
   return [...set].some((g) => g === `hub:${key}:write`
     || g === `hub:${key}:*` || g === 'hub:*');

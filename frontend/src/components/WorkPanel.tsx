@@ -33,6 +33,7 @@ import { ReportsPanel } from './reports/ReportsPanel';
 import type { SearchItem } from './reports/api';
 import { SlaChip, SlaDetail } from './sla/SlaIndicator';
 import { slaClient } from '../api/slaClient';
+import { useSlaAllowed } from '../api/rbacPermissions';
 import {
   SLA_FILTER_OPTIONS, SlaStatusFilter,
 } from './sla/slaIndicator';
@@ -118,6 +119,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     window.addEventListener('bad-task-link', showNotice);
     return () => window.removeEventListener('bad-task-link', showNotice);
   }, []);
+  const slaAllowed = useSlaAllowed(identity);
   const [section, setSection] = useState<Section>(
     initialTaskLink ? 'tasks' : 'work');
   useEffect(() => {
@@ -1042,8 +1044,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 <option value="newest">{tr('work.sortByNewest')}</option>
                 <option value="oldest">{tr('work.sortByOldest')}</option>
                 <option value="name">{tr('work.sortByName')}</option>
-                <option value="slaDue">{tr('work.sortBySLADue')}</option>
-                <option value="urgency">{tr('work.sortByUrgency')}</option>
+                {slaAllowed && <option value="slaDue">{tr('work.sortBySLADue')}</option>}
+                {slaAllowed && <option value="urgency">{tr('work.sortByUrgency')}</option>}
               </SelectField>
               {section === 'tasks' && (
                 <Btn variant="secondary" className="work-get-next"
@@ -1054,6 +1056,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                   <ArrowRightOutlined aria-hidden />
                 </Btn>
               )}
+              {slaAllowed && (
               <SelectField value={slaFilter}
                 onChange={(e) => setSlaFilter(e.target.value as SlaStatusFilter)}
                 className="work-sla-field"
@@ -1063,6 +1066,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </SelectField>
+              )}
               <DsIconBtn label={tr('common.refresh')}
                 icon={<CanonicalIcon action="refresh"
                   spin={loadingTasks || loadingInstances} />}
@@ -1134,8 +1138,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                           </span>
                         )}
                       </span>
-                      {t.sla && <span><SlaChip sla={t.sla} /></span>}
-                      {t.urgency?.score != null && t.urgency.score > 0 && (
+                      {slaAllowed && t.sla && <span><SlaChip sla={t.sla} /></span>}
+                      {slaAllowed && t.urgency?.score != null && t.urgency.score > 0 && (
                         <span>
                           <span className={t.urgency.score >= 65
                             ? 'badge danger' : t.urgency.score >= 25
@@ -1183,7 +1187,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                           ) : ''}
                         </span>
                       </span>
-                      {i.sla && <span><SlaChip sla={i.sla} /></span>}
+                      {slaAllowed && i.sla && <span><SlaChip sla={i.sla} /></span>}
                     </Btn>))}
               {/* Trống không tìm kiếm: panel chi tiết là nơi duy nhất
                   hiện câu hướng dẫn + hành động tiếp theo; cột list
@@ -1573,7 +1577,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             )}
             {section === 'work' && selectedCaseView && (
               <>
-                <SlaDetail sla={selectedCaseView.sla} />
+                {slaAllowed && <SlaDetail sla={selectedCaseView.sla} />}
                 <CaseViewPanel
                   key={`${identity.tenant}-${selectedCaseView.id}`}
                   identity={identity}
@@ -1646,7 +1650,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                     <span className="badge">{tr('work.stateSuspended')}</span>
                   </div>
                 )}
-                <SlaDetail sla={selectedProcess.sla} />
+                {slaAllowed && <SlaDetail sla={selectedProcess.sla} />}
                 <Tabs className="work-detail-tabs" renderTabBar={cueTabBar}
                   locale={{ dropdownAriaLabel: tr('work.tabsMore') }}
                   more={tabsMoreProps(tr('work.tabsMore'))} items={[

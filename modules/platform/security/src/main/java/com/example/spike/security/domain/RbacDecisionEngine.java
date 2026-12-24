@@ -88,10 +88,11 @@ public final class RbacDecisionEngine {
         }
         String[] patternParts = pattern.split(":", -1);
         String[] parts = permission.split(":", -1);
-        if (patternParts.length != 3 || parts.length != 3) {
+        if (patternParts.length != parts.length
+                || (parts.length != 3 && parts.length != 4)) {
             return false;
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < parts.length; i++) {
             if (!"*".equals(patternParts[i])
                     && !patternParts[i].equals(parts[i])) {
                 return false;

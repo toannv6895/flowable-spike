@@ -16,10 +16,23 @@ public final class ApiPaths {
     public static final String ASSIGNMENT =
             "/roles/{roleKey}/assignments/{assignmentId}";
     public static final String SIMULATE = "/simulate";
+    public static final String ME_PERMISSIONS = "/me/permissions";
     public static final String EFFECTIVE_PERMISSIONS =
             "/effective-permissions";
     public static final String SHADOW_DECISIONS = "/shadow/decisions";
     public static final String SHADOW_COMPARE = "/shadow/compare";
+    public static final String SYSTEM_ROLES_SEED =
+            "/system-roles/seed";
+    public static final String SYSTEM_ROLES_ALLOWED_GROUPS =
+            "/system-roles/allowed-groups";
+    public static final String SOD_RULES = "/sod-rules";
+    public static final String SOD_RULE = "/sod-rules/{ruleKey}";
+    public static final String PUBLISH_APPROVALS =
+            "/publish-approvals";
+    public static final String PUBLISH_APPROVAL_APPROVE =
+            "/publish-approvals/{approvalId}/approve";
+    public static final String PUBLISH_APPROVAL_REJECT =
+            "/publish-approvals/{approvalId}/reject";
 
     private ApiPaths() {
     }
