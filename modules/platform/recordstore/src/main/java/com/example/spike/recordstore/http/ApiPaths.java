@@ -34,6 +34,19 @@ public final class ApiPaths {
             "/reconciliation/findings/{findingId}/repair";
     /** Xuất CSV một loại qua cổng EXPORT (GĐ5 lát C). */
     public static final String EXPORT = "/{typeKey}/export";
+    /** Excel nhập/xuất qua cổng GĐ5 (GĐ6 đội C, gd6-design §3.3). */
+    public static final String EXCEL_TEMPLATE =
+            "/{typeKey}/excel/template";
+    public static final String EXCEL_EXPORT =
+            "/{typeKey}/excel/export";
+    public static final String EXCEL_JOB =
+            "/{typeKey}/excel/jobs/{jobId}";
+    public static final String EXCEL_JOB_DOWNLOAD =
+            "/{typeKey}/excel/jobs/{jobId}/download";
+    public static final String EXCEL_IMPORT_PREVIEW =
+            "/{typeKey}/excel/import/preview";
+    public static final String EXCEL_IMPORT_CONFIRM =
+            "/{typeKey}/excel/import/{previewId}/confirm";
     /** Quản trị chính sách phân quyền dữ liệu (GĐ5, chỉ admin). */
     public static final String DATA_ACCESS_POLICIES =
             "/data-access-policies";
