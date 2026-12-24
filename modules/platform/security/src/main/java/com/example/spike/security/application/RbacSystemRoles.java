@@ -38,6 +38,24 @@ public final class RbacSystemRoles {
     public static final String READER_WORK = "reader-work";
     public static final String INSPECTOR = "inspector";
     public static final String SLA_MANAGER = "sla-manager";
+    // Role phụ lát ẩn-theo-quyền 2026-12-24: role RIÊNG (không
+    // sửa định nghĩa role cũ) để tenant đã seed vẫn nhận được —
+    // seeder không ghi đè role đã tồn tại, nhưng tạo role mới và
+    // bổ sung mapping group còn thiếu.
+    public static final String IDENTITY_ADMIN = "identity-admin";
+    public static final String EVENT_MANAGER = "event-manager";
+    public static final String CHANNEL_MANAGER = "channel-manager";
+    public static final String DASHBOARD_USER = "dashboard-user";
+    public static final String DASHBOARD_READER =
+            "dashboard-reader";
+    public static final String DATA_RECORD_USER =
+            "data-record-user";
+    public static final String DATA_RECORD_READER =
+            "data-record-reader";
+    public static final String DOCUMENT_USER = "document-user";
+    public static final String DIRECTORY_READER =
+            "directory-reader";
+    public static final String ORG_READER = "org-reader";
 
     /** Một role hệ thống: khoá + định nghĩa published khi seed. */
     public record SystemRole(String roleKey,
@@ -132,7 +150,75 @@ public final class RbacSystemRoles {
                 new SystemRole(INSPECTOR,
                         definition("Người kiểm tra",
                                 "Inspect đọc/ghi (access-inspect)",
-                                "inspect:*:*")));
+                                "inspect:*:*")),
+                new SystemRole(IDENTITY_ADMIN,
+                        definition("Quản trị danh tính",
+                                "IdP/org admin "
+                                        + "(access-identity-admin)",
+                                "identity:provider:admin",
+                                "identity:user:view",
+                                "identity:user:update",
+                                "identity:group:view",
+                                "identity:group:update",
+                                "identity:role:view",
+                                "identity:org:view",
+                                "audit:log:export")),
+                new SystemRole(EVENT_MANAGER,
+                        definition("Quản trị sự kiện",
+                                "Event/mapping/runtime "
+                                        + "(access-events)",
+                                "design:event:view",
+                                "design:event:update",
+                                "design:event:delete")),
+                new SystemRole(CHANNEL_MANAGER,
+                        definition("Quản trị kênh",
+                                "Channel (access-channels)",
+                                "design:channel:view",
+                                "design:channel:update",
+                                "design:channel:delete")),
+                new SystemRole(DASHBOARD_USER,
+                        definition("Người dùng tổng quan",
+                                "Dashboard cá nhân/chia sẻ như "
+                                        + "gate cũ (mọi group thật)",
+                                "dashboard:dashboard:view",
+                                "dashboard:dashboard:create",
+                                "dashboard:dashboard:update",
+                                "dashboard:dashboard:delete")),
+                new SystemRole(DASHBOARD_READER,
+                        definition("Người đọc tổng quan",
+                                "Chỉ xem dashboard (readonly)",
+                                "dashboard:dashboard:view")),
+                new SystemRole(DATA_RECORD_USER,
+                        definition("Người dùng bản ghi",
+                                "Bản ghi + xuất như access-forms "
+                                        + "cũ; ABAC dữ liệu vẫn áp",
+                                "data:record:view",
+                                "data:record:create",
+                                "data:record:update",
+                                "data:record:delete",
+                                "data:record:export")),
+                new SystemRole(DATA_RECORD_READER,
+                        definition("Người đọc bản ghi",
+                                "Chỉ xem bản ghi, không xuất",
+                                "data:record:view")),
+                new SystemRole(DOCUMENT_USER,
+                        definition("Người dùng tài liệu",
+                                "Tài liệu như access-forms cũ; "
+                                        + "ACL từng mục vẫn áp",
+                                "work:document:view",
+                                "work:document:create",
+                                "work:document:delete")),
+                new SystemRole(DIRECTORY_READER,
+                        definition("Người đọc danh bạ",
+                                "Danh bạ user/group như "
+                                        + "access-forms cũ",
+                                "identity:user:view",
+                                "identity:group:view",
+                                "identity:org:view")),
+                new SystemRole(ORG_READER,
+                        definition("Người đọc tổ chức",
+                                "Chỉ xem cơ cấu tổ chức",
+                                "identity:org:view")));
     }
 
     public static List<GroupMapping> groupMappings() {
@@ -163,6 +249,61 @@ public final class RbacSystemRoles {
                 mapping(SLA_MANAGER, "access-slas",
                         Scope.tenant()),
                 mapping(SLA_MANAGER, SLA_MANAGER,
+                        Scope.tenant()),
+                // Lát ẩn-theo-quyền: mapping group cũ cho các API
+                // ngoài tiền tố bề mặt (search/dashboard/records/
+                // identity-admin/event/channel/org/directory).
+                mapping(IDENTITY_ADMIN, "access-identity-admin",
+                        Scope.tenant()),
+                mapping(EVENT_MANAGER, "access-events",
+                        Scope.tenant()),
+                mapping(CHANNEL_MANAGER, "access-channels",
+                        Scope.tenant()),
+                mapping(DASHBOARD_USER, "access-forms",
+                        Scope.tenant()),
+                mapping(DASHBOARD_USER, "access-design",
+                        Scope.tenant()),
+                mapping(DASHBOARD_USER, "access-modeling",
+                        Scope.tenant()),
+                mapping(DASHBOARD_USER, "access-modeling-write",
+                        Scope.tenant()),
+                mapping(DASHBOARD_USER, "approvers",
+                        Scope.tenant()),
+                mapping(DASHBOARD_USER, "access-inspect",
+                        Scope.tenant()),
+                mapping(DASHBOARD_USER, "access-hub",
+                        Scope.tenant()),
+                mapping(DASHBOARD_READER, "access-hub-readonly",
+                        Scope.tenant()),
+                mapping(DATA_RECORD_USER, "access-forms",
+                        Scope.tenant()),
+                mapping(DATA_RECORD_USER, "approvers",
+                        Scope.tenant()),
+                mapping(DATA_RECORD_USER,
+                        "access-modeling-write", Scope.tenant()),
+                mapping(DATA_RECORD_READER, "access-design",
+                        Scope.tenant()),
+                mapping(DOCUMENT_USER, "access-forms",
+                        Scope.tenant()),
+                mapping(DIRECTORY_READER, "access-forms",
+                        Scope.tenant()),
+                mapping(DIRECTORY_READER, "access-design",
+                        Scope.tenant()),
+                mapping(DIRECTORY_READER,
+                        "access-modeling-write", Scope.tenant()),
+                mapping(ORG_READER, "access-forms",
+                        Scope.tenant()),
+                mapping(ORG_READER, "access-design",
+                        Scope.tenant()),
+                mapping(ORG_READER, "access-modeling-write",
+                        Scope.tenant()),
+                mapping(ORG_READER, "approvers", Scope.tenant()),
+                mapping(ORG_READER, "access-inspect",
+                        Scope.tenant()),
+                mapping(ORG_READER, "access-hub", Scope.tenant()),
+                mapping(ORG_READER, "access-hub-readonly",
+                        Scope.tenant()),
+                mapping(ORG_READER, "access-slas",
                         Scope.tenant()));
     }
 
