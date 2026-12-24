@@ -37,6 +37,26 @@ public interface CanonicalMembership {
 
     boolean groupExists(String tenantId, String groupKey);
 
+    /** Như findGroup nhưng gồm cả định nghĩa inactive. */
+    default GroupView findGroupIncludingInactive(String tenantId,
+                                                 String kind,
+                                                 String groupKey) {
+        return findGroup(tenantId, kind, groupKey);
+    }
+
+    /**
+     * Đảm bảo định nghĩa group canonical active tồn tại (cài
+     * template khai group bề mặt: claim group chỉ có hiệu lực
+     * RBAC khi là group canonical). Chưa có thì tạo nguồn
+     * {@code template}; đã có active thì giữ nguyên; đã có nhưng
+     * inactive thì trả false (không tự kích hoạt lại group admin
+     * đã tắt). Mặc định false cho test double cũ.
+     */
+    default boolean ensureGroup(String tenantId, String groupKey,
+                                String displayName) {
+        return groupExists(tenantId, groupKey);
+    }
+
     /**
      * Ghi nhận một danh tính IdP thật vừa xác thực thành công
      * (JWT/BFF session): user + authority từ claims đã qua kiểm

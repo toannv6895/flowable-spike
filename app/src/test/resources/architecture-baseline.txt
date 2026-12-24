@@ -1,3 +1,11 @@
+# HR fix slice A 2026-12-24: template surface-access port o
+# security.api (TemplateSurfaceAccessPort, +1 lop/+1 public member),
+# recordstore->security canh moi (1 import trong
+# TemplateInstallExecutor), security->identity +1 (ensureGroup),
+# org api +4 public member (employeeId tren UserRequest/UserView/
+# ProfileData). cross 1128->1130, moduleEdges 198->199, exact do
+# ArchitectureRatchetTest, khong buffer. Integrator re-measure khi
+# hop nhat voi slice khac.
 # Lat C DMN native record field (ADR-0010) 2026-12-24: executor
 # boc RuleEngineExecutor trong dmn.application, contract
 # RecordFieldRuleEngine o dmn.api (+1 lop), namespace binding
@@ -547,8 +555,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1128
-metric.moduleEdges=198
+metric.crossModuleImports=1130
+metric.moduleEdges=199
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -580,14 +588,14 @@ metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=43
 metric.frameworkApiWeb=13
-metric.apiSurfaceSecurityClasses=9
-metric.apiSurfaceSecurityPublicMembers=58
+metric.apiSurfaceSecurityClasses=10
+metric.apiSurfaceSecurityPublicMembers=59
 metric.frameworkApiSecurity=4
 metric.apiSurfaceIdentityClasses=6
 metric.apiSurfaceIdentityPublicMembers=0
 metric.frameworkApiIdentity=1
 metric.apiSurfaceOrgClasses=4
-metric.apiSurfaceOrgPublicMembers=28
+metric.apiSurfaceOrgPublicMembers=32
 metric.frameworkApiOrg=2
 metric.apiSurfaceDesignClasses=12
 metric.apiSurfaceDesignPublicMembers=28
@@ -806,6 +814,7 @@ edge.recordstore->audit=2
 edge.recordstore->org=3
 edge.recordstore->recordmodel=84
 edge.recordstore->engineshared=3
+edge.recordstore->security=1
 edge.search->assignment=1
 edge.search->content=2
 edge.search->engineshared=3
@@ -815,7 +824,7 @@ edge.search->security=4
 edge.search->web=2
 edge.security->assignment=3
 edge.security->audit=8
-edge.security->identity=3
+edge.security->identity=4
 edge.security->engineshared=2
 edge.security->org=5
 edge.security->web=3

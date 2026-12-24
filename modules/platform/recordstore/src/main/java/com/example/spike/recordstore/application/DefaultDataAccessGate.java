@@ -244,6 +244,17 @@ public class DefaultDataAccessGate implements DataAccessGate {
 
     @Override
     public Set<String> writableFieldsForRow(ActorContext actor,
+                                            CompiledAccess compiled,
+                                            Map<String, Object> rowMap) {
+        RecordTypeDefinition definition = definitionFor(actor, rowMap);
+        return definition == null
+                ? compiled.writableFieldsUniform()
+                : writableFieldsForRow(actor, definition, compiled,
+                        rowMap);
+    }
+
+    @Override
+    public Set<String> writableFieldsForRow(ActorContext actor,
                                             RecordTypeDefinition definition,
                                             CompiledAccess compiled,
                                             Map<String, Object> data) {
