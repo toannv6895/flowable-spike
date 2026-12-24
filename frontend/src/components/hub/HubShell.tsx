@@ -12,9 +12,13 @@ import { Identity } from '../../api/types';
 import { HubOverview, hubApi } from './api';
 import { toastWarning } from '../ui';
 import {
-  HUB_SECTION_LABELS, HubSection, canAccessHub, canWriteEnvironment,
-  hubHash, resolveHubHash, visibleHubSections,
+  HUB_SECTIONS, HUB_SECTION_LABELS, HubSection,
+  hubHash, resolveHubHash,
 } from './logic';
+import {
+  can, usePermissions,
+  visibleHubSections as selectVisibleHubSections,
+} from '../../api/rbacPermissions';
 import { InstancesPanel } from './InstancesPanel';
 import { JobsPanel } from './JobsPanel';
 import { DeploymentsPanel } from './DeploymentsPanel';
@@ -52,12 +56,18 @@ const SECTION_ICONS: Record<HubSection, ReactElement> = {
 };
 
 export function HubShell({ identity }: { identity: Identity }) {
-  const sections = visibleHubSections(identity.groups);
+  const { permissions } = usePermissions(identity);
+  // Section theo permission hiệu lực (fail-closed khi chưa tải);
+  // thứ tự hiển thị giữ nguyên HUB_SECTIONS.
+  const visibleSet = new Set(
+    selectVisibleHubSections(permissions, identity.groups));
+  const sections = HUB_SECTIONS.filter(
+    (section) => visibleSet.has(section));
   const [section, setSection] = useState<HubSection>(() =>
     resolveHubHash(window.location.hash, sections)?.section
       ?? sections[0] ?? 'instances');
   const [overview, setOverview] = useState<HubOverview | null>(null);
-  const allowed = canAccessHub(identity.groups);
+  const allowed = sections.length > 0;
   // Mobile: nav một hàng cuộn ngang có cue (bóng mép phải + thanh
   // cuộn mỏng) thay vì quấn 3 hàng đẩy nội dung xuống (S9-H3).
   // Component tự quyết theo bề rộng vì lớp CSS chung do agent khác giữ.
@@ -79,7 +89,9 @@ export function HubShell({ identity }: { identity: Identity }) {
   useEffect(() => {
     const applyHash = () => {
       const route = resolveHubHash(window.location.hash,
-        visibleHubSections(identity.groups));
+        HUB_SECTIONS.filter((section) => new Set(
+          selectVisibleHubSections(permissions, identity.groups))
+          .has(section)));
       if (!route) return;
       setSection(route.section);
       if (window.location.hash !== route.hash) {
@@ -90,7 +102,7 @@ export function HubShell({ identity }: { identity: Identity }) {
     applyHash();
     window.addEventListener('hashchange', applyHash);
     return () => window.removeEventListener('hashchange', applyHash);
-  }, [identity.groups]);
+  }, [identity.groups, permissions]);
   useEffect(() => {
     if (!sections.includes(section) && sections[0]) {
       setSection(sections[0]);
@@ -126,11 +138,13 @@ export function HubShell({ identity }: { identity: Identity }) {
     );
   }
 
+  // Badge/count chỉ hiện khi section tương ứng được thấy.
   // One badge semantics (ui-9): needs attention. Only dead-letter
   // jobs qualify; section totals live inside each section, not as
   // look-alike badges with four different meanings. Hidden at 0.
   const badge = (value: HubSection): number | null => {
-    if (value !== 'jobs' || !overview) return null;
+    if (value !== 'jobs' || !sections.includes('jobs')
+      || !overview) return null;
     const deadletter = overview.jobs?.deadletter ?? 0;
     return deadletter > 0 ? deadletter : null;
   };
@@ -169,33 +183,34 @@ export function HubShell({ identity }: { identity: Identity }) {
       {/* Ít mục: khung chính ôm nội dung, không kéo viền tới đáy
           màn hình để lại khoảng trống chết trong khung (S9-H1). */}
       <main className="hub-main" style={{ alignSelf: 'start', width: '100%' }}>
-        {section === 'health' && <HealthPanel identity={identity} />}
-        {section === 'incidents' && (
+        {section === 'health' && sections.includes('health') && <HealthPanel identity={identity} />}
+        {section === 'incidents' && sections.includes('incidents') && (
           <IncidentsPanel identity={identity} />
         )}
-        {section === 'tenant-variables' && (
+        {section === 'tenant-variables' && sections.includes('tenant-variables') && (
           <TenantVariablesPanel identity={identity} />
         )}
-        {section === 'panels' && (
+        {section === 'panels' && sections.includes('panels') && (
           <DataPanelsPanel identity={identity} />
         )}
-        {section === 'instances' && <InstancesPanel identity={identity} />}
-        {section === 'jobs' && <JobsPanel identity={identity} />}
-        {section === 'deployments' && (
+        {section === 'instances' && sections.includes('instances') && <InstancesPanel identity={identity} />}
+        {section === 'jobs' && sections.includes('jobs') && <JobsPanel identity={identity} />}
+        {section === 'deployments' && sections.includes('deployments') && (
           <DeploymentsPanel identity={identity} />
         )}
-        {section === 'content' && <ContentPanel identity={identity} />}
-        {section === 'indexes' && <IndexesPanel identity={identity} />}
-        {section === 'identity' && <IdentityPanel identity={identity} />}
-        {section === 'audit' && <AuditPanel identity={identity} />}
-        {section === 'logs' && <AppLogsPanel identity={identity} />}
-        {section === 'housekeeping' && (
+        {section === 'content' && sections.includes('content') && <ContentPanel identity={identity} />}
+        {section === 'indexes' && sections.includes('indexes') && <IndexesPanel identity={identity} />}
+        {section === 'identity' && sections.includes('identity') && <IdentityPanel identity={identity} />}
+        {section === 'audit' && sections.includes('audit') && <AuditPanel identity={identity} />}
+        {section === 'logs' && sections.includes('logs') && <AppLogsPanel identity={identity} />}
+        {section === 'housekeeping' && sections.includes('housekeeping') && (
           <HousekeepingPanel identity={identity} />
         )}
-        {section === 'security' && <SecurityPanel identity={identity} />}
-        {section === 'environment' && (
+        {section === 'security' && sections.includes('security') && <SecurityPanel identity={identity} />}
+        {section === 'environment' && sections.includes('environment') && (
           <EnvironmentPanel identity={identity}
-            canWrite={canWriteEnvironment(identity.groups)} />
+            canWrite={can(permissions,
+              'hubEnvironmentWrite')} />
         )}
       </main>
     </div>

@@ -14,7 +14,7 @@ import { describeError, requestJson } from '../../formspike/api';
 import {
   EditorLoading, InlineError, Pager, ScrollCue,
   toastError, toastSuccess, RefreshBtn } from '../ui';
-import { hasHubPermission } from './logic';
+import { can, usePermissions } from '../../api/rbacPermissions';
 import { dayLabel } from '../audit/auditSearchLogic';
 import { HubEmpty } from './shared';
 
@@ -49,7 +49,6 @@ interface PreviewBody {
 }
 
 const PAGE_SIZE = 10;
-const EXECUTE_PERMISSION = 'hub:instance:housekeeping:execute';
 const COUNT_LABELS: [keyof Counts, () => string][] = [
   ['processInstances', () => tr('common.process')],
   ['caseInstances', () => tr('common.case')],
@@ -108,8 +107,9 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
   const batchValid = batchSize != null
     && Number.isInteger(batchSize)
     && batchSize >= 1 && batchSize <= 500;
-  const canExecute = hasHubPermission(identity.groups,
-    EXECUTE_PERMISSION);
+  const { permissions } = usePermissions(identity);
+  const canExecute = can(permissions,
+    'hubHousekeepingExecute');
 
   const load = useCallback(async () => {
     setLoading(true);
