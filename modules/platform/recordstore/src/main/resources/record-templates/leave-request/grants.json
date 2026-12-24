@@ -1,0 +1,92 @@
+[
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "staff",
+    "typeKey": "employee",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"code\", \"cmp\": \"eq\", \"subjectAttr\": \"employeeId\"}",
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "staff",
+    "typeKey": "leave_request",
+    "operations": [
+      "READ",
+      "CREATE"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"employeeCode\", \"cmp\": \"eq\", \"subjectAttr\": \"employeeId\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {
+      "reason": "WRITE"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "employee",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "leave_request",
+    "operations": [
+      "READ",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "reason": "HIDDEN"
+    },
+    "actions": [
+      "approve_leave"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "hr",
+    "typeKey": "employee",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "grant_leave_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "hr",
+    "typeKey": "leave_request",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "reason": "HIDDEN"
+    },
+    "actions": []
+  }
+]

@@ -1,0 +1,23 @@
+[
+  {
+    "key": "leave_days_by_unit",
+    "labels": {
+      "vi": "Ngày phép theo đơn vị",
+      "en": "Leave days by unit"
+    },
+    "definition": {
+      "sourceTypeKey": "leave_request",
+      "groupByField": "orgUnit",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "days"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  }
+]

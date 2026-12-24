@@ -1,0 +1,16 @@
+{
+  "templateKey": "mini-management",
+  "version": 1,
+  "labels": {
+    "vi": "Quản lý mini",
+    "en": "Mini management"
+  },
+  "descriptions": {
+    "vi": "Danh mục tham chiếu, chứng từ nhiều dòng, biến động tồn, duyệt tách nhiệm vụ, phân quyền theo vùng",
+    "en": "Reference catalog, multi-line documents, stock movements, SoD approval, region-scoped access"
+  },
+  "domainLabels": {
+    "vi": "Quản lý vận hành",
+    "en": "Operations"
+  }
+}

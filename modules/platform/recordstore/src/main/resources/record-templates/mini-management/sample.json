@@ -1,0 +1,67 @@
+[
+  {
+    "sampleKey": "partner-hn",
+    "typeKey": "partner",
+    "businessKey": "DT-HN",
+    "data": {
+      "code": "DT-HN",
+      "name": "Đối tác mẫu Hà Nội",
+      "region": "HN"
+    }
+  },
+  {
+    "sampleKey": "item-a",
+    "typeKey": "catalog_item",
+    "businessKey": "HH-A",
+    "data": {
+      "code": "HH-A",
+      "name": "Hàng mẫu A",
+      "unit": "cái",
+      "region": "HN",
+      "costPrice": "80000"
+    }
+  },
+  {
+    "sampleKey": "item-b",
+    "typeKey": "catalog_item",
+    "businessKey": "HH-B",
+    "data": {
+      "code": "HH-B",
+      "name": "Hàng mẫu B",
+      "unit": "hộp",
+      "region": "HN",
+      "costPrice": "45000"
+    }
+  },
+  {
+    "sampleKey": "doc-1",
+    "typeKey": "document",
+    "businessKey": "CT-001",
+    "data": {
+      "code": "CT-001",
+      "partner": "$sample:partner-hn",
+      "region": "HN",
+      "issuedOn": "2026-12-24"
+    }
+  },
+  {
+    "sampleKey": "doc-1-line-1",
+    "typeKey": "document_line",
+    "parentSampleKey": "doc-1",
+    "data": {
+      "item": "$sample:item-a",
+      "qty": "2",
+      "unitPrice": "100000"
+    }
+  },
+  {
+    "sampleKey": "doc-1-line-2",
+    "typeKey": "document_line",
+    "parentSampleKey": "doc-1",
+    "data": {
+      "item": "$sample:item-b",
+      "qty": "1",
+      "unitPrice": "60000"
+    }
+  }
+]

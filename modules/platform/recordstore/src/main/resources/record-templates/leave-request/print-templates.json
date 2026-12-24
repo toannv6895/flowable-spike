@@ -1,0 +1,21 @@
+[
+  {
+    "key": "leave_request_print",
+    "labels": {
+      "vi": "In đơn phép",
+      "en": "Print leave request"
+    },
+    "definition": {
+      "typeKey": "leave_request",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "employee",
+        "orgUnit",
+        "days",
+        "fromDate",
+        "toDate"
+      ]
+    }
+  }
+]

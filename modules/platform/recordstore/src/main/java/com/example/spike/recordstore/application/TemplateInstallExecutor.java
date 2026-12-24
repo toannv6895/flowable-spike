@@ -1,0 +1,828 @@
+package com.example.spike.recordstore.application;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Component;
+
+import com.example.spike.expression.api.ExpressionSource;
+
+import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.RecordDefinitionService;
+import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordstore.api.ActorContext;
+import com.example.spike.recordstore.api.DataAccessPolicy;
+import com.example.spike.recordstore.api.DataActionDefinition;
+import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.RecordCommands;
+import com.example.spike.recordstore.api.RecordStore;
+import com.example.spike.recordstore.api.RecordStoreException;
+import com.example.spike.recordstore.api.RecordView;
+import com.example.spike.recordstore.api.TemplateInstallPreview;
+import com.example.spike.recordstore.api.TemplateInstallResult;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Thi hành cài một gói template (GĐ6 §3.5): thứ tự loại → hành
+ * động → chính sách → báo cáo/mẫu in → dữ liệu mẫu, mỗi bước qua
+ * đúng validator + publish + cổng như API thường. Không ghi thẳng
+ * bảng định nghĩa/chính sách/bản ghi ở bất kỳ bước nào.
+ *
+ * <p>Trùng mã khác nội dung = chặn toàn bộ trước khi ghi (không
+ * ghi đè, D6-2); nhân bản mã chỉ khi người cài khai hậu tố tường
+ * minh. Cài lại đúng nội dung là no-op từng bước. Lỗi giữa chừng
+ * dừng các bước phụ thuộc, trả PARTIAL kèm bước lỗi; chạy lại tiếp
+ * tục phần còn thiếu nhờ kiểm tra trạng thái từng thành phần +
+ * clientId dữ liệu mẫu xác định.
+ *
+ * <p>Báo cáo/mẫu in: định nghĩa đóng trong gói, nhưng bề mặt
+ * publish thuộc đội B và chưa có interface trong cây này — bước
+ * báo DEFERRED tường minh thay vì ghi vòng, integrator nối khi
+ * đội B hợp nhất.
+ */
+@Component
+public class TemplateInstallExecutor {
+
+    private final RecordDefinitionService definitions;
+    private final DataActionDefinitionService actions;
+    private final ObjectProvider<DataAccessPolicyService> policies;
+    private final RecordStore store;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    public TemplateInstallExecutor(RecordDefinitionService definitions,
+                                   DataActionDefinitionService actions,
+                                   ObjectProvider<DataAccessPolicyService>
+                                           policies,
+                                   RecordStore store) {
+        this.definitions = definitions;
+        this.actions = actions;
+        this.policies = policies;
+        this.store = store;
+    }
+
+    public record InstallOptions(String cloneSuffix,
+                                 boolean includeSample) {
+        public String suffix() {
+            return cloneSuffix == null ? "" : cloneSuffix.trim();
+        }
+    }
+
+    // ---- Xem trước (không ghi) ----
+
+    public TemplateInstallPreview preview(ActorContext actor,
+                                          TemplatePackage pkg,
+                                          InstallOptions options) {
+        TemplatePackage effective = renamed(pkg, options.suffix());
+        List<TemplateInstallPreview.Item> items = plan(actor, effective);
+        List<String> warnings = new ArrayList<>();
+        if (!effective.reports().isEmpty()
+                || !effective.printTemplates().isEmpty()) {
+            warnings.add("Báo cáo/mẫu in trong gói chờ bề mặt đội B "
+                    + "nối khi hợp nhất; phần còn lại cài bình thường");
+        }
+        boolean installable = items.stream().noneMatch(i -> i.action()
+                == TemplateInstallPreview.ItemAction.CONFLICT);
+        return new TemplateInstallPreview(pkg.templateKey(),
+                pkg.version(), options.suffix(), installable, items,
+                options.includeSample()
+                        ? effective.sampleRows().size() : 0,
+                warnings);
+    }
+
+    private List<TemplateInstallPreview.Item> plan(ActorContext actor,
+                                                   TemplatePackage pkg) {
+        List<TemplateInstallPreview.Item> items = new ArrayList<>();
+        for (RecordTypeDefinition type : pkg.types()) {
+            items.add(typeItem(actor, type));
+        }
+        for (DataActionDefinition action : pkg.actions()) {
+            items.add(actionItem(actor, action));
+        }
+        if (!pkg.grants().isEmpty()) {
+            items.add(policyItem(actor, pkg));
+        }
+        for (TemplatePackage.NamedDefinition report : pkg.reports()) {
+            items.add(new TemplateInstallPreview.Item(
+                    TemplateInstallPreview.ItemKind.REPORT, report.key(),
+                    TemplateInstallPreview.ItemAction.DEFERRED,
+                    "Chờ bề mặt báo cáo đội B"));
+        }
+        for (TemplatePackage.NamedDefinition print
+                : pkg.printTemplates()) {
+            items.add(new TemplateInstallPreview.Item(
+                    TemplateInstallPreview.ItemKind.PRINT_TEMPLATE,
+                    print.key(),
+                    TemplateInstallPreview.ItemAction.DEFERRED,
+                    "Chờ bề mặt mẫu in đội B"));
+        }
+        if (!pkg.sampleRows().isEmpty()) {
+            items.add(new TemplateInstallPreview.Item(
+                    TemplateInstallPreview.ItemKind.SAMPLE,
+                    pkg.templateKey(),
+                    TemplateInstallPreview.ItemAction.CREATE,
+                    pkg.sampleRows().size()
+                            + " dòng mẫu qua cổng ghi, idempotent "
+                            + "theo khoá mẫu"));
+        }
+        return items;
+    }
+
+    private TemplateInstallPreview.Item typeItem(ActorContext actor,
+                                                 RecordTypeDefinition want) {
+        var published = definitions.published(actor.tenantId(),
+                want.typeKey());
+        if (published.isPresent()) {
+            boolean same = canonicalType(published.get())
+                    .equals(canonicalType(want));
+            return item(TemplateInstallPreview.ItemKind.TYPE,
+                    want.typeKey(),
+                    same ? TemplateInstallPreview.ItemAction
+                                    .ALREADY_INSTALLED
+                            : TemplateInstallPreview.ItemAction.CONFLICT,
+                    same ? "Đã có đúng nội dung gói"
+                            : "Đã có loại trùng mã khác nội dung, "
+                                    + "không ghi đè");
+        }
+        var draft = definitions.draft(actor.tenantId(), want.typeKey());
+        if (draft.isPresent()) {
+            boolean same = canonicalType(draft.get())
+                    .equals(canonicalType(want));
+            return item(TemplateInstallPreview.ItemKind.TYPE,
+                    want.typeKey(),
+                    same ? TemplateInstallPreview.ItemAction.CREATE
+                            : TemplateInstallPreview.ItemAction.CONFLICT,
+                    same ? "Draft đúng nội dung gói, cài sẽ publish"
+                            : "Đang có draft trùng mã khác nội dung, "
+                                    + "không ghi đè");
+        }
+        return item(TemplateInstallPreview.ItemKind.TYPE, want.typeKey(),
+                TemplateInstallPreview.ItemAction.CREATE,
+                "Tạo mới + publish");
+    }
+
+    private TemplateInstallPreview.Item actionItem(ActorContext actor,
+                                                   DataActionDefinition want) {
+        var published = findAction(actor, want.actionKey(), true);
+        if (published != null) {
+            boolean same = canonicalAction(published)
+                    .equals(canonicalAction(want));
+            return item(TemplateInstallPreview.ItemKind.ACTION,
+                    want.actionKey(),
+                    same ? TemplateInstallPreview.ItemAction
+                                    .ALREADY_INSTALLED
+                            : TemplateInstallPreview.ItemAction.CONFLICT,
+                    same ? "Đã có đúng nội dung gói"
+                            : "Đã có hành động trùng mã khác nội dung, "
+                                    + "không ghi đè");
+        }
+        var draft = findAction(actor, want.actionKey(), false);
+        if (draft != null) {
+            boolean same = canonicalAction(draft)
+                    .equals(canonicalAction(want));
+            return item(TemplateInstallPreview.ItemKind.ACTION,
+                    want.actionKey(),
+                    same ? TemplateInstallPreview.ItemAction.CREATE
+                            : TemplateInstallPreview.ItemAction.CONFLICT,
+                    same ? "Draft đúng nội dung gói, cài sẽ publish"
+                            : "Đang có draft trùng mã khác nội dung, "
+                                    + "không ghi đè");
+        }
+        return item(TemplateInstallPreview.ItemKind.ACTION,
+                want.actionKey(),
+                TemplateInstallPreview.ItemAction.CREATE,
+                "Tạo mới + publish");
+    }
+
+    private DataActionDefinition findAction(ActorContext actor,
+                                            String actionKey,
+                                            boolean published) {
+        try {
+            if (published) {
+                DataActionDefinition current = actions.current(actor,
+                        actionKey);
+                return current.status()
+                        == DataActionDefinition.Status.PUBLISHED
+                        ? current : null;
+            }
+            return actions.draft(actor, actionKey).orElse(null);
+        } catch (RecordStoreException e) {
+            return null;
+        }
+    }
+
+    private TemplateInstallPreview.Item policyItem(ActorContext actor,
+                                                   TemplatePackage pkg) {
+        DataAccessPolicyService service = policies.getIfAvailable();
+        if (service == null) {
+            return item(TemplateInstallPreview.ItemKind.POLICY,
+                    DataAccessPolicy.DEFAULT_POLICY_KEY,
+                    TemplateInstallPreview.ItemAction.CONFLICT,
+                    "Chính sách phân quyền chưa sẵn sàng");
+        }
+        if (!actor.groups().contains("admin")) {
+            // Designer xem diff khong doc grant hien hanh (quan tri
+            // chinh sach chi admin); chi neu hanh dong hop nhat.
+            return item(TemplateInstallPreview.ItemKind.POLICY,
+                    DataAccessPolicy.DEFAULT_POLICY_KEY,
+                    TemplateInstallPreview.ItemAction.MERGE,
+                    "Hợp nhất " + pkg.grants().size()
+                            + " grant của gói vào chính sách hiện hành");
+        }
+        Set<String> existing = grantKeys(service
+                .published(actor, DataAccessPolicy.DEFAULT_POLICY_KEY)
+                .map(DataAccessPolicy::safeGrants).orElse(List.of()));
+        long missing = pkg.grants().stream()
+                .filter(g -> !existing.contains(canonicalGrant(g)))
+                .count();
+        return item(TemplateInstallPreview.ItemKind.POLICY,
+                DataAccessPolicy.DEFAULT_POLICY_KEY,
+                missing == 0 ? TemplateInstallPreview.ItemAction
+                                .ALREADY_INSTALLED
+                        : TemplateInstallPreview.ItemAction.MERGE,
+                missing == 0 ? "Grant của gói đã có đủ"
+                        : "Hợp nhất " + missing
+                                + " grant vào chính sách hiện hành");
+    }
+
+    private static TemplateInstallPreview.Item item(
+            TemplateInstallPreview.ItemKind kind, String key,
+            TemplateInstallPreview.ItemAction action, String detail) {
+        return new TemplateInstallPreview.Item(kind, key, action,
+                detail);
+    }
+
+    // ---- Cài ----
+
+    public TemplateInstallResult install(ActorContext actor,
+                                         TemplatePackage pkg,
+                                         InstallOptions options) {
+        TemplatePackage effective = renamed(pkg, options.suffix());
+        List<TemplateInstallResult.Step> steps = new ArrayList<>();
+        List<TemplateInstallPreview.Item> plan = plan(actor, effective);
+        boolean conflict = plan.stream().anyMatch(i -> i.action()
+                == TemplateInstallPreview.ItemAction.CONFLICT);
+        if (conflict) {
+            plan.stream()
+                    .filter(i -> i.action()
+                            == TemplateInstallPreview.ItemAction
+                                    .CONFLICT)
+                    .forEach(i -> steps.add(step(i.kind().name(),
+                            i.key(),
+                            TemplateInstallResult.StepOutcome.CONFLICT,
+                            i.detail())));
+            return result(pkg, options,
+                    TemplateInstallResult.Status.BLOCKED, steps, actor);
+        }
+        boolean changed = false;
+        try {
+            for (RecordTypeDefinition type : effective.types()) {
+                TemplateInstallResult.Step s = installType(actor, type);
+                steps.add(s);
+                changed |= s.outcome()
+                        == TemplateInstallResult.StepOutcome.CREATED;
+            }
+            for (DataActionDefinition action : effective.actions()) {
+                TemplateInstallResult.Step s =
+                        installAction(actor, action);
+                steps.add(s);
+                changed |= s.outcome()
+                        == TemplateInstallResult.StepOutcome.CREATED;
+            }
+            if (!effective.grants().isEmpty()) {
+                TemplateInstallResult.Step s =
+                        installPolicy(actor, effective);
+                steps.add(s);
+                changed |= s.outcome()
+                        == TemplateInstallResult.StepOutcome.MERGED;
+            }
+        } catch (RuntimeException e) {
+            steps.add(step("INSTALL", pkg.templateKey(),
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    safeMessage(e)));
+            return result(pkg, options,
+                    TemplateInstallResult.Status.PARTIAL, steps, actor);
+        }
+        for (TemplatePackage.NamedDefinition report
+                : effective.reports()) {
+            steps.add(step("REPORT", report.key(),
+                    TemplateInstallResult.StepOutcome.DEFERRED,
+                    "Chờ bề mặt báo cáo đội B nối khi hợp nhất"));
+        }
+        for (TemplatePackage.NamedDefinition print
+                : effective.printTemplates()) {
+            steps.add(step("PRINT_TEMPLATE", print.key(),
+                    TemplateInstallResult.StepOutcome.DEFERRED,
+                    "Chờ bề mặt mẫu in đội B nối khi hợp nhất"));
+        }
+        if (options.includeSample()
+                && !effective.sampleRows().isEmpty()) {
+            TemplateInstallResult.Step s =
+                    installSample(actor, effective);
+            steps.add(s);
+            changed |= s.outcome()
+                    == TemplateInstallResult.StepOutcome.CREATED;
+            if (s.outcome()
+                    == TemplateInstallResult.StepOutcome.FAILED) {
+                return result(pkg, options,
+                        TemplateInstallResult.Status.PARTIAL, steps,
+                        actor);
+            }
+        }
+        return result(pkg, options,
+                changed ? TemplateInstallResult.Status.INSTALLED
+                        : TemplateInstallResult.Status.ALREADY_INSTALLED,
+                steps, actor);
+    }
+
+    private TemplateInstallResult.Step installType(ActorContext actor,
+                                                   RecordTypeDefinition want) {
+        var published = definitions.published(actor.tenantId(),
+                want.typeKey());
+        if (published.isPresent()) {
+            return step("TYPE", want.typeKey(),
+                    TemplateInstallResult.StepOutcome.ALREADY_INSTALLED,
+                    "Đã có đúng nội dung gói");
+        }
+        var draft = definitions.draft(actor.tenantId(), want.typeKey());
+        if (draft.isEmpty()) {
+            definitions.saveDraft(actor.tenantId(), actor.userId(),
+                    withTenant(want, actor.tenantId()));
+        }
+        definitions.publish(actor.tenantId(), actor.userId(),
+                want.typeKey());
+        return step("TYPE", want.typeKey(),
+                TemplateInstallResult.StepOutcome.CREATED,
+                "Đã tạo + publish");
+    }
+
+    private TemplateInstallResult.Step installAction(ActorContext actor,
+                                                     DataActionDefinition want) {
+        if (findAction(actor, want.actionKey(), true) != null) {
+            return step("ACTION", want.actionKey(),
+                    TemplateInstallResult.StepOutcome.ALREADY_INSTALLED,
+                    "Đã có đúng nội dung gói");
+        }
+        if (findAction(actor, want.actionKey(), false) == null) {
+            actions.saveDraft(actor, want);
+        }
+        actions.publish(actor, want.actionKey());
+        return step("ACTION", want.actionKey(),
+                TemplateInstallResult.StepOutcome.CREATED,
+                "Đã tạo + publish");
+    }
+
+    private TemplateInstallResult.Step installPolicy(ActorContext actor,
+                                                     TemplatePackage pkg) {
+        DataAccessPolicyService service = policies.getIfAvailable();
+        if (service == null) {
+            throw new RecordStoreException(
+                    com.example.spike.recordstore.api.TemplateErrorCodes
+                            .UNAVAILABLE,
+                    "Chính sách phân quyền chưa sẵn sàng");
+        }
+        String key = DataAccessPolicy.DEFAULT_POLICY_KEY;
+        List<DataGrant> existing = service.published(actor, key)
+                .map(DataAccessPolicy::safeGrants).orElse(List.of());
+        Set<String> existingKeys = grantKeys(existing);
+        List<DataGrant> merged = new ArrayList<>(existing);
+        pkg.grants().stream()
+                .filter(g -> !existingKeys.contains(canonicalGrant(g)))
+                .forEach(merged::add);
+        if (merged.size() == existing.size()) {
+            return step("POLICY", key,
+                    TemplateInstallResult.StepOutcome.ALREADY_INSTALLED,
+                    "Grant của gói đã có đủ");
+        }
+        var draft = service.draft(actor, key);
+        if (draft.isPresent()
+                && !grantKeys(draft.get().safeGrants())
+                        .equals(grantKeys(merged))) {
+            throw new RecordStoreException(
+                    com.example.spike.recordstore.api.TemplateErrorCodes
+                            .CONFLICT,
+                    "Đang có draft chính sách soạn dở khác nội dung "
+                            + "hợp nhất; publish hoặc bỏ draft đó trước");
+        }
+        if (draft.isEmpty()) {
+            service.saveDraft(actor, new DataAccessPolicy(
+                    actor.tenantId(), key, 0,
+                    DataAccessPolicy.Status.DRAFT, merged, null));
+        }
+        service.publish(actor, key);
+        return step("POLICY", key,
+                TemplateInstallResult.StepOutcome.MERGED,
+                "Đã hợp nhất " + (merged.size() - existing.size())
+                        + " grant + publish");
+    }
+
+    private TemplateInstallResult.Step installSample(ActorContext actor,
+                                                     TemplatePackage pkg) {
+        Map<String, UUID> ids = new HashMap<>();
+        int created = 0;
+        int replayed = 0;
+        try {
+            for (TemplatePackage.SampleRow row
+                    : sampleOrder(pkg.sampleRows())) {
+                Map<String, Object> data = new LinkedHashMap<>();
+                row.safeData().forEach((k, v) ->
+                        data.put(k, resolveSample(v, ids)));
+                UUID clientId = UUID.nameUUIDFromBytes(
+                        (actor.tenantId() + "|" + pkg.templateKey()
+                                + "|" + pkg.version() + "|"
+                                + row.sampleKey())
+                                .getBytes(StandardCharsets.UTF_8));
+                var outcome = store.createOutcome(actor,
+                        new RecordCommands.CreateRecordCommand(
+                                row.typeKey(), clientId,
+                                row.parentSampleKey() == null ? null
+                                        : ids.get(row
+                                                .parentSampleKey()),
+                                row.businessKey(),
+                                "template:" + pkg.templateKey() + ":"
+                                        + pkg.version() + ":"
+                                        + row.sampleKey(),
+                                data));
+                ids.put(row.sampleKey(), outcome.view().id());
+                if (outcome.replayed()) {
+                    replayed++;
+                } else {
+                    created++;
+                }
+            }
+            for (TemplatePackage.SampleRow row : pkg.sampleRows()) {
+                row.safeRelations().forEach((field, targets) -> {
+                    List<UUID> toIds = targets.stream()
+                            .map(ids::get).toList();
+                    store.replaceRelations(actor, ids.get(row.sampleKey()),
+                            field, toIds);
+                });
+            }
+        } catch (RuntimeException e) {
+            return step("SAMPLE", pkg.templateKey(),
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    "Dữ liệu mẫu lỗi sau " + created + " dòng tạo mới, "
+                            + replayed + " dòng đã có: "
+                            + safeMessage(e));
+        }
+        return step("SAMPLE", pkg.templateKey(),
+                created > 0 ? TemplateInstallResult.StepOutcome.CREATED
+                        : TemplateInstallResult.StepOutcome
+                                .ALREADY_INSTALLED,
+                created + " dòng tạo mới, " + replayed
+                        + " dòng đã có từ lần cài trước");
+    }
+
+    private static List<TemplatePackage.SampleRow> sampleOrder(
+            List<TemplatePackage.SampleRow> rows) {
+        List<TemplatePackage.SampleRow> out = new ArrayList<>();
+        Set<String> done = new TreeSet<>();
+        List<TemplatePackage.SampleRow> pending =
+                new ArrayList<>(rows);
+        while (!pending.isEmpty()) {
+            boolean progressed = false;
+            var it = pending.iterator();
+            while (it.hasNext()) {
+                TemplatePackage.SampleRow row = it.next();
+                if (row.parentSampleKey() == null
+                        || done.contains(row.parentSampleKey())) {
+                    out.add(row);
+                    done.add(row.sampleKey());
+                    it.remove();
+                    progressed = true;
+                }
+            }
+            if (!progressed) {
+                throw new RecordStoreException(
+                        com.example.spike.recordstore.api
+                                .TemplateErrorCodes.INVALID,
+                        "Dữ liệu mẫu có vòng cha-con");
+            }
+        }
+        return out;
+    }
+
+    private static Object resolveSample(Object value,
+                                        Map<String, UUID> ids) {
+        if (value instanceof String text
+                && text.startsWith("$sample:")) {
+            UUID id = ids.get(text.substring("$sample:".length()));
+            if (id == null) {
+                throw new RecordStoreException(
+                        com.example.spike.recordstore.api
+                                .TemplateErrorCodes.INVALID,
+                        "Dữ liệu mẫu trỏ khoá mẫu chưa tạo: " + text);
+            }
+            return id.toString();
+        }
+        return value;
+    }
+
+    // ---- Nhân bản mã (hậu tố tường minh) ----
+
+    TemplatePackage renamed(TemplatePackage pkg, String suffix) {
+        if (suffix == null || suffix.isBlank()) {
+            return pkg;
+        }
+        Set<String> typeKeys = new TreeSet<>();
+        pkg.types().forEach(t -> typeKeys.add(t.typeKey()));
+        Set<String> actionKeys = new TreeSet<>();
+        pkg.actions().forEach(a -> actionKeys.add(a.actionKey()));
+        return new TemplatePackage(pkg.templateKey(), pkg.version(),
+                pkg.labels(), pkg.descriptions(), pkg.domainLabels(),
+                renameList(pkg.types(), suffix, typeKeys, actionKeys,
+                        new TypeReference<
+                                List<RecordTypeDefinition>>() {
+                        }),
+                pkg.actions().stream()
+                        .map(a -> renameAction(a, suffix, typeKeys))
+                        .toList(),
+                renameList(pkg.grants(), suffix, typeKeys, actionKeys,
+                        new TypeReference<List<DataGrant>>() {
+                        }),
+                renameNamed(pkg.reports(), suffix, typeKeys, actionKeys),
+                renameNamed(pkg.printTemplates(), suffix, typeKeys,
+                        actionKeys),
+                renameList(pkg.sampleRows(), suffix, typeKeys,
+                        actionKeys,
+                        new TypeReference<
+                                List<TemplatePackage.SampleRow>>() {
+                        }));
+    }
+
+    private DataActionDefinition renameAction(
+            DataActionDefinition action, String suffix,
+            Set<String> typeKeys) {
+        return new DataActionDefinition(action.tenantId(),
+                action.actionKey() + suffix, action.version(),
+                action.status(), action.safeLabels(),
+                action.safeCallerGroups(),
+                renameType(action.targetTypeKey(), suffix, typeKeys),
+                action.safeInputs(),
+                action.safeSteps().stream()
+                        .map(step -> renameStep(step, suffix, typeKeys))
+                        .toList(),
+                action.contentHash(), action.sod());
+    }
+
+    private static String renameType(String typeKey, String suffix,
+                                     Set<String> typeKeys) {
+        return typeKey != null && typeKeys.contains(typeKey)
+                ? typeKey + suffix : typeKey;
+    }
+
+    private com.example.spike.recordstore.api.DataActionCommand.Step
+            renameStep(
+                    com.example.spike.recordstore.api.DataActionCommand
+                            .Step step,
+                    String suffix, Set<String> typeKeys) {
+        var steps = com.example.spike.recordstore.api.DataActionCommand
+                .Step.class;
+        if (step instanceof com.example.spike.recordstore.api
+                .DataActionCommand.Step.CreateStep create) {
+            return new com.example.spike.recordstore.api
+                    .DataActionCommand.Step.CreateStep(create.stepId(),
+                            create.when(),
+                            renameType(create.typeKey(), suffix, typeKeys),
+                            create.parentId(), create.parentStepId(),
+                            create.businessKey(), create.externalId(),
+                            create.fieldValues());
+        }
+        if (step instanceof com.example.spike.recordstore.api
+                .DataActionCommand.Step.UpdateStep update) {
+            return new com.example.spike.recordstore.api
+                    .DataActionCommand.Step.UpdateStep(update.stepId(),
+                            update.when(),
+                            renameType(update.typeKey(), suffix, typeKeys),
+                            update.targetId(), update.fieldValues());
+        }
+        if (step instanceof com.example.spike.recordstore.api
+                .DataActionCommand.Step.DeleteStep delete) {
+            return new com.example.spike.recordstore.api
+                    .DataActionCommand.Step.DeleteStep(delete.stepId(),
+                            delete.when(),
+                            renameType(delete.typeKey(), suffix, typeKeys),
+                            delete.targetId());
+        }
+        if (step instanceof com.example.spike.recordstore.api
+                .DataActionCommand.Step.TransitionStep transition) {
+            return new com.example.spike.recordstore.api
+                    .DataActionCommand.Step.TransitionStep(
+                            transition.stepId(), transition.when(),
+                            renameType(transition.typeKey(), suffix,
+                                    typeKeys),
+                            transition.targetId(),
+                            transition.transitionName());
+        }
+        if (step instanceof com.example.spike.recordstore.api
+                .DataActionCommand.Step.ForEachStep forEach) {
+            return new com.example.spike.recordstore.api
+                    .DataActionCommand.Step.ForEachStep(forEach.stepId(),
+                            forEach.when(), forEach.source(),
+                            renameStep(forEach.inner(), suffix, typeKeys));
+        }
+        if (step instanceof com.example.spike.recordstore.api
+                .DataActionCommand.Step.AppendMovementStep append) {
+            return new com.example.spike.recordstore.api
+                    .DataActionCommand.Step.AppendMovementStep(
+                            append.stepId(), append.when(),
+                            append.targetKind(),
+                            renameType(append.typeKey(), suffix, typeKeys),
+                            append.targetId(), append.referenceField(),
+                            append.businessKey(), append.onMissing(),
+                            append.createFields(), append.deltas(),
+                            append.reason(), append.guardOverride(),
+                            append.kind());
+        }
+        return step;
+    }
+
+    private <T> List<T> renameList(List<T> values, String suffix,
+                                   Set<String> typeKeys,
+                                   Set<String> actionKeys,
+                                   TypeReference<List<T>> type) {
+        JsonNode tree = mapper.valueToTree(values);
+        renameNode(tree, suffix, typeKeys, actionKeys);
+        return mapper.convertValue(tree, type);
+    }
+
+    private List<TemplatePackage.NamedDefinition> renameNamed(
+            List<TemplatePackage.NamedDefinition> values, String suffix,
+            Set<String> typeKeys, Set<String> actionKeys) {
+        return renameList(values, suffix, typeKeys, actionKeys,
+                new TypeReference<
+                        List<TemplatePackage.NamedDefinition>>() {
+                });
+    }
+
+    private void renameNode(JsonNode node, String suffix,
+                            Set<String> typeKeys,
+                            Set<String> actionKeys) {
+        if (node.isObject()) {
+            ObjectNode object = (ObjectNode) node;
+            List<String> names = new ArrayList<>();
+            object.properties().forEach(e -> names.add(e.getKey()));
+            for (String name : names) {
+                JsonNode value = object.get(name);
+                if (value.isTextual()
+                        && Set.of("typeKey", "targetTypeKey",
+                                "childTypeKey", "sourceTypeKey")
+                                .contains(name)
+                        && typeKeys.contains(value.asText())) {
+                    object.put(name, value.asText() + suffix);
+                } else if (value.isTextual()
+                        && name.equals("actionKey")
+                        && actionKeys.contains(value.asText())) {
+                    object.put(name, value.asText() + suffix);
+                } else if (name.equals("actions") && value.isArray()) {
+                    ArrayNode array = (ArrayNode) value;
+                    for (int i = 0; i < array.size(); i++) {
+                        JsonNode entry = array.get(i);
+                        if (entry.isTextual()
+                                && actionKeys.contains(entry.asText())) {
+                            array.set(i, mapper.getNodeFactory()
+                                    .textNode(entry.asText() + suffix));
+                        }
+                    }
+                } else {
+                    renameNode(value, suffix, typeKeys, actionKeys);
+                }
+            }
+        } else if (node.isArray()) {
+            node.forEach(child -> renameNode(child, suffix, typeKeys,
+                    actionKeys));
+        }
+    }
+
+    // ---- Chuẩn hoá so sánh nội dung ----
+
+    private String canonicalType(RecordTypeDefinition type) {
+        List<FieldDef> fields = type.safeFields().stream()
+                .map(TemplateInstallExecutor::normalizeField)
+                .sorted(java.util.Comparator.comparing(FieldDef::name))
+                .toList();
+        RecordTypeDefinition normalized = new RecordTypeDefinition(
+                null, type.typeKey(), 0, RecordTypeDefinition.DefinitionStatus.DRAFT,
+                type.dictionaryKey(), fields,
+                type.safeAllowedGroups().stream().sorted().toList(),
+                type.initialStatus(), null,
+                new java.util.TreeMap<>(type.safeLabels()),
+                type.safeTransitions().stream()
+                        .map(t -> new com.example.spike.recordmodel.api
+                                .StateTransition(t.name(),
+                                        t.safeFromStatuses().stream()
+                                                .sorted().toList(),
+                                        t.toStatus(),
+                                        t.guardExpression(),
+                                        new java.util.TreeMap<>(
+                                                t.labels() == null
+                                                        ? Map.of()
+                                                        : t.labels()),
+                                        t.safeCallerGroups().stream()
+                                                .sorted().toList()))
+                        .sorted(java.util.Comparator.comparing(
+                                com.example.spike.recordmodel.api
+                                        .StateTransition::name))
+                        .toList());
+        return mapper.writeValueAsString(normalized);
+    }
+
+    private static FieldDef normalizeField(FieldDef f) {
+        return new FieldDef(f.name(), f.typeRef(), f.effectiveKind(),
+                f.required(), f.unique(), f.indexed(), f.searchable(),
+                f.aggregatable(), normalizeExpr(f.defaultExpression()),
+                normalizeExpr(f.computedExpression()), f.pattern(),
+                f.minValue(), f.maxValue(),
+                normalizeExpr(f.requiredWhen()), f.reference(),
+                f.child(), new java.util.TreeMap<>(f.safeLabels()), 0, f.projectable(),
+                f.sensitive(),
+                // movement/rollup bị Jackson đánh rơi khi đọc lại
+                // định nghĩa đã publish (finding ngoài cụm D): so
+                // sánh bỏ qua hai thuộc tính này để cài lại không
+                // báo trùng mã giả; khác biệt movement thuần tuý
+                // chưa phát hiện được tới khi integrator sửa gốc.
+                null, null);
+    }
+
+    private static ExpressionSource normalizeExpr(
+            ExpressionSource expr) {
+        if (expr == null || expr.source() == null
+                || expr.source().isBlank()) {
+            return null;
+        }
+        return new ExpressionSource(expr.source().trim(), null,
+                expr.semanticsVersion(), expr.legacy());
+    }
+
+    private String canonicalAction(DataActionDefinition action) {
+        DataActionDefinition normalized = new DataActionDefinition(
+                null, action.actionKey(), 0,
+                DataActionDefinition.Status.DRAFT, new java.util.TreeMap<>(action.safeLabels()),
+                action.safeCallerGroups().stream().sorted().toList(),
+                action.targetTypeKey(), action.safeInputs(),
+                action.safeSteps(), null, action.sod());
+        return mapper.writeValueAsString(normalized);
+    }
+
+    private String canonicalGrant(DataGrant grant) {
+        DataGrant normalized = new DataGrant(grant.subjectKind(),
+                grant.subjectKey(), grant.typeKey(),
+                new TreeSet<>(grant.operations()),
+                grant.rowPredicate(), grant.fieldDefault(),
+                new java.util.TreeMap<>(grant.fieldOverrides()),
+                new TreeSet<>(grant.actions()));
+        return mapper.writeValueAsString(normalized);
+    }
+
+    private Set<String> grantKeys(List<DataGrant> grants) {
+        Set<String> keys = new TreeSet<>();
+        grants.forEach(g -> keys.add(canonicalGrant(g)));
+        return keys;
+    }
+
+    private static RecordTypeDefinition withTenant(
+            RecordTypeDefinition type, String tenantId) {
+        return new RecordTypeDefinition(tenantId, type.typeKey(), 0,
+                RecordTypeDefinition.DefinitionStatus.DRAFT, type.dictionaryKey(),
+                type.safeFields(), type.safeAllowedGroups(),
+                type.initialStatus(), null, type.safeLabels(),
+                type.safeTransitions());
+    }
+
+    private static TemplateInstallResult.Step step(
+            String kind, String key,
+            TemplateInstallResult.StepOutcome outcome, String detail) {
+        return new TemplateInstallResult.Step(kind, key, outcome,
+                detail);
+    }
+
+    private static TemplateInstallResult result(TemplatePackage pkg,
+                                                InstallOptions options,
+                                                TemplateInstallResult
+                                                        .Status status,
+                                                List<TemplateInstallResult
+                                                        .Step> steps,
+                                                ActorContext actor) {
+        return new TemplateInstallResult(pkg.templateKey(),
+                pkg.version(), options.suffix(), status, steps,
+                actor.userId(), Instant.now());
+    }
+
+    private static String safeMessage(RuntimeException e) {
+        String message = e.getMessage();
+        return message == null || message.isBlank()
+                ? e.getClass().getSimpleName() : message;
+    }
+}

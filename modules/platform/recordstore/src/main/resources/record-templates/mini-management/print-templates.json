@@ -1,0 +1,27 @@
+[
+  {
+    "key": "document_print",
+    "labels": {
+      "vi": "In chứng từ",
+      "en": "Print document"
+    },
+    "definition": {
+      "typeKey": "document",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "region",
+        "issuedOn",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "qty",
+        "unitPrice",
+        "amount"
+      ]
+    }
+  }
+]

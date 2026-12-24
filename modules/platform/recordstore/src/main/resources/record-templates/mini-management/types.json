@@ -1,0 +1,308 @@
+[
+  {
+    "typeKey": "partner",
+    "labels": {
+      "vi": "Đối tác",
+      "en": "Partner"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "accountant"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "catalog_item",
+    "labels": {
+      "vi": "Danh mục hàng",
+      "en": "Catalog item"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "accountant"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "unit",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Unit"
+        }
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true
+      },
+      {
+        "name": "costPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá vốn",
+          "en": "Cost price"
+        },
+        "sensitive": true,
+        "projectable": false
+      },
+      {
+        "name": "onHand",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tồn",
+          "en": "On hand"
+        },
+        "movement": {
+          "scale": 3,
+          "minBalance": "0",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Tồn không được âm",
+          "reversalGuard": "enforce"
+        }
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "document_line",
+    "labels": {
+      "vi": "Dòng chứng từ",
+      "en": "Document line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "accountant"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "catalog_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice"
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "document",
+    "labels": {
+      "vi": "Chứng từ",
+      "en": "Document"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "accountant"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ",
+          "en": "Document number"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "partner",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Đối tác",
+          "en": "Partner"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true,
+        "required": true
+      },
+      {
+        "name": "issuedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày lập",
+          "en": "Issued on"
+        },
+        "indexed": true
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "document_line",
+          "orderBy": "amount"
+        }
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng tiền",
+          "en": "Total"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "document_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        }
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "guardExpression": "totalAmount > 0",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ]
+  }
+]

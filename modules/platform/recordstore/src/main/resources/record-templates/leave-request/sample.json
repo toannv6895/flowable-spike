@@ -1,0 +1,27 @@
+[
+  {
+    "sampleKey": "emp-1",
+    "typeKey": "employee",
+    "businessKey": "NV-001",
+    "data": {
+      "code": "NV-001",
+      "name": "Nhân viên mẫu",
+      "orgUnit": "PHONG-A"
+    }
+  },
+  {
+    "sampleKey": "leave-1",
+    "typeKey": "leave_request",
+    "businessKey": "NP-001",
+    "data": {
+      "code": "NP-001",
+      "employee": "$sample:emp-1",
+      "employeeCode": "NV-001",
+      "orgUnit": "PHONG-A",
+      "days": "2",
+      "fromDate": "2027-01-04",
+      "toDate": "2027-01-05",
+      "reason": "Việc gia đình"
+    }
+  }
+]
