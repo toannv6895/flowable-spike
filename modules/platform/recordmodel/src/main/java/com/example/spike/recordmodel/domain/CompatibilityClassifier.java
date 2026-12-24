@@ -133,6 +133,7 @@ public final class CompatibilityClassifier {
         classifyExpressions(oldF, newF, additive, breaking, warnings);
         classifyConstraints(oldF, newF, additive, breaking);
         classifyReferenceAndChild(oldF, newF, additive, breaking);
+        classifyMovementRollup(oldF, newF, additive, breaking, warnings);
         if (oldF.projectable() != newF.projectable()) {
             additive.add("Trường " + name + (newF.projectable()
                     ? " bắt đầu được chiếu ra ngoài (projectable)" : " ngừng chiếu ra ngoài"));
@@ -148,6 +149,86 @@ public final class CompatibilityClassifier {
         if (!Objects.equals(oldF.safeLabels(), newF.safeLabels())
                 || !Objects.equals(oldF.order(), newF.order())) {
             additive.add("Trường " + name + " đổi nhãn/thứ tự hiển thị");
+        }
+    }
+
+
+    /**
+     * GĐ3: đổi scale/biên/guard/hàm/nguồn khi đã có dữ liệu là
+     * breaking (lịch sử biến động/rollup không mồ côi, snapshot biên
+     * trên hàng state không lệch định nghĩa). Classifier không biết
+     * đã có dòng movement hay chưa nên phân loại bảo thủ: mọi thay
+     * đổi định nghĩa movement/rollup ngoài nới biên/tăng scale đều
+     * breaking; thêm trường mới là additive (backfill/OPENING là
+     * việc tường minh sau publish).
+     */
+    private void classifyMovementRollup(FieldDef oldF, FieldDef newF,
+                                        List<String> additive,
+                                        List<String> breaking,
+                                        List<String> warnings) {
+        String name = newF.name();
+        if (oldF.isMovement() != newF.isMovement()
+                || oldF.isRollup() != newF.isRollup()) {
+            breaking.add("Trường " + name
+                    + " đổi nguồn sự thật (thường/biến động/rollup): "
+                    + "lịch sử và vật chất hoá cũ không chuyển đổi "
+                    + "im lặng được, cần migration tường minh");
+            return;
+        }
+        if (oldF.isMovement()
+                && !oldF.movement().equals(newF.movement())) {
+            FieldDef.MovementDef oldM = oldF.movement();
+            FieldDef.MovementDef newM = newF.movement();
+            boolean onlyWidening = java.util.Objects.equals(
+                    oldM.guard(), newM.guard())
+                    && java.util.Objects.equals(oldM.allowGuardOverride(),
+                            newM.allowGuardOverride())
+                    && java.util.Objects.equals(oldM.reversalGuard(),
+                            newM.reversalGuard())
+                    && newM.effectiveScale() >= oldM.effectiveScale()
+                    && boundWidened(oldM.minBalance(), newM.minBalance(),
+                            true)
+                    && boundWidened(oldM.maxBalance(), newM.maxBalance(),
+                            false);
+            if (onlyWidening) {
+                additive.add("Trường biến động " + name
+                        + " nới biên/tăng scale");
+            } else {
+                breaking.add("Trường biến động " + name
+                        + " đổi scale/biên/guard: số dư và lịch sử hiện "
+                        + "có có thể ngoài định nghĩa mới");
+            }
+        }
+        if (oldF.isRollup() && !oldF.rollup().equals(newF.rollup())) {
+            breaking.add("Trường rollup " + name
+                    + " đổi hàm/nguồn/filter: đường đúng là trường "
+                    + "rollup mới + backfill + đối soát lệch 0");
+            warnings.add("Giá trị rollup " + name
+                    + " hiện tại không tính lại im lặng theo định "
+                    + "nghĩa mới");
+        }
+    }
+
+    private boolean boundWidened(String oldValue, String newValue,
+                                 boolean isMin) {
+        if (java.util.Objects.equals(oldValue, newValue)) {
+            return true;
+        }
+        if (newValue == null) {
+            return true;
+        }
+        if (oldValue == null) {
+            return false;
+        }
+        try {
+            java.math.BigDecimal oldBound =
+                    new java.math.BigDecimal(oldValue.trim());
+            java.math.BigDecimal newBound =
+                    new java.math.BigDecimal(newValue.trim());
+            return isMin ? newBound.compareTo(oldBound) <= 0
+                    : newBound.compareTo(oldBound) >= 0;
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 

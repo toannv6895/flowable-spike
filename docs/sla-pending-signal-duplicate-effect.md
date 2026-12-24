@@ -1,6 +1,6 @@
 # SLA pending signal — duplicate-effect suppression
 
-Branch `sla-alo-duplicate-effect-20261224` on main `2962998`.
+Branch `sla-alo-duplicate-effect-20261224` on main `2962998`, merged onto main `6d48088`.
 Own-decision design (no demo/docs parity claim): delivery stays
 at-least-once, the duplicate database effect is suppressed.
 
@@ -18,7 +18,7 @@ at-least-once, the duplicate database effect is suppressed.
    so the sweeper replays at the stale threshold. The legacy
    unclaimed mark-done can no longer clear a live sweeper claim.
 2. **Crash after effect, before mark-done.** Escalation consumers
-   record an effect-ledger row (`sla_signal_effect`, V38) in the
+   record an effect-ledger row (`sla_signal_effect`, V39) in the
    same transaction as the database effect — NOTIFY email-queue
    enqueue in `MlEscalationActionListener`, REASSIGN/RESOLVE
    Flowable task effect in `SlaAssignmentActionListener` — via
@@ -43,8 +43,8 @@ at-least-once, the duplicate database effect is suppressed.
   before.
 - Completion stays idempotent per half; the claim removes the
   concurrent execution, replay remains safe.
-- Migration is V38 (highest on main at branch time was V37);
-  integrator renumbers if a parallel slice lands V38 first.
+- Migration is V39 (renumbered after core generic GD3
+  landed V38 on main 6d48088).
 - Architecture baseline delta (measured exact): work->sla edge
   8 -> 9, crossModuleImports 949 -> 950, apiSurfaceSlaClasses
   13 -> 14, for the `SlaSignalEffectLedger` port.
@@ -52,7 +52,7 @@ at-least-once, the duplicate database effect is suppressed.
 ## Evidence (EC2, PostgreSQL 17.12 container, fresh DB)
 
 `SlaPendingSignalRacePgTest` (skipped without `PG_TEST_URL`),
-full app on dev,postgres profiles, Flyway to V38, ddl validate:
+full app on dev,postgres profiles, Flyway to V39, ddl validate:
 
 - Claim race fast-path vs sweeper: 50 rounds x 8 threads,
   exactly one winner per round.

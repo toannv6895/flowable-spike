@@ -172,7 +172,141 @@ public final class DataActionPayloads {
                             + " thiếu transitionName");
                 }
             }
+            case DataActionCommand.Step.AppendMovementStep append ->
+                    validateAppend(command, append, createdSteps,
+                            inForEach);
+            case DataActionCommand.Step.ReverseMovementsStep reverse -> {
+                if (inForEach) {
+                    throw invalid("Bước reverseMovementsOf "
+                            + step.stepId()
+                            + " không nằm trong forEach");
+                }
+                if (command.targetId() == null) {
+                    throw invalid("Bước reverseMovementsOf "
+                            + step.stepId()
+                            + " cần đích chính là chứng từ nguồn");
+                }
+                validateFieldValue(step, reverse.reason(), createdSteps,
+                        false);
+            }
         }
+    }
+
+    private static void validateAppend(
+            DataActionCommand command,
+            DataActionCommand.Step.AppendMovementStep append,
+            Set<String> createdSteps, boolean inForEach) {
+        String kind = append.targetKind() == null ? "self"
+                : append.targetKind();
+        switch (kind) {
+            case "self" -> {
+                if (inForEach) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " trong forEach dùng targetKind item/"
+                            + "itemReference/key, không dùng self");
+                }
+                if (command.targetId() == null) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " targetKind self cần đích chính của lệnh");
+                }
+            }
+            case "explicit" -> {
+                if (blank(append.typeKey()) || append.targetId() == null) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " targetKind explicit cần typeKey+targetId");
+                }
+                if (inForEach) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " trong forEach không khai đích explicit "
+                            + "hằng (lặp cùng đích mọi phần tử)");
+                }
+            }
+            case "reference" -> {
+                if (inForEach) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " trong forEach dùng itemReference thay "
+                            + "reference");
+                }
+                if (blank(append.typeKey())
+                        || blank(append.referenceField())
+                        || command.targetId() == null) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " targetKind reference cần typeKey, "
+                            + "referenceField và đích chính");
+                }
+            }
+            case "key" -> {
+                if (blank(append.typeKey())
+                        || append.businessKey() == null) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " targetKind key cần typeKey+businessKey");
+                }
+                if (append.onMissing() != null
+                        && !"create".equals(append.onMissing())
+                        && !"fail".equals(append.onMissing())) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " onMissing chỉ nhận create/fail");
+                }
+                validateFieldValue(append, append.businessKey(),
+                        createdSteps, inForEach);
+                validateFieldValues(append, append.createFields(),
+                        createdSteps, inForEach);
+            }
+            case "item", "itemReference" -> {
+                if (!inForEach) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " targetKind " + kind
+                            + " chỉ hợp lệ trong forEach");
+                }
+                if (blank(append.typeKey())) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " thiếu typeKey của đích");
+                }
+                if ("itemReference".equals(kind)
+                        && blank(append.referenceField())) {
+                    throw invalid("Bước appendMovement " + append.stepId()
+                            + " targetKind itemReference cần "
+                            + "referenceField");
+                }
+            }
+            default -> throw invalid("Bước appendMovement "
+                    + append.stepId() + " có targetKind không hỗ trợ: "
+                    + kind);
+        }
+        if (append.deltas() == null || append.deltas().isEmpty()) {
+            throw invalid("Bước appendMovement " + append.stepId()
+                    + " phải khai ít nhất một delta");
+        }
+        if (append.deltas().size() > 8) {
+            throw invalid("Bước appendMovement " + append.stepId()
+                    + " có " + append.deltas().size()
+                    + " trường delta, trần là 8");
+        }
+        validateFieldValues(append, append.deltas(), createdSteps,
+                inForEach);
+        validateFieldValue(append, append.reason(), createdSteps,
+                inForEach);
+        if (append.kind() != null
+                && !Set.of("NORMAL", "OPENING", "ADJUSTMENT")
+                        .contains(append.kind())) {
+            throw invalid("Bước appendMovement " + append.stepId()
+                    + " kind chỉ nhận NORMAL/OPENING/ADJUSTMENT");
+        }
+        if ("ADJUSTMENT".equals(append.kind()) && append.reason() == null) {
+            throw invalid("Bước appendMovement " + append.stepId()
+                    + " kind ADJUSTMENT bắt buộc khai reason");
+        }
+    }
+
+    private static void validateFieldValue(
+            DataActionCommand.Step step,
+            DataActionCommand.FieldValue value,
+            Set<String> createdSteps, boolean inForEach) {
+        if (value == null) {
+            return;
+        }
+        validateFieldValues(step, Map.of("value", value), createdSteps,
+                inForEach);
     }
 
     private static void validateForEach(DataActionCommand command,
@@ -403,6 +537,31 @@ public final class DataActionPayloads {
                 node.put("typeKey", s.typeKey());
                 node.put("targetId", uuid(s.targetId()));
                 node.put("transitionName", s.transitionName());
+            }
+            case DataActionCommand.Step.AppendMovementStep s -> {
+                node.put("kind", "appendMovement");
+                node.put("targetKind", s.targetKind());
+                node.put("typeKey", s.typeKey());
+                node.put("targetId", uuid(s.targetId()));
+                node.put("referenceField", s.referenceField());
+                node.put("businessKey", s.businessKey() == null ? null
+                        : fieldValueNodes(
+                                Map.of("businessKey", s.businessKey())));
+                node.put("onMissing", s.onMissing());
+                node.put("createFields",
+                        fieldValueNodes(s.createFields()));
+                node.put("deltas", fieldValueNodes(s.deltas()));
+                node.put("reason", s.reason() == null ? null
+                        : fieldValueNodes(Map.of("reason", s.reason())));
+                node.put("guardOverride", s.guardOverride());
+                node.put("movementKind", s.kind());
+            }
+            case DataActionCommand.Step.ReverseMovementsStep s -> {
+                node.put("kind", "reverseMovementsOf");
+                node.put("allowEmpty", s.allowEmpty());
+                node.put("reason", s.reason() == null ? null
+                        : fieldValueNodes(Map.of("reason", s.reason())));
+                node.put("guardOverride", s.guardOverride());
             }
             case DataActionCommand.Step.ForEachStep s -> {
                 node.put("kind", "forEach");

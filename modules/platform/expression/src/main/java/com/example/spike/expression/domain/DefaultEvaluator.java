@@ -198,6 +198,32 @@ public final class DefaultEvaluator implements Evaluator {
                     }
                     yield context.now();
                 }
+                case "$balanceBefore", "$balanceAfter", "$delta" -> {
+                    if (!path.isEmpty()) {
+                        throw new ExpressionException(ErrorCodes.UNKNOWN_FIELD,
+                                ref.name() + " không có trường con", -1);
+                    }
+                    String key = ref.name().substring(1);
+                    if (!context.variables().containsKey(key)) {
+                        throw new ExpressionException(ErrorCodes.UNKNOWN_FIELD,
+                                "Biến ngữ cảnh không tồn tại: " + ref.name(),
+                                -1);
+                    }
+                    yield Values.coerce(context.variables().get(key),
+                            ref.name());
+                }
+                case "$target", "$source", "$item" -> {
+                    Object holder = context.variables()
+                            .get(ref.name().substring(1));
+                    if (!(holder instanceof Map<?, ?>)) {
+                        throw new ExpressionException(ErrorCodes.UNKNOWN_FIELD,
+                                "Biến ngữ cảnh không tồn tại: " + ref.name(),
+                                -1);
+                    }
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> map = (Map<String, Object>) holder;
+                    yield contextRecord(map, ref, path);
+                }
                 default -> throw new ExpressionException(ErrorCodes.UNKNOWN_FIELD,
                         "Biến ngữ cảnh không tồn tại: " + ref.name(), -1);
             };
