@@ -6266,6 +6266,34 @@ function CanvasMock({ component, locale, currentUser }: {
       // Container: nội dung con lồng bên dưới là hình thật; mock lặp nhãn
       // chỉ làm canvas khác preview/runtime.
       return null;
+    case 'text':
+      return (
+        <MockControl kind="text"
+          className="builder-mock mock-input">
+          <MockPart part="value" slot={1} className="mock-input-text">
+            {placeholder}
+          </MockPart>
+        </MockControl>
+      );
+    case 'iframe': case 'pdfViewer': case 'scopeDetail':
+    case 'validationPanel':
+      return (
+        <MockControl kind="file" className="builder-mock mock-dashed">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon
+              action={component.type === 'validationPanel'
+                ? 'warning' : 'eye'} />
+          </MockPart>
+          <MockPart part="value" slot={1}>{label}</MockPart>
+        </MockControl>
+      );
+    case 'work-action':
+      return (
+        <span data-mock className={mockButtonClass(component)}
+          style={componentCssStyle(component.style)}>
+          {label}
+        </span>
+      );
     default:
       return isDisplayComponent(component.type)
         ? <span data-mock className="builder-mock">{label}</span>

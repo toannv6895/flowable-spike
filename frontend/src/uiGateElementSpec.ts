@@ -131,7 +131,201 @@ export const ELEMENT_SPEC: Record<string, DsKindSpec> = {
       { part: 'value', anchor: 'value' },
     ],
   },
+  // P1 (cụm D spec trước cho A/B/C): kind = tên type, slot theo
+  // cùng quy ước neo start/value/end; mock + runtime gắn
+  // data-ds-kind="<type>" data-ds-part theo đúng dãy này.
+  savedView: {
+    kind: 'savedView',
+    slots: [
+      { part: 'prefix', anchor: 'start', iconByState: { closed: 'filter' } },
+      { part: 'value', anchor: 'value' },
+      { part: 'clear', anchor: 'end', maxGap: 48 },
+      { part: 'suffix', anchor: 'end',
+        iconByState: { closed: 'chevronDown', open: 'chevronUp' } },
+    ],
+  },
+  activityTimeline: {
+    kind: 'activityTimeline',
+    slots: [
+      { part: 'prefix', anchor: 'start' },
+      { part: 'value', anchor: 'value' },
+    ],
+  },
+  approvalChecklist: {
+    kind: 'approvalChecklist',
+    slots: [
+      { part: 'handle', anchor: 'start' },
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
+  importWizard: {
+    kind: 'importWizard',
+    slots: [
+      { part: 'prefix', anchor: 'start', iconByState: { closed: 'upload' } },
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end',
+        iconByState: { closed: 'chevronRight' } },
+    ],
+  },
+  auditDiff: {
+    kind: 'auditDiff',
+    slots: [
+      { part: 'prefix', anchor: 'start' },
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
+  notificationCenter: {
+    kind: 'notificationCenter',
+    slots: [
+      { part: 'prefix', anchor: 'start', iconByState: { closed: 'bell' } },
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
+  cardList: {
+    kind: 'cardList',
+    slots: [
+      { part: 'prefix', anchor: 'start' },
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
+  smartInput: {
+    kind: 'smartInput',
+    slots: [
+      { part: 'prefix', anchor: 'start' },
+      { part: 'value', anchor: 'value' },
+      { part: 'clear', anchor: 'end', maxGap: 48 },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
+  barcode: {
+    kind: 'barcode',
+    slots: [
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
+  mapPicker: {
+    kind: 'mapPicker',
+    slots: [
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end', iconByState: { closed: 'pin' } },
+    ],
+  },
+  unitDuration: {
+    kind: 'unitDuration',
+    slots: [
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
+  codeEditor: {
+    kind: 'codeEditor',
+    slots: [
+      { part: 'prefix', anchor: 'start' },
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
+  miniChart: {
+    kind: 'miniChart',
+    slots: [
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
+  orgChart: {
+    kind: 'orgChart',
+    slots: [
+      { part: 'caret', anchor: 'start',
+        iconByState: { closed: 'chevronRight', open: 'chevronDown' } },
+      { part: 'value', anchor: 'value' },
+    ],
+  },
+  chatThread: {
+    kind: 'chatThread',
+    slots: [
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end', iconByState: { closed: 'send' } },
+    ],
+  },
+  a11yToolbar: {
+    kind: 'a11yToolbar',
+    slots: [
+      { part: 'prefix', anchor: 'start', iconByState: { closed: 'gear' } },
+      { part: 'value', anchor: 'value' },
+      { part: 'suffix', anchor: 'end' },
+    ],
+  },
 };
+
+export interface P1ElementConvention {
+  type: string;
+  category: 'display' | 'input';
+  /** Hình giá trị bind; display = 'none', không vào payload. */
+  value: string;
+  emptyState: string;
+  aria: string;
+}
+
+/**
+ * Convention spec P1 (cụm D): A/B/C triển khai type theo đúng
+ * category/value/empty/aria này; catalog gate bắt thiếu mặt,
+ * element convention gate bắt slot/icon lệch spec trên.
+ */
+export const P1_ELEMENT_CONVENTIONS: P1ElementConvention[] = [
+  { type: 'savedView', category: 'input', value: 'filter object',
+    emptyState: 'chưa có góc nhìn: empty căn giữa + nút tạo',
+    aria: 'chip lọc có nút xoá aria-label, dropdown aria-expanded' },
+  { type: 'activityTimeline', category: 'display', value: 'none',
+    emptyState: 'chưa có hoạt động: empty căn giữa khung',
+    aria: 'danh sách thời gian role=list, mốc thời gian đọc được' },
+  { type: 'approvalChecklist', category: 'input', value: 'array trạng thái bước',
+    emptyState: 'chưa có bước duyệt: empty căn giữa khung',
+    aria: 'mỗi bước checkbox có nhãn bước + người duyệt' },
+  { type: 'importWizard', category: 'input', value: 'result object',
+    emptyState: 'chưa chọn tệp: vùng kéo-thả căn giữa, icon upload',
+    aria: 'bước wizard aria-current, lỗi dòng gắn aria-describedby' },
+  { type: 'auditDiff', category: 'display', value: 'none',
+    emptyState: 'không khác biệt: empty trung tính căn giữa',
+    aria: 'giá trị cũ/mới phân biệt bằng nhãn, không chỉ màu' },
+  { type: 'notificationCenter', category: 'display', value: 'none',
+    emptyState: 'không thông báo: empty căn giữa khung',
+    aria: 'nút đánh dấu đã đọc có aria-label, badge số đọc được' },
+  { type: 'cardList', category: 'input', value: 'selected id (tuỳ chọn)',
+    emptyState: 'không thẻ: empty căn giữa lưới',
+    aria: 'thẻ chọn được role=option/radio, trạng thái aria-checked' },
+  { type: 'smartInput', category: 'input', value: 'string',
+    emptyState: 'không áp dụng: placeholder theo kind',
+    aria: 'inputmode/autocomplete theo kind, lỗi aria-describedby' },
+  { type: 'barcode', category: 'input', value: 'string',
+    emptyState: 'chưa có mã: khung mã trống căn giữa',
+    aria: 'mã hiển thị có text thay thế, ô quét có nhãn' },
+  { type: 'mapPicker', category: 'input', value: '{lat,lng,address}',
+    emptyState: 'chưa chọn điểm: lưới toạ độ + gợi ý căn giữa',
+    aria: 'toạ độ nhập được bằng phím, không chỉ bấm lưới' },
+  { type: 'unitDuration', category: 'input', value: 'object đơn vị/thời lượng',
+    emptyState: 'không áp dụng: placeholder số + đơn vị',
+    aria: 'số và đơn vị cùng một nhãn field' },
+  { type: 'codeEditor', category: 'input', value: 'string',
+    emptyState: 'trống: placeholder theo kind, không số giả',
+    aria: 'textarea có nhãn, lỗi cú pháp aria-describedby' },
+  { type: 'miniChart', category: 'display', value: 'none',
+    emptyState: 'không dữ liệu: empty căn giữa, không cột giả',
+    aria: 'số liệu tóm tắt text thay thế cho hình' },
+  { type: 'orgChart', category: 'display', value: 'none',
+    emptyState: 'chưa có người: empty căn giữa khung',
+    aria: 'cây role=tree, nút gập/mở aria-expanded' },
+  { type: 'chatThread', category: 'input', value: 'messages array (append)',
+    emptyState: 'chưa có tin: empty căn giữa, ô soạn vẫn dùng được',
+    aria: 'danh sách tin role=log, nút gửi aria-label' },
+  { type: 'a11yToolbar', category: 'display', value: 'none',
+    emptyState: 'không áp dụng: thanh công cụ luôn hiện',
+    aria: 'nút bật/tắt aria-pressed, phím tắt liệt kê đọc được' },
+];
 
 export interface DsPartBox {
   part: string;
