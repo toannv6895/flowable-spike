@@ -35,6 +35,7 @@ describe('builder: createComponent', () => {
       'panel', 'tabs', 'wizard', 'accordion', 'modal', 'alert',
       'actionButton', 'chart', 'validationPanel',
       'taskList', 'processList', 'caseList', 'queryTable', 'masterDetail',
+      'gridData', 'propertyGrid', 'splitter',
       'documentGallery', 'pdfViewer', 'textDisplay', 'textList',
       'blankSpace', 'iframe',
       'image', 'badge', 'progress', 'heading', 'label', 'divider',
@@ -43,10 +44,10 @@ describe('builder: createComponent', () => {
       'userEventListenerButton', 'expressionButton', 'serviceButton',
       'dataObjectTable', 'serviceModelTable', 'attachmentList',
       'imageGallery', 'datatable', 'kpi', 'scopeDetail', 'work-action',
-      'record',
+      'record', 'lookup', 'tagbox', 'treeSelect', 'masked', 'currency',
+      'dateRange',
     ]);
-    expect(PALETTE).toHaveLength(63);
-  });
+    expect(PALETTE).toHaveLength(72);  });
 
   it('thuật ngữ VI: taskList là Danh sách việc (F6 terminology)', () => {
     const item = PALETTE.find((entry) => entry.type === 'taskList');
@@ -552,9 +553,8 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
     expect(searchPalette('chu ky').map((i) => i.type)).toContain('signature');
     expect(searchPalette('bảng').length).toBeGreaterThan(2);
     expect(searchPalette('wizard').map((i) => i.type)).toEqual(['wizard']);
-    expect(searchPalette('')).toHaveLength(60);
-    expect(searchPalette('', 'page')).toHaveLength(62);
-    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
+    expect(searchPalette('')).toHaveLength(69);
+    expect(searchPalette('', 'page')).toHaveLength(71);    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
   });
   it('moveSibling lên/xuống, biên giữ nguyên, nested đúng scope', () => {
     const a = createComponent('text', []);

@@ -100,7 +100,8 @@ import {
   ComponentValidation, FormAction, FORM_ACTION_KINDS, VALIDATION_TYPES,
   ATTACHMENT_ALLOW_DELETE, ATTACHMENT_PREVIEW_TYPES,
   AttachmentAllowDelete, AttachmentPreviewType, GalleryScopeType,
-  FormTab, RecordBinding, TabConfig,
+  FormTab, RecordBinding, PROPERTY_FIELD_TYPES, PropertyField,
+  PropertyFieldType, SplitterConfig, TabConfig,
 } from '../formspike/schema';
 import {
   componentClassName, componentCssStyle, isButtonComponent,
@@ -138,7 +139,9 @@ type DragPayload =
 function sectionListOf(component: FormComponent) {
   if (component.type === 'tabs') return component.tabs ?? [];
   if (component.type === 'wizard') return component.steps ?? [];
-  if (component.type === 'accordion') return component.sections ?? [];
+  if (component.type === 'accordion' || component.type === 'splitter') {
+    return component.sections ?? [];
+  }
   return [];
 }
 
@@ -448,7 +451,8 @@ export function FormBuilder({
       && canInsertInto(selected.type, type)
       ? {
           parentId: selected.id,
-          tabIndex: ['tabs', 'wizard', 'accordion'].includes(selected.type) ? 0 : undefined,
+          tabIndex: ['tabs', 'wizard', 'accordion', 'splitter']
+            .includes(selected.type) ? 0 : undefined,
           listKey: selected.type === 'masterDetail'
             ? 'detailComponents' as const : undefined,
           index: Number.MAX_SAFE_INTEGER,
@@ -1649,6 +1653,182 @@ function StyleEditor({ component, onPatch }: {
   );
 }
 
+/** Thuộc tính riêng element P0 lát A (lookup/tagbox/treeSelect/masked/
+ *  currency/dateRange); nguồn dữ liệu dùng tab Nguồn dữ liệu chung,
+ *  permissionGroups dùng tab Nâng cao chung. */
+function P0ElementPropertyEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const numField = (
+    id: string, label: string, value: number | undefined,
+    apply: (next: number | undefined) => void,
+  ) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <TextField id={id} type="number" min={0} value={value ?? ''}
+        onChange={(event) => apply(event.target.value
+          ? Number(event.target.value) : undefined)} />
+    </div>
+  );
+  const checkField = (
+    label: string, checked: boolean, apply: (next: boolean) => void,
+  ) => (
+    <CheckboxField className="builder-check builder-check-mb12"
+      label={label} checked={checked}
+      onChange={(event) => apply(event.target.checked)} />
+  );
+  switch (component.type) {
+    case 'lookup':
+      return (<>
+        {numField('prop-lookup-min-chars',
+          tr('formBuilder.elementLookupMinChars'),
+          component.lookup?.minChars,
+          (minChars) => onPatch({
+            lookup: { ...component.lookup, minChars },
+          }))}
+      </>);
+    case 'tagbox':
+      return (<>
+        {checkField(tr('formBuilder.elementAllowCustomTags'),
+          component.tagbox?.allowCustom === true,
+          (allowCustom) => onPatch({
+            tagbox: { ...component.tagbox, allowCustom },
+          }))}
+        {numField('prop-tagbox-max', tr('formBuilder.elementMaxTags'),
+          component.tagbox?.maxTags,
+          (maxTags) => onPatch({ tagbox: { ...component.tagbox, maxTags } }))}
+      </>);
+    case 'treeSelect':
+      return (<>
+        {checkField(tr('formBuilder.elementTreeMultiple'),
+          component.treeSelect?.multiple === true,
+          (multiple) => onPatch({
+            treeSelect: { ...component.treeSelect, multiple },
+          }))}
+        {checkField(tr('formBuilder.elementTreeCheckable'),
+          component.treeSelect?.checkable === true,
+          (checkable) => onPatch({
+            treeSelect: { ...component.treeSelect, checkable },
+          }))}
+        {checkField(tr('formBuilder.elementTreeOnlyLeaf'),
+          component.treeSelect?.onlyLeaf === true,
+          (onlyLeaf) => onPatch({
+            treeSelect: { ...component.treeSelect, onlyLeaf },
+          }))}
+        <div className="field">
+          <label htmlFor="prop-tree-parent">
+            {tr('formBuilder.elementTreeParentField')}</label>
+          <TextField id="prop-tree-parent"
+            value={component.treeSelect?.parentField ?? ''}
+            placeholder="parentId"
+            onChange={(event) => onPatch({
+              treeSelect: {
+                ...component.treeSelect,
+                parentField: event.target.value || undefined,
+              },
+            })} />
+        </div>
+      </>);
+    case 'masked':
+      return (<>
+        <div className="field">
+          <label htmlFor="prop-masked-mask">
+            {tr('formBuilder.elementMask')}</label>
+          <TextField id="prop-masked-mask"
+            value={component.masked?.mask ?? ''}
+            placeholder="0000 0000 0000"
+            onChange={(event) => onPatch({
+              masked: { ...component.masked, mask: event.target.value },
+            })} />
+        </div>
+        {checkField(tr('formBuilder.elementMaskSensitive'),
+          component.masked?.sensitive === true,
+          (sensitive) => onPatch({
+            masked: { mask: component.masked?.mask ?? '', ...component.masked, sensitive },
+          }))}
+      </>);
+    case 'currency':
+      return (<>
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="prop-currency-code">
+              {tr('formBuilder.elementCurrencyCode')}</label>
+            <TextField id="prop-currency-code"
+              value={component.currency?.code ?? 'VND'}
+              onChange={(event) => onPatch({
+                currency: {
+                  ...component.currency,
+                  code: event.target.value.toUpperCase() || undefined,
+                },
+              })} />
+          </div>
+          {numField('prop-currency-decimals',
+            tr('formBuilder.elementDecimals'),
+            component.currency?.decimals,
+            (decimals) => onPatch({
+              currency: { ...component.currency, decimals },
+            }))}
+        </div>
+        <div className="field">
+          <label htmlFor="prop-currency-codes">
+            {tr('formBuilder.elementCurrencyCodes')}</label>
+          <TextField id="prop-currency-codes"
+            value={(component.currency?.codes ?? []).join(', ')}
+            placeholder="VND, USD"
+            onChange={(event) => {
+              const codes = event.target.value.split(',')
+                .map((code) => code.trim().toUpperCase()).filter(Boolean);
+              onPatch({
+                currency: {
+                  ...component.currency,
+                  codes: codes.length ? codes : undefined,
+                },
+              });
+            }} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-currency-variable">
+            {tr('formBuilder.elementCurrencyVariable')}</label>
+          <TextField id="prop-currency-variable"
+            value={component.currency?.currencyVariable ?? ''}
+            onChange={(event) => onPatch({
+              currency: {
+                ...component.currency,
+                currencyVariable: event.target.value || undefined,
+              },
+            })} />
+        </div>
+        {checkField(tr('formBuilder.elementAllowNegative'),
+          component.currency?.allowNegative === true,
+          (allowNegative) => onPatch({
+            currency: { ...component.currency, allowNegative },
+          }))}
+      </>);
+    case 'dateRange':
+      return (<>
+        {checkField(tr('formBuilder.elementDateRangeShowTime'),
+          component.dateRange?.showTime === true,
+          (showTime) => onPatch({
+            dateRange: { ...component.dateRange, showTime },
+          }))}
+        {checkField(tr('formBuilder.elementDateRangeAllowEmptyEnd'),
+          component.dateRange?.allowEmptyEnd === true,
+          (allowEmptyEnd) => onPatch({
+            dateRange: { ...component.dateRange, allowEmptyEnd },
+          }))}
+        {numField('prop-daterange-max-days',
+          tr('formBuilder.elementDateRangeMaxDays'),
+          component.dateRange?.maxDays,
+          (maxDays) => onPatch({
+            dateRange: { ...component.dateRange, maxDays },
+          }))}
+      </>);
+    default:
+      return null;
+  }
+}
+
 function PropertyPanel({ identity, locale, component, components, variables, onPatch }: {
   identity: Identity;
   locale: Locale;
@@ -1660,12 +1840,13 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
   const display = isDisplayComponent(component.type);
   const hasPlaceholder = ['text', 'textarea', 'number', 'date', 'select',
     'richText', 'password', 'multiSelect', 'person', 'dataObjectSelect',
-    'serviceModelSelect'].includes(component.type);
+    'serviceModelSelect', 'lookup', 'tagbox', 'treeSelect', 'masked',
+    'currency'].includes(component.type);
   const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource' | 'style' | 'validation' | 'event'>('basic');
   const hasDatasource = ['select', 'radio', 'checkboxGroup', 'multiSelect',
-    'masterDetail', 'dataObjectSelect', 'serviceModelSelect', 'serviceButton',
-    'serviceModelTable', 'list'].includes(component.type);
-  const hasPageDatasource = ['datatable', 'kpi', 'chart', 'list']
+    'masterDetail', 'gridData', 'dataObjectSelect', 'serviceModelSelect',
+    'serviceButton', 'serviceModelTable', 'list', 'lookup', 'tagbox',
+    'treeSelect'].includes(component.type);  const hasPageDatasource = ['datatable', 'kpi', 'chart', 'list']
     .includes(component.type);
   return (
     <div>
@@ -1724,6 +1905,41 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
             onChange={(event) => onPatch({ src: event.target.value })}  />
         </div>
       )}
+      {component.type === 'image' && (
+        <div className="grid-2" data-testid="image-props">
+          <div className="field">
+            <label htmlFor="prop-image-height">
+              {tr('formBuilder.heightPx')}</label>
+            <TextField id="prop-image-height" type="number" min={0}
+              value={component.height ?? ''}
+              onChange={(event) => onPatch({
+                height: event.target.value
+                  ? Number(event.target.value) : undefined,
+              })}  />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-image-fit">
+              {tr('formBuilder.imageFit')}</label>
+            <SelectField id="prop-image-fit"
+              value={component.imageFit ?? 'cover'}
+              onChange={(event) => onPatch({
+                imageFit: event.target.value === 'contain'
+                  ? 'contain' : undefined,
+              })}>
+              <option value="cover">{tr('formBuilder.imageFitCover')}</option>
+              <option value="contain">
+                {tr('formBuilder.imageFitContain')}</option>
+            </SelectField>
+          </div>
+          <CheckboxField className="builder-check"
+            label={tr('formBuilder.previewable')}
+            checked={component.previewable !== false}
+            aria-label={tr('formBuilder.previewable')}
+            onChange={(event) => onPatch({
+              previewable: event.target.checked ? undefined : false,
+            })} />
+        </div>
+      )}
       {(component.type === 'badge' || component.type === 'alert'
         || component.type === 'textDisplay') && (
         <>
@@ -1774,7 +1990,8 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
         <TabsConfigEditor component={component} onPatch={onPatch} />
       )}
       {(component.type === 'tabs' || component.type === 'wizard'
-        || component.type === 'accordion') && (
+        || component.type === 'accordion'
+        || component.type === 'splitter') && (
         <SectionsEditor component={component} variables={variables} onPatch={onPatch} />
       )}
       {component.type === 'modal' && (
@@ -1821,7 +2038,8 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
         <ChartEditor component={component} onPatch={onPatch} />
       )}
       <ParityPropertyEditor identity={identity} component={component} onPatch={onPatch} />
-      {component.type === 'validationPanel' && (
+      <P0ElementPropertyEditor component={component} onPatch={onPatch} />
+      <P0GridPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
         <Hint text={tr('formBuilder.showsTheFormSCurrentValidationErrors')} />
       )}
       <div className="field">
@@ -2767,6 +2985,53 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
             })}  />
         </div>
       )}
+      {type === 'pdfViewer' && (
+        <div className="grid-2" data-testid="pdf-props">
+          <CheckboxField className="builder-check"
+            label={tr('formBuilder.pdfToolbar')}
+            checked={component.pdfToolbar !== false}
+            aria-label={tr('formBuilder.pdfToolbar')}
+            onChange={(event) => onPatch({
+              pdfToolbar: event.target.checked ? undefined : false,
+            })} />
+          <div className="field">
+            <label htmlFor="prop-pdf-page">
+              {tr('formBuilder.pdfInitialPage')}</label>
+            <TextField id="prop-pdf-page" type="number" min={1} max={10000}
+              value={component.pdfInitialPage ?? ''}
+              placeholder="1"
+              onChange={(event) => onPatch({
+                pdfInitialPage: event.target.value
+                  ? Number(event.target.value) : undefined,
+              })}  />
+          </div>
+        </div>
+      )}
+      {type === 'imageGallery' && (
+        <div className="grid-2" data-testid="image-props">
+          <div className="field">
+            <label htmlFor="prop-image-fit">
+              {tr('formBuilder.imageFit')}</label>
+            <SelectField id="prop-image-fit"
+              value={component.imageFit ?? 'cover'}
+              onChange={(event) => onPatch({
+                imageFit: event.target.value === 'contain'
+                  ? 'contain' : undefined,
+              })}>
+              <option value="cover">{tr('formBuilder.imageFitCover')}</option>
+              <option value="contain">
+                {tr('formBuilder.imageFitContain')}</option>
+            </SelectField>
+          </div>
+          <CheckboxField className="builder-check"
+            label={tr('formBuilder.previewable')}
+            checked={component.previewable !== false}
+            aria-label={tr('formBuilder.previewable')}
+            onChange={(event) => onPatch({
+              previewable: event.target.checked ? undefined : false,
+            })} />
+        </div>
+      )}
       {(type === 'textList' || type === 'list') && (
         <div className="field">
           <label>{tr('common.items')}</label>
@@ -2927,6 +3192,293 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
   );
 }
 
+
+
+/** Thuộc tính lát B P0: gridData/master-detail splitter/property
+ *  grid/splitter. Nguồn dữ liệu chi tiết ở tab Nguồn dữ liệu. */
+function SplitterConfigEditor({ config, onChange }: {
+  config: SplitterConfig | undefined;
+  onChange: (next: SplitterConfig) => void;
+}) {
+  const current: SplitterConfig = config ?? {};
+  const patch = (next: Partial<SplitterConfig>) =>
+    onChange({ ...current, ...next });
+  return (
+    <div className="grid-2">
+      <div className="field">
+        <label>{tr('formBuilder.orientation')}</label>
+        <SelectField value={current.orientation ?? 'horizontal'}
+          onChange={(event) => patch({
+            orientation: event.target.value as SplitterConfig['orientation'],
+          })}>
+          <option value="horizontal">{tr('formBuilder.horizontal')}</option>
+          <option value="vertical">{tr('formBuilder.vertical')}</option>
+        </SelectField>
+      </div>
+      <div className="field">
+        <label>{tr('formBuilder.paneSize')}</label>
+        <TextField type="number" min={5} max={95}
+          value={current.sizes?.[0] ?? 50}
+          onChange={(event) => {
+            const first = Number(event.target.value) || 50;
+            patch({ sizes: [first, 100 - first] });
+          }} />
+      </div>
+      <div className="field">
+        <label>{tr('formBuilder.paneMinSize')}</label>
+        <TextField type="number" min={5} max={45}
+          value={current.minSizes?.[0] ?? 20}
+          onChange={(event) => {
+            const min = Number(event.target.value) || 20;
+            patch({ minSizes: [min, min] });
+          }} />
+      </div>
+      <div className="field">
+        <label>{tr('formBuilder.paneHeight')}</label>
+        <TextField type="number" min={160} max={1200}
+          value={current.height ?? 420}
+          onChange={(event) => patch({
+            height: Number(event.target.value) || 420,
+          })} />
+      </div>
+      <CheckboxField className="builder-check"
+        label={tr('formBuilder.collapsiblePane')}
+        checked={Boolean(current.collapsible?.[0])}
+        onChange={(event) => patch({
+          collapsible: [event.target.checked, event.target.checked],
+        })} />
+    </div>
+  );
+}
+
+function P0GridPropertyEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const type = component.type;
+  if (type !== 'gridData' && type !== 'propertyGrid'
+    && type !== 'splitter' && type !== 'masterDetail') {
+    return null;
+  }
+  const query = component.query
+    ?? { source: 'dataObject' as const, definitionKey: '', filters: [] };
+  const fields = component.propertyGrid?.fields ?? [];
+  const setFields = (next: PropertyField[]) => onPatch({
+    propertyGrid: { ...component.propertyGrid, fields: next },
+  });
+  return (
+    <div>
+      <Hint text={type === 'gridData'
+        ? tr('formBuilder.gridDataHint')
+        : type === 'propertyGrid'
+          ? tr('formBuilder.propertyGridHint')
+          : type === 'splitter'
+            ? tr('formBuilder.splitterHint')
+            : tr('formBuilder.masterDetailSplitterHint')} />
+      {(type === 'gridData' || type === 'masterDetail') && (
+        <>
+          <div className="grid-2">
+            <div className="field">
+              <label>{tr('common.source')}</label>
+              <SelectField value={query.source}
+                onChange={(event) => onPatch({
+                  query: {
+                    ...query,
+                    source: event.target.value as typeof query.source,
+                  },
+                })}>
+                <option value="dataObject">{tr('common.dataObject')}</option>
+                <option value="processVariables">{tr('common.variables')}</option>
+              </SelectField>
+            </div>
+            <div className="field">
+              <label>{tr('common.definitionKey')}</label>
+              <TextField value={query.definitionKey ?? ''}
+                placeholder={tr('formBuilder.vdDefinitionKey')}
+                onChange={(event) => onPatch({
+                  query: { ...query, definitionKey: event.target.value },
+                })} />
+            </div>
+            <div className="field">
+              <label>{tr('formBuilder.rowKeyField')}</label>
+              <TextField
+                value={type === 'gridData'
+                  ? component.gridData?.rowKeyField ?? 'id'
+                  : component.masterDetail?.rowKeyField ?? 'id'}
+                onChange={(event) => (type === 'gridData'
+                  ? onPatch({
+                    gridData: {
+                      ...component.gridData,
+                      rowKeyField: event.target.value,
+                    },
+                  })
+                  : onPatch({
+                    masterDetail: {
+                      ...component.masterDetail,
+                      rowKeyField: event.target.value,
+                    },
+                  }))} />
+            </div>
+            <div className="field">
+              <label>{tr('formBuilder.searchFields')}</label>
+              <TextField
+                value={((type === 'gridData'
+                  ? component.gridData?.searchFields
+                  : component.masterDetail?.searchFields) ?? []).join(', ')}
+                onChange={(event) => {
+                  const searchFields = event.target.value
+                    .split(',').map((item) => item.trim()).filter(Boolean);
+                  if (type === 'gridData') {
+                    onPatch({
+                      gridData: { ...component.gridData, searchFields },
+                    });
+                  } else {
+                    onPatch({
+                      masterDetail: {
+                        ...component.masterDetail, searchFields,
+                      },
+                    });
+                  }
+                }} />
+            </div>
+            <div className="field">
+              <label>{tr('formBuilder.pageSize')}</label>
+              <TextField type="number" min={1} max={200}
+                value={component.pageSize ?? 10}
+                onChange={(event) => onPatch({
+                  pageSize: Number(event.target.value) || 10,
+                })} />
+            </div>
+            {type === 'gridData' && (
+              <div className="field">
+                <label>{tr('formBuilder.selectable')}</label>
+                <SelectField value={component.selectable ?? component.gridData?.selectable ?? 'single'}
+                  onChange={(event) => onPatch({
+                    selectable: event.target.value as
+                      FormComponent['selectable'],
+                  })}>
+                  <option value="none">{tr('formBuilder.selectNone')}</option>
+                  <option value="single">{tr('formBuilder.selectSingle')}</option>
+                  <option value="multiple">{tr('formBuilder.selectMultiple')}</option>
+                </SelectField>
+              </div>
+            )}
+          </div>
+          <ColumnsEditor component={component} onPatch={onPatch} />
+        </>
+      )}
+      {type === 'masterDetail' && (
+        <SplitterConfigEditor
+          config={component.masterDetail}
+          onChange={(next) => onPatch({
+            masterDetail: { ...component.masterDetail, ...next },
+          })} />
+      )}
+      {type === 'splitter' && (
+        <SplitterConfigEditor
+          config={component.splitter}
+          onChange={(next) => onPatch({ splitter: next })} />
+      )}
+      {type === 'propertyGrid' && (
+        <div>
+          <div className="field">
+            <label>{tr('formBuilder.propertyColumns')}</label>
+            <SelectField value={String(component.propertyGrid?.columns ?? 1)}
+              onChange={(event) => onPatch({
+                propertyGrid: {
+                  fields,
+                  columns: Number(event.target.value) === 2 ? 2 : 1,
+                },
+              })}>
+              <option value="1">1</option>
+              <option value="2">2</option>
+            </SelectField>
+          </div>
+          {fields.map((field, index) => (
+            <div key={index} className="builder-option"
+              style={{ marginTop: 6 }}>
+              <TextField aria-label={tr('formBuilder.propertyFieldName')}
+                placeholder="name" value={field.name}
+                onChange={(event) => setFields(fields.map((item, i) =>
+                  i === index
+                    ? { ...item, name: event.target.value } : item))} />
+              <TextField aria-label={tr('common.labelVI')}
+                placeholder={tr('common.labelVI')}
+                value={localizedValue(field.label, 'vi')}
+                onChange={(event) => setFields(fields.map((item, i) =>
+                  i === index ? {
+                    ...item,
+                    label: withLocalizedValue(
+                      item.label, 'vi', event.target.value),
+                  } : item))} />
+              <SelectField
+                aria-label={tr('formBuilder.propertyFieldType')}
+                value={field.type ?? 'text'}
+                onChange={(event) => setFields(fields.map((item, i) =>
+                  i === index ? {
+                    ...item,
+                    type: event.target.value as PropertyFieldType,
+                  } : item))}>
+                {PROPERTY_FIELD_TYPES.map((fieldType) => (
+                  <option key={fieldType} value={fieldType}>
+                    {fieldType}
+                  </option>
+                ))}
+              </SelectField>
+              <TextField
+                aria-label={tr('formBuilder.propertyFieldGroup')}
+                placeholder={tr('formBuilder.propertyFieldGroup')}
+                value={localizedValue(field.group, 'vi')}
+                onChange={(event) => setFields(fields.map((item, i) =>
+                  i === index ? {
+                    ...item,
+                    group: event.target.value
+                      ? withLocalizedValue(
+                        item.group, 'vi', event.target.value)
+                      : undefined,
+                  } : item))} />
+              <CheckboxField className="builder-check"
+                label={tr('common.required')}
+                checked={Boolean(field.required)}
+                onChange={(event) => setFields(fields.map((item, i) =>
+                  i === index ? {
+                    ...item,
+                    required: event.target.checked || undefined,
+                  } : item))} />
+              <CheckboxField className="builder-check"
+                label={tr('formBuilder.readOnly')}
+                checked={Boolean(field.readOnly)}
+                onChange={(event) => setFields(fields.map((item, i) =>
+                  i === index ? {
+                    ...item,
+                    readOnly: event.target.checked || undefined,
+                  } : item))} />
+              <CheckboxField className="builder-check"
+                label={tr('formBuilder.sensitive')}
+                checked={Boolean(field.sensitive)}
+                onChange={(event) => setFields(fields.map((item, i) =>
+                  i === index ? {
+                    ...item,
+                    sensitive: event.target.checked || undefined,
+                  } : item))} />
+              <DsIconBtn label={tr('formBuilder.deletePropertyField')}
+                danger
+                onClick={() => setFields(
+                  fields.filter((_, i) => i !== index))}
+                icon={<DeleteOutlined />} dataIcon="trash" />
+            </div>
+          ))}
+          <DsIconBtn label={tr('formBuilder.addPropertyField')}
+            onClick={() => setFields([...fields, {
+              name: `property${fields.length + 1}`,
+              label: { vi: 'Thuộc tính mới', en: 'New property' },
+              type: 'text',
+            }])} icon={<PlusOutlined />} dataIcon="plus" />
+        </div>
+      )}
+    </div>
+  );
+}
 
 function DatasourceEditor({ component, onPatch }: {
   component: FormComponent;
@@ -3220,7 +3772,8 @@ function SectionsEditor({ component, variables, onPatch }: {
   const sections = sectionListOf(component);
   const setSections = (next: typeof sections) => {
     if (component.type === 'wizard') onPatch({ steps: next });
-    else if (component.type === 'accordion') onPatch({ sections: next });
+    else if (component.type === 'accordion'
+      || component.type === 'splitter') onPatch({ sections: next });
     else onPatch({ tabs: next });
   };
   return (
@@ -4229,7 +4782,8 @@ function BuilderItem(props: BuilderListProps & {
         </div>
       )}
       {(component.type === 'tabs' || component.type === 'wizard'
-        || component.type === 'accordion') && (
+        || component.type === 'accordion'
+        || component.type === 'splitter') && (
         <div className="builder-nested-wrap">
           {sectionListOf(component).map((section, sectionIdx) => (
             <div key={sectionIdx} style={{ marginBottom: 8 }}>
@@ -4391,6 +4945,29 @@ function CanvasMock({ component, locale, currentUser }: {
             <CanonicalIcon action="chevronDown" />
           </MockPart>
         </MockControl>
+      );
+    case 'lookup': case 'tagbox': case 'treeSelect':
+      return (
+        <span data-mock className="builder-mock mock-input mock-select">
+          <span className="mock-input-text">{placeholder}</span>
+          <CanonicalIcon action="chevronDown" className="mock-input-suffix" />
+        </span>
+      );
+    case 'masked':
+      return <span data-mock className="builder-mock mock-input">{component.masked?.mask ?? placeholder}</span>;
+    case 'currency':
+      return (
+        <span data-mock className="builder-mock mock-input mock-select">
+          <span className="mock-input-text">{placeholder}</span>
+          <span className="mock-input-suffix">{component.currency?.code ?? 'VND'}</span>
+        </span>
+      );
+    case 'dateRange':
+      return (
+        <span data-mock className="builder-mock mock-input mock-select">
+          <span className="mock-input-text">{placeholder}</span>
+          <CanonicalIcon action="calendar" className="mock-input-suffix" />
+        </span>
       );
     case 'textarea': case 'richText':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
@@ -4614,8 +5191,9 @@ function CanvasMock({ component, locale, currentUser }: {
         </span>
       );
     }
-    case 'subform': case 'panel': case 'tabs': case 'wizard':
-    case 'accordion': case 'masterDetail':
+    case 'gridData': case 'propertyGrid':
+      return <span data-mock className="builder-mock mock-table" aria-hidden><i /><i /><i /></span>;    case 'subform': case 'panel': case 'tabs': case 'wizard':
+    case 'accordion': case 'masterDetail': case 'splitter':
       // Container: nội dung con lồng bên dưới là hình thật; mock lặp nhãn
       // chỉ làm canvas khác preview/runtime.
       return null;

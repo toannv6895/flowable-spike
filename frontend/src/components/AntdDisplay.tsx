@@ -1,5 +1,7 @@
 import { t as tr } from '../i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Suspense, lazy, useCallback, useEffect, useRef, useState,
+} from 'react';
 import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Drawer, Empty, Image, Input, List, Modal, Pagination, Popover, Row as AntRow, Skeleton, Space, Spin, Statistic, Tag, Tooltip, Typography, theme } from 'antd';
 import {
   ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, FileImageOutlined,
@@ -43,6 +45,13 @@ import {
   attachmentConfig, formatBytes, hasContentQuery, resolveGalleryQuery,
   type RuntimeScope,
 } from '../formspike/attachment';
+import {
+  imageConfig, pdfViewerConfig, safePdfSrc,
+} from '../formspike/media';
+
+// PDF engine (react-pdf/pdfjs, pinned MIT/Apache-2.0) loads only when a
+// pdfViewer actually renders; it stays out of the main bundle.
+const PdfViewerAdapter = lazy(() => import('./pdf/PdfViewerAdapter'));
 import { cachedBlobUrl } from './documents/blob';
 import {
   normalizeDefinitions, previewSource, thumbnailSource,
@@ -470,8 +479,14 @@ function MasterDetailField(props: {
     case 'image': {
       const src = safeImageSrc(
         typeof value === 'string' ? value : detail.src);
+      const img = imageConfig(detail);
       return src
-        ? <Image src={src} alt={label} style={{ width: 'auto', maxWidth: '100%' }} />
+        ? <Image src={src} alt={label} preview={img.previewable}
+            height={detail.height
+              ? clampHeight(detail.height, 240) : undefined}
+            style={{
+              width: 'auto', maxWidth: '100%', objectFit: img.fit,
+            }} />
         : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={tr('form.noImages')} />;
     }
@@ -755,12 +770,11 @@ function GalleryPreview(props: {
         borderRadius: 6, display: 'block',
       }} />
   ) : (
-    <object data={blobUrl} type="application/pdf"
-      aria-label={fileDisplayName(props.fileRef.name)}
-      style={{
-        width: '100%', height: props.height, borderRadius: 6,
-        display: 'block', pointerEvents: props.large ? 'auto' : 'none',
-      }} />
+    <Suspense fallback={<CenteredSpin />}>
+      <PdfViewerAdapter src={blobUrl} height={props.height}
+        toolbar={Boolean(props.large)} initialPage={1}
+        label={fileDisplayName(props.fileRef.name)} />
+    </Suspense>
   );
 }
 
@@ -1001,7 +1015,8 @@ export function PdfViewerView(props: {
   const { blobUrl, error } = useBlobUrl(
     props.identity,
     !c.src && fileRef ? fileDownloadUrl(fileRef.fileId) : undefined);
-  const src = c.src || blobUrl;
+  const src = safePdfSrc(c.src) ?? safePdfSrc(blobUrl ?? undefined);
+  const pdf = pdfViewerConfig(c);
   return (
     <AntdLocale locale={props.locale}>
     <Card size="small" title={resolveLabel(c.label, props.locale)}>
@@ -1010,11 +1025,12 @@ export function PdfViewerView(props: {
       ) : loading && !src ? <CenteredSpin />
         : src ? (
           <Space orientation="vertical" style={{ width: '100%' }}>
-            <object
-              data={src} type="application/pdf"
-              style={{ width: '100%', height: clampHeight(c.height, 480) }}
-              aria-label={resolveLabel(c.label, props.locale)}
-            />
+            <Suspense fallback={<CenteredSpin />}>
+              <PdfViewerAdapter src={src}
+                height={clampHeight(c.height, 480)}
+                toolbar={pdf.toolbar} initialPage={pdf.initialPage}
+                label={resolveLabel(c.label, props.locale)} />
+            </Suspense>
             {fileRef ? (
               <Typography.Text type="secondary">
                 {fileDisplayName(fileRef.name)}
@@ -1493,6 +1509,7 @@ export function AttachmentListView(props: {
 
 function GalleryImage(props: {
   identity: Identity; fileId: string; height?: number; alt: string;
+  fit?: 'cover' | 'contain'; previewable?: boolean;
 }) {
   const { blobUrl, error } = useBlobUrl(
     props.identity, fileDownloadUrl(props.fileId));
@@ -1500,8 +1517,9 @@ function GalleryImage(props: {
   if (!blobUrl) return <CenteredSpin />;
   return (
     <Image
-      src={blobUrl} alt={props.alt}
-      height={clampHeight(props.height, 160)} style={{ objectFit: 'cover' }}
+      src={blobUrl} alt={props.alt} preview={props.previewable !== false}
+      height={clampHeight(props.height, 160)}
+      style={{ objectFit: props.fit ?? 'cover' }}
     />
   );
 }
@@ -1535,23 +1553,31 @@ export function ImageGalleryView(props: {
           <Empty description={tr('form.noImages')} />
         ) : (
           <Space orientation="vertical" style={{ width: '100%' }}>
-            <Image.PreviewGroup>
-              <Space wrap>
-                {paged.map((entry, index) => (entry.kind === 'ref' ? (
-                  <GalleryImage
-                    key={entry.ref.fileId} identity={props.identity}
-                    fileId={entry.ref.fileId} height={c.height}
-                    alt={fileDisplayName(entry.ref.name, index)}
-                  />
-                ) : (
-                  <Image
-                    key={`${entry.url}-${index}`} src={entry.url} alt={alt}
-                    height={clampHeight(c.height, 160)}
-                    style={{ objectFit: 'cover' }}
-                  />
-                )))}
-              </Space>
-            </Image.PreviewGroup>
+            {(() => {
+              const img = imageConfig(c);
+              const thumbs = (
+                <Space wrap>
+                  {paged.map((entry, index) => (entry.kind === 'ref' ? (
+                    <GalleryImage
+                      key={entry.ref.fileId} identity={props.identity}
+                      fileId={entry.ref.fileId} height={c.height}
+                      alt={fileDisplayName(entry.ref.name, index)}
+                      fit={img.fit} previewable={img.previewable}
+                    />
+                  ) : (
+                    <Image
+                      key={`${entry.url}-${index}`} src={entry.url} alt={alt}
+                      preview={img.previewable}
+                      height={clampHeight(c.height, 160)}
+                      style={{ objectFit: img.fit }}
+                    />
+                  )))}
+                </Space>
+              );
+              return img.previewable
+                ? <Image.PreviewGroup>{thumbs}</Image.PreviewGroup>
+                : thumbs;
+            })()}
             {entries.length > pageSize ? (
               <Pagination
                 current={page} pageSize={pageSize} total={entries.length}

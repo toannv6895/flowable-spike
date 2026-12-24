@@ -11,6 +11,8 @@ import java.util.Set;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.content.api.ContentCaller;
 import com.example.spike.content.api.ContentConstants;
 import com.example.spike.content.api.ContentDefinitions;
@@ -86,16 +88,19 @@ public class FormFileService {
     private final ContentDefinitions definitionService;
     private final AttachmentComponentResolver componentResolver;
     private final ContentScopeService scopeResolver;
+    private final AuditTrail auditTrail;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormFileService(ContentFileService contentService,
                            ContentDefinitions definitionService,
                            AttachmentComponentResolver componentResolver,
-                           ContentScopeService scopeResolver) {
+                           ContentScopeService scopeResolver,
+                           AuditTrail auditTrail) {
         this.contentService = contentService;
         this.definitionService = definitionService;
         this.componentResolver = componentResolver;
         this.scopeResolver = scopeResolver;
+        this.auditTrail = auditTrail;
     }
 
     @Transactional
@@ -377,6 +382,14 @@ public class FormFileService {
                         "File " + fileId + " not found");
             }
             byte[] bytes = contentService.formFileBytes(tenant, fileId);
+            // P0 elements: form-file downloads (incl. preview fetches)
+            // leave an audit row, same trail as upload/delete.
+            if (auditTrail != null) {
+                auditTrail.record(AuditTrail.AuditEvent.user(
+                        tenant, AuditDefaults.CONTENT, "download",
+                        system ? null : actor, "contentItem", item.id(),
+                        AuditDefaults.SUCCESS, item.name()));
+            }
             return new DownloadedFile(item.name(), item.mimeType(),
                     item.size(), new ByteArrayInputStream(bytes));
         } catch (ContentException e) {

@@ -60,6 +60,9 @@ export const PALETTE: PaletteItem[] = [
   { type: 'caseList', label: { vi: 'Danh sách hồ sơ', en: 'Case list' } },
   { type: 'queryTable', label: { vi: 'Bảng truy vấn', en: 'Query table' } },
   { type: 'masterDetail', label: { vi: 'Danh sách – chi tiết', en: 'Master-detail' } },
+  { type: 'gridData', label: { vi: 'Bảng dữ liệu máy chủ', en: 'Server data grid' }, variableBase: 'selectedId' },
+  { type: 'propertyGrid', label: { vi: 'Lưới thuộc tính', en: 'Property grid' }, variableBase: 'properties' },
+  { type: 'splitter', label: { vi: 'Chia hai khung', en: 'Splitter' } },
   { type: 'documentGallery', label: { vi: 'Thư viện tài liệu', en: 'Document gallery' } },
   { type: 'pdfViewer', label: { vi: 'Xem PDF', en: 'PDF viewer' } },
   { type: 'textDisplay', label: { vi: 'Hiển thị chữ', en: 'Text display' } },
@@ -91,14 +94,20 @@ export const PALETTE: PaletteItem[] = [
   { type: 'scopeDetail', label: { vi: 'Chi tiết hồ sơ', en: 'Scope detail' }, pageOnly: true },
   { type: 'work-action', label: { vi: 'Thao tác Work', en: 'Work action' } },
   { type: 'record', label: { vi: 'Bản ghi', en: 'Record' } },
+  { type: 'lookup', label: { vi: 'Tra cứu', en: 'Lookup' }, variableBase: 'lookup' },
+  { type: 'tagbox', label: { vi: 'Thẻ chọn', en: 'Tag box' }, variableBase: 'tags' },
+  { type: 'treeSelect', label: { vi: 'Chọn cây', en: 'Tree select' }, variableBase: 'treeNode' },
+  { type: 'masked', label: { vi: 'Nhập theo mẫu', en: 'Masked input' }, variableBase: 'masked' },
+  { type: 'currency', label: { vi: 'Tiền tệ', en: 'Currency' }, variableBase: 'amount' },
+  { type: 'dateRange', label: { vi: 'Khoảng ngày', en: 'Date range' }, variableBase: 'dateRange' },
 ];
 
-/** Palette theo model type: Form 60, Page 62. Page trừ
- *  userEventListenerButton (như Enterprise [observed-demo]), cộng
+/** Palette theo model type: Form 69, Page 71. Page trừ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
  *  pageOnly datatable/kpi/scopeDetail. work-action có ở cả hai:
  *  component [observed], đặt ở cả hai palette là [own-decision]
  *  (chốt nhãn 2026-12-21, finding form-page-qa-ui-4; số 58/60 cũ là
- *  trước khi work-action vào palette; +1 record field-first A2). */
+ *  trước khi work-action vào palette; +1 record field-first A2;
+ *  +3 lát B P0 gridData/propertyGrid/splitter). */
 export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
   return PALETTE.filter((item) => modelType === 'page'
     ? item.type !== 'userEventListenerButton'
@@ -106,15 +115,14 @@ export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
 }
 
 
-/** Nhóm palette theo mục đích để editor thân thiện (60/62 type không còn một danh sách dài). */
-export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
+/** Nhóm palette theo mục đích để editor thân thiện (69/71 type không còn một danh sách dài). */export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
 export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
 export const PALETTE_GROUPS: PaletteGroup[] = [
-  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople'] },
-  { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect'] },
+  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange'] },
+  { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
-  { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail'] },
-  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record'] },
+  { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
@@ -142,6 +150,9 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   wizard: { vi: 'Các bước', en: 'Wizard' }, accordion: { vi: 'Gập/mở', en: 'Accordion' },
   modal: { vi: 'Hộp thoại', en: 'Modal' }, subform: { vi: 'Mẫu phụ', en: 'Subform' },
   masterDetail: { vi: 'Chi tiết', en: 'Master-detail' },
+  gridData: { vi: 'Bảng máy chủ', en: 'Server grid' },
+  propertyGrid: { vi: 'Thuộc tính', en: 'Properties' },
+  splitter: { vi: 'Chia khung', en: 'Splitter' },
   taskList: { vi: 'Việc', en: 'Tasks' }, processList: { vi: 'Quy trình', en: 'Processes' },
   caseList: { vi: 'Hồ sơ', en: 'Cases' }, queryTable: { vi: 'Truy vấn', en: 'Query table' },
   dataObjectTable: { vi: 'Đối tượng', en: 'Data table' },
@@ -159,6 +170,12 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   scopeDetail: { vi: 'Phạm vi', en: 'Scope' },
   'work-action': { vi: 'Thao tác', en: 'Work action' },
   record: { vi: 'Bản ghi', en: 'Record' },
+  lookup: { vi: 'Tra cứu', en: 'Lookup' },
+  tagbox: { vi: 'Thẻ chọn', en: 'Tag box' },
+  treeSelect: { vi: 'Chọn cây', en: 'Tree select' },
+  masked: { vi: 'Theo mẫu', en: 'Masked' },
+  currency: { vi: 'Tiền tệ', en: 'Currency' },
+  dateRange: { vi: 'Khoảng ngày', en: 'Date range' },
 };
 /**
  * Chữ hiển thị trên canvas: binding {{...}} được thay bằng giá trị mẫu
@@ -184,10 +201,11 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   text:'T', textarea:'¶', number:'#', date:'▦', password:'••', richText:'B', signature:'✎', slider:'↔', file:'⇪',
   userPicker:'◎', person:'◎', groupOfPeople:'◎◎', select:'▾', radio:'◉', checkbox:'☑', switch:'⏻', checkboxGroup:'☑☑', multiSelect:'▾▾',
   heading:'H', label:'≡', divider:'—', blankSpace:'␣', image:'▣', badge:'◆', progress:'▰', alert:'!', textDisplay:'≡', textList:'☰', list:'☰', chart:'▥', validationPanel:'⚠', iframe:'▭',
-  panel:'▢', tabs:'▤', wizard:'①', accordion:'≣', modal:'▣', subform:'⊞', masterDetail:'◧',
+  panel:'▢', tabs:'▤', wizard:'①', accordion:'≣', modal:'▣', subform:'⊞', masterDetail:'◧', splitter:'◫', gridData:'▦', propertyGrid:'≣',
   taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
   button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄', 'work-action':'⚡',
   dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧', record:'▤',
+  lookup:'⌕', tagbox:'◇◇', treeSelect:'⑂', masked:'▭', currency:'₫', dateRange:'▦↔',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -219,7 +237,7 @@ export type SectionListKey = 'tabs' | 'steps' | 'sections';
 export function sectionListKey(component: FormComponent): SectionListKey | null {
   if (component.type === 'tabs') return 'tabs';
   if (component.type === 'wizard') return 'steps';
-  if (component.type === 'accordion') return 'sections';
+  if (component.type === 'accordion' || component.type === 'splitter') return 'sections';
   return null;
 }
 
@@ -260,7 +278,7 @@ export function childLists(component: FormComponent): FormComponent[][] {
 export function isFlatContainer(component: FormComponent): boolean {
   return component.type === 'panel' || component.type === 'tabs'
     || component.type === 'wizard' || component.type === 'accordion'
-    || component.type === 'modal';
+    || component.type === 'modal' || component.type === 'splitter';
 }
 
 /** Áp dụng hàm lên mọi danh sách con, trả component mới (không mutate). */
@@ -489,6 +507,13 @@ export function createComponent(
         component.maxRows = 10;
         break;
       case 'masterDetail':
+        component.masterDetail = {
+          layout: 'splitter', orientation: 'horizontal',
+          sizes: [45, 55], minSizes: [25, 25],
+          collapsible: [false, false], height: 420,
+          searchFields: ['label', 'value'], rowKeyField: 'value',
+        };
+        component.pageSize = 10;
         component.datasource = {
           type: 'static',
           options: [
@@ -603,6 +628,32 @@ export function createComponent(
         component.fileIds = [];
         component.height = 160;
         break;
+      case 'splitter':
+        component.splitter = {
+          orientation: 'horizontal', sizes: [50, 50],
+          minSizes: [20, 20], collapsible: [false, false], height: 420,
+        };
+        component.sections = [
+          {
+            label: { vi: 'Khung trái', en: 'Left pane' },
+            components: [{
+              id: uniqueId([...existing, component]),
+              type: 'text',
+              label: { vi: 'Trường khung trái', en: 'Left pane field' },
+              variable: uniqueVariable(existing, 'leftField'),
+            }],
+          },
+          {
+            label: { vi: 'Khung phải', en: 'Right pane' },
+            components: [{
+              id: uniqueId([...existing, component], 'd'),
+              type: 'text',
+              label: { vi: 'Trường khung phải', en: 'Right pane field' },
+              variable: uniqueVariable(existing, 'rightField'),
+            }],
+          },
+        ];
+        break;
       case 'datatable':
         component.pageDatasource = { type: 'tasks' };
         component.columns = [
@@ -636,6 +687,8 @@ export function createComponent(
     case 'radio':
     case 'checkboxGroup':
     case 'multiSelect':
+    case 'lookup':
+    case 'tagbox':
       component.datasource = {
         type: 'static',
         options: [
@@ -643,6 +696,28 @@ export function createComponent(
           { label: { vi: 'Lựa chọn 2', en: 'Option 2' }, value: 'option2' },
         ],
       };
+      break;
+    case 'treeSelect':
+      component.treeSelect = {
+        treeOptions: [
+          { label: { vi: 'Nhóm 1', en: 'Group 1' }, value: 'group1', children: [
+            { label: { vi: 'Mục 1.1', en: 'Item 1.1' }, value: 'item11' },
+            { label: { vi: 'Mục 1.2', en: 'Item 1.2' }, value: 'item12' },
+          ] },
+          { label: { vi: 'Nhóm 2', en: 'Group 2' }, value: 'group2', children: [
+            { label: { vi: 'Mục 2.1', en: 'Item 2.1' }, value: 'item21' },
+          ] },
+        ],
+      };
+      break;
+    case 'masked':
+      component.masked = { mask: '0000 0000 0000' };
+      break;
+    case 'currency':
+      component.currency = { code: 'VND', decimals: 0 };
+      break;
+    case 'dateRange':
+      component.dateRange = {};
       break;
     case 'slider':
       component.min = 0;
@@ -666,6 +741,38 @@ export function createComponent(
       component.autoupload = true;
       component.allowDelete = 'newOnly';
       break;
+    case 'gridData':
+      component.query = { source: 'dataObject', definitionKey: '', filters: [] };
+      component.columns = [
+        { name: 'id', label: { vi: 'Mã', en: 'Code' }, sortable: true },
+        { name: 'name', label: { vi: 'Tên', en: 'Name' }, sortable: true },
+      ];
+      component.gridData = { rowKeyField: 'id', searchFields: ['id', 'name'] };
+      component.selectable = 'single';
+      component.pageSize = 10;
+      component.showTotal = true;
+      break;
+    case 'propertyGrid':
+      component.propertyGrid = {
+        columns: 1,
+        fields: [
+          {
+            name: 'name', label: { vi: 'Tên', en: 'Name' },
+            type: 'text', required: true,
+            group: { vi: 'Chung', en: 'General' },
+          },
+          {
+            name: 'quantity', label: { vi: 'Số lượng', en: 'Quantity' },
+            type: 'number', min: 0,
+            group: { vi: 'Chung', en: 'General' },
+          },
+          {
+            name: 'active', label: { vi: 'Đang dùng', en: 'Active' },
+            type: 'switch', group: { vi: 'Chung', en: 'General' },
+          },
+        ],
+      };
+      break;
     case 'subform':
       component.repeat = true;
       component.components = [{
@@ -679,6 +786,8 @@ export function createComponent(
     default:
       break;
   }
+  if (type === 'lookup') component.lookup = { allowClear: true };
+  if (type === 'tagbox') component.tagbox = { allowCustom: false, maxTags: 20 };
   return component;
 }
 

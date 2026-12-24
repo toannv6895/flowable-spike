@@ -95,7 +95,8 @@ public class FormQueryTableService {
     }
 
     private record Query(String source, String definitionKey, List<Filter> filters,
-                         int page, int perPage, List<Sort> sorts) {
+                         int page, int perPage, List<Sort> sorts,
+                         String keyword, List<String> searchFields) {
     }
 
     private final DataObjectInstanceService dataObjectInstanceService;
@@ -123,7 +124,8 @@ public class FormQueryTableService {
         };
         List<ObjectNode> filtered = new ArrayList<>();
         for (ObjectNode row : rows) {
-            if (matchesAll(row, query.filters())) {
+            if (matchesAll(row, query.filters())
+                    && matchesKeyword(row, query)) {
                 filtered.add(row);
             }
         }
@@ -233,6 +235,10 @@ public class FormQueryTableService {
                 && (definitionKey == null || definitionKey.isBlank())) {
             throw invalid("dataObject query requires a definitionKey");
         }
+        String keyword = text(body, "keyword");
+        if (keyword != null && keyword.length() > 200) {
+            throw invalid("Query keyword is limited to 200 characters");
+        }
         return new Query(source,
                 definitionKey == null || definitionKey.isBlank() ? null : definitionKey.trim(),
                 parseFilters(body.get(FormFields.FILTERS)),
@@ -240,7 +246,58 @@ public class FormQueryTableService {
                 Math.min(MAX_PER_PAGE,
                         Math.max(1, parseInt(body.get(FormFields.PER_PAGE),
                                 DEFAULT_PER_PAGE, FormFields.PER_PAGE))),
-                parseSorts(body.get(FormFields.SORTS)));
+                parseSorts(body.get(FormFields.SORTS)),
+                keyword == null || keyword.isBlank() ? null : keyword.trim(),
+                parseSearchFields(body.get(FormFields.SEARCH_FIELDS)));
+    }
+
+    private List<String> parseSearchFields(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return List.of();
+        }
+        if (!node.isArray() || node.size() > 20) {
+            throw invalid("Query searchFields must be an array of "
+                    + "at most 20 field names");
+        }
+        List<String> fields = new ArrayList<>();
+        for (JsonNode entry : node) {
+            if (!entry.isString()
+                    || !FIELD_NAME.matcher(entry.asString()).matches()) {
+                throw invalid("Query searchFields entries must be "
+                        + "identifiers or dotted paths");
+            }
+            fields.add(entry.asString());
+        }
+        return fields;
+    }
+
+    /** Keyword search over searchFields (all scalar fields when empty). */
+    private boolean matchesKeyword(ObjectNode row, Query query) {
+        if (query.keyword() == null) {
+            return true;
+        }
+        String needle = query.keyword().toLowerCase(Locale.ROOT);
+        if (!query.searchFields().isEmpty()) {
+            for (String field : query.searchFields()) {
+                JsonNode value = path(row, field);
+                if (value != null && !value.isNull()
+                        && !value.isObject() && !value.isArray()
+                        && value.asString().toLowerCase(Locale.ROOT)
+                                .contains(needle)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (JsonNode value : row.values()) {
+            if (value != null && !value.isNull() && !value.isObject()
+                    && !value.isArray()
+                    && value.asString().toLowerCase(Locale.ROOT)
+                            .contains(needle)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<Filter> parseFilters(JsonNode filtersNode) {

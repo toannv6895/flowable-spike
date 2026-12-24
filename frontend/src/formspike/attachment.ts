@@ -3,6 +3,7 @@ import {
   AttachmentAllowDelete, AttachmentPreviewType, ContentQuery,
   FormComponent, GalleryScopeType, Locale, resolveLabel,
 } from './schema';
+import { mimeMatchesExtension } from './media';
 
 // DOC-06 attachment logic, pure (no React/antd): config parsing with the
 // same defaults as the backend AttachmentConfig, value <-> reference
@@ -239,6 +240,8 @@ const MSG = {
       tr('form.atMostFiles', [label, max]),
     ext: (label: string, name: string, exts: string) =>
       tr('form.fileIsTheWrongType', [label, name, exts]),
+    empty: (label: string, name: string) =>
+      tr('form.fileIsEmpty', [label, name]),
     size: (label: string, name: string, max: string) =>
       tr('form.fileExceeds', [label, name, max]),
     modelRequired: (label: string, name: string) =>
@@ -253,6 +256,8 @@ const MSG = {
       `${label}: at most ${max} file(s) allowed.`,
     ext: (label: string, name: string, exts: string) =>
       `${label}: file ${name} has a disallowed type (${exts}).`,
+    empty: (label: string, name: string) =>
+      `${label}: file ${name} is empty.`,
     size: (label: string, name: string, max: string) =>
       `${label}: file ${name} exceeds ${max}.`,
     modelRequired: (label: string, name: string) =>
@@ -271,14 +276,22 @@ export function formatBytes(size: number): string {
 /** Candidate check before upload/stage; null = accepted. */
 export function checkAttachmentCandidate(
   c: FormComponent,
-  candidate: { name: string; size: number },
+  candidate: { name: string; size: number; type?: string },
   locale: Locale = 'vi',
 ): string | null {
   const config = attachmentConfig(c);
   const label = resolveLabel(c.label, locale) || c.variable || c.id;
   const msg = MSG[locale];
+  if (!(candidate.size > 0)) {
+    return msg.empty(label, candidate.name);
+  }
+  const ext = extensionOf(candidate.name);
+  if (!mimeMatchesExtension(ext, candidate.type)) {
+    return msg.ext(label, candidate.name,
+      config.validExtensions.map((e) => `.${e}`).join(', ')
+        || (ext ? `.${ext}` : ''));
+  }
   if (config.validExtensions.length > 0) {
-    const ext = extensionOf(candidate.name);
     if (!ext || !config.validExtensions.includes(ext)) {
       return msg.ext(label, candidate.name,
         config.validExtensions.map((e) => `.${e}`).join(', '));
@@ -317,7 +330,7 @@ export function validateAttachmentValue(
     const name = ref.name ?? ref.fileId;
     if (name) {
       const candidateError = checkAttachmentCandidate(
-        c, { name, size: ref.size ?? 0 }, locale);
+        c, { name, size: ref.size ?? 1, type: ref.contentType }, locale);
       if (candidateError) errors.push(candidateError);
     }
     if (config.requireContentModel

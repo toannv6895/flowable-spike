@@ -161,7 +161,8 @@ function collectFrom(
     }
     const sections = c.type === 'tabs' ? c.tabs
       : c.type === 'wizard' ? c.steps
-        : c.type === 'accordion' ? c.sections : undefined;
+        : (c.type === 'accordion' || c.type === 'splitter')
+          ? c.sections : undefined;
     if (sections) {
       for (const s of sections) {
         // Section ẩn: backend loại biến con khi submit, payload khớp.
@@ -222,7 +223,7 @@ export function fieldNames(
       else if (c.type === 'tabs') c.tabs?.forEach((t) => {
         if (isSectionVisible(t, values, '', options)) walk(t.components);
       });
-      else if (c.type === 'accordion') c.sections?.forEach((s) => {
+      else if (c.type === 'accordion' || c.type === 'splitter') c.sections?.forEach((s) => {
         if (isSectionVisible(s, values, '', options)) walk(s.components);
       });
       else if (c.type === 'wizard') c.steps?.forEach((s) => {
@@ -250,8 +251,9 @@ export const ALL_COMPONENT_TYPES = [
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectSelect', 'dataObjectTable', 'serviceModelSelect',
   'serviceModelTable', 'attachmentList', 'imageGallery',
-  'datatable', 'kpi', 'scopeDetail', 'work-action',
-] as const;
+  'datatable', 'kpi', 'scopeDetail', 'work-action', 'record',
+  'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
+  'gridData', 'propertyGrid', 'splitter',] as const;
 
 export function staticOptions(
   ds: Datasource | undefined, locale: Locale,
@@ -270,7 +272,7 @@ export function formVariables(schema: FormSchema): string[] {
       if (c.type === 'panel' || c.type === 'modal') collect(c.components ?? []);
       else if (c.type === 'tabs') c.tabs?.forEach((t) => collect(t.components));
       else if (c.type === 'wizard') c.steps?.forEach((s) => collect(s.components));
-      else if (c.type === 'accordion') c.sections?.forEach((s) => collect(s.components));
+      else if (c.type === 'accordion' || c.type === 'splitter') c.sections?.forEach((s) => collect(s.components));
       else if (c.variable && !c.ignored && !isDisplayComponent(c.type)) {
         probe[c.variable] = probe[c.variable] ?? null;
       }

@@ -269,6 +269,15 @@ public class FormSubmissionValidator {
             // visibleWhen/requiredWhen. A hidden container hides its whole
             // subtree; a disabled container suppresses required inside it.
             if (ComponentTypes.isContainer(type)) {
+                if (ComponentTypes.SPLITTER.equals(type)
+                        && !FormP0GridValidator.groupsAllow(component,
+                                state.attachmentContext == null
+                                        ? java.util.Set.of()
+                                        : state.attachmentContext.groups(),
+                                state.attachmentContext != null
+                                        && state.attachmentContext.system())) {
+                    continue;
+                }
                 if (isVisible(component, context, actor)) {
                     cleanContainer(component, type, submitted, context, cleaned, problems,
                             ignoreValidation, suppressRequired || !enabled, pathPrefix, actor,
@@ -284,7 +293,22 @@ public class FormSubmissionValidator {
             }
             JsonNode value = submitted.get(variable);
             boolean hiddenType = ComponentTypes.HIDDEN.equals(type);
+            // Element P0 có permissionGroups: caller ngoài nhóm không
+            // được nộp giá trị (fail-closed), required cũng không bắt.
+            boolean elementPermitted = !FormElementValidator.isElement(type)
+                    || FormElementValidator.permissionAllowed(component,
+                            caller(state).groups(), caller(state).system());
+            if (!elementPermitted && !ignoreValidation
+                    && !isEmptyValue(value)) {
+                problems.add(ValidationProblem.ofVariable(
+                        ProblemIds.COMPONENT_PERMISSION_DENIED,
+                        pathPrefix + variable,
+                        "Variable " + pathPrefix + variable
+                                + " is protected by permissionGroups"));
+                continue;
+            }
             boolean required = !ignoreValidation && !suppressRequired && enabled
+                    && elementPermitted
                     && !hiddenType && isRequired(component, context, actor);
             // Hidden values are definition-owned: the client value is
             // discarded and defaultValue (if any) is the stored value.
@@ -370,7 +394,20 @@ public class FormSubmissionValidator {
                 continue;
             }
             JsonNode coerced = ignoreValidation ? value
-                    : checkType(component, type, value, path, problems);
+                    : ComponentTypes.GRID_DATA.equals(type)
+                            || ComponentTypes.PROPERTY_GRID.equals(type)
+                            ? FormP0GridValidator.cleanSubmission(
+                                    component, type, value, path,
+                                    state.attachmentContext == null
+                                            ? java.util.Set.of()
+                                            : state.attachmentContext
+                                                    .groups(),
+                                    state.attachmentContext != null
+                                            && state.attachmentContext
+                                                    .system(),
+                                    problems)
+                            : checkType(component, type, value, path,
+                                    problems);
             if (coerced != null) {
                 storeValue(cleaned, variable, type, coerced, required, path, problems);
                 if (!ignoreValidation) {
@@ -489,7 +526,8 @@ public class FormSubmissionValidator {
         }
         String field = switch (type) {
             case ComponentTypes.WIZARD -> FormFields.STEPS;
-            case ComponentTypes.ACCORDION -> FormFields.SECTIONS;
+            case ComponentTypes.ACCORDION, ComponentTypes.SPLITTER ->
+                    FormFields.SECTIONS;
             default -> FormFields.TABS;
         };
         JsonNode groups = component.get(field);
@@ -877,6 +915,21 @@ public class FormSubmissionValidator {
     /** Returns the (possibly coerced) value, or null after recording a problem. */
     private JsonNode checkType(JsonNode component, String type, JsonNode value, String path,
                                List<ValidationProblem> problems) {
+        if (FormElementValidator.isElement(type)) {
+            JsonNode elementValue = FormElementValidator.checkValue(
+                    component, type, value, path, problems);
+            if (elementValue == null) {
+                return null;
+            }
+            if (!isWithinStaticOptions(component, type, elementValue)) {
+                problems.add(ValidationProblem.ofVariable(
+                        ProblemIds.INVALID_TYPE, path,
+                        "Variable " + path
+                                + " is not one of the configured options"));
+                return null;
+            }
+            return elementValue;
+        }
         if (ComponentTypes.SLIDER.equals(type)) {
             return checkSlider(component, value, path, problems);
         }
@@ -978,11 +1031,21 @@ public class FormSubmissionValidator {
                     ComponentTypes.SERVICE_MODEL_SELECT ->
                     recordVerdict(component, List.of(value), context, state);
             case ComponentTypes.SELECT, ComponentTypes.RADIO,
-                    ComponentTypes.CHECKBOX_GROUP, ComponentTypes.MULTI_SELECT ->
+                    ComponentTypes.CHECKBOX_GROUP, ComponentTypes.MULTI_SELECT,
+                    ComponentTypes.LOOKUP, ComponentTypes.TAGBOX,
+                    ComponentTypes.TREE_SELECT ->
                     staticOptionValues(component) != null
+                            || FormElementValidator.staticTreeValues(component)
+                                    != null
+                            || (ComponentTypes.TAGBOX.equals(type)
+                                    && component.path(FormElementValidator.TAGBOX)
+                                            .path(FormElementValidator.ALLOW_CUSTOM)
+                                            .asBoolean(false))
                             ? PickerExistenceLookup.Verdict.EXISTS
                             : recordVerdict(component, scalarValues(value),
                                     context, state);
+            case ComponentTypes.GRID_DATA ->
+                    gridDataVerdict(component, value, context, state);
             default -> PickerExistenceLookup.Verdict.EXISTS;
         };
         if (verdict == PickerExistenceLookup.Verdict.NOT_FOUND) {
@@ -1004,6 +1067,49 @@ public class FormSubmissionValidator {
         List<JsonNode> values = new ArrayList<>();
         value.forEach(values::add);
         return values;
+    }
+
+    /**
+     * gridData selection existence: the selected row key(s) must belong
+     * to the query/datasource rows in the caller's tenant. A dataObject
+     * query is checked through the same datasource items the picker
+     * reads, keyed by gridData.rowKeyField; processVariables rows have
+     * no stable key source to vouch against, so they fail closed only
+     * when a definitionKey is absent... (see below).
+     */
+    private PickerExistenceLookup.Verdict gridDataVerdict(
+            JsonNode component, JsonNode value,
+            Map<String, Object> context, State state) {
+        JsonNode query = component.get(FormFields.QUERY);
+        if (query != null && query.isObject()) {
+            String source = text(query, FormFields.SOURCE);
+            if (!"dataObject".equals(source)) {
+                // processVariables: rows are running instances already
+                // tenant-scoped by the query endpoint; no key registry
+                // exists to re-check against without re-running the
+                // query, so accept the scalar shape checked earlier.
+                return PickerExistenceLookup.Verdict.EXISTS;
+            }
+            String definitionKey = text(query, FormFields.DEFINITION_KEY);
+            if (definitionKey == null || definitionKey.isBlank()) {
+                return PickerExistenceLookup.Verdict.UNVERIFIABLE;
+            }
+            tools.jackson.databind.node.ObjectNode probe =
+                    (tools.jackson.databind.node.ObjectNode)
+                            component.deepCopy();
+            tools.jackson.databind.node.ObjectNode datasource =
+                    probe.putObject(FormFields.DATASOURCE);
+            datasource.put(FormFields.TYPE, "dataObject");
+            datasource.put(FormFields.DEFINITION_KEY, definitionKey);
+            String rowKeyField = text(component.path("gridData"),
+                    "rowKeyField");
+            if (rowKeyField != null && !rowKeyField.isBlank()) {
+                datasource.put(FormFields.VALUE_FIELD, rowKeyField);
+                datasource.put(FormFields.LABEL_FIELD, rowKeyField);
+            }
+            return recordVerdict(probe, scalarValues(value), context, state);
+        }
+        return recordVerdict(component, scalarValues(value), context, state);
     }
 
     private PickerExistenceLookup.Verdict recordVerdict(JsonNode component,
@@ -1175,7 +1281,12 @@ public class FormSubmissionValidator {
         boolean choice = ComponentTypes.SELECT.equals(type)
                 || ComponentTypes.RADIO.equals(type)
                 || ComponentTypes.CHECKBOX_GROUP.equals(type)
-                || ComponentTypes.MULTI_SELECT.equals(type);
+                || ComponentTypes.MULTI_SELECT.equals(type)
+                || ComponentTypes.LOOKUP.equals(type)
+                || (ComponentTypes.TAGBOX.equals(type)
+                        && !component.path(FormElementValidator.TAGBOX)
+                                .path(FormElementValidator.ALLOW_CUSTOM)
+                                .asBoolean(false));
         if (!choice) {
             return true;
         }
@@ -1397,7 +1508,10 @@ public class FormSubmissionValidator {
     private boolean isEmptyValue(JsonNode value) {
         return value == null || value.isNull()
                 || (value.isString() && value.asString().isBlank())
-                || (value.isArray() && value.isEmpty());
+                || (value.isArray() && value.isEmpty())
+                || (value.isObject() && value.has(FormElementValidator.FROM)
+                        && value.path(FormElementValidator.FROM).asString("").isBlank()
+                        && value.path(FormElementValidator.TO).asString("").isBlank());
     }
 
     private boolean isTrue(JsonNode value) {

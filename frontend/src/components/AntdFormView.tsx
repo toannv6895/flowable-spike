@@ -1,9 +1,8 @@
 import { t as tr } from '../i18n';
 import {
-  memo, useCallback, useEffect, useMemo, useRef, useState,
-} from 'react';
+  lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState,} from 'react';
 import {
-  Alert, Badge, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker,
+  Alert, Badge, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker, Spin,
   Divider, Empty, Form, Image, Input, InputNumber, Modal, Progress, Radio,
   Row, Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, theme,
 } from 'antd';
@@ -91,8 +90,28 @@ import {
   RecordBindingTrigger, RecordBindingView,
   type RecordBindingCallbacks,
 } from './RecordBindingView';
+import {
+  hasElementPermission, isUpgradedMasterDetail, rowKeyOf,
+} from '../formspike/p0Grid';
+
+// Lát B P0 desktop: adapter grid/splitter/property lazy-load theo element.
+const GridDataField = lazy(() => import('./elements/P0GridField')
+  .then((module) => ({ default: module.GridDataField })));
+const PropertyGridField = lazy(() => import('./elements/P0GridField')
+  .then((module) => ({ default: module.PropertyGridField })));
+const SplitterField = lazy(() => import('./elements/P0GridField')
+  .then((module) => ({ default: module.SplitterField })));
+const MasterDetailGridField = lazy(() => import('./elements/P0GridField')
+  .then((module) => ({ default: module.MasterDetailGridField })));
 
 export { AntdPageView } from './AntdDisplay';
+
+// Element P0 lát A: adapter riêng lazy-load, chỉ tải chunk khi form
+// có lookup/tagbox/treeSelect/masked/currency/dateRange.
+const P0ElementField = lazy(() => import('./elements/P0ElementField'));
+const P0_ELEMENT_TYPE_SET = new Set([
+  'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
+]);
 
 // Renderer antd + ProComponents cho schema riêng (thay antd hoàn toàn).
 // Schema/backend/builder giữ nguyên; file này + AntdDisplay là lớp renderer.
@@ -1021,7 +1040,11 @@ function FieldControl(props: {
   const prevOptionsRef = useRef<string | null>(null);
   const optionsKey = options.map((o) => o.value).join('\u0000');
   useEffect(() => {
-    if (!loaded) return;
+    // Chỉ element chọn-một từ datasource mới xoá giá trị khi danh sách
+    // đổi; tagbox tag tự nhập / tree tĩnh / masked / currency /
+    // dateRange giữ nguyên giá trị.
+    if (!loaded || !['select', 'radio', 'dataObjectSelect',
+      'serviceModelSelect', 'lookup'].includes(c.type)) return;
     const prev = prevOptionsRef.current;
     prevOptionsRef.current = optionsKey;
     if (prev === null || prev === optionsKey) return;
@@ -1123,6 +1146,32 @@ function FieldControl(props: {
       return <Select {...common} {...selectProps} />;
     case 'groupOfPeople':
       return <PickerField ctx={ctx} kind="group" multiple assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
+    case 'lookup':
+    case 'tagbox':
+    case 'treeSelect':
+    case 'masked':
+    case 'currency':
+    case 'dateRange':
+      return (
+        <Suspense fallback={<Input disabled placeholder={placeholder} />}>
+          <P0ElementField
+            component={c}
+            locale={ctx.locale}
+            disabled={props.disabled}
+            placeholder={placeholder}
+            value={props.value}
+            onChange={c.type === 'lookup' ? selectChange : props.onChange}
+            options={options}
+            loaded={loaded}
+            onSearch={onSearch}
+            siblingValues={ctx.values}
+            onSiblingChange={(filled) => {
+              ctx.form.setFieldsValue(filled);
+              ctx.setValues((prev) => ({ ...prev, ...filled }));
+            }}
+          />
+        </Suspense>
+      );
     case 'richText': return <RichTextField disabled={props.disabled} value={props.value as string | undefined} onChange={props.onChange as never} />;
     case 'signature':
       return <SignatureField disabled={props.disabled} locale={ctx.locale} value={props.value as string | undefined} onChange={props.onChange as never} />;
@@ -1155,6 +1204,13 @@ function renderComponent(
   inheritedDisabled = false,
 ): React.ReactNode {
   if (!isVisible(c, scope, ctx.identity.user, ctx.exprOptions)) return null;
+  // Lát B: permissionGroups trên element dữ liệu/layout ẩn ở runtime;
+  // backend vẫn chặn khi nộp/truy vấn (fail-closed).
+  if (['gridData', 'propertyGrid', 'splitter', 'masterDetail']
+    .includes(c.type)
+    && !hasElementPermission(c.permissionGroups, ctx.userGroups)) {
+    return null;
+  }
   const label = resolveExpression(resolveLabel(c.label, ctx.locale),
     { ...ctx.pageContext, temp: scope }, scope);
   const disabledHere = inheritedDisabled || isDisabled(c, scope, ctx.exprOptions);
@@ -1527,7 +1583,101 @@ function renderComponent(
           runtimeScope={ctx.runtimeScope}
         />
       );
+    case 'gridData':
+    case 'propertyGrid': {
+      if (!c.variable) return null;
+      const required = !inheritedDisabled
+        && isRequired(c, scope, ctx.exprOptions);
+      const componentRef = c.permissionGroups?.length ? {
+        definitionKey: ctx.schema.key,
+        modelType: ctx.schema.modelType ?? 'form' as const,
+        componentId: c.id,
+      } : undefined;
+      const control = c.type === 'gridData' ? (
+        <GridDataField
+          identity={ctx.identity} component={c} locale={ctx.locale}
+          disabled={disabledHere} reloadKey={ctx.reloadKeys[c.id] ?? 0}
+          componentRef={componentRef}
+          onFill={(filled) => {
+            ctx.form.setFieldsValue(filled);
+            ctx.setValues((prev) => ({ ...prev, ...filled }));
+          }}
+        />
+      ) : (
+        <PropertyGridField
+          component={c} locale={ctx.locale} disabled={disabledHere}
+          userGroups={ctx.userGroups}
+        />
+      );
+      return withEvents((
+        <Form.Item
+          name={namePath ? [...namePath, c.variable] : c.variable}
+          required={required}
+          rules={[{
+            validator: async (_rule: unknown, value: unknown) => {
+              const errors = validateValue(c, value, scope, ctx.locale,
+                { required, expressionOptions: ctx.exprOptions });
+              if (errors.length > 0) throw new Error(errors[0]);
+            },
+          }]}
+          validateTrigger={['onBlur', 'onChange']}
+        >
+          <Suspense fallback={<Spin />}>{control}</Suspense>
+        </Form.Item>
+      ));
+    }
+    case 'splitter':
+      return (
+        <Suspense fallback={<Spin />}>
+          <SplitterField
+            component={c} locale={ctx.locale}
+            renderPane={(section) => (
+              isSectionVisible(section, scope, ctx.identity.user,
+                ctx.exprOptions)
+                ? renderList(section.components, scope, namePath,
+                  disabledHere
+                    || isSectionDisabled(section, scope, ctx.exprOptions))
+                : null
+            )}
+          />
+        </Suspense>
+      );
     case 'masterDetail':
+      if (isUpgradedMasterDetail(c)) {
+        return (
+          <Suspense fallback={<Spin />}>
+            <MasterDetailGridField
+              identity={ctx.identity} component={c} locale={ctx.locale}
+              disabled={disabledHere}
+              reloadKey={ctx.reloadKeys[c.id] ?? 0}
+              componentRef={c.permissionGroups?.length ? {
+                definitionKey: ctx.schema.key,
+                modelType: ctx.schema.modelType ?? 'form' as const,
+                componentId: c.id,
+              } : undefined}
+              onSelectRow={(row) => {
+                if (!c.selectionVariable) return;
+                const value = row
+                  ? rowKeyOf(row, c.masterDetail?.rowKeyField) : undefined;
+                ctx.form.setFieldsValue({ [c.selectionVariable]: value });
+                ctx.setValues((prev) => ({
+                  ...prev, [c.selectionVariable as string]: value,
+                }));
+              }}
+              renderDetailAction={(detail, row) => {
+                if (!isDetailActionComponent(detail)) return undefined;
+                const detailCtx: Ctx = {
+                  ...ctx,
+                  runActions: (component, actions) =>
+                    ctx.runActions(component, actions, row),
+                };
+                return renderComponent(detailCtx, detail,
+                  detailActionScope(scope, row), null, disabledHere);
+              }}
+            />
+          </Suspense>
+        );
+      }
       return (
         <MasterDetailView identity={ctx.identity} component={c}
           locale={ctx.locale}
@@ -1928,10 +2078,15 @@ function renderComponent(
       ) : null;
     default: {
       if (!c.variable) return null;
+      // Element P0 có permissionGroups: không thuộc nhóm thì ẩn hẳn;
+      // backend từ chối giá trị nộp lên (fail-closed) + audit.
+      if (P0_ELEMENT_TYPE_SET.has(c.type)
+        && !hasButtonPermission(c, ctx.userGroups)) return null;
       const required = !inheritedDisabled && isRequired(c, scope, ctx.exprOptions);
       const disabled = disabledHere || isValueSourceReadOnly(c);
       const rules = !inheritedDisabled
-        && (required || c.validations?.length || c.type === 'file') ? [{
+        && (required || c.validations?.length || c.type === 'file'
+          || P0_ELEMENT_TYPE_SET.has(c.type)) ? [{
         validator: async (_rule: unknown, value: unknown) => {
           const errors = validateValue(c, value, scope, ctx.locale,
             { required, expressionOptions: ctx.exprOptions });
