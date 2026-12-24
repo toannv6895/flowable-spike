@@ -41,6 +41,20 @@ import { RecordFormPanel } from './RecordFormPanel';
 
 const DEFAULT_PAGE_SIZE = 20;
 
+/** Kiểu ô lọc theo cột: chữ tìm chứa, số/ngày lọc đúng giá trị. */
+function filterInputType(typeRef?: string | null): string {
+  const ref = (typeRef ?? '').toLowerCase();
+  if (ref === 'date') return 'date';
+  if (['datetime', 'timestamp', 'instant', 'date-time'].includes(ref)) {
+    return 'datetime-local';
+  }
+  if (['decimal', 'integer', 'long', 'double', 'float', 'number',
+    'money', 'quantity'].includes(ref)) {
+    return 'number';
+  }
+  return 'search';
+}
+
 /**
  * Danh sách bản ghi một loại (gd6-design §3.2/§4.7): tìm kiếm rõ
  * phạm vi, lọc trạng thái, sắp xếp, tổng + pager dính, trạng thái
@@ -391,10 +405,31 @@ export function RecordListPanel({ identity, initialTypeKey,
                         {selectable === 'multiple' && <th style={thStyle} />}
                         {configuredColumns.map((column) => (
                           <th key={column.name} style={thStyle}>
-                            {column.filterable && (
-                              <input type="search"
+                            {column.filterable && column.name === 'status' && (
+                              <select aria-label={`${s('filter')} ${headerLabel(column)}`}
+                                value={status}
+                                onChange={(e) => {
+                                  setStatus(e.target.value);
+                                  setPage(1);
+                                }}
+                                style={{
+                                  width: '100%', minWidth: 96,
+                                  font: 'inherit', fontWeight: 400,
+                                }}>
+                                <option value="">{s('all')}</option>
+                                {statuses.map((value) => (
+                                  <option key={value} value={value}>
+                                    {value}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            {column.filterable && column.name !== 'status' && (
+                              <input
+                                type={filterInputType(
+                                  fieldOf(column.name)?.typeRef)}
                                 placeholder={s('filter')}
-                                aria-label={`${s('search')} ${headerLabel(column)}`}
+                                aria-label={`${s('filter')} ${headerLabel(column)}`}
                                 defaultValue={columnFilters[column.name] ?? ''}
                                 onKeyDown={(e) => {
                                   if (e.key !== 'Enter') return;

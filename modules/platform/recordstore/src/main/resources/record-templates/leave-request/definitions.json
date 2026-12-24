@@ -72,7 +72,8 @@
                     "vi": "Số ngày"
                   },
                   "name": "days",
-                  "sortable": true
+                  "sortable": true,
+                  "filterable": true
                 },
                 {
                   "cellType": "localDate",
@@ -81,7 +82,8 @@
                     "vi": "Từ ngày"
                   },
                   "name": "fromDate",
-                  "sortable": true
+                  "sortable": true,
+                  "filterable": true
                 },
                 {
                   "cellType": "localDate",
@@ -89,7 +91,8 @@
                     "en": "To",
                     "vi": "Đến ngày"
                   },
-                  "name": "toDate"
+                  "name": "toDate",
+                  "filterable": true
                 },
                 {
                   "cellType": "badge",
@@ -97,7 +100,8 @@
                     "en": "Status",
                     "vi": "Trạng thái"
                   },
-                  "name": "status"
+                  "name": "status",
+                  "filterable": true
                 }
               ],
               "pageSize": 20,
@@ -139,9 +143,12 @@
                 },
                 {
                   "name": "toDate"
+                },
+                {
+                  "name": "reason"
                 }
               ],
-              "mode": "view",
+              "mode": "edit",
               "recordIdVariable": "selectedLeaveId",
               "typeKey": "leave_request"
             },

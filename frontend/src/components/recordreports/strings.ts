@@ -107,6 +107,10 @@ const STRINGS = {
     noPrintTemplate: 'Chưa có mẫu in cho loại này',
     children: 'Dòng con',
     formHint: 'Trường ẩn theo phân quyền không hiện ở đây.',
+    readOnly: 'Chỉ xem',
+    computed: 'Tự tính',
+    dateRangeInvalid: 'Từ ngày phải trước hoặc bằng Đến ngày.',
+    positiveNumber: 'Số phải lớn hơn 0.',
   },
   en: {
     reports: 'Reports',
@@ -207,6 +211,10 @@ const STRINGS = {
     noPrintTemplate: 'No print template for this type yet',
     children: 'Child rows',
     formHint: 'Fields hidden by access rights do not appear here.',
+    readOnly: 'Read only',
+    computed: 'Computed',
+    dateRangeInvalid: 'From date must be on or before To date.',
+    positiveNumber: 'Number must be greater than 0.',
   },
 } as const;
 

@@ -40,6 +40,7 @@ const definition: RecordTypeDef = {
       searchable: true, order: 3 }),
     field({ name: 'total', typeRef: 'decimal', order: 4,
       computedExpression: { source: 'amount * 2' } }),
+    field({ name: 'fromDate', typeRef: 'date', order: 6 }),
     field({ name: 'lines', kind: 'CHILD_COLLECTION', order: 5,
       child: { childTypeKey: 'line' } }),
   ],
@@ -69,7 +70,7 @@ describe('reportLogic', () => {
     expect(formFields(definition, masked).map((f) => f.name))
       .toEqual(['title']);
     expect(formFields(definition, null).map((f) => f.name))
-      .toEqual(['title', 'amount', 'salary']);
+      .toEqual(['title', 'amount', 'salary', 'fromDate']);
   });
 
   it('search filter skips sensitive fields', () => {
@@ -128,5 +129,15 @@ describe('cột/tìm kiếm cấu hình từ recordBinding', () => {
       { title: 'CT', salary: '9', amount: ' ' }))
       .toEqual({ field: 'title', op: 'contains', value: 'CT' });
     expect(columnValueFilters(definition, {})).toBeNull();
+  });
+
+  it('lọc cột số/ngày dùng eq, chữ dùng contains', () => {
+    expect(columnValueFilters(definition, {
+      title: 'CT', amount: '2', fromDate: '2027-01-04',
+    })).toEqual({ and: [
+      { field: 'title', op: 'contains', value: 'CT' },
+      { field: 'amount', op: 'eq', value: '2' },
+      { field: 'fromDate', op: 'eq', value: '2027-01-04' },
+    ] });
   });
 });

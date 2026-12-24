@@ -31,6 +31,7 @@ import {
 import {
   detailFields,
   displayValue,
+  isSystemMaintained,
   recordLabel,
   sortedFields,
 } from '../reportLogic';
@@ -165,7 +166,7 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
   if (editing) {
     return (
       <RecordFormPanel identity={identity} definition={definition}
-        record={record}
+        record={record} configuredFields={configuredFields}
         onSaved={(saved) => {
           setEditing(false);
           onSaved?.(saved.id);
@@ -175,7 +176,7 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
     );
   }
 
-  const transitions = readOnly ? [] : definition.transitions.filter(
+  const transitions = readOnly || configuredFields?.length ? [] : definition.transitions.filter(
     (transition) => record.status != null
       && transition.fromStatuses.includes(record.status));
   const allDetailFields = detailFields(definition, record);
@@ -213,7 +214,7 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
               {s('edit')}
             </Btn>
           )}
-          {!readOnly && (
+          {!readOnly && !configuredFields?.length && (
           <Btn variant="danger" loading={busy}
             onClick={() => {
               if (!window.confirm(s('confirmDelete'))) return;
@@ -264,7 +265,7 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
         </div>
       )}
 
-      {!readOnly && (
+      {!readOnly && !configuredFields?.length && (
         <RecordActionButtons identity={identity} targetTypeKey={typeKey}
           targetId={recordId} rowVersion={record.rowVersion}
           onDone={() => void load()} />
@@ -280,8 +281,19 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
                 color: 'var(--ds-text-muted, #52616c)' }}>
                 {resolveLabel(configuredField?.label, locale)
                   || localizedLabel(field.labels, locale, field.name)}
+                {(configuredField?.readOnly
+                  || isSystemMaintained(field)) && (
+                  <span>{' · '}{isSystemMaintained(field)
+                    ? s('computed') : s('readOnly')}</span>
+                )}
               </dt>
-              <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
+              <dd style={{
+                margin: '4px 0 0', fontWeight: 600,
+                border: '1px solid var(--ds-border, #d7dee3)',
+                borderRadius: 6, padding: '7px 10px',
+                background: 'var(--ds-surface-muted, #f4f7f8)',
+                minHeight: 20,
+              }}>
                 {displayValue(record.data[field.name], locale,
                   field.kind === 'REFERENCE'
                     ? referenceLabels[

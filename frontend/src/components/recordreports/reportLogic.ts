@@ -255,7 +255,7 @@ export function searchFilterForFields(
   return clauses.length === 1 ? clauses[0] : { or: clauses };
 }
 
-/** Lọc theo cột filterable: contains từng cột, VÀ giữa các cột. */
+/** Lọc theo cột filterable: chữ contains, số/ngày/bool/enum eq. */
 export function columnValueFilters(
   definition: RecordTypeDef,
   values: Record<string, string>,
@@ -266,9 +266,18 @@ export function columnValueFilters(
     .filter(([name, value]) => value.trim() !== ""
       && fields.get(name) != null
       && !fields.get(name)?.sensitive)
-    .map(([name, value]) => ({
-      field: name, op: "contains", value: value.trim(),
-    }));
+    .map(([name, value]) => {
+      const ref = (fields.get(name)?.typeRef ?? "").toLowerCase();
+      const exact = ["decimal", "integer", "long", "double", "float",
+          "number", "money", "quantity", "date", "datetime",
+          "timestamp", "instant", "date-time", "boolean",
+          "bool", "enum"].includes(ref);
+      return {
+        field: name,
+        op: exact ? "eq" : "contains",
+        value: value.trim(),
+      };
+    });
   if (clauses.length === 0) return null;
   return clauses.length === 1 ? clauses[0] : { and: clauses };
 }
