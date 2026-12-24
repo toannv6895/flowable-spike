@@ -51,6 +51,13 @@ public class SecretResolverImpl implements SecretResolver {
         if (context == null) {
             throw notFound();
         }
+        if (secretRef.startsWith(SecretRefs.TENANT_STORE_PREFIX)) {
+            // Design 2026-12-24 D3: tenant-store secrets resolve
+            // only through a binding record via BoundSecretPort,
+            // never free-form from a designer definition and
+            // never from operator/platform config.
+            throw notFound();
+        }
         if (context.isTenantAuthored()) {
             String resolved = platform == null ? null
                     : platform.resolveOrNull(context, secretRef);

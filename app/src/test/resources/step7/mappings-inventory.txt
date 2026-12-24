@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=620
+# total=632
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -7,6 +7,7 @@ DELETE /api/dashboards/{key}
 DELETE /api/data-dictionary/definitions/{key}
 DELETE /api/data-objects/definitions/{key}
 DELETE /api/data-objects/definitions/{key}/instances/{id}
+DELETE /api/design/governance/apps/{appKey}/environments/{envKey}
 DELETE /api/design/governance/apps/{appKey}/roles/{roleKey}
 DELETE /api/design/sequences/{key}
 DELETE /api/event-registry/channels/{key}
@@ -14,6 +15,7 @@ DELETE /api/event-registry/events/{key}
 DELETE /api/event-registry/mappings/{key}
 DELETE /api/forms/files/{fileId}
 DELETE /api/forms/{key}
+DELETE /api/hub/oauth-clients/{key}
 DELETE /api/hub/secrets/{name}
 DELETE /api/identity/access/availability/{id}
 DELETE /api/identity/access/denylist/{id}
@@ -88,10 +90,14 @@ GET /api/design/apps/{key}
 GET /api/design/governance/approvals/{id}
 GET /api/design/governance/approvals/{id}/comments
 GET /api/design/governance/apps/{appKey}/approvals
+GET /api/design/governance/apps/{appKey}/environments
+GET /api/design/governance/apps/{appKey}/environments/{envKey}/promotions
 GET /api/design/governance/apps/{appKey}/git
 GET /api/design/governance/apps/{appKey}/git/branches
 GET /api/design/governance/apps/{appKey}/git/commits/{commit}/diff
 GET /api/design/governance/apps/{appKey}/git/history
+GET /api/design/governance/apps/{appKey}/git/pull-requests
+GET /api/design/governance/apps/{appKey}/git/pull-requests/{number}
 GET /api/design/governance/apps/{appKey}/models/{type}/{key}/diff
 GET /api/design/governance/apps/{appKey}/models/{type}/{key}/revisions
 GET /api/design/governance/apps/{appKey}/policy
@@ -155,6 +161,8 @@ GET /api/hub/instances/{type}/{id}
 GET /api/hub/instances/{type}/{id}/variables/{name}
 GET /api/hub/jobs
 GET /api/hub/jobs/{engine}/{kind}/{id}
+GET /api/hub/oauth-clients
+GET /api/hub/oauth-clients/{key}
 GET /api/hub/overview
 GET /api/hub/secrets
 GET /api/identity/access/availability
@@ -363,10 +371,12 @@ POST /api/design/governance/approvals/{id}/approve
 POST /api/design/governance/approvals/{id}/comments
 POST /api/design/governance/approvals/{id}/reject
 POST /api/design/governance/apps/{appKey}/approvals
+POST /api/design/governance/apps/{appKey}/environments/{envKey}/promote
 POST /api/design/governance/apps/{appKey}/git/branches
 POST /api/design/governance/apps/{appKey}/git/commit
 POST /api/design/governance/apps/{appKey}/git/commits/{commit}/restore
 POST /api/design/governance/apps/{appKey}/git/pull
+POST /api/design/governance/apps/{appKey}/git/pull-requests
 POST /api/design/governance/apps/{appKey}/git/push
 POST /api/design/governance/apps/{appKey}/models/{type}/{key}/revisions
 POST /api/design/governance/apps/{appKey}/roles
@@ -572,6 +582,7 @@ PUT /api/content-api/content-service/content-items/{id}
 PUT /api/dashboards/{key}
 PUT /api/data-objects/definitions/{key}/instances/{id}
 PUT /api/design/apps/{appKey}/workspace-app
+PUT /api/design/governance/apps/{appKey}/environments/{envKey}
 PUT /api/design/governance/apps/{appKey}/policy
 PUT /api/design/history-level-configs/{kind}/{key}
 PUT /api/design/sequences/{key}
@@ -580,6 +591,7 @@ PUT /api/event-registry/events/{key}
 PUT /api/event-registry/mappings/{key}
 PUT /api/forms/{key}
 PUT /api/hub/housekeeping/config
+PUT /api/hub/oauth-clients/{key}
 PUT /api/hub/secrets/{name}
 PUT /api/identity/access/availability
 PUT /api/identity/access/department-mappings

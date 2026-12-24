@@ -27,6 +27,10 @@ public class GovPolicyEntity {
     private String gitBranch;
     @Column(name="git_secret_ref", length=1000)
     private String gitSecretRef;
+    @Column(name="git_provider", length=16)
+    private String gitProvider;
+    @Column(name="git_base_branch")
+    private String gitBaseBranch;
     @Column(name="approver_users", length=2000)
     private String approverUsers;
     @Column(name="approver_groups", length=2000)
@@ -50,6 +54,12 @@ public class GovPolicyEntity {
     public void setGitBranch(String v) { this.gitBranch=v; }
     public String getGitSecretRef() { return gitSecretRef; }
     public void setGitSecretRef(String v) { this.gitSecretRef=v; }
+    public String getGitProvider() { return gitProvider; }
+    public void setGitProvider(String v) { this.gitProvider=v; }
+    public String getGitBaseBranch() { return gitBaseBranch; }
+    public void setGitBaseBranch(String v) {
+        this.gitBaseBranch=v;
+    }
     public String getApproverUsers() { return approverUsers; }
     public void setApproverUsers(String v) { this.approverUsers=v; }
     public String getApproverGroups() { return approverGroups; }

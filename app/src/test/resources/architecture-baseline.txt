@@ -1,13 +1,38 @@
 # SLA 4-slice integrator merge (2026-12-24, hardening c18c036 +
 # shadow 51f0230 + requeue-ui 592d2a2 + alo 1a54838, merged onto
-# main c20845b after GD4/production landed): effect ledger
-# renumbered V39 -> V43. Baseline re-measured exact on the merged
-# tree below; SLA deltas vs c20845b: crossModuleImports +1
-# (work->sla 8 -> 9, SlaSignalEffectLedger port), kernelImports
-# +1 (ShadowController ApiHeaders, same pattern as other
-# controllers), apiSurfaceSlaClasses 13 -> 14 (ledger port),
-# apiSurfaceSlaPublicMembers measured decrease locked down.
-# No new module/edge/pair, bidirectionalPairs stays 0.
+# main e6036af after GD4/production/hub landed): effect ledger
+# renumbered to V45. Baseline re-measured exact on the merged
+# tree; SLA deltas vs e6036af: crossModuleImports +1 (work->sla
+# 8 -> 9, ledger port), kernelImports +1 (ShadowController
+# ApiHeaders), apiSurfaceSlaClasses 13 -> 14, members measured
+# decrease locked down. No new module/edge/pair.
+# Hub OAuth + git PR/multi-env onto GD4/production main
+# checkpoint (2026-12-24, integrator, hub merge f361e6a onto
+# origin/main c20845b): migrations renumbered V43 oauth_client
+# + V44 governance git PR/multi-env (V39-V42 are core GD4 on
+# main). One BoundSecretPort/BoundSecretResolver, ADR-0004,
+# two new surface->platform edges governance->secrets=3 and
+# governance->web=5, moduleEdges 189->191. crossModuleImports
+# 962 (main c20845b) +5 (OAuth) +18 (git) = 985,
+# kernelImports 113+1=114, apiSurfaceSecrets 8/32.
+# bidirectionalPairs stays 0. Re-measured by arch-gate on
+# the merged tree, no buffer. Prior checkpoints below kept
+# as history.
+# Hub OAuth + git PR/multi-env merge checkpoint (2026-12-24,
+# integrator, hub-oauth-20261224 395a7e9 + hub-gitpr-20261224
+# 9a411b4 onto main 6d48088, ADR-0004): one BoundSecretPort/
+# BoundSecretResolver (OAuth slice stricter scope shape +
+# blank-value rejection from git slice), no new module, two
+# new surface->platform edges governance->secrets=3 and
+# governance->web=5, moduleEdges 189->191. crossModuleImports
+# 952 (main) +5 (OAuth) +18 (git) = 975, kernelImports 111,
+# apiSurfaceSecrets 8/32 (three new ports, OAuth surface).
+# Governance edges audit 4->8, design 7->11, engineshared
+# 5->7; eventregistry->secrets 9->10, hub->secrets 1->2,
+# hub->web 14->15, serviceregistry->secrets 9->11.
+# bidirectionalPairs stays 0. Re-measured by arch-gate on the
+# merged tree, no buffer. Slice checkpoints below kept as
+# history.
 # Production integrate checkpoint (2026-12-24, integrator,
 # merge observability 7a35856 + dir-multitenant db31b1a +
 # ci-release eca2c6e onto main 6d48088): no new module, no new
@@ -63,6 +88,21 @@
 # 5 -> 7 (Jackson on MovementDef/RollupDef). Measured exact by
 # ratchet on merged tree, no buffer. Architect review: surfaces
 # are the GD3 contract itself, no non-api/internal growth.
+# Hub git PR/multi-env slice 2 checkpoint (2026-12-24, branch
+# hub-gitpr-20261224 on main 2962998, ADR-0004): two new
+# surface->platform edges governance->secrets=3 (BoundSecretPort
+# + SecretContext in GitCredentialInjector, SecretRefs in
+# GovernanceService) and governance->web=5 (EgressGuard/
+# EgressPolicy/EgressTarget/HttpTransport/EgressBlockedException
+# in GitHubPullRequestClient); existing governance edges grow
+# audit 4->8, design 7->11, engineshared 5->7 (PR client +
+# environment service + claim/target helpers). crossModuleImports
+# 949->967, moduleEdges 189->191, bidirectionalPairs stays 0.
+# apiSurfaceSecrets 5/24 -> 6/25 (BoundSecretPort class+method;
+# BoundSecretPort joins secrets.api surface (integrator contract
+# commit pending at slice start; slice carries contract+impl,
+# integrator reconciles with slice 1 at merge). Measured exact
+# by arch-gate on this tree, no buffer.
 # Integrator merge A+B checkpoint (2026-12-24, merge
 # core-gd2a-publish-http-dryrun 56a8e7f + slice-B merge 49aeacd
 # on main aedc0b3): baseline re-measured on the merged tree.
@@ -367,9 +407,21 @@
 # apiSurfaceSecrets 4->5 classes / 21->24 members (TenantSecrets
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
+# Hub OAuth lát 1 checkpoint (2026-12-24, frozen architect
+# contract design 2026-12-24-hub-oauth-gitpr; merged onto
+# main 6d48088): oauth_client registry + BoundSecretPort
+# live in secrets (no new module, no new module edge).
+# Existing edges only: eventregistry->secrets +1,
+# hub->secrets +1, hub->web +1, serviceregistry->secrets
+# +2; crossModuleImports +5, kernelImports +1 (ApiHeaders
+# in the new Hub controller), apiSurfaceSecrets +3 classes
+# / +8 members (three new api ports). PORT_CONSUMERS locks
+# BoundSecretPort/OAuthClientAdmin/OAuthClientRuntime
+# consumers. Delta measured exact on base 2962998, applied
+# to merged main; arch-gate re-measures, no buffer.
 metric.modules=41
-metric.crossModuleImports=963
-metric.moduleEdges=189
+metric.crossModuleImports=986
+metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -377,7 +429,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=114
+metric.kernelImports=115
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
@@ -395,8 +447,8 @@ metric.frameworkApiWork=0
 metric.apiSurfaceAuditClasses=5
 metric.apiSurfaceAuditPublicMembers=54
 metric.frameworkApiAudit=0
-metric.apiSurfaceSecretsClasses=5
-metric.apiSurfaceSecretsPublicMembers=24
+metric.apiSurfaceSecretsClasses=8
+metric.apiSurfaceSecretsPublicMembers=32
 metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=41
@@ -550,7 +602,7 @@ edge.dmn->engineshared=37
 edge.eventregistry->audit=3
 edge.eventregistry->cmmn=1
 edge.eventregistry->form=1
-edge.eventregistry->secrets=9
+edge.eventregistry->secrets=10
 edge.eventregistry->web=6
 edge.form->assignment=2
 edge.form->audit=2
@@ -563,9 +615,11 @@ edge.form->org=1
 edge.form->security=2
 edge.form->serviceregistry=2
 edge.form->web=8
-edge.governance->audit=4
-edge.governance->design=7
-edge.governance->engineshared=5
+edge.governance->audit=8
+edge.governance->design=11
+edge.governance->engineshared=7
+edge.governance->secrets=3
+edge.governance->web=5
 edge.history->audit=3
 edge.history->content=2
 edge.history->engineshared=2
@@ -581,10 +635,10 @@ edge.hub->form=1
 edge.hub->history=4
 edge.hub->identity=3
 edge.hub->search=1
-edge.hub->secrets=1
+edge.hub->secrets=2
 edge.hub->security=2
 edge.hub->sla=1
-edge.hub->web=14
+edge.hub->web=15
 edge.identity->audit=8
 edge.identity->org=9
 edge.identity->secrets=18
@@ -632,7 +686,7 @@ edge.security->engineshared=2
 edge.security->org=1
 edge.security->web=1
 edge.serviceregistry->engineshared=1
-edge.serviceregistry->secrets=9
+edge.serviceregistry->secrets=11
 edge.serviceregistry->security=1
 edge.serviceregistry->sla=1
 edge.serviceregistry->web=10

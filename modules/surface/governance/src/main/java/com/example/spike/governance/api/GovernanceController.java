@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.governance.application.GitAppService;
+import com.example.spike.governance.application.GitHubPullRequestClient;
+import com.example.spike.governance.application.GovernanceEnvironmentService;
 import com.example.spike.governance.application.GovernanceService;
 import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.kernel.http.ApiHeaders;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
@@ -32,13 +35,19 @@ public class GovernanceController {
 
     private final GovernanceService governance;
     private final GitAppService git;
+    private final GitHubPullRequestClient pullRequests;
+    private final GovernanceEnvironmentService environments;
     private final EngineAccess accessControl;
 
-    public GovernanceController(GovernanceService governance,
-                                GitAppService git,
-                                EngineAccess accessControl) {
+    public GovernanceController(
+            GovernanceService governance, GitAppService git,
+            GitHubPullRequestClient pullRequests,
+            GovernanceEnvironmentService environments,
+            EngineAccess accessControl) {
         this.governance = governance;
         this.git = git;
+        this.pullRequests = pullRequests;
+        this.environments = environments;
         this.accessControl = accessControl;
     }
 
@@ -295,14 +304,15 @@ public class GovernanceController {
     public Map<String, Object> gitPush(
             @PathVariable String appKey,
             @RequestParam(required = false) String workspaceKey,
+            @RequestParam(required = false) String env,
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false)
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return git.pushRemote(write(user, tenant, groups), workspaceKey,
-                appKey);
+        return git.pushRemote(write(user, tenant, groups),
+                workspaceKey, appKey, env);
     }
 
     @GetMapping("/apps/{appKey}/git/branches")
@@ -338,6 +348,7 @@ public class GovernanceController {
     public Map<String, Object> gitPull(
             @PathVariable String appKey,
             @RequestParam(required = false) String workspaceKey,
+            @RequestParam(required = false) String env,
             @RequestHeader(value = ApiHeaders.USER, required = false)
             String user,
             @RequestHeader(value = ApiHeaders.TENANT, required = false)
@@ -345,7 +356,141 @@ public class GovernanceController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
         return git.pullRemote(write(user, tenant, groups),
+                workspaceKey, appKey, env);
+    }
+
+    // --- git pull requests (GitHub minimal, design §5.4) ---
+
+    @PostMapping("/apps/{appKey}/git/pull-requests")
+    public ResponseEntity<Map<String, Object>>
+            gitPullRequestCreate(
+            @PathVariable String appKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        Map<String, Object> created = pullRequests.create(
+                write(user, tenant, groups), workspaceKey,
+                appKey, body);
+        boolean existed = Boolean.TRUE.equals(
+                created.get("existed"));
+        return ResponseEntity.status(existed ? 200 : 201)
+                .body(created);
+    }
+
+    @GetMapping("/apps/{appKey}/git/pull-requests")
+    public Map<String, Object> gitPullRequests(
+            @PathVariable String appKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestParam(required = false) String env,
+            @RequestParam(required = false) String state,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return pullRequests.list(read(user, tenant, groups),
+                workspaceKey, appKey, env, state);
+    }
+
+    @GetMapping("/apps/{appKey}/git/pull-requests/{number}")
+    public Map<String, Object> gitPullRequestStatus(
+            @PathVariable String appKey,
+            @PathVariable int number,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestParam(required = false) String env,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return pullRequests.get(read(user, tenant, groups),
+                workspaceKey, appKey, env, number);
+    }
+
+    // --- multi-env registry + promotion (design §5.4) ---
+
+    @GetMapping("/apps/{appKey}/environments")
+    public List<Map<String, Object>> environments(
+            @PathVariable String appKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return environments.list(read(user, tenant, groups),
                 workspaceKey, appKey);
+    }
+
+    @PutMapping("/apps/{appKey}/environments/{envKey}")
+    public Map<String, Object> environmentSave(
+            @PathVariable String appKey,
+            @PathVariable String envKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return environments.save(write(user, tenant, groups),
+                workspaceKey, appKey, envKey, body);
+    }
+
+    @DeleteMapping("/apps/{appKey}/environments/{envKey}")
+    public Map<String, Object> environmentDelete(
+            @PathVariable String appKey,
+            @PathVariable String envKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return environments.delete(write(user, tenant, groups),
+                workspaceKey, appKey, envKey);
+    }
+
+    @PostMapping("/apps/{appKey}/environments/{envKey}/promote")
+    public Map<String, Object> environmentPromote(
+            @PathVariable String appKey,
+            @PathVariable String envKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) JsonNode body) {
+        return environments.promote(write(user, tenant, groups),
+                workspaceKey, appKey, envKey, body);
+    }
+
+    @GetMapping("/apps/{appKey}/environments/{envKey}/promotions")
+    public List<Map<String, Object>> environmentPromotions(
+            @PathVariable String appKey,
+            @PathVariable String envKey,
+            @RequestParam(required = false) String workspaceKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        return environments.promotions(
+                read(user, tenant, groups), workspaceKey, appKey,
+                envKey);
     }
 
     // --- custom roles ---

@@ -56,7 +56,14 @@ public interface TenantSecrets {
     void delete(String tenantId, String name);
 
     /**
-     * Runtime resolution with explicit tenant context.
+     * @deprecated Runtime callers resolve through
+     * {@link BoundSecretPort} with a full
+     * {@link SecretContext} fixed from a binding record
+     * (design 2026-12-24 D3/D4); this overload carries no
+     * purpose or destination and remains only for the Hub
+     * admin surface and tests. New callers must not use it.
+     *
+     * <p>Runtime resolution with explicit tenant context.
      * {@code secret://tenant/<name>} resolves only inside
      * {@code tenantId} (missing or another tenant's name returns
      * {@code null}); any other reference delegates to the legacy
@@ -64,7 +71,14 @@ public interface TenantSecrets {
      * {@code null}. A disabled store throws
      * {@link TenantSecretException.Kind#UNAVAILABLE} for the
      * tenant scheme instead of masquerading as "not configured".
+     *
+     * @deprecated Runtime callers resolve through
+     * {@link BoundSecretPort} with a purpose/destination bound
+     * by an operator/app-admin-owned record (design 2026-12-24
+     * D3/D4); this context-free form stays for Hub admin/test
+     * only and must not gain new production callers.
      */
+    @Deprecated(forRemoval = false)
     String resolveForTenant(String tenantId, String secretRef);
 
     /** Store failure; messages carry the name/reference, never a

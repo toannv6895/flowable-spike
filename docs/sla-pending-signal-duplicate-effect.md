@@ -18,7 +18,7 @@ at-least-once, the duplicate database effect is suppressed.
    so the sweeper replays at the stale threshold. The legacy
    unclaimed mark-done can no longer clear a live sweeper claim.
 2. **Crash after effect, before mark-done.** Escalation consumers
-   record an effect-ledger row (`sla_signal_effect`, V43) in the
+   record an effect-ledger row (`sla_signal_effect`, V45) in the
    same transaction as the database effect — NOTIFY email-queue
    enqueue in `MlEscalationActionListener`, REASSIGN/RESOLVE
    Flowable task effect in `SlaAssignmentActionListener` — via
@@ -43,8 +43,9 @@ at-least-once, the duplicate database effect is suppressed.
   before.
 - Completion stays idempotent per half; the claim removes the
   concurrent execution, replay remains safe.
-- Migration is V43 (renumbered after core generic GD4
-  landed V39-V42 on main c20845b; originally V39 after GD3
+- Migration is V45 (renumbered after core generic GD4
+  landed V39-V42 on main c20845b and hub V43/V44 on main
+  e6036af; originally V39 after GD3
   landed V38 on main 6d48088).
 - Architecture baseline delta (measured exact): work->sla edge
   8 -> 9, crossModuleImports 949 -> 950, apiSurfaceSlaClasses
@@ -53,7 +54,7 @@ at-least-once, the duplicate database effect is suppressed.
 ## Evidence (EC2, PostgreSQL 17.12 container, fresh DB)
 
 `SlaPendingSignalRacePgTest` (skipped without `PG_TEST_URL`),
-full app on dev,postgres profiles, Flyway to V43, ddl validate:
+full app on dev,postgres profiles, Flyway to V45, ddl validate:
 
 - Claim race fast-path vs sweeper: 50 rounds x 8 threads,
   exactly one winner per round.

@@ -37,10 +37,12 @@ public class WebhookAuthenticator {
         if (providedValue == null || providedValue.isBlank()) {
             return new AuthResult(false, "missing authentication header");
         }
+        // Inbound verify: the value never leaves this machine,
+        // so a tenant-store reference is allowed (matrix §3.4).
         String secret = secretResolver.resolve(
                 SecretContext.tenant(channel.effectiveTenant(),
                         SecretContext.Purpose.CHANNEL_INBOUND, null),
-                channel.authSecretRef());
+                channel.authSecretRef(), true);
         if (ChannelTypes.AUTH_API_KEY.equals(mode)) {
             if (secret != null) {
                 return new AuthResult(constantTimeEquals(secret, providedValue),
@@ -77,11 +79,16 @@ public class WebhookAuthenticator {
                                     String rawBody,
                                     String destinationUrl) {
         String mode = channel.authMode() == null ? ChannelTypes.AUTH_NONE : channel.authMode();
+        // Outbound: HMAC sends only a signature (tenant store
+        // allowed); apiKey sends the value itself to a
+        // designer-chosen destination (tenant store refused,
+        // operator binding with fixed destination only).
         String secret = secretResolver.resolve(
                 SecretContext.tenant(channel.effectiveTenant(),
                         SecretContext.Purpose.CHANNEL_OUTBOUND,
                         SecretContext.Destination.fromUrl(destinationUrl)),
-                channel.authSecretRef());
+                channel.authSecretRef(),
+                ChannelTypes.AUTH_HMAC.equals(mode));
         if (secret == null || ChannelTypes.AUTH_NONE.equals(mode)) {
             return null;
         }

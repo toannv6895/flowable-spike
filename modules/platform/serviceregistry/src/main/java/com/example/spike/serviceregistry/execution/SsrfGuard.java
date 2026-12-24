@@ -61,4 +61,22 @@ public class SsrfGuard {
                     e.getMessage());
         }
     }
+
+    /**
+     * Operator-authored URL (registered OAuth client token
+     * endpoint, design 2026-12-24 §3.4): OPERATOR trust class,
+     * https required unless the host is operator-allowlisted,
+     * metadata/link-local always refused, checked addresses
+     * pinned into the returned target. Same error contract as
+     * {@link #check}.
+     */
+    public EgressTarget checkOperator(String url) {
+        try {
+            return egressGuard.checkOperator(url);
+        } catch (EgressBlockedException e) {
+            throw new ServiceRegistryException(
+                    ErrorCodes.SERVICE_HOST_NOT_ALLOWED, 403,
+                    e.getMessage());
+        }
+    }
 }

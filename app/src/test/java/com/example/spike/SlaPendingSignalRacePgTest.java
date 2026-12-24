@@ -37,7 +37,7 @@ import org.springframework.test.context.DynamicPropertySource;
  * duplicate-effect slice. Skipped unless PG_TEST_URL is set, e.g.
  * PG_TEST_URL=jdbc:postgresql://127.0.0.1:18121/slaalo with
  * PG_TEST_USER / PG_TEST_PASSWORD. Boots the full app on the
- * postgres profile (Flyway V1..V43, ddl validate) with the
+ * postgres profile (Flyway V1..V45, ddl validate) with the
  * scheduled sweeper disabled; sweeps are driven manually.
  *
  * <p>Proven here, many rounds each: fast-path claim vs sweeper
