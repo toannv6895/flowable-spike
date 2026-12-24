@@ -1,0 +1,57 @@
+/* Builder bản ghi GĐ6 đội A: dùng token design system hiện có,
+   không màu cứng ngoài biến --ds-* đã có trong styles.css/ui.css. */
+.rb-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rb-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.rb-row > * { min-width: 0; }
+.rb-grow { flex: 1 1 180px; }
+.rb-card {
+  border: 1px solid var(--ds-border);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.rb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+.rb-list { display: flex; flex-direction: column; gap: 8px; }
+.rb-item {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--ds-border);
+  border-radius: 8px; padding: 10px 12px; min-width: 0;
+}
+.rb-muted { color: var(--ds-text-muted); font-size: 13px; }
+.rb-error { color: var(--ds-danger); white-space: pre-wrap; }
+.rb-ok { color: var(--ds-success); }
+.rb-warn { color: var(--ds-warning); }
+.rb-table-wrap { overflow-x: auto; }
+.rb-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.rb-table th, .rb-table td {
+  border-bottom: 1px solid var(--ds-border);
+  padding: 8px; text-align: left; vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.rb-pager {
+  position: sticky; bottom: 0;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  justify-content: space-between;
+  background: var(--ds-surface);
+  border-top: 1px solid var(--ds-border);
+  padding: 8px 0;
+}
+.rb-status-cards { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rb-status-card {
+  border: 1px solid var(--ds-border); border-radius: 8px;
+  padding: 8px 12px; display: flex; flex-direction: column; gap: 2px;
+}
+.rb-sentence { font-size: 14px; }
+.rb-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+@media (max-width: 480px) {
+  .rb-grid { grid-template-columns: 1fr; }
+  .rb-item { align-items: stretch; flex-direction: column; }
+}
