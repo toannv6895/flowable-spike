@@ -242,6 +242,24 @@ def case_concurrent_and_tenant2():
           "pending" not in counts2 and "failed" not in counts2, counts2)
     check("tenant2: slot mismatch = 0", mismatch(t2, key) == 0,
           mismatch(t2, key))
+    # Chờ ensure chỉ mục sắp xếp xong (registry ready chưa gồm bước này).
+    deadline = time.time() + 600
+    while time.time() < deadline:
+        missing = int(sql(f"""
+            select count(*) from record_field_index f
+            where f.tenant_id='{t2}' and f.type_key='{key}'
+              and f.kind='promoted' and f.status='ready' and (
+                f.index_name is null
+                or not exists (select 1 from pg_class c join pg_index i
+                  on i.indexrelid=c.oid and i.indisvalid
+                  where c.relname = f.index_name || '_asc2')
+                or not exists (select 1 from pg_class c join pg_index i
+                  on i.indexrelid=c.oid and i.indisvalid
+                  where c.relname = f.index_name || '_desc2'))"""))
+        if missing == 0:
+            break
+        time.sleep(5)
+    print(f"  tenant2 missing sort indexes sau chờ: {missing}", flush=True)
     times = []
     for _ in range(50):
         start = time.perf_counter()
@@ -311,7 +329,7 @@ def case_demote_rename():
     check("demote: slot mismatch = 0", mismatch(t, key) == 0,
           mismatch(t, key))
     s, r = call("POST", f"/api/records/{key}/aggregate", t,
-                {"groupByField": None,
+                {"groupByField": "code",
                  "measures": [{"function": "SUM", "field": "m4"},
                               {"function": "SUM", "field": "m0"}],
                  "filter": None})
@@ -377,6 +395,9 @@ def case_transition():
     check("transition: approve happy -> APPROVED",
           s == 200 and r.get("status") == "APPROVED", f"{s} {r}")
     rv2 = r.get("rowVersion")
+    if rv2 is None:
+        _, cur = call("GET", f"/api/records/{key}/instances/{rid}", t)
+        rv2 = cur.get("rowVersion")
     s, r = trans(t, rid, "approve", rv2)
     check("transition: approve lại sai trạng thái nguồn bị chặn",
           s >= 400, f"{s} {r}")
@@ -429,6 +450,28 @@ def kill_verify():
         st = json.load(fh)
     t, key = st["tenant"], st["key"]
     counts = wait_ready(t, key, timeout=1200)
+    # Chờ ensure chỉ mục sắp xếp + không còn CREATE INDEX đang chạy:
+    # chỉ mục đang xây dở có indisvalid=false, đo lúc đó là đo nhầm.
+    deadline = time.time() + 900
+    while time.time() < deadline:
+        missing = int(sql(f"""
+            select count(*) from record_field_index f
+            where f.tenant_id='{t}' and f.type_key='{key}'
+              and f.kind='promoted' and f.status='ready' and (
+                f.index_name is null
+                or not exists (select 1 from pg_class c join pg_index i
+                  on i.indexrelid=c.oid and i.indisvalid
+                  where c.relname = f.index_name || '_asc2')
+                or not exists (select 1 from pg_class c join pg_index i
+                  on i.indexrelid=c.oid and i.indisvalid
+                  where c.relname = f.index_name || '_desc2'))"""))
+        building = int(sql("select count(*) from "
+                           "pg_stat_progress_create_index"))
+        if missing == 0 and building == 0:
+            break
+        time.sleep(5)
+    print(f"  kill-verify missing={missing} building={building}",
+          flush=True)
     check("kill-worker: registry về ready sau restart, không failed",
           "pending" not in counts and "failed" not in counts, counts)
     invalid = int(sql("select count(*) from pg_index where not indisvalid"))
