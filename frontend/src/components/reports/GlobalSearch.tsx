@@ -9,6 +9,9 @@ import { describeError } from '../../formspike/api';
 import { SearchItem, searchReportsApi } from './api';
 import { itemSubtitle, itemTitle, statusLabel, typeLabel } from './logic';
 import { Btn } from '../../ui';
+import {
+  usePermissions, visibleWorkSearchTypes,
+} from '../../api/rbacPermissions';
 // Global Work search: modal Ctrl+K trong Work, gọi /api/search/work,
 // kết quả theo type, chọn mở detail task/case/process hiện có.
 
@@ -34,10 +37,17 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
   const [q, setQ] = useState('');
   const [type, setType] = useState('all');
   const [items, setItems] = useState<SearchItem[]>([]);
-  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestSeq = useRef(0);
+  const { permissions } = usePermissions(identity);
+  const allowedTypes = visibleWorkSearchTypes(permissions);
+  // Loại kết quả không có quyền Xem: ẩn chip lọc và lọc kết quả
+  // kể cả khi API trả thừa (backend vẫn enforce).
+  const visibleItems = items.filter(
+    (item) => allowedTypes.includes(item.type));
+  const effectiveType = type === 'all'
+    || allowedTypes.includes(type as never) ? type : 'all';
 
   useEffect(() => {
     if (!open) return undefined;
@@ -46,24 +56,22 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
     const timer = setTimeout(() => {
       searchReportsApi.searchWork(identity, {
         q: q.trim() || undefined,
-        type: type === 'all' ? undefined : type,
+        type: effectiveType === 'all' ? undefined : effectiveType,
         page: 0, perPage: 30,
       }).then((page) => {
         if (seq !== requestSeq.current) return;
         setItems(page.items ?? []);
-        setTotal(page.total ?? 0);
         setError(null);
       }).catch((loadError) => {
         if (seq !== requestSeq.current) return;
         setError(describeError(loadError));
         setItems([]);
-        setTotal(0);
       }).finally(() => {
         if (seq === requestSeq.current) setLoading(false);
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [identity, open, q, type]);
+  }, [identity, open, q, effectiveType]);
 
   const pick = (item: SearchItem) => {
     onClose();
@@ -78,17 +86,21 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
         <Input autoFocus allowClear prefix={<SearchOutlined aria-hidden />}
           placeholder={tr('form.search')} aria-label={tr('form.search')}
           value={q} onChange={(e) => setQ(e.target.value)}
-          onPressEnter={() => { if (items[0]) pick(items[0]); }} />
-        <Segmented size="small" value={type}
+          onPressEnter={() => {
+            if (visibleItems[0]) pick(visibleItems[0]);
+          }} />
+        <Segmented size="small" value={effectiveType}
           options={[{ value: 'all', get label() { return tr('common.all'); } },
             { value: 'case', label: tr('common.case') },
             { value: 'process', label: tr('common.process') },
-            { value: 'task', label: tr('common.task') }]}
+            { value: 'task', label: tr('common.task') }]
+            .filter((option) => option.value === 'all'
+              || allowedTypes.includes(option.value as never))}
           onChange={(value) => setType(String(value))} />
       </div>
       {error && <div className="alert error" style={{ marginTop: 10 }}>{error}</div>}
       <div className="gsearch-results" role="listbox" aria-label={tr('common.result')}>
-        {items.map((item) => (
+        {visibleItems.map((item) => (
           <Btn variant="ghost" key={`${item.type}-${item.id}`} type="button" role="option"
             aria-selected={false} className="reports-item"
             onClick={() => pick(item)}>
@@ -104,7 +116,7 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
             </span>
           </Btn>
         ))}
-        {!loading && !error && items.length === 0 && (
+        {!loading && !error && visibleItems.length === 0 && (
           <div className="empty-state" role="status"><p className="muted">
             {q.trim() ? tr('work.noResultsFor', [q.trim()])
               : tr('common.noData')}</p></div>
@@ -112,7 +124,7 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
       </div>
       <div className="gsearch-foot muted">
         {loading ? `${tr('common.loading')}…`
-          : `${total} ${tr('common.result').toLowerCase()} · ${type === 'all' ? `${typeLabel('case')} · ${typeLabel('process')} · ${typeLabel('task')}` : typeLabel(type as SearchItem['type'])}`}
+          : `${visibleItems.length} ${tr('common.result').toLowerCase()} · ${effectiveType === 'all' ? allowedTypes.map((t) => typeLabel(t)).join(' · ') : typeLabel(effectiveType as SearchItem['type'])}`}
       </div>
     </Modal>
   );

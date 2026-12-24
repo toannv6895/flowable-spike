@@ -144,12 +144,21 @@ class RbacEnforceInterceptorTest {
 
     @Test
     void owningModuleAndEmptyIdentityFailClosed() throws Exception {
-        assertThat(call("POST", "/api/data-objects/definitions",
+        // Đọc owning-module theo view; ghi theo update nên
+        // reader Design (access-design) bị chặn ghi.
+        assertThat(call("GET", "/api/data-objects/definitions",
                 "u-designer", "access-design").passed()).isTrue();
-        role("design-block", "design:model:view", "deny", "group",
-                "access-design", new Scope("surface", "design"));
         assertThat(call("POST", "/api/data-objects/definitions",
                 "u-designer", "access-design").passed()).isFalse();
+        assertThat(call("POST", "/api/data-objects/definitions",
+                "u-modeler", "access-modeling-write").passed())
+                .isTrue();
+        role("design-block", "design:model:update", "deny",
+                "group", "access-modeling-write",
+                new Scope("surface", "design"));
+        assertThat(call("POST", "/api/data-objects/definitions",
+                "u-modeler", "access-modeling-write").passed())
+                .isFalse();
         // Thiếu user kèm group: 403 Hub/Design (D-05), Work đi
         // tiếp để controller trả 401.
         assertThat(call("GET", "/api/hub/jobs", null, "access-hub")
@@ -193,5 +202,179 @@ class RbacEnforceInterceptorTest {
                 "rbac-sla", Scope.tenant());
         assertThat(call("GET", "/api/sla/dashboard", "rbac-sla",
                 "access-forms").passed()).isFalse();
+    }
+
+    @Test
+    void hiddenSurfacesEnforcedOutsideSurfacePrefixes()
+            throws Exception {
+        // Không quyền: search/count/report/dashboard/model/
+        // channel/identity-admin đều 403 tại interceptor.
+        for (String[] c : new String[][] {
+                {"GET", "/api/search/work"},
+                {"POST", "/api/reports/case-instance-count"},
+                {"GET", "/api/dashboards"},
+                {"GET", "/api/platform-api/action-models"},
+                {"GET", "/api/event-registry/channels"},
+                {"GET", "/api/identity/admin/provider"},
+                {"GET", "/api/identity/users"},
+                {"GET", "/api/org/units"},
+                {"GET", "/api/notifications/emails"},
+                {"GET", "/api/records/orders/export"},
+                {"GET", "/api/records/definitions/orders"}}) {
+            Outcome o = call(c[0], c[1], "u-none", "users");
+            assertThat(o.passed()).as(c[0] + " " + c[1]).isFalse();
+            assertThat(o.status()).isEqualTo(403);
+        }
+        // Persona cũ giữ hiệu lực qua seed mapping mới.
+        assertThat(call("GET", "/api/search/work", "u-wk",
+                "access-forms").passed()).isTrue();
+        assertThat(call("POST", "/api/reports/case-instance-count",
+                "u-wk", "access-forms").passed()).isTrue();
+        assertThat(call("POST", "/api/dashboards", "u-wk",
+                "access-forms").passed()).isTrue();
+        assertThat(call("GET", "/api/records/orders/export",
+                "u-wk", "access-forms").passed()).isTrue();
+        assertThat(call("GET", "/api/event-registry/events",
+                "u-ev", "access-events").passed()).isTrue();
+        assertThat(call("GET", "/api/event-registry/channels",
+                "u-ev", "access-events").passed()).isFalse();
+        assertThat(call("GET", "/api/event-registry/channels",
+                "u-ch", "access-channels").passed()).isTrue();
+        assertThat(call("GET", "/api/identity/admin/provider",
+                "u-id", "access-identity-admin").passed()).isTrue();
+        assertThat(call("PUT", "/api/org/units/u1", "u-id",
+                "access-identity-admin").passed()).isTrue();
+        // Webhook kênh + approval-link token giữ xác thực riêng.
+        assertThat(call("POST", "/api/event-registry/webhooks/k",
+                null, null).passed()).isTrue();
+        assertThat(call("GET",
+                "/api/notifications/approval-links/tok", null, null)
+                .passed()).isTrue();
+    }
+
+    @Test
+    void readonlyCannotWriteOrExport() throws Exception {
+        // Hub readonly: xem audit/log/search được, xuất audit,
+        // ghi job và test-send email bị chặn.
+        assertThat(call("GET", "/api/audit", "u-ro",
+                "access-hub-readonly").passed()).isTrue();
+        assertThat(call("GET", "/api/audit/export", "u-ro",
+                "access-hub-readonly").passed()).isFalse();
+        assertThat(call("POST", "/api/hub/search", "u-ro",
+                "access-hub-readonly").passed()).isTrue();
+        assertThat(call("POST", "/api/hub/audit-index/rebuild",
+                "u-ro", "access-hub-readonly").passed()).isFalse();
+        assertThat(call("GET", "/api/notifications/emails", "u-ro",
+                "access-hub-readonly").passed()).isTrue();
+        assertThat(call("POST", "/api/notifications/emails/test",
+                "u-ro", "access-hub-readonly").passed()).isFalse();
+        assertThat(call("POST", "/api/dashboards", "u-ro",
+                "access-hub-readonly").passed()).isFalse();
+        // Design reader: xem model/bản ghi được, ghi/xuất không.
+        assertThat(call("GET", "/api/platform-api/action-models",
+                "u-d", "access-design").passed()).isTrue();
+        assertThat(call("PUT", "/api/platform-api/action-models/x",
+                "u-d", "access-design").passed()).isFalse();
+        assertThat(call("GET", "/api/records/orders/instances",
+                "u-d", "access-design").passed()).isTrue();
+        assertThat(call("POST", "/api/records/orders/instances",
+                "u-d", "access-design").passed()).isFalse();
+        assertThat(call("GET", "/api/records/orders/export",
+                "u-d", "access-design").passed()).isFalse();
+        // POST truy vấn thuần là đọc; POST ghi thật vẫn chặn.
+        role("work-view-only", "work:task:view", "allow", "user",
+                "viewer1", Scope.tenant());
+        assertThat(call("POST", "/api/work/audit-trail", "viewer1",
+                null).passed()).isTrue();
+        assertThat(call("POST", "/api/work/tasks", "viewer1", null)
+                .passed()).isFalse();
+    }
+
+    @Test
+    void integratorGapsStayClosed() throws Exception {
+        // Workspace-apps list lộ appKey: ngoài Work là 403.
+        for (String groups : new String[] {"access-design",
+                "access-hub-readonly", "qa-hub-jobs", "users"}) {
+            assertThat(call("GET", "/api/workspace-apps", "u-x",
+                    groups).passed()).as(groups).isFalse();
+        }
+        assertThat(call("GET", "/api/workspace-apps", "u-wk",
+                "access-forms").passed()).isTrue();
+        assertThat(call("GET", "/api/workspace-apps", "u-adm",
+                "admin").passed()).isTrue();
+        // Dashboard ngoài Work: hub-readonly/inspect không xem.
+        assertThat(call("GET", "/api/dashboards", "u-ro",
+                "access-hub-readonly").passed()).isFalse();
+        assertThat(call("GET", "/api/dashboards", "u-ins",
+                "access-inspect").passed()).isFalse();
+        assertThat(call("GET", "/api/dashboards", "u-hub",
+                "access-hub").passed()).isFalse();
+        // Panel sla-audit cần quyền SLA, hub-readonly không qua.
+        assertThat(call("GET", "/api/hub/panels/sla-audit", "u-ro",
+                "access-hub-readonly").passed()).isFalse();
+        assertThat(call("GET", "/api/hub/panels/sla-audit", "u-sla",
+                "access-slas").passed()).isTrue();
+        assertThat(call("GET", "/api/hub/panels/decisions", "u-ro",
+                "access-hub-readonly").passed()).isTrue();
+        // Trạng thái index lộ count: work/hub-readonly đều chặn.
+        assertThat(call("GET", "/api/search/index/status", "u-wk",
+                "access-forms").passed()).isFalse();
+        assertThat(call("GET", "/api/search/index/status", "u-ro",
+                "access-hub-readonly").passed()).isFalse();
+        assertThat(call("GET", "/api/search/index/status", "u-adm",
+                "admin").passed()).isTrue();
+        // Danh bạ: design-readonly chặn, Work picker giữ.
+        assertThat(call("GET", "/api/identity/users", "u-d",
+                "access-design").passed()).isFalse();
+        assertThat(call("GET", "/api/identity/users", "u-wk",
+                "access-forms").passed()).isTrue();
+        // Org: rỗng quyền chặn, persona có group đọc được.
+        assertThat(call("GET", "/api/org/units", "u-none",
+                "users").passed()).isFalse();
+        assertThat(call("GET", "/api/org/units", "u-ro",
+                "access-hub-readonly").passed()).isTrue();
+        // Design-readonly không còn Inspect kèm theo.
+        assertThat(call("GET", "/api/inspect/instances", "u-d",
+                "access-design").passed()).isFalse();
+    }
+
+    @Test
+    void auditDenyHasActorPermissionOutcomeNoSecret()
+            throws Exception {
+        java.util.List<Object> captured =
+                new java.util.ArrayList<>();
+        var trail = (com.example.spike.audit.api.AuditTrail)
+                java.lang.reflect.Proxy.newProxyInstance(
+                        getClass().getClassLoader(),
+                        new Class<?>[] {
+                                com.example.spike.audit.api
+                                        .AuditTrail.class},
+                        (proxy, method, args) -> {
+                            if ("record".equals(method.getName())
+                                    && args != null
+                                    && args.length == 1) {
+                                captured.add(args[0]);
+                            }
+                            return null;
+                        });
+        interceptor.setAuditTrail(trail);
+        Outcome o = call("GET", "/api/hub/secrets/super-secret-key",
+                "u-none", "users");
+        assertThat(o.passed()).isFalse();
+        assertThat(captured).hasSize(1);
+        var event = (com.example.spike.audit.api.AuditTrail
+                .AuditEvent) captured.get(0);
+        assertThat(event.actor()).isEqualTo("u-none");
+        assertThat(event.resourceId())
+                .isEqualTo("hub:secret:read");
+        assertThat(event.outcome())
+                .isEqualTo(com.example.spike.audit.api
+                        .AuditDefaults.DENIED);
+        assertThat(event.detail()).contains("outcome=denied")
+                .contains("{redacted}")
+                .doesNotContain("super-secret-key");
+        assertThat(RbacEnforceInterceptor.sanitizedPath(
+                "/api/notifications/approval-links/tok123"))
+                .doesNotContain("tok123");
     }
 }

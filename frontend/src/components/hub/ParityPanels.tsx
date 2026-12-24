@@ -15,9 +15,11 @@ import {
   HubPanelKind, HubSystemInfo, TenantVariable, hubParityApi,
 } from './parityApi';
 import {
-  canWriteTenantVariables, displayName, healthTone, isTenantVarKey,
-  isUnavailable, visiblePanels,
+  displayName, healthTone, isTenantVarKey, isUnavailable,
 } from './parityLogic';
+import {
+  can, hasPermission, hubSearchTypeVisible, usePermissions,
+} from '../../api/rbacPermissions';
 
 // Panel Hub parity 2026-12-24: API chưa hợp nhất -> empty trung
 // tính (không fake row, không raw error/HTTP/UUID).
@@ -124,7 +126,8 @@ export function HealthPanel({ identity }: { identity: Identity }) {
 
 export function TenantVariablesPanel(
     { identity }: { identity: Identity }) {
-  const canWrite = canWriteTenantVariables(identity.groups);
+  const { permissions } = usePermissions(identity);
+  const canWrite = can(permissions, 'hubTenantVariableWrite');
   const [key, setKey] = useState('');
   const [value, setValue] = useState('');
   const [sensitive, setSensitive] = useState(false);
@@ -221,7 +224,24 @@ const PANEL_LABELS: Record<HubPanelKind, () => string> = {
 };
 
 export function DataPanelsPanel({ identity }: { identity: Identity }) {
-  const panels = visiblePanels(identity.groups);
+  const { permissions } = usePermissions(identity);
+  // Panel con: grant tường minh trong groups, hoặc proxy
+  // reader/hub-admin (content+batch) thấy mọi panel như backend
+  // reader/operator. Registry chưa có hub:panel:*.
+  const groupPanels = identity.groups.split(',')
+    .map((g) => g.trim())
+    .filter((g) => /^hub:panel:[a-z-]+:read$/.test(g))
+    .map((g) => g.split(':')[2]);
+  const proxyPanels = hasPermission(permissions, 'hub:content:read')
+    && hasPermission(permissions, 'hub:batch:read');
+  const panels = (['decisions', 'master-data', 'form-instances',
+    'action-instances', 'sequence-values', 'sla-audit'] as const)
+    .filter((panel) => (proxyPanels
+      || groupPanels.includes(panel))
+      // Panel kiểm toán SLA cần quyền SLA như cổng backend.
+      && (panel !== 'sla-audit'
+        || hasPermission(permissions, 'sla:sla:view'))
+    ) as HubPanelKind[];
   const [panel, setPanel] = useState<HubPanelKind>(
     panels[0] ?? 'decisions');
   const active = panels.includes(panel) ? panel : panels[0];
@@ -392,6 +412,7 @@ const SEARCH_ICONS: Record<string, React.ReactNode> = {
 /** Cmd-K / Ctrl-K toàn cục trong Hub + Inspect; Work đã có Ctrl-K. */
 export function GlobalCommandSearch(
     { identity }: { identity: Identity }) {
+  const { permissions } = usePermissions(identity);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [items, setItems] = useState<GlobalSearchItem[]>([]);
@@ -418,6 +439,9 @@ export function GlobalCommandSearch(
     }, 250);
     return () => clearTimeout(timer);
   }, [identity, open, q]);
+  // Kết quả thuộc section không có quyền Xem bị ẩn hoàn toàn.
+  const visibleItems = items.filter((item) =>
+    hubSearchTypeVisible(permissions, item.type, identity.groups));
   const openItem = (item: GlobalSearchItem) => {
     setOpen(false);
     // Mục từ /api/hub/search mở đúng section Hub của nó.
@@ -464,11 +488,11 @@ export function GlobalCommandSearch(
           aria-label={tr('hub.globalSearch')}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && items[0]) openItem(items[0]);
+            if (e.key === 'Enter' && visibleItems[0]) openItem(visibleItems[0]);
           }} />
         <div className="gsearch-results" role="listbox"
           aria-label={tr('hub.globalSearch')}>
-          {items.map((item) => (
+          {visibleItems.map((item) => (
             <Btn variant="ghost" key={`${item.type}-${item.id}`}
               role="option" aria-selected={false}
               className="reports-item" onClick={() => openItem(item)}>
@@ -493,7 +517,7 @@ export function GlobalCommandSearch(
                 && <StatusTag status={item.status} />}
             </Btn>
           ))}
-          {!loading && items.length === 0 && (
+          {!loading && visibleItems.length === 0 && (
             <HubEmpty text={failed
               ? tr('common.unavailable')
               : tr('hub.globalSearchEmpty')} />
