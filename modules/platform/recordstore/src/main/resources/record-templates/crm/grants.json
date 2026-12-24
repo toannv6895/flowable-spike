@@ -8,7 +8,7 @@
       "CREATE",
       "UPDATE"
     ],
-    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"branch\"}",
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
     "fieldDefault": "WRITE",
     "fieldOverrides": {},
     "actions": []
@@ -22,7 +22,7 @@
       "CREATE",
       "UPDATE"
     ],
-    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"branch\"}",
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
     "fieldDefault": "WRITE",
     "fieldOverrides": {},
     "actions": []
@@ -37,7 +37,7 @@
       "UPDATE",
       "TRANSITION"
     ],
-    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"branch\"}",
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
     "fieldDefault": "WRITE",
     "fieldOverrides": {},
     "actions": [
@@ -55,7 +55,7 @@
       "UPDATE",
       "TRANSITION"
     ],
-    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"branch\"}",
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
     "fieldDefault": "WRITE",
     "fieldOverrides": {},
     "actions": [
