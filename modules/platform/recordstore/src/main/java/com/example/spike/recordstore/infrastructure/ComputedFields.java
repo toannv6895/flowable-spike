@@ -125,10 +125,18 @@ class ComputedFields {
         }
     }
 
-    /** Guard transition GĐ2: không đúng boolean true = chặn cạnh. */
+    /**
+     * Guard transition GĐ2: không đúng boolean true = chặn cạnh.
+     * Ngữ cảnh đầy đủ (F-04): {@code record} gồm trường khai báo +
+     * trường hệ thống + reference một cấp đã nạp thành map;
+     * {@code children} là dòng con thật để {@code sum(...)} không
+     * tính trên tập rỗng.
+     */
     void checkGuard(DefinitionSnapshot def,
                     com.example.spike.recordmodel.api.StateTransition t,
-                    Map<String, Object> data, ActorContext actor) {
+                    Map<String, Object> record,
+                    Map<String, List<Map<String, Object>>> children,
+                    ActorContext actor) {
         if (t.guardExpression() == null || t.guardExpression().isBlank()) {
             return;
         }
@@ -140,7 +148,7 @@ class ComputedFields {
         }
         Object value = evaluate(
                 ExpressionSource.of(t.guardExpression(), 2),
-                def, data, Map.of(), actor);
+                def, record, children, actor);
         if (!Boolean.TRUE.equals(value)) {
             throw new RecordStoreException(
                     com.example.spike.recordstore.api.ErrorCodes
@@ -186,7 +194,8 @@ class ComputedFields {
         for (Map.Entry<String, Object> entry : data.entrySet()) {
             FieldDef field = def.field(entry.getKey());
             Object value = entry.getValue();
-            if (field != null && value instanceof String text) {
+            if (field != null && value instanceof String text
+                    && field.effectiveKind() == FieldKind.SCALAR) {
                 value = switch (FieldTypes.storageKind(field)) {
                     case NUMERIC -> new BigDecimal(text);
                     case DATE -> LocalDate.parse(text);

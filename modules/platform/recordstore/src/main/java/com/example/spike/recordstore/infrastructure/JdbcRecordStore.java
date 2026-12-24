@@ -23,7 +23,10 @@ import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
@@ -42,6 +45,7 @@ import com.example.spike.recordstore.api.RecordView;
 import com.example.spike.recordstore.domain.CursorCodec;
 import com.example.spike.recordstore.domain.DataNormalizer;
 import com.example.spike.recordstore.domain.DefinitionSnapshot;
+import com.example.spike.recordstore.domain.ExecutionBinding;
 import com.example.spike.recordstore.domain.FieldTypes;
 import com.example.spike.recordstore.domain.RecordIds;
 import tools.jackson.databind.JsonNode;
@@ -128,7 +132,40 @@ public class JdbcRecordStore implements RecordStore {
         T run(Connection conn) throws Exception;
     }
 
+    /**
+     * Unit-of-work (GĐ2 R0, F-02): nếu đang có giao dịch Spring
+     * hoạt động trên đúng DataSource này (executor mở bằng
+     * DataSourceTransactionManager), tham gia giao dịch đó qua
+     * DataSourceUtils — không commit/rollback, lỗi đánh dấu
+     * rollbackOnly và ném lên cho chủ giao dịch quyết. Không có
+     * giao dịch ngoài thì giữ nguyên hành vi GĐ1: mỗi lệnh một
+     * giao dịch tường minh. Chỉ tham gia khi resource của
+     * DataSource đã gắn: giao dịch của manager khác không làm
+     * connection này thành nguyên tử được.
+     */
     <T> T inTx(TxWork<T> work) {
+        if (TransactionSynchronizationManager
+                .isActualTransactionActive()
+                && TransactionSynchronizationManager
+                        .hasResource(dataSource)) {
+            Connection conn = DataSourceUtils.getConnection(dataSource);
+            try {
+                return work.run(conn);
+            } catch (RecordStoreException e) {
+                markRollbackOnly();
+                throw e;
+            } catch (SQLException e) {
+                markRollbackOnly();
+                throw translate(e);
+            } catch (Exception e) {
+                markRollbackOnly();
+                LOG.warn("recordstore lỗi giao dịch", e);
+                throw new RecordStoreException(STORE_ERROR,
+                        "Kho bản ghi gặp lỗi, thử lại sau");
+            } finally {
+                DataSourceUtils.releaseConnection(conn, dataSource);
+            }
+        }
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
             try {
@@ -149,6 +186,16 @@ public class JdbcRecordStore implements RecordStore {
             }
         } catch (SQLException e) {
             throw translate(e);
+        }
+    }
+
+    private void markRollbackOnly() {
+        try {
+            TransactionAspectSupport.currentTransactionStatus()
+                    .setRollbackOnly();
+        } catch (Exception ignored) {
+            // Không có trạng thái giao dịch để đánh dấu: chủ giao
+            // dịch vẫn nhận exception và tự rollback.
         }
     }
 
@@ -208,6 +255,31 @@ public class JdbcRecordStore implements RecordStore {
     static RecordStoreException notFound() {
         return new RecordStoreException(ErrorCodes.NOT_FOUND,
                 "Không tìm thấy bản ghi");
+    }
+
+    /** Khoá vòng đời mọi đường ghi (ADR-0003, F-03). */
+    private void requireNotLocked(DefinitionSnapshot def, Row row) {
+        if (def.isLockedStatus(row.status())) {
+            throw new RecordStoreException(ErrorCodes.STATE_LOCKED,
+                    "Bản ghi đang ở trạng thái " + row.status()
+                            + " đã khoá vòng đời, không sửa/xoá được");
+        }
+    }
+
+    /** Dòng con không đổi được khi bản ghi cha đã khoá vòng đời. */
+    private void requireParentNotLocked(Connection conn,
+                                        ActorContext actor,
+                                        UUID parentId)
+            throws SQLException {
+        if (parentId == null) {
+            return;
+        }
+        Row parent = loadRow(conn, parentId, true);
+        if (parent != null
+                && parent.tenantId().equals(actor.tenantId())) {
+            requireNotLocked(shapeDefinition(conn, actor, parent),
+                    parent);
+        }
     }
 
     // ---- Tạo ----
@@ -358,6 +430,7 @@ public class JdbcRecordStore implements RecordStore {
             throw notFound();
         }
         DefinitionSnapshot parentDef = shapeDefinition(conn, actor, parent);
+        requireNotLocked(parentDef, parent);
         boolean declared = parentDef.childCollections().stream().anyMatch(f ->
                 f.child() != null
                         && childDef.typeKey().equals(f.child().childTypeKey()));
@@ -392,6 +465,8 @@ public class JdbcRecordStore implements RecordStore {
             Row row = requireLiveRow(conn, actor, command.id(), true);
             DefinitionSnapshot def = shapeDefinition(conn, actor, row);
             requireAllowedLatest(conn, actor, row.typeKey(), def);
+            requireNotLocked(def, row);
+            requireParentNotLocked(conn, actor, row.parentId());
             computed.requireEngineIfNeeded(def);
             if (command.rowVersion() != row.rowVersion()) {
                 throw versionConflict(row);
@@ -474,6 +549,8 @@ public class JdbcRecordStore implements RecordStore {
             Row row = requireLiveRow(conn, actor, command.id(), true);
             DefinitionSnapshot def = shapeDefinition(conn, actor, row);
             requireAllowedLatest(conn, actor, row.typeKey(), def);
+            requireNotLocked(def, row);
+            requireParentNotLocked(conn, actor, row.parentId());
             if (command.rowVersion() > 0
                     && command.rowVersion() != row.rowVersion()) {
                 throw versionConflict(row);
@@ -505,6 +582,13 @@ public class JdbcRecordStore implements RecordStore {
                         "Loại " + row.typeKey() + " không khai transition "
                                 + command.transitionName());
             }
+            if (!def.callerAllowed(actor, t)) {
+                throw new RecordStoreException(
+                        ErrorCodes.TRANSITION_FORBIDDEN,
+                        "Transition " + t.name()
+                                + " chỉ dành cho nhóm "
+                                + t.safeCallerGroups());
+            }
             if (!t.safeFromStatuses().contains(row.status())) {
                 throw new RecordStoreException(ErrorCodes.INVALID_TRANSITION,
                         "Transition " + t.name() + " cần trạng thái "
@@ -512,7 +596,10 @@ public class JdbcRecordStore implements RecordStore {
                                 + row.status());
             }
             Map<String, Object> data = parseData(row.dataJson());
-            computed.checkGuard(def, t, data, actor);
+            computed.checkGuard(def, t,
+                    guardRecord(conn, actor, def, row, data),
+                    loadChildCollections(conn, actor, def, row.id()),
+                    actor);
             Instant now = Instant.now();
             // Chiếm trạng thái nguyên tử: điều kiện status + row_version
             // ngay trong UPDATE, hai luồng cùng duyệt chỉ một thắng.
@@ -546,14 +633,74 @@ public class JdbcRecordStore implements RecordStore {
             writeChangeLog(conn, actor, def, row.id(),
                     ChangeLogEntry.Op.TRANSITIONED, List.of("status"),
                     Map.of("status", row.status()),
-                    Map.of("status", t.toStatus()), now);
+                    Map.of("status", t.toStatus()), now,
+                    row.status(), t.toStatus());
             return toView(def, loadRow(conn, row.id(), false));
         });
+    }
+
+    /**
+     * Ngữ cảnh guard đầy đủ (F-04): trường khai báo + trường hệ
+     * thống chỉ-đọc + reference một cấp đã nạp (kiểm sàn loại đích
+     * theo ADR-0003: ngoài quyền loại đích = NOT_FOUND thống nhất,
+     * guard không thành oracle đọc dữ liệu loại khác).
+     */
+    private Map<String, Object> guardRecord(Connection conn,
+                                            ActorContext actor,
+                                            DefinitionSnapshot def,
+                                            Row row,
+                                            Map<String, Object> data)
+            throws SQLException {
+        Map<String, Object> record = new LinkedHashMap<>(data);
+        record.put("status", row.status());
+        record.put("createdBy", row.createdBy());
+        record.put("updatedBy", row.updatedBy());
+        record.put("createdAt", row.createdAt());
+        record.put("updatedAt", row.updatedAt());
+        record.put("rowVersion", BigDecimal.valueOf(row.rowVersion()));
+        record.put("id", row.id().toString());
+        for (FieldDef field : def.fields()) {
+            if (field.effectiveKind() != FieldKind.REFERENCE) {
+                continue;
+            }
+            Object value = data.get(field.name());
+            if (!(value instanceof String text) || text.isBlank()) {
+                continue;
+            }
+            UUID targetId;
+            try {
+                targetId = UUID.fromString(text.trim());
+            } catch (IllegalArgumentException e) {
+                record.put(field.name(), null);
+                continue;
+            }
+            Row target = loadRow(conn, targetId, false);
+            if (target == null
+                    || !target.tenantId().equals(actor.tenantId())
+                    || target.deletedAt() != null) {
+                record.put(field.name(), null);
+                continue;
+            }
+            DefinitionSnapshot targetDef =
+                    shapeDefinition(conn, actor, target);
+            if (!targetDef.actorAllowed(actor)) {
+                throw notFound();
+            }
+            Map<String, Object> ref = new LinkedHashMap<>(
+                    ComputedFields.typedValues(targetDef,
+                            parseData(target.dataJson())));
+            ref.put("status", target.status());
+            ref.put("createdBy", target.createdBy());
+            ref.put("id", target.id().toString());
+            record.put(field.name(), ref);
+        }
+        return record;
     }
 
     private void deleteInternal(Connection conn, ActorContext actor, Row row,
                                 DefinitionSnapshot def, Set<UUID> visited,
                                 int depth) throws SQLException {
+        requireNotLocked(def, row);
         if (!visited.add(row.id()) || depth > 10) {
             throw new RecordStoreException(ErrorCodes.REFERENCE_BLOCKED,
                     "Chuỗi xoá theo reference quá sâu hoặc vòng tròn");
@@ -661,6 +808,7 @@ public class JdbcRecordStore implements RecordStore {
         if (locked == null || locked.deletedAt() != null) {
             return;
         }
+        requireNotLocked(sourceDef, locked);
         Map<String, Object> before = parseData(locked.dataJson());
         Map<String, Object> data = new LinkedHashMap<>(before);
         data.remove(fieldName);
@@ -1043,6 +1191,7 @@ public class JdbcRecordStore implements RecordStore {
             Row from = requireLiveRow(conn, actor, fromId, true);
             DefinitionSnapshot def = shapeDefinition(conn, actor, from);
             requireAllowedLatest(conn, actor, from.typeKey(), def);
+            requireNotLocked(def, from);
             FieldDef field = requireRelationField(def, relationKey);
             requireTargetTypeAllowed(conn, actor, field);
             List<UUID> targets = toIds == null ? List.of()
@@ -1355,14 +1504,28 @@ public class JdbcRecordStore implements RecordStore {
                                 Map<String, Object> before,
                                 Map<String, Object> after, Instant now)
             throws SQLException {
+        writeChangeLog(conn, actor, def, recordId, op, changedFields,
+                before, after, now, null, null);
+    }
+
+    private void writeChangeLog(Connection conn, ActorContext actor,
+                                DefinitionSnapshot def, UUID recordId,
+                                ChangeLogEntry.Op op,
+                                List<String> changedFields,
+                                Map<String, Object> before,
+                                Map<String, Object> after, Instant now,
+                                String statusFrom, String statusTo)
+            throws SQLException {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("before", projectable(def, before));
         payload.put("after", projectable(def, after));
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO record_change_log (tenant_id, record_id, "
                         + "type_key, type_version, op, changed_fields, "
-                        + "payload, actor_id, source, at) VALUES "
-                        + "(?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?)")) {
+                        + "payload, actor_id, source, at, execution_id, "
+                        + "status_from, status_to) VALUES "
+                        + "(?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, "
+                        + "?, ?, ?)")) {
             ps.setString(1, actor.tenantId());
             ps.setObject(2, recordId);
             ps.setString(3, def.typeKey());
@@ -1373,6 +1536,9 @@ public class JdbcRecordStore implements RecordStore {
             ps.setString(8, actor.userId());
             ps.setString(9, actor.source().name().toLowerCase());
             ps.setObject(10, OffsetDateTime.ofInstant(now, ZoneOffset.UTC));
+            ps.setObject(11, ExecutionBinding.current());
+            ps.setString(12, statusFrom);
+            ps.setString(13, statusTo);
             ps.executeUpdate();
         } catch (Exception e) {
             if (e instanceof SQLException sql) {
