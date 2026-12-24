@@ -50,7 +50,7 @@ public class FormAccessControl implements HeaderAccessService {
         HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
                 groupsHeader, HeaderIdentity.Policy.DEDUPE_TRIM);
         return new Identity(parsed.userId(), parsed.tenantId(),
-                parsed.groups());
+                augmented(parsed.groups()));
     }
 
     /**
@@ -59,6 +59,11 @@ public class FormAccessControl implements HeaderAccessService {
      * so the Work gate must not be the one place it is refused
      * (dmn-qa-adversarial-3).
      */
+    /** Group bổ sung từ cổng RBAC (allow mở bề mặt) nếu có. */
+    private static Set<String> augmented(Set<String> groups) {
+        return HeaderIdentity.augmentedGroups(groups);
+    }
+
     @Override
     public boolean hasAccessForms(HeaderAccessService.Identity identity) {
         return identity.groups() != null

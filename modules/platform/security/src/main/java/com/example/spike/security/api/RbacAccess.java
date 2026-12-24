@@ -38,4 +38,13 @@ public interface RbacAccess {
                                Set<String> groups, String permission,
                                List<Scope> scopePath,
                                boolean legacyAllowed);
+
+    /**
+     * Ghi một quyết định differential đã tính ở cổng bề mặt (lát
+     * 2) vào nhật ký shadow. Lỗi ghi không phá đường chính; tắt
+     * shadow thì không ghi.
+     */
+    void recordDecision(String tenantId, String userId,
+                        String permission, boolean legacyAllowed,
+                        boolean rbacAllowed, String reason);
 }

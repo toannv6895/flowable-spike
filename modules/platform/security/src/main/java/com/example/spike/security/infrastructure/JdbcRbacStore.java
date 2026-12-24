@@ -176,7 +176,10 @@ public class JdbcRbacStore implements RbacStore {
                             + "role_key, subject_type, subject_id, "
                             + "scope_type, scope_key, created_by, "
                             + "created_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS);
+                    // Chỉ định cột id: PostgreSQL trả mọi cột khi
+                    // dùng RETURN_GENERATED_KEYS, getKey() sẽ lỗi
+                    // (H2 chỉ trả id nên test H2 không bắt được).
+                    new String[] {"id"});
             statement.setString(1, tenantId);
             statement.setString(2, roleKey);
             statement.setString(3, subjectType);

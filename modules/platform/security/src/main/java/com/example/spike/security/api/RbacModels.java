@@ -41,13 +41,16 @@ public final class RbacModels {
         }
 
         public String action() {
-            return segment(2);
+            String[] parts = key == null ? new String[0]
+                    : key.split(":", -1);
+            return parts.length >= 3 ? parts[parts.length - 1] : "";
         }
 
         private String segment(int index) {
             String[] parts = key == null ? new String[0]
                     : key.split(":", -1);
-            return parts.length == 3 ? parts[index] : "";
+            return parts.length >= 3 && index < parts.length
+                    ? parts[index] : "";
         }
     }
 
@@ -81,9 +84,19 @@ public final class RbacModels {
         }
     }
 
-    /** Nội dung version hoá của một role. */
+    /**
+     * Nội dung version hoá của một role. {@code expectedVersion}
+     * chỉ dùng khi ghi draft (chống lost-update, lệch thì 409),
+     * không phải nội dung role và không vào content hash.
+     */
     public record RoleDefinition(String displayName, String description,
-                                 List<Grant> grants) {
+                                 List<Grant> grants,
+                                 Integer expectedVersion) {
+
+        public RoleDefinition(String displayName, String description,
+                              List<Grant> grants) {
+            this(displayName, description, grants, null);
+        }
     }
 
     /** Một version role đọc ra, kèm hash đóng băng khi publish. */

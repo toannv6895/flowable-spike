@@ -20,6 +20,10 @@ public final class ApiPaths {
             "/effective-permissions";
     public static final String SHADOW_DECISIONS = "/shadow/decisions";
     public static final String SHADOW_COMPARE = "/shadow/compare";
+    public static final String SYSTEM_ROLES_SEED =
+            "/system-roles/seed";
+    public static final String SYSTEM_ROLES_ALLOWED_GROUPS =
+            "/system-roles/allowed-groups";
 
     private ApiPaths() {
     }

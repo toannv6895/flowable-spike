@@ -45,6 +45,39 @@ public record HeaderIdentity(String userId, String tenantId,
         AUTHENTICATE_SET_OF
     }
 
+    /**
+     * Request attribute: group legacy bổ sung khi RBAC allow mở
+     * bề mặt mà group legacy chưa đủ (lát 2). Chỉ interceptor
+     * RBAC đặt sau quyết định allow, không từ header caller.
+     */
+    public static final String RBAC_AUGMENTED_GROUPS_ATTRIBUTE =
+            "rbac.gate.augmentedGroups";
+
+    /** Group của caller hợp nhất group bổ sung từ cổng RBAC. */
+    public static Set<String> augmentedGroups(Set<String> groups) {
+        var attributes = org.springframework.web.context.request
+                .RequestContextHolder.getRequestAttributes();
+        Object extra = attributes == null ? null
+                : attributes.getAttribute(
+                        RBAC_AUGMENTED_GROUPS_ATTRIBUTE,
+                        org.springframework.web.context.request
+                                .RequestAttributes.SCOPE_REQUEST);
+        if (!(extra instanceof Set<?> extraGroups)
+                || extraGroups.isEmpty()) {
+            return groups == null ? Set.of() : groups;
+        }
+        Set<String> merged = new LinkedHashSet<>();
+        if (groups != null) {
+            merged.addAll(groups);
+        }
+        for (Object group : extraGroups) {
+            if (group instanceof String text && !text.isBlank()) {
+                merged.add(text);
+            }
+        }
+        return merged;
+    }
+
     public static HeaderIdentity parse(String user, String tenant,
                                        String groupsHeader,
                                        Policy policy) {

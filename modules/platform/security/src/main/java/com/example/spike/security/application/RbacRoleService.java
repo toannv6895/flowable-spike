@@ -12,12 +12,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.spike.security.api.RbacAccess;
@@ -58,6 +62,8 @@ public class RbacRoleService implements RbacAccess {
     private static final int MAX_GRANTS = 256;
     private static final int MAX_TEXT = 512;
 
+    private final java.util.Map<String, ReentrantLock> tenantLocks =
+            new ConcurrentHashMap<>();
     private final RbacStore store;
     private final PermissionRegistry registry;
     private final RbacDecisionEngine engine = new RbacDecisionEngine();
@@ -139,18 +145,28 @@ public class RbacRoleService implements RbacAccess {
             decision = deny(permission, "shadow-error");
         }
         boolean matched = decision.allowed() == legacyAllowed;
-        if (shadowEnabled) {
-            try {
-                store.insertShadowDecision(tenantId, userId, permission,
-                        legacyAllowed, decision.allowed(),
-                        decision.reason(), Instant.now());
-            } catch (RuntimeException e) {
-                LOG.warn("RBAC shadow record failed tenant={} "
-                        + "permission={}", tenantId, permission, e);
-            }
-        }
+        recordDecision(tenantId, userId, permission, legacyAllowed,
+                decision.allowed(), decision.reason());
         return new ShadowResult(legacyAllowed, decision.allowed(),
                 matched, legacyAllowed, decision);
+    }
+
+    @Override
+    public void recordDecision(String tenantId, String userId,
+                               String permission,
+                               boolean legacyAllowed,
+                               boolean rbacAllowed, String reason) {
+        if (!shadowEnabled) {
+            return;
+        }
+        try {
+            store.insertShadowDecision(tenantId, userId, permission,
+                    legacyAllowed, rbacAllowed, reason,
+                    Instant.now());
+        } catch (RuntimeException e) {
+            LOG.warn("RBAC shadow record failed tenant={} "
+                    + "permission={}", tenantId, permission, e);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -165,17 +181,28 @@ public class RbacRoleService implements RbacAccess {
 
     @Transactional(readOnly = true)
     public List<RoleView> listRoles(String tenantId) {
+        // Danh sách hiện bản hiệu lực: published thắng draft chưa
+        // publish (UI không mô phỏng theo draft), draft chỉ hiện
+        // khi role chưa từng publish.
         Map<String, RoleRow> latest = new TreeMap<>();
         for (RoleRow row : store.listRoles(tenantId)) {
             RoleRow current = latest.get(row.roleKey());
-            if (current == null || row.version() > current.version()
-                    || RbacModels.STATUS_PUBLISHED.equals(row.status())
-                            && !RbacModels.STATUS_PUBLISHED.equals(
-                                    current.status())) {
+            if (current == null
+                    || rank(row) > rank(current)
+                    || rank(row) == rank(current)
+                            && row.version() > current.version()) {
                 latest.put(row.roleKey(), row);
             }
         }
         return latest.values().stream().map(this::view).toList();
+    }
+
+    private static int rank(RoleRow row) {
+        return switch (row.status()) {
+            case RbacModels.STATUS_PUBLISHED -> 3;
+            case RbacModels.STATUS_DRAFT -> 2;
+            default -> 1;
+        };
     }
 
     @Transactional(readOnly = true)
@@ -210,6 +237,13 @@ public class RbacRoleService implements RbacAccess {
                               String roleKey,
                               RoleDefinition definition) {
         requireRoleKey(roleKey);
+        if (definition != null
+                && definition.expectedVersion() != null
+                && definition.expectedVersion() != store
+                        .maxVersion(tenantId, roleKey)) {
+            throw RbacException.conflict(
+                    "expectedVersion lệch bản hiện tại");
+        }
         RoleDefinition normalized = normalize(definition);
         Instant now = Instant.now();
         var draft = store.findByStatus(tenantId, roleKey,
@@ -228,9 +262,51 @@ public class RbacRoleService implements RbacAccess {
         return view(row);
     }
 
+    /**
+     * Khoá theo tenant quanh guard + ghi, giữ qua commit (mở ở
+     * afterCompletion) để hai thao tác bỏ admin đồng thời không
+     * cùng qua guard (QA D-04 race). Không có transaction (test
+     * dựng trực tiếp) thì caller mở khoá ở finally.
+     */
+    private ReentrantLock lockTenant(String tenantId) {
+        ReentrantLock lock = tenantLocks.computeIfAbsent(tenantId,
+                k -> new ReentrantLock());
+        lock.lock();
+        if (TransactionSynchronizationManager
+                .isSynchronizationActive()) {
+            TransactionSynchronizationManager
+                    .registerSynchronization(
+                            new TransactionSynchronization() {
+                                @Override
+                                public void afterCompletion(
+                                        int status) {
+                                    lock.unlock();
+                                }
+                            });
+        }
+        return lock;
+    }
+
+    private void unlockTenant(ReentrantLock lock) {
+        if (!TransactionSynchronizationManager
+                .isSynchronizationActive()) {
+            lock.unlock();
+        }
+    }
+
     @Transactional
     public RoleView publish(String tenantId, String actor,
                             String roleKey) {
+        ReentrantLock lock = lockTenant(tenantId);
+        try {
+            return doPublish(tenantId, actor, roleKey);
+        } finally {
+            unlockTenant(lock);
+        }
+    }
+
+    private RoleView doPublish(String tenantId, String actor,
+                               String roleKey) {
         RoleRow draft = store.findByStatus(tenantId, roleKey,
                 RbacModels.STATUS_DRAFT)
                 .orElseThrow(() -> RbacException.conflict(
@@ -256,6 +332,16 @@ public class RbacRoleService implements RbacAccess {
     @Transactional
     public RoleView retire(String tenantId, String actor,
                            String roleKey) {
+        ReentrantLock lock = lockTenant(tenantId);
+        try {
+            return doRetire(tenantId, actor, roleKey);
+        } finally {
+            unlockTenant(lock);
+        }
+    }
+
+    private RoleView doRetire(String tenantId, String actor,
+                              String roleKey) {
         RoleRow published = store.findByStatus(tenantId, roleKey,
                 RbacModels.STATUS_PUBLISHED)
                 .orElseThrow(() -> RbacException.conflict(
@@ -316,6 +402,16 @@ public class RbacRoleService implements RbacAccess {
     @Transactional
     public void unassign(String tenantId, String roleKey,
                          long assignmentId) {
+        ReentrantLock lock = lockTenant(tenantId);
+        try {
+            doUnassign(tenantId, roleKey, assignmentId);
+        } finally {
+            unlockTenant(lock);
+        }
+    }
+
+    private void doUnassign(String tenantId, String roleKey,
+                            long assignmentId) {
         requireRoleExists(tenantId, roleKey);
         AssignmentView target = store.listAssignments(tenantId, roleKey)
                 .stream().filter(a -> a.id() == assignmentId)
@@ -382,7 +478,13 @@ public class RbacRoleService implements RbacAccess {
     private void guardLastAdmin(String tenantId, String overrideRoleKey,
                                 RoleDefinition overrideDefinition,
                                 Long excludedAssignmentId) {
-        if (!hasTenantAdmin(tenantId, null, null)) {
+        // Guard áp khi tenant đã có gán admin (kể cả admin đó đang
+        // bị deny qua group nên chưa hiệu lực): sau thay đổi phải
+        // còn admin hiệu lực, xét cả deny qua group (QA D-04).
+        // Tenant chưa có gán admin nào thì bootstrap group admin
+        // cũ, không chặn.
+        if (!hasAdminAssignment(tenantId, null, null)
+                && !hasTenantAdmin(tenantId, null, null)) {
             return;
         }
         Map<String, RoleDefinition> overrides = overrideRoleKey == null
@@ -399,32 +501,62 @@ public class RbacRoleService implements RbacAccess {
         }
     }
 
+    /** Có gán nào tới role chứa allow admin (dù chưa hiệu lực). */
+    private boolean hasAdminAssignment(
+            String tenantId,
+            Map<String, RoleDefinition> definitionOverrides,
+            Long excludedAssignmentId) {
+        return effectiveGrants(tenantId, null, null,
+                definitionOverrides, excludedAssignmentId).stream()
+                .anyMatch(g -> !g.grant().denyEffect()
+                        && RbacDecisionEngine.permissionMatches(
+                                g.grant().permission(),
+                                RbacModels.ADMIN_PERMISSION));
+    }
+
+    /**
+     * Admin hiệu lực: xét từng chủ thể kèm mọi group mang deny
+     * admin (trường hợp xấu nhất về membership, vì guard không
+     * có dữ liệu user thuộc group nào) — admin còn lại mà có thể
+     * bị deny qua group thì không tính là admin hiệu lực.
+     */
     private boolean hasTenantAdmin(
             String tenantId,
             Map<String, RoleDefinition> definitionOverrides,
             Long excludedAssignmentId) {
-        List<AssignmentView> assignments =
-                store.listAllAssignments(tenantId);
-        Set<String> subjects = new LinkedHashSet<>();
-        for (AssignmentView assignment : assignments) {
-            subjects.add(assignment.subjectType() + ":"
-                    + assignment.subjectId());
+        List<EffectiveGrant> all = effectiveGrants(tenantId, null,
+                null, definitionOverrides, excludedAssignmentId);
+        Set<String> denyGroups = new LinkedHashSet<>();
+        for (EffectiveGrant grant : all) {
+            if (grant.grant().denyEffect()
+                    && RbacModels.SUBJECT_GROUP.equals(
+                            grant.subjectType())
+                    && RbacDecisionEngine.permissionMatches(
+                            grant.grant().permission(),
+                            RbacModels.ADMIN_PERMISSION)) {
+                denyGroups.add(grant.subjectId());
+            }
         }
+        Set<String> subjects = new LinkedHashSet<>();
+        for (EffectiveGrant grant : all) {
+            subjects.add(grant.subjectType() + ":"
+                    + grant.subjectId());
+        }
+        List<com.example.spike.security.api.RbacModels.Scope> path =
+                List.of(new com.example.spike.security.api.RbacModels
+                        .Scope("surface", "hub"));
         for (String subject : subjects) {
             String[] parts = subject.split(":", 2);
-            boolean isUser = RbacModels.SUBJECT_USER.equals(parts[0]);
-            List<EffectiveGrant> grants = effectiveGrants(tenantId,
-                    isUser ? parts[1] : "\u0000no-user",
-                    isUser ? Set.of() : Set.of(parts[1]),
-                    definitionOverrides, excludedAssignmentId);
-            // Gán trực tiếp user không qua group và ngược lại: lọc
-            // lại đúng chủ thể đang xét.
-            grants = grants.stream()
-                    .filter(g -> g.subjectType().equals(parts[0])
+            List<EffectiveGrant> grants = all.stream()
+                    .filter(g -> (g.subjectType().equals(parts[0])
                             && g.subjectId().equals(parts[1]))
+                            || RbacModels.SUBJECT_GROUP.equals(
+                                    g.subjectType())
+                                    && denyGroups.contains(
+                                            g.subjectId()))
                     .toList();
             if (engine.decide(grants, RbacModels.ADMIN_PERMISSION,
-                    List.of()).allowed()) {
+                    path).allowed()) {
                 return true;
             }
         }
@@ -457,7 +589,8 @@ public class RbacRoleService implements RbacAccess {
                         .thenComparing(g -> g.scope().type())
                         .thenComparing(g -> g.scope().key()))
                 .toList();
-        return new RoleDefinition(displayName, description, sorted);
+        return new RoleDefinition(displayName, description, sorted,
+                null);
     }
 
     private Grant normalizeGrant(Grant grant) {
@@ -477,8 +610,26 @@ public class RbacRoleService implements RbacAccess {
     }
 
     static Scope normalizeScope(Scope scope) {
-        if (scope == null || scope.tenantScope()
-                || scope.type() == null || scope.type().isBlank()) {
+        if (scope == null) {
+            return Scope.tenant();
+        }
+        String rawType = scope.type() == null ? ""
+                : scope.type().trim();
+        String rawKey = scope.key() == null ? ""
+                : scope.key().trim();
+        // Scope malformed không được nới thành tenant (QA D-06):
+        // ý định thu hẹp kèm key mà type rỗng/tenant là lỗi 400,
+        // không phải cấp toàn tenant lặng lẽ.
+        if (rawType.isEmpty() && !rawKey.isEmpty()) {
+            throw RbacException.invalid(
+                    "scope.type bắt buộc khi có scope.key");
+        }
+        if (RbacModels.SCOPE_TENANT.equals(rawType)
+                && !rawKey.isEmpty()) {
+            throw RbacException.invalid(
+                    "scope tenant không kèm scope.key");
+        }
+        if (rawType.isEmpty() || scope.tenantScope()) {
             return Scope.tenant();
         }
         String type = scope.type().trim();

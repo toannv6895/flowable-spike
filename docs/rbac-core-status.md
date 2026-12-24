@@ -68,3 +68,76 @@ phải parity claim.
 
 Xem báo cáo branch: test module security (engine/service/
 controller, H2 thật), arch-gate, quét credential trước push.
+
+## Lát 2 — enforce (2026-12-24, branch hub-rbac2-a-20261224)
+
+Nhãn: own-decision theo research RBAC + contract
+`hub-rbac-environment-contract.md` + finding QA đội D
+(D-01..D-06, D-08). Permission Hub 4 segment là nguyên văn
+chuỗi đang enforce [docs/observed trong code].
+
+- **Seed hệ thống idempotent** theo tenant (lười ở lần chạm
+  cổng đầu + `POST /api/rbac/system-roles/seed`): admin /
+  modeler / reader / approver / hub-admin, cộng role phụ theo
+  bề mặt reader-hub / reader-design / reader-work / inspector
+  cho mapping group cũ (`admin`, `access-hub`,
+  `access-hub-readonly`, `access-design`, `access-modeling`,
+  `access-modeling-write`, `access-forms`, `access-inspect`,
+  `approvers`, `access-identity-admin`). Role phụ gán ở scope
+  tenant để deny tenant thắng allow khi xung đột. Seed không
+  ghi đè định nghĩa admin đã tuỳ biến/retire, chỉ bổ sung
+  mapping còn thiếu. `allowedGroups` map qua
+  `POST /api/rbac/system-roles/allowed-groups`: reader thu hẹp
+  `resourceType:<key>`, idempotent.
+- **Shadow nối cổng thật + enforce authority**: interceptor
+  chạy trước controller cho `/api/hub|design|modeling|work|
+  forms|pages|inspect|audit` và owning-module quản trị
+  (`service-registry`, `data-objects`, `data-dictionary`,
+  `master-data` — đóng F-01 direct API ở các đường này).
+  Permission theo endpoint thật (vd `hub:job:read`,
+  `hub:index:rebuild`, `design:model:publish` cho direct
+  deploy, `inspect:instance:delete`). Mọi yêu cầu ghi shadow
+  differential; enforce bật theo thứ tự cấu hình
+  `spike.rbac.enforce.hub|design|work|inspect` (mặc định bật,
+  fail-closed): grant allow mở bề mặt kể cả group legacy thiếu
+  (bổ sung group legacy tương đương cho cổng module sở hữu),
+  grant deny đóng bề mặt kể cả group legacy đủ. Tắt một bề mặt
+  quay về shadow thuần của bề mặt đó. Thiếu user là 403 kể cả
+  khi có group (Work giữ 401). Governance app-role và
+  `/api/rbac/**` giữ cổng riêng.
+- **Catalog 3+4 segment**: registry/engine nhận permission
+  Hub 4 segment đang enforce (`hub:instance:work:*`,
+  `hub:instance:housekeeping:*`, `hub:permission:audit:read`,
+  tenant-variable/incident/batch/system, `hub:role:*`,
+  `hub:environment:*`, `hub:access:read|write`).
+- **Cổng quản trị vai trò theo contract**: `hub:role:read`
+  xem, `hub:role:write` sửa, `access-hub`/`admin` toàn quyền,
+  admin qua assignment RBAC vào được; thiếu user/tenant 403
+  (không rơi vào tenant `default`), group trùng dedupe.
+- **Guard admin cuối hiệu lực + race**: xét deny qua group
+  (trường hợp xấu nhất membership), khoá theo tenant giữ qua
+  commit quanh publish/retire/unassign. Scope malformed
+  (type rỗng kèm key, tenant kèm key) bị 400 thay vì nới
+  thành tenant. `listRoles` hiện bản published; ghi draft với
+  `expectedVersion` lệch bị 409.
+- **PostgreSQL**: V58 áp thật trên PG17 + seed/cổng/shadow
+  chạy thật; sửa `insertAssignment` lấy generated key cột
+  `id` (PG trả mọi cột với RETURN_GENERATED_KEYS, H2 không
+  bắt được).
+
+### Carry-over lát 2 (ghi rõ)
+
+- Gán role cho user không tồn tại chưa kiểm directory
+  (ADM-13): directory tenant trống không phân biệt được user
+  IdP hợp lệ chưa đồng bộ với ghost; cần quyết định nguồn
+  directory chuẩn trước khi chặn.
+- Audit thao tác quản trị RBAC (D-07) chưa nối audit thống
+  nhất; shadow log thủ công vẫn ghi được qua API admin.
+- Frontend adapter vai trò (SCREEN_PERMISSIONS, deny/scope
+  khi sửa role, simulate UI) thuộc đội UI; backend đã cấp đủ
+  permission/deny/scope.
+- Endpoint ngoài các prefix trên (vd identity admin, SLA,
+  channel) chưa qua cổng RBAC; governance giữ app-role riêng.
+- `HubParity20261224Test` 3/3 fail sẵn trên main `8e2c3c93`
+  (404 tenant-variables/panels/incidents), không phải
+  regression lát này — đã đối chiếu cây main sạch.
