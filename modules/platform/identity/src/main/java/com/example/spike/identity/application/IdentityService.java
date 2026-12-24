@@ -40,6 +40,14 @@ public class IdentityService implements IdentityDirectory {
     private final CanonicalGroupRepository canonicalGroups;
     private final CanonicalMembershipService membership;
     private final TenantProviderRegistry registry;
+    private com.example.spike.identity.directory.TenantDirectoryResolver
+            directoryResolver;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDirectoryResolver(com.example.spike.identity.directory
+            .TenantDirectoryResolver directoryResolver) {
+        this.directoryResolver = directoryResolver;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public IdentityService(DirectoryProperties directoryProperties,
@@ -134,14 +142,28 @@ public class IdentityService implements IdentityDirectory {
     private record DirectoryResult(List<DirectoryUser> users, String source) {}
 
     private DirectoryResult directoryUsers(String tenant) {
-        IdentityDirectoryProvider provider = externalProvider(tenant);
+        var resolved = resolveDirectory(tenant);
+        if (resolved == null) {
+            // Tenant configured an external directory without a
+            // complete per-tenant connection: fail closed with an
+            // empty picker, never another tenant's directory and
+            // never seed users.
+            return new DirectoryResult(List.of(),
+                    DirectoryProperties.TYPE_LOCAL);
+        }
+        IdentityDirectoryProvider provider = resolved.provider();
         if (provider == null) {
-            return new DirectoryResult(local.listUsers(tenant), DirectoryProperties.TYPE_LOCAL);
+            return new DirectoryResult(local.listUsers(tenant),
+                    DirectoryProperties.TYPE_LOCAL);
         }
         try {
-            List<DirectoryUser> users = cache.get("users:" + provider.source() + ":" + tenant,
+            List<DirectoryUser> users = cache.get(
+                    "users:" + resolved.fingerprint() + ":" + tenant,
                     () -> provider.listUsers(tenant));
-            if (users.isEmpty()) {
+            users = users.stream()
+                    .filter(u -> tenant.equals(effectiveTenant(u.tenantId())))
+                    .toList();
+            if (users.isEmpty() && !resolved.tenantConfigured()) {
                 log.warn("DIRECTORY_EMPTY source={} tenant={} falling back to local", provider.source(), tenant);
                 return new DirectoryResult(local.listUsers(tenant), DirectoryProperties.TYPE_LOCAL);
             }
@@ -149,29 +171,64 @@ public class IdentityService implements IdentityDirectory {
         } catch (Exception e) {
             log.warn("DIRECTORY_FALLBACK source={} tenant={} error={}",
                     provider.source(), tenant, e.getMessage());
+            if (resolved.tenantConfigured()) {
+                return new DirectoryResult(List.of(), provider.source());
+            }
             return new DirectoryResult(local.listUsers(tenant), DirectoryProperties.TYPE_LOCAL);
         }
     }
 
     private List<DirectoryGroup> directoryGroups(String tenant) {
-        IdentityDirectoryProvider provider = externalProvider(tenant);
+        var resolved = resolveDirectory(tenant);
+        if (resolved == null) {
+            return List.of();
+        }
+        IdentityDirectoryProvider provider = resolved.provider();
         if (provider == null) {
             return local.listGroups(tenant);
         }
         try {
-            List<DirectoryGroup> groups = cache.get("groups:" + provider.source() + ":" + tenant,
+            List<DirectoryGroup> groups = cache.get(
+                    "groups:" + resolved.fingerprint() + ":" + tenant,
                     () -> provider.listGroups(tenant));
-            return groups.isEmpty() ? local.listGroups(tenant) : groups;
+            groups = groups.stream()
+                    .filter(g -> tenant.equals(effectiveTenant(g.tenantId())))
+                    .toList();
+            return groups.isEmpty() && !resolved.tenantConfigured()
+                    ? local.listGroups(tenant) : groups;
         } catch (Exception e) {
             log.warn("DIRECTORY_FALLBACK source={} tenant={} error={}",
                     provider.source(), tenant, e.getMessage());
-            return local.listGroups(tenant);
+            return resolved.tenantConfigured()
+                    ? List.of() : local.listGroups(tenant);
         }
     }
 
+    /** Null = fail-closed (tenant directory misconfigured). */
+    private com.example.spike.identity.directory.TenantDirectoryResolver
+            .Resolved resolveDirectory(String tenant) {
+        if (directoryResolver != null) {
+            try {
+                return directoryResolver.resolve(tenant);
+            } catch (RuntimeException e) {
+                log.warn("DIRECTORY_FAIL_CLOSED tenant={} error={}",
+                        tenant, e.getMessage());
+                return null;
+            }
+        }
+        IdentityDirectoryProvider provider = externalProvider(tenant);
+        return new com.example.spike.identity.directory
+                .TenantDirectoryResolver.Resolved(
+                        provider == null ? DirectoryProperties.TYPE_LOCAL
+                                : provider.source(),
+                        provider, false,
+                        provider == null ? "local"
+                                : "global:" + provider.source());
+    }
+
     private IdentityDirectoryProvider externalProvider(String tenant) {
-        // Per-tenant directory source wins; global type serves its
-        // configured tenant only.
+        // Legacy path for manually constructed instances (tests)
+        // without the resolver bean.
         String type = registry == null ? null : registry.directoryTypeFor(tenant);
         if (type == null || type.isBlank()) {
             if (!tenant.equals(effectiveTenant(directoryProperties.getTenantId()))) {

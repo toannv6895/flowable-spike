@@ -57,7 +57,7 @@ public class JndiLdapSearchClient implements LdapSearchClient {
         if (cfg.getBindDn() != null && !cfg.getBindDn().isBlank()) {
             env.put(Context.SECURITY_AUTHENTICATION, "simple");
             env.put(Context.SECURITY_PRINCIPAL, cfg.getBindDn());
-            env.put(Context.SECURITY_CREDENTIALS, http.secret(cfg.getBindPasswordRef()));
+            env.put(Context.SECURITY_CREDENTIALS, http.secret(cfg.getBindPasswordRef(), cfg.getUrl()));
         }
         SearchControls controls = new SearchControls();
         controls.setSearchScope(SearchControls.SUBTREE_SCOPE);

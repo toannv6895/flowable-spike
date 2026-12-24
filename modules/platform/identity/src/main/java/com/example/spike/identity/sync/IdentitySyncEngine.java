@@ -79,6 +79,14 @@ public class IdentitySyncEngine {
     private final TenantProviderRegistry registry;
     private final TransactionTemplate tx;
     private com.example.spike.identity.access.AppAccessService access;
+    private com.example.spike.identity.directory.TenantDirectoryResolver
+            directoryResolver;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDirectoryResolver(com.example.spike.identity.directory
+            .TenantDirectoryResolver directoryResolver) {
+        this.directoryResolver = directoryResolver;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setAccess(com.example.spike.identity.access.AppAccessService access) {
@@ -177,8 +185,19 @@ public class IdentitySyncEngine {
                         || DirectoryProperties.TYPE_SCIM.equals(type)) {
                     continue;
                 }
-                runs.add(runProvider(providerFor(type), provider.tenantId(),
-                        trigger, mode, force));
+                try {
+                    runs.add(runTenant(provider.tenantId(), trigger,
+                            mode, force));
+                } catch (RuntimeException e) {
+                    // Fail-closed per tenant (e.g. directory type
+                    // without per-tenant connection): record the
+                    // refusal, keep syncing the other tenants.
+                    log.warn("IDENTITY_SYNC_TENANT_REFUSED tenant={} "
+                            + "error={}", provider.tenantId(),
+                            e.getMessage());
+                    runs.add(failedRun(provider.tenantId(), type,
+                            trigger, mode, e));
+                }
                 done.add(provider.tenantId());
             }
         }
@@ -196,6 +215,19 @@ public class IdentitySyncEngine {
     public IdentitySyncRun runTenant(String tenantId, String trigger,
                                      String mode, boolean force) {
         String tenant = LocalConfigDirectoryProvider.effective(tenantId);
+        if (directoryResolver != null) {
+            // Fail-closed: a tenant naming an external directory
+            // without its own connection config throws here instead
+            // of syncing the global directory into this tenant.
+            var resolved = directoryResolver.resolve(tenant);
+            if (resolved.isLocal()) {
+                throw new DirectoryException(
+                        "No directory source configured for tenant "
+                                + tenant);
+            }
+            return runProvider(resolved.provider(), tenant, trigger,
+                    mode, force);
+        }
         String type = registry == null ? null : registry.directoryTypeFor(tenant);
         if (type == null || type.isBlank()) {
             if (tenant.equals(LocalConfigDirectoryProvider.effective(
@@ -207,6 +239,16 @@ public class IdentitySyncEngine {
         }
         return runProvider(providerFor(type.trim().toLowerCase()), tenant,
                 trigger, mode, force);
+    }
+
+    private IdentitySyncRun failedRun(String tenant, String source,
+                                      String trigger, String mode,
+                                      RuntimeException error) {
+        IdentitySyncRun run = newRun(tenant, source, trigger, mode);
+        run.setStatus(IdentitySyncRun.FAILED);
+        run.setError(truncate(String.valueOf(error.getMessage()), 2000));
+        run.setFinishedAt(Instant.now());
+        return runs.save(run);
     }
 
     /** Effective directory type for a tenant (admin status). */
@@ -291,7 +333,7 @@ public class IdentitySyncEngine {
                                           DirectorySnapshot snapshot,
                                           boolean force) {
         List<String> warnings = new ArrayList<>();
-        validate(snapshot);
+        validate(snapshot, run.getTenantId());
         run.setUsersSeen(snapshot.users().size());
         run.setGroupsSeen(snapshot.groups().size() + snapshot.roles().size());
         if (snapshot.complete() && !force && anomaly(run, snapshot, warnings)) {
@@ -738,7 +780,34 @@ public class IdentitySyncEngine {
 
     // ---- validation / anomaly / retry / lock ---------------------------
 
-    private void validate(DirectorySnapshot snapshot) {
+    private void validate(DirectorySnapshot snapshot, String tenant) {
+        // Tenant isolation: every staged entry must belong to the
+        // run's tenant; a provider stamping another tenant aborts
+        // the whole apply (nothing is written).
+        for (DirectoryUser user : snapshot.users()) {
+            if (!tenant.equals(LocalConfigDirectoryProvider
+                    .effective(user.tenantId()))) {
+                throw new DirectoryException("Sync snapshot user "
+                        + user.id() + " belongs to tenant "
+                        + user.tenantId() + ", not " + tenant);
+            }
+        }
+        for (DirectoryGroup group : snapshot.groups()) {
+            if (!tenant.equals(LocalConfigDirectoryProvider
+                    .effective(group.tenantId()))) {
+                throw new DirectoryException("Sync snapshot group "
+                        + group.id() + " belongs to tenant "
+                        + group.tenantId() + ", not " + tenant);
+            }
+        }
+        for (DirectoryRole role : snapshot.roles()) {
+            if (!tenant.equals(LocalConfigDirectoryProvider
+                    .effective(role.tenantId()))) {
+                throw new DirectoryException("Sync snapshot role "
+                        + role.id() + " belongs to tenant "
+                        + role.tenantId() + ", not " + tenant);
+            }
+        }
         Set<String> userIds = new HashSet<>();
         for (DirectoryUser user : snapshot.users()) {
             if (user.id() == null || user.id().isBlank()) {

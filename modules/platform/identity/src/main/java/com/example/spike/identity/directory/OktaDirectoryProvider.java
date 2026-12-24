@@ -43,15 +43,25 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
     private final HttpTransport transport;
     private final SecretResolver secrets;
     private final EgressGuard egressGuard;
+    /** Non-null = tenant-authored config, tenant-bound secret. */
+    private final String tenantId;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Autowired
     public OktaDirectoryProvider(DirectoryProperties properties, HttpTransport transport,
                                  SecretResolver secrets, EgressGuard egressGuard) {
+        this(properties, transport, secrets, egressGuard, null);
+    }
+
+    public OktaDirectoryProvider(DirectoryProperties properties,
+                                 HttpTransport transport,
+                                 SecretResolver secrets,
+                                 EgressGuard egressGuard, String tenantId) {
         this.properties = properties;
         this.transport = transport;
         this.secrets = secrets;
         this.egressGuard = egressGuard;
+        this.tenantId = tenantId;
     }
 
     public OktaDirectoryProvider(DirectoryProperties properties, HttpTransport transport,
@@ -343,9 +353,14 @@ public class OktaDirectoryProvider implements IdentityDirectoryProvider {
         if (!ref.startsWith("secret://")) {
             throw new DirectoryException("Directory secrets must be secret:// references, not raw values");
         }
-        return secrets.resolve(SecretContext.operator(
-                SecretContext.Purpose.OPERATOR,
-                SecretContext.Destination.fromUrl(base(cfg))), ref);
+        SecretContext.Destination destination =
+                SecretContext.Destination.fromUrl(base(cfg));
+        return secrets.resolve(tenantId == null
+                ? SecretContext.operator(SecretContext.Purpose.OPERATOR,
+                        destination)
+                : SecretContext.tenant(tenantId,
+                        SecretContext.Purpose.IDENTITY_DIRECTORY,
+                        destination), ref);
     }
 
     private String base(DirectoryProperties.Okta cfg) {
