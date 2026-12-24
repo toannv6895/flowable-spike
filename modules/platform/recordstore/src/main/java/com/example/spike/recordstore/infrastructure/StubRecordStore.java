@@ -46,6 +46,13 @@ public class StubRecordStore implements RecordStore {
     }
 
     @Override
+    public RecordCommands.CreateOutcome createOutcome(
+            ActorContext actor,
+            RecordCommands.CreateRecordCommand command) {
+        throw unavailable();
+    }
+
+    @Override
     public RecordView update(ActorContext actor,
                              RecordCommands.UpdateRecordCommand command) {
         throw unavailable();
@@ -72,6 +79,12 @@ public class StubRecordStore implements RecordStore {
     @Override
     public Optional<RecordView> get(ActorContext actor, String typeKey,
                                     UUID id) {
+        throw unavailable();
+    }
+
+    @Override
+    public Optional<RecordView> getForUpdate(ActorContext actor,
+                                             String typeKey, UUID id) {
         throw unavailable();
     }
 

@@ -23,7 +23,14 @@ public class RecordExceptionHandler {
         HttpStatus status = switch (e.errorCode()) {
             case ErrorCodes.NOT_FOUND -> HttpStatus.NOT_FOUND;
             case ErrorCodes.VERSION_CONFLICT, ErrorCodes.UNIQUE_VIOLATION,
-                    ErrorCodes.REFERENCE_BLOCKED -> HttpStatus.CONFLICT;
+                    ErrorCodes.REFERENCE_BLOCKED, ErrorCodes.STATE_LOCKED,
+                    ErrorCodes.ACTION_IDEMPOTENCY_CONFLICT ->
+                    HttpStatus.CONFLICT;
+            case ErrorCodes.TRANSITION_FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case ErrorCodes.ACTION_GUARD_BLOCKED,
+                    ErrorCodes.ACTION_GOVERNOR_LIMIT,
+                    ErrorCodes.INVALID_TRANSITION ->
+                    HttpStatus.UNPROCESSABLE_ENTITY;
             case ErrorCodes.RECORD_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
             case ErrorCodes.REQUIRES_POSTGRES,
                     "RECORD_EXPRESSION_ENGINE_UNAVAILABLE",

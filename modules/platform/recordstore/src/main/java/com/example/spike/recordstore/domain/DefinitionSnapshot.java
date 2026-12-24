@@ -8,6 +8,7 @@ import java.util.Set;
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordmodel.api.StateTransition;
 import com.example.spike.recordstore.api.ActorContext;
 
 /**
@@ -69,6 +70,45 @@ public record DefinitionSnapshot(RecordTypeDefinition definition) {
     public String initialStatus() {
         String status = definition.initialStatus();
         return status == null || status.isBlank() ? "active" : status;
+    }
+
+    /**
+     * Trạng thái vòng đời đã khoá (ADR-0003): là đích của một cạnh
+     * và không là nguồn của cạnh nào (trạng thái cuối). Bản ghi ở
+     * trạng thái này không sửa/xoá/thêm dòng con được qua mọi đường
+     * ghi. Loại chưa khai transition không khoá trạng thái nào.
+     */
+    public boolean isLockedStatus(String status) {
+        if (status == null || definition.safeTransitions().isEmpty()) {
+            return false;
+        }
+        boolean isTarget = false;
+        for (StateTransition t : definition.safeTransitions()) {
+            if (t == null) {
+                continue;
+            }
+            if (t.safeFromStatuses().contains(status)) {
+                return false;
+            }
+            if (status.equals(t.toStatus())) {
+                isTarget = true;
+            }
+        }
+        return isTarget;
+    }
+
+    /**
+     * Quyền gọi một cạnh (ADR-0003, giao với sàn loại đã kiểm ở
+     * {@link #actorAllowed}): callerGroups rỗng = thừa hưởng sàn
+     * loại; có khai = admin hoặc thuộc một nhóm khai.
+     */
+    public boolean callerAllowed(ActorContext actor, StateTransition t) {
+        if (actor.groups().contains(ADMIN_GROUP)
+                || t.safeCallerGroups().isEmpty()) {
+            return true;
+        }
+        return t.safeCallerGroups().stream()
+                .anyMatch(actor.groups()::contains);
     }
 
     /** Sàn fail-closed tenant + loại; tenant đã lọc ở truy vấn DB. */

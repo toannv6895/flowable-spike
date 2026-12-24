@@ -3,6 +3,8 @@ package com.example.spike.recordmodel.api;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+
 /**
  * Một cạnh máy trạng thái khai báo trên định nghĩa loại bản ghi
  * (core generic GĐ2, gd2-design.md). {@code fromStatuses} là tập
@@ -13,13 +15,37 @@ import java.util.Map;
  * hiệu ứng. {@code guardExpression} (tuỳ chọn) là biểu thức boolean
  * v2 trên dữ liệu bản ghi hiện tại, đánh giá phía server trước khi
  * chiếm trạng thái; null = không cổng.
+ *
+ * <p>{@code callerGroups} (GĐ2 lát executor, ADR-0003): nhóm được
+ * gọi cạnh này, giao với sàn {@code allowedGroups} của loại. Rỗng =
+ * thừa hưởng sàn loại (tương thích lát 1); có khai = actor phải
+ * thuộc một nhóm đó hoặc admin tenant, ngoài ra bị chặn fail-closed.
  */
 public record StateTransition(String name, List<String> fromStatuses,
                               String toStatus, String guardExpression,
-                              Map<String, String> labels) {
+                              Map<String, String> labels,
+                              List<String> callerGroups) {
+
+    // Jackson phải dùng canonical constructor: constructor tương
+    // thích 5-arg bên dưới sẽ làm mất callerGroups khi đọc JSON.
+    @JsonCreator
+    public StateTransition {
+    }
+
+    /** Tương thích lát 1: chưa khai callerGroups cho cạnh. */
+    public StateTransition(String name, List<String> fromStatuses,
+                           String toStatus, String guardExpression,
+                           Map<String, String> labels) {
+        this(name, fromStatuses, toStatus, guardExpression, labels,
+                List.of());
+    }
 
     public List<String> safeFromStatuses() {
         return fromStatuses == null ? List.of() : fromStatuses;
+    }
+
+    public List<String> safeCallerGroups() {
+        return callerGroups == null ? List.of() : callerGroups;
     }
 
     public Map<String, String> safeLabels() {

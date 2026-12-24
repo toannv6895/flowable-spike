@@ -1,3 +1,16 @@
+# Core generic GĐ2 slice-B executor checkpoint (2026-12-24, team B,
+# ADR-0003): executor + execution/idempotency in recordstore (no new
+# module, trigger C4 avoided), lifecycle lock/callerGroups/guard
+# context. Existing edges only: recordstore->expression 6 -> 10
+# (executor evaluate), recordstore->recordmodel 23 -> 26
+# (StateTransition in DefinitionSnapshot, FieldDef +
+# RecordTypeDefinition in executor), crossModuleImports 940 -> 947.
+# apiSurfaceRecordmodel members 38 -> 41 (callerGroups),
+# frameworkApiRecordmodel 4 -> 5 (@JsonCreator canonical
+# StateTransition), apiSurfaceRecordstore 8/14 -> 11/25
+# (DataActionCommand/Executor/Result + CreateOutcome).
+# domainFrameworkImports stays 8. Measured exact, no buffer;
+# integrator reviews this baseline delta at merge.
 # Core generic GĐ2 slice-1 checkpoint (2026-12-24, integrator):
 # state machine on definition (StateTransition api class) +
 # RecordStore.transition; existing recordstore->recordmodel edge
@@ -250,7 +263,7 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 metric.modules=41
-metric.crossModuleImports=940
+metric.crossModuleImports=947
 metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -353,10 +366,10 @@ metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=3
 metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=12
-metric.apiSurfaceRecordmodelPublicMembers=38
-metric.frameworkApiRecordmodel=4
-metric.apiSurfaceRecordstoreClasses=8
-metric.apiSurfaceRecordstorePublicMembers=14
+metric.apiSurfaceRecordmodelPublicMembers=41
+metric.frameworkApiRecordmodel=5
+metric.apiSurfaceRecordstoreClasses=11
+metric.apiSurfaceRecordstorePublicMembers=25
 metric.frameworkApiRecordstore=0
 edge.action->cmmn=2
 edge.action->engineshared=2
@@ -500,8 +513,8 @@ edge.query->search=2
 edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
-edge.recordstore->expression=6
-edge.recordstore->recordmodel=23
+edge.recordstore->expression=10
+edge.recordstore->recordmodel=26
 edge.search->assignment=1
 edge.search->content=1
 edge.search->engineshared=3

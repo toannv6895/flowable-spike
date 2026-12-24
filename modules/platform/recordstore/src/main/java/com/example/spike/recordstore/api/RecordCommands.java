@@ -23,6 +23,14 @@ public final class RecordCommands {
                                       Map<String, Object> data) {
     }
 
+    /**
+     * Kết quả tạo kèm cờ replay: {@code replayed=true} khi clientId
+     * đã tồn tại cùng payload (kể cả thua race đồng thời), bề mặt
+     * HTTP trả 200 thay vì 201 mà không check-then-act.
+     */
+    public record CreateOutcome(RecordView view, boolean replayed) {
+    }
+
     /** {@code rowVersion} bắt buộc: thiếu 400, lệch 409 kèm bản hiện tại. */
     public record UpdateRecordCommand(UUID id, long rowVersion,
                                       Map<String, Object> data) {

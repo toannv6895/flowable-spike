@@ -1,0 +1,103 @@
+package com.example.spike.recordstore.api;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Một lần thi hành hành động khai báo (core generic GĐ2, ADR-0003).
+ * Định nghĩa hành động đã publish (cụm A) ánh xạ sang hình dạng này;
+ * executor không đọc định nghĩa từ DB ở lát này, bước là dữ liệu
+ * khai báo thuần, không vòng lặp tự do.
+ *
+ * <p>{@code callerGroups} rỗng = chỉ admin tenant (fail-closed).
+ * {@code idempotencyKey} bắt buộc do bề mặt cấp, phạm vi
+ * {@code (tenant, actionKey)}: trùng khoá cùng payload = replay,
+ * khác payload = {@code ACTION_IDEMPOTENCY_CONFLICT}.
+ * {@code targetTypeKey/targetId} là đích chính (tuỳ chọn);
+ * {@code expectedRowVersion} kiểm trên đích chính sau khi nạp.
+ */
+public record DataActionCommand(String actionKey, int actionVersion,
+                                List<String> callerGroups,
+                                String targetTypeKey, UUID targetId,
+                                Long expectedRowVersion,
+                                Map<String, Object> input,
+                                List<Step> steps,
+                                String idempotencyKey,
+                                String correlationId) {
+
+    public List<String> safeCallerGroups() {
+        return callerGroups == null ? List.of() : callerGroups;
+    }
+
+    public Map<String, Object> safeInput() {
+        return input == null ? Map.of() : input;
+    }
+
+    public List<Step> safeSteps() {
+        return steps == null ? List.of() : steps;
+    }
+
+    /**
+     * Bước khai báo GĐ2: create/update/delete/transition/assert.
+     * {@code when} là một biểu thức boolean tuỳ chọn trên
+     * {@code $record} (đích chính) + {@code $input} +
+     * {@code $currentUser} + {@code $now}; sai = bước SKIPPED.
+     * startProcess/signal/bot qua outbox thuộc lát sau (GĐ4 relay),
+     * không có trong sealed type này.
+     */
+    public sealed interface Step {
+        String stepId();
+
+        String when();
+
+        /** Điều kiện chặn: sai = rollback toàn bộ, khoá không bị tiêu. */
+        record AssertStep(String stepId, String when, String expression,
+                          String errorCode, String message) implements Step {
+        }
+
+        /**
+         * Tạo bản ghi; {@code parentStepId} trỏ bước create trước đó
+         * (dòng con), hoặc {@code parentId} tường minh.
+         */
+        record CreateStep(String stepId, String when, String typeKey,
+                          UUID parentId, String parentStepId,
+                          String businessKey, String externalId,
+                          Map<String, FieldValue> fieldValues)
+                implements Step {
+        }
+
+        /** Vá trường trên đích (targetId null = đích chính). */
+        record UpdateStep(String stepId, String when, String typeKey,
+                          UUID targetId,
+                          Map<String, FieldValue> fieldValues)
+                implements Step {
+        }
+
+        record DeleteStep(String stepId, String when, String typeKey,
+                          UUID targetId) implements Step {
+        }
+
+        /** Chiếm trạng thái theo cạnh đã khai (targetId null = đích chính). */
+        record TransitionStep(String stepId, String when, String typeKey,
+                              UUID targetId, String transitionName)
+                implements Step {
+        }
+    }
+
+    /** Giá trị trường khai báo: hằng, đầu vào, biểu thức, hoặc id bước trước. */
+    public sealed interface FieldValue {
+        record Literal(Object value) implements FieldValue {
+        }
+
+        record InputRef(String inputName) implements FieldValue {
+        }
+
+        record Expression(String expression) implements FieldValue {
+        }
+
+        /** Id bản ghi do bước create trước đó tạo (vd reference). */
+        record StepRef(String stepId) implements FieldValue {
+        }
+    }
+}

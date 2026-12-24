@@ -264,6 +264,18 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                                 + t.toStatus() + " -> " + t.toStatus()
                                 + ": cạnh phải đổi trạng thái"));
             }
+            Set<String> callerGroups = new HashSet<>();
+            for (String group : t.safeCallerGroups()) {
+                if (group == null || group.isBlank()) {
+                    issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                            "Transition " + t.name()
+                                    + " có callerGroups chứa nhóm trống"));
+                } else if (!callerGroups.add(group.trim())) {
+                    issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                            "Transition " + t.name()
+                                    + " trùng callerGroups " + group.trim()));
+                }
+            }
             validateLabels(t.name(), t.safeLabels(), issues);
             if (t.guardExpression() != null
                     && !t.guardExpression().isBlank()) {
@@ -287,11 +299,16 @@ public class RecordDefinitionValidator implements DefinitionValidator {
             ExpressionAst ast = parser.parse(t.guardExpression());
             ExprType actual = typeChecker.check(ast,
                     new RecordSchemaView(definition, dictionary,
-                            key -> lookupTarget(definition, key)));
-            if (actual != ExprType.BOOLEAN && actual != ExprType.UNKNOWN) {
+                            key -> lookupTarget(definition, key), true));
+            // Fail-closed (F-04): UNKNOWN nghĩa là chưa chứng minh
+            // được guard là boolean (vd loại đích reference/dòng con
+            // không tra được) — chặn publish, không cho qua.
+            if (actual != ExprType.BOOLEAN) {
                 issues.add(error(null, ErrorCodes.EXPRESSION_TYPE_ERROR,
                         "Guard của transition " + t.name() + " cho kiểu "
-                                + actual + " nhưng cần BOOLEAN"));
+                                + actual + " nhưng cần BOOLEAN chứng minh"
+                                + " được; kiểu chưa xác định bị chặn"
+                                + " fail-closed"));
             }
         } catch (ExpressionException e) {
             issues.add(error(null, ErrorCodes.EXPRESSION_TYPE_ERROR,

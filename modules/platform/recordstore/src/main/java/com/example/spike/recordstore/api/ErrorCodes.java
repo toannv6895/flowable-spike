@@ -13,6 +13,26 @@ public final class ErrorCodes {
     public static final String STATUS_READ_ONLY = "RECORD_STATUS_READ_ONLY";
     public static final String INVALID_TRANSITION = "RECORD_INVALID_TRANSITION";
     public static final String RECORD_TOO_LARGE = "RECORD_TOO_LARGE";
+    /** Sửa/xoá ở trạng thái vòng đời đã khoá (ADR-0003). */
+    public static final String STATE_LOCKED = "RECORD_STATE_LOCKED";
+    /** Actor ngoài callerGroups của cạnh transition (ADR-0003). */
+    public static final String TRANSITION_FORBIDDEN =
+            "RECORD_TRANSITION_FORBIDDEN";
+    /** Thiếu khoá idempotency khi thi hành hành động. */
+    public static final String ACTION_IDEMPOTENCY_KEY_REQUIRED =
+            "ACTION_IDEMPOTENCY_KEY_REQUIRED";
+    /** Trùng khoá idempotency nhưng khác payload hash. */
+    public static final String ACTION_IDEMPOTENCY_CONFLICT =
+            "ACTION_IDEMPOTENCY_CONFLICT";
+    /** Assert/tiền điều kiện của hành động chặn thi hành. */
+    public static final String ACTION_GUARD_BLOCKED =
+            "ACTION_GUARD_BLOCKED";
+    /** Đầu vào/bước hành động không hợp lệ. */
+    public static final String ACTION_INPUT_INVALID =
+            "ACTION_INPUT_INVALID";
+    /** Vượt trần governor của executor. */
+    public static final String ACTION_GOVERNOR_LIMIT =
+            "ACTION_GOVERNOR_LIMIT";
 
     private ErrorCodes() {
     }

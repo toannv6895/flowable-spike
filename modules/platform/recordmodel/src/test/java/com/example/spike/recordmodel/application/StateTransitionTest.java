@@ -76,6 +76,39 @@ class StateTransitionTest {
     }
 
     @Test
+    void guardUnknownTypeFailsClosedAtPublish() {
+        // F-04: UNKNOWN không còn được publish như BOOLEAN.
+        RecordDefinitionValidator unknown = new RecordDefinitionValidator(
+                (source, limits) -> new ExpressionAst.Literal(
+                        1, ExprType.BOOLEAN, "true"),
+                (ast, schema) -> ExprType.UNKNOWN,
+                key -> java.util.Optional.empty());
+        RecordTypeDefinition with = withTransitions(List.of(
+                new StateTransition("approve", List.of("DRAFT"), "APPROVED",
+                        "customer.tier = 'gold'", Map.of())));
+        assertTrue(errors(unknown.validate(with, dictionary())) >= 1);
+    }
+
+    @Test
+    void callerGroupsValidatedAndHashedOnlyWhenDeclared() {
+        RecordTypeDefinition bad = withTransitions(List.of(
+                new StateTransition("approve", List.of("DRAFT"), "APPROVED",
+                        null, Map.of(), List.of("approver", " ", "approver"))));
+        assertTrue(errors(validator.validate(bad, dictionary())) >= 2);
+        RecordTypeDefinition plain = withTransitions(List.of(
+                new StateTransition("approve", List.of("DRAFT"), "APPROVED",
+                        null, Map.of())));
+        RecordTypeDefinition grouped = withTransitions(List.of(
+                new StateTransition("approve", List.of("DRAFT"), "APPROVED",
+                        null, Map.of(), List.of("approver"))));
+        assertEquals(0, errors(validator.validate(grouped, dictionary())));
+        assertNotEquals(CanonicalDefinition.contentHash(plain),
+                CanonicalDefinition.contentHash(grouped));
+        assertTrue(!CanonicalDefinition.canonicalJson(plain)
+                .contains("callerGroups"));
+    }
+
+    @Test
     void guardWithoutEngineFailsClosed() {
         RecordTypeDefinition with = withTransitions(List.of(
                 new StateTransition("approve", List.of("DRAFT"), "APPROVED",

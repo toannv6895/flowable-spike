@@ -75,6 +75,12 @@ public final class CanonicalDefinition {
                 node.put("toStatus", trim(t.toStatus()));
                 node.put("guardExpression", trim(t.guardExpression()));
                 node.put("labels", sortedLabels(t.safeLabels()));
+                // Chỉ thêm khoá khi có khai: hash định nghĩa lát 1
+                // (chưa callerGroups) không đổi.
+                if (!t.safeCallerGroups().isEmpty()) {
+                    node.put("callerGroups",
+                            sortedUnique(t.safeCallerGroups()));
+                }
                 transitionNodes.add(node);
             }
             root.put("transitions", transitionNodes);

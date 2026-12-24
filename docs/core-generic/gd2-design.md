@@ -81,3 +81,35 @@ Executor đủ bước GĐ2 trên PostgreSQL thật, idempotency execution,
 differential 3 miền + miền lạ, race duyệt đôi đo thật, quyết định
 D1/D3 chốt hoặc tuyên bố vận hành tường minh, wedge/người thiết kế
 thật (D8) vẫn là cổng mở rộng — thiếu một mục thì GĐ2 giữ PARTIAL.
+
+## 5. Lát B executor đã thi công (2026-12-24, branch core-gd2-executor)
+
+Finding QA đối kháng xử lý trước executor: F-01 migration V35 nới
+constraint `record_change_log_op_check` thêm `transitioned` (+ cột
+`execution_id/status_from/status_to`, tên constraint xác nhận trên
+PostgreSQL 17 thật); F-02 R0 unit-of-work — `JdbcRecordStore.inTx`
+tham gia giao dịch Spring ngoài qua DataSourceUtils, không
+commit/rollback, rollback ngoài để lại 0 bản ghi/change log (test
+PG); F-03 khoá vòng đời mọi đường ghi (trạng thái cuối:
+`RECORD_STATE_LOCKED` cho sửa/xoá/dòng con/quan hệ/cascade/detach)
++ `callerGroups` trên cạnh + SoD bằng guard; F-04 guard ngữ cảnh
+đầy đủ (trường hệ thống, `sum` dòng con thật, reference một cấp
+kiểm sàn loại đích) và publish fail-closed khi kiểu guard UNKNOWN;
+F-07 chốt một mô hình phân quyền giao nhau fail-closed ở ADR-0003
+(capability D-G2-1 không áp dụng GĐ2).
+
+Executor trong `recordstore` (không module mới, tránh trigger C4):
+bước khai báo create/update/delete/transition/assert + `when`,
+một giao dịch cho execution + bước + change log, execution record
+V36, idempotency khoá bắt buộc (replay cùng payload, 409 khác
+payload, assert/guard hỏng không tiêu khoá), trace. Tạo trùng
+clientId đồng thời replay qua ON CONFLICT (đội C F-02), replay id
+tenant khác 404 (F-03), thua race transition
+`RECORD_VERSION_CONFLICT` 409 / cạnh không áp dụng
+`RECORD_INVALID_TRANSITION` 422.
+
+Chưa làm ở lát B: định nghĩa hành động publish (cụm A ánh xạ sang
+`DataActionCommand`), HTTP/nút hành động (cụm C), startProcess/
+signal/bot qua outbox (GĐ4), dry-run, forEach, lockAll nhiều đích
+(khoá đích chính + từng đích bước), job dọn retention. GĐ2 vẫn
+PARTIAL theo §4.

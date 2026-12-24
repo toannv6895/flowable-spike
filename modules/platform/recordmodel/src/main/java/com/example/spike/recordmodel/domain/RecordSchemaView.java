@@ -1,5 +1,6 @@
 package com.example.spike.recordmodel.domain;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -20,20 +21,47 @@ import com.example.spike.recordmodel.api.RecordTypeDefinition;
  */
 public final class RecordSchemaView implements SchemaView {
 
+    /**
+     * Trường hệ thống chỉ-đọc mà guard transition được đọc (F-04:
+     * SoD {@code $record.createdBy != $currentUser}, trạng thái).
+     * Chỉ bật cho guard; computed/default giữ schema trường khai
+     * báo như GĐ1.
+     */
+    private static final Map<String, ExprType> SYSTEM_FIELDS = Map.of(
+            "status", ExprType.STRING,
+            "createdBy", ExprType.STRING,
+            "updatedBy", ExprType.STRING,
+            "id", ExprType.STRING,
+            "createdAt", ExprType.DATETIME,
+            "updatedAt", ExprType.DATETIME,
+            "rowVersion", ExprType.DECIMAL);
+
     private final RecordTypeDefinition definition;
     private final DataDictionaryDefinition dictionary;
     private final Function<String, Optional<RecordTypeDefinition>> lookup;
+    private final boolean includeSystemFields;
 
     public RecordSchemaView(RecordTypeDefinition definition,
                             DataDictionaryDefinition dictionary,
                             Function<String, Optional<RecordTypeDefinition>> lookup) {
+        this(definition, dictionary, lookup, false);
+    }
+
+    public RecordSchemaView(RecordTypeDefinition definition,
+                            DataDictionaryDefinition dictionary,
+                            Function<String, Optional<RecordTypeDefinition>> lookup,
+                            boolean includeSystemFields) {
         this.definition = definition;
         this.dictionary = dictionary;
         this.lookup = lookup == null ? key -> Optional.empty() : lookup;
+        this.includeSystemFields = includeSystemFields;
     }
 
     @Override
     public Optional<ExprType> fieldType(String field) {
+        if (includeSystemFields && SYSTEM_FIELDS.containsKey(field)) {
+            return Optional.of(SYSTEM_FIELDS.get(field));
+        }
         FieldDef def = definition.field(field);
         if (def == null) {
             return Optional.empty();
