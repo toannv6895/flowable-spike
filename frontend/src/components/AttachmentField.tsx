@@ -1,5 +1,7 @@
 import { t as tr } from '../i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Suspense, lazy, useCallback, useEffect, useRef, useState,
+} from 'react';
 import {
   Alert, Button, Input, Modal, Progress, Select, Space, Spin, Tag,
   Typography,
@@ -30,6 +32,10 @@ import {
   thumbnailSource, valuesToProperties, type MetadataRow,
 } from './documents/logic';
 import { Btn } from '../ui';
+
+// Same lazy PDF adapter as pdfViewer (pinned react-pdf/pdfjs); the
+// browser's built-in PDF plugin is not relied on for previews.
+const PdfViewerAdapter = lazy(() => import('./pdf/PdfViewerAdapter'));
 // DOC-06 runtime attachment field: multi drag-drop/select/paste,
 // per-file progress, preview by previewType, delete by allowDelete +
 // submitted state, content type + metadata form at upload, and
@@ -138,9 +144,10 @@ function BlobPreview({ identity, fileRef, height, large = false }: {
         display: 'block',
       }} />
   ) : (
-    <object data={url} type="application/pdf"
-      aria-label={fileRef.name ?? fileRef.fileId}
-      style={{ width: '100%', height, borderRadius: 6, display: 'block' }} />
+    <Suspense fallback={<Spin size="small" />}>
+      <PdfViewerAdapter src={url} height={height} toolbar={large}
+        initialPage={1} label={fileRef.name ?? fileRef.fileId} />
+    </Suspense>
   );
 }
 

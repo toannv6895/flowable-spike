@@ -101,6 +101,11 @@ public final class FormFields {
     public static final String MAX_ROWS = "maxRows";
     public static final String FILE_IDS = "fileIds";
     public static final String HEIGHT = "height";
+    // P0 media elements (upload/PDF/image)
+    public static final String PDF_TOOLBAR = "pdfToolbar";
+    public static final String PDF_INITIAL_PAGE = "pdfInitialPage";
+    public static final String IMAGE_FIT = "imageFit";
+    public static final String PREVIEWABLE = "previewable";
     public static final String QUERY = "query";
     public static final String SOURCE = "source";
     public static final String FILTERS = "filters";

@@ -17,9 +17,11 @@ import org.springframework.stereotype.Component;
  *   <li><b>Strict</b> (Documents API): only pdf/png/jpg/jpeg, suffix and
  *       magic bytes must agree. Empty file is 400 (demo returns 500).</li>
  *   <li><b>Legacy adapter</b> (form files + task documents): the configured
- *       extension allowlist stays (txt/docx/... keep working), but
- *       pdf/png/jpg/jpeg still require matching magic bytes, and
- *       empty/oversize are enforced by the caller the same way.</li>
+ *       extension allowlist stays (txt/docx/... keep working), but every
+ *       binary type on it (pdf/png/jpg/jpeg/gif/docx/xlsx/doc/xls)
+ *       requires matching magic bytes, txt/csv must not be binary, and
+ *       empty/oversize are enforced by the caller the same way
+ *       (P0 elements 2026-12-24).</li>
  * </ul>
  */
 @Component
@@ -47,6 +49,14 @@ public class FileTypeDetector {
     private static final byte[] PNG_MAGIC = {
             (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     private static final byte[] JPEG_MAGIC = {(byte) 0xFF, (byte) 0xD8};
+    private static final byte[] GIF87_MAGIC = {'G', 'I', 'F', '8', '7', 'a'};
+    private static final byte[] GIF89_MAGIC = {'G', 'I', 'F', '8', '9', 'a'};
+    /** OOXML (docx/xlsx) is a ZIP container. */
+    private static final byte[] ZIP_MAGIC = {'P', 'K', 0x03, 0x04};
+    /** Legacy Office (doc/xls) is an OLE2 compound file. */
+    private static final byte[] OLE_MAGIC = {
+            (byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0,
+            (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1};
 
     /** Strict Documents validation; throws 400 on any mismatch. */
     public Detected detectStrict(String name, byte[] bytes) {
@@ -68,9 +78,13 @@ public class FileTypeDetector {
         if (extension == null || !allowedExtensions.contains(extension)) {
             throw typeNotAllowed(extension);
         }
-        if (ContentConstants.STRICT_EXTENSIONS.contains(extension)) {
+        if (ContentConstants.STRICT_EXTENSIONS.contains(extension)
+                || MAGIC_EXTENSIONS.contains(extension)) {
             requireMagic(extension, bytes);
             return detected(extension, null);
+        }
+        if (TEXT_EXTENSIONS.contains(extension)) {
+            requireText(extension, bytes);
         }
         return detected(extension, contentTypeHint);
     }
@@ -155,17 +169,37 @@ public class FileTypeDetector {
         }
     }
 
+    private static final Set<String> MAGIC_EXTENSIONS =
+            Set.of("gif", "docx", "xlsx", "doc", "xls");
+    private static final Set<String> TEXT_EXTENSIONS = Set.of("txt", "csv");
+
     private void requireMagic(String extension, byte[] bytes) {
         boolean ok = switch (extension) {
             case "pdf" -> startsWith(bytes, PDF_MAGIC);
             case "png" -> startsWith(bytes, PNG_MAGIC);
             case "jpg", "jpeg" -> startsWith(bytes, JPEG_MAGIC);
+            case "gif" -> startsWith(bytes, GIF87_MAGIC)
+                    || startsWith(bytes, GIF89_MAGIC);
+            case "docx", "xlsx" -> startsWith(bytes, ZIP_MAGIC);
+            case "doc", "xls" -> startsWith(bytes, OLE_MAGIC);
             default -> false;
         };
         if (!ok) {
             throw ContentException.invalid(
                     ContentConstants.PROBLEM_FILE_TYPE_NOT_ALLOWED,
                     "File content does not match the ." + extension + " type");
+        }
+    }
+
+    /** txt/csv disguising a binary payload (NUL bytes) is rejected. */
+    private void requireText(String extension, byte[] bytes) {
+        for (byte b : bytes) {
+            if (b == 0) {
+                throw ContentException.invalid(
+                        ContentConstants.PROBLEM_FILE_TYPE_NOT_ALLOWED,
+                        "File content does not match the ." + extension
+                                + " type");
+            }
         }
     }
 
