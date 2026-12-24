@@ -6018,7 +6018,7 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
 .hub-rbac-row .hub-row-main{flex:1 1 auto}
 .hub-rbac-row .ant-tag{margin-inline-end:0;flex:0 0 auto}
 .hub-rbac-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.hub-rbac-name-text{margin:0;font-size:18px;line-height:32px;font-weight:650}
+.hub-rbac-name-text{margin:0;font-size:18px;line-height:32px;font-weight:600}
 .hub-rbac-desc-text{margin:0 0 12px;font-size:13px}
 .hub-rbac-legend-items{display:inline-flex;flex-wrap:wrap;gap:12px;align-items:center}
 .hub-rbac-catalog{table-layout:fixed;min-width:760px}
