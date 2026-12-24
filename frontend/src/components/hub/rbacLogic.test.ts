@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   HubEnvironment, approvalState, cycleGrant, diffVersions,
   grantEffect, groupCatalog, menuVisibility, nonMatrixGrants,
-  removeGrant, roleNameError, slugRoleKey, ssoError, subdomainError,
+  isSensitivePermission, permLabel, removeGrant, roleNameError,
+  slugRoleKey, ssoError, subdomainError,
 } from './rbacLogic';
 
 function fixtureEnvironment(): HubEnvironment {
@@ -176,5 +177,27 @@ describe('QA D-03: deny/scope/wildcard không mất khi sửa ma trận', () => 
     expect(extra).toEqual([grants[1], grants[2]]);
     expect(removeGrant(grants, grants[2]))
       .toEqual([grants[0], grants[1]]);
+  });
+});
+
+describe('ui9b hub: wildcard nhạy cảm + SSO đã cấu hình + nhãn quyền', () => {
+  it('grant wildcard chạm permission nhạy cảm là nhạy cảm', () => {
+    const catalog = new Set(['audit:log:export', 'hub:secret:write']);
+    expect(isSensitivePermission('audit:*:*', catalog)).toBe(true);
+    expect(isSensitivePermission('hub:*:*', catalog)).toBe(true);
+    expect(isSensitivePermission('work:*:*', catalog)).toBe(false);
+    expect(isSensitivePermission('audit:log:view', catalog)).toBe(false);
+  });
+  it('SSO hợp lệ khi backend đã có bí mật dù không trả ref', () => {
+    const env = fixtureEnvironment();
+    expect(ssoError({ ...env, sso: { ...env.sso,
+      clientSecretRef: null, secretConfigured: true } })).toBe(false);
+    expect(ssoError({ ...env, sso: { ...env.sso,
+      clientSecretRef: null, secretConfigured: false } })).toBe(true);
+  });
+  it('nhãn ma trận theo ngôn ngữ, khóa lạ giữ nguyên', () => {
+    expect(permLabel('audit', 'vi')).toBe('Kiểm toán');
+    expect(permLabel('export', 'en')).toBe('Export');
+    expect(permLabel('khong-co', 'vi')).toBe('khong-co');
   });
 });

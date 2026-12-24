@@ -5373,7 +5373,7 @@ body .ant-input-number .ant-input-number-input{
 .hub-rbac-row .hub-row-main{flex:1 1 150px}
 .hub-rbac-explain li span:first-child{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;min-width:0;flex:1 1 auto}
 .hub-rbac-extra h4{margin:4px 0 8px;font-size:14px}
-.hub-rbac-chip-x{border:none;background:none;cursor:pointer;color:inherit;padding:0 0 0 6px;font-size:11px}
+.hub-rbac-chip-x{min-width:24px;min-height:24px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;cursor:pointer;color:inherit;padding:0}
 .hub-rbac-cell{width:34px;height:28px;border:1px solid var(--ds-border-mid);border-radius:6px;background:var(--ds-surface);color:var(--ds-text-muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:2px;font-size:13px}
 .hub-rbac-cell.allow{background:var(--ds-success-bg);border-color:var(--ds-success);color:var(--ds-success)}
 .hub-rbac-cell.deny{background:var(--ds-danger-bg);border-color:var(--ds-danger);color:var(--ds-danger)}
