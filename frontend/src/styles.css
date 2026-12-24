@@ -2005,7 +2005,7 @@ button.hub-chip{cursor:pointer}
   text-align: center; padding: 28px 20px;
 }
 .gov-empty .anticon { font-size: 26px; color: var(--ds-primary); }
-.gov-empty strong { color: var(--ds-text); font-size: 15px; }
+.gov-empty strong { color: var(--ds-text); font-size: 14px; }
 .gov-empty p { margin: 0; max-width: 460px; }
 .gov-model-select { flex: 1 1 220px; min-width: 0; }
 .gov-version-select { flex: 1 1 230px; min-width: 0; }
@@ -6008,7 +6008,7 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
 .hub-rbac-pending{margin:0 0 12px}
 .hub-rbac-pending-head{margin:0 0 6px}
 .hub-rbac-pending-card{padding:12px 14px;gap:8px;border-left:3px solid var(--ds-warning,var(--ds-border-mid))}
-.hub-rbac-pending-card-head strong{font-size:15px}
+.hub-rbac-pending-card-head strong{font-size:14px}
 .hub-rbac-pending-grant{margin:0;font-size:13px;line-height:1.45}
 .hub-rbac-pending-actions{margin-top:2px}
 .hub-rbac-pending-actions .ant-btn{min-width:104px;height:32px}
@@ -6159,7 +6159,7 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
   border-radius:8px;background:var(--surface-2,var(--ds-surface-2));
   font-size:13px;color:var(--muted,var(--ds-text-muted))}
 .org-detail-stats strong{color:var(--text,var(--ds-text));
-  font-size:15px;font-variant-numeric:tabular-nums}
+  font-size:14px;font-variant-numeric:tabular-nums}
 .org-child-chips{margin-top:10px}
 .org-child-chips .org-chip{cursor:pointer;font:inherit}
 .org-child-chips .org-chip code{color:var(--muted,var(--ds-text-muted));

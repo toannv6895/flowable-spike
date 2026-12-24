@@ -203,10 +203,10 @@ describe('ui9b hub: wildcard nhạy cảm + SSO đã cấu hình + nhãn quyền
     expect(permLabel('export', 'en')).toBe('Export');
     expect(permLabel('khong-co', 'vi')).toBe('khong-co');
     expect(permissionLabel('hub:secret:write', 'vi'))
-      .toBe('Hub · Bí mật · Ghi');
+      .toBe('Vận hành · Bí mật · Ghi');
     expect(permissionLabel('hub:*:*', 'vi'))
-      .toBe('Hub · Tất cả quyền');
+      .toBe('Vận hành · Tất cả quyền');
     expect(permissionLabel('hub:instance:housekeeping:execute', 'vi'))
-      .toBe('Hub · Phiên chạy · Dọn dữ liệu · Chạy');
+      .toBe('Vận hành · Phiên chạy · Dọn dữ liệu · Chạy');
   });
 });
