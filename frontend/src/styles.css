@@ -6277,3 +6277,21 @@ body .ant-segmented .ant-segmented-item{
   display:inline-flex;align-items:center;margin-bottom:0}
 body .ant-segmented .ant-segmented-item-label{
   display:inline-flex;align-items:center}
+
+/* ===== Dropdown arrow right 2026-12-24 =====
+   Mũi tên/suffix dropdown luôn neo cuối phải, không có config trái:
+   mock canvas tách text/suffix hai flex item; runtime Select/
+   AutoComplete/TreeSelect/Cascader dùng chung .ant-select, DatePicker
+   .ant-picker. Clear nằm trái suffix để hover không chồng mũi tên. */
+.builder-mock.mock-select{gap:8px}
+.builder-mock .mock-input-text{
+  flex:1 1 auto;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.builder-mock .mock-input-suffix{
+  margin-inline-start:auto;flex:0 0 auto}
+body .ant-select .ant-select-arrow,
+body .ant-picker .ant-picker-suffix{
+  margin-inline-start:auto;flex:0 0 auto}
+body .ant-select .ant-select-clear,
+body .ant-picker .ant-picker-clear{
+  inset-inline-end:30px}
