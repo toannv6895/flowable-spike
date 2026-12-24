@@ -196,6 +196,7 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spa
 .builder-preview-frame.device-mobile { max-width: 390px; box-shadow: 0 10px 36px rgba(0,0,0,.35); }
 .builder-mock { display: inline-flex; align-items: center; color: var(--muted); font-size: 13px; }
 .mock-input, .mock-textarea { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; min-width: 130px; justify-content: space-between; }
+.builder-mock.mock-select { gap: 8px; }
 .mock-textarea { min-height: 38px; align-items: flex-start; }
 .mock-heading { font-size: 16px; font-weight: 700; color: var(--text); display: block; width: 100%; }
 .mock-divider { flex: 1 1 80px; border-top: 1px solid var(--border); }
