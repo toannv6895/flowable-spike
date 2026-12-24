@@ -186,6 +186,8 @@ public class SlaWorkQueryService implements SlaWorkQuery {
         }
         Duration window = Duration.ofHours(
                 SlaDashboardService.DEFAULT_AT_RISK_WITHIN_HOURS);
+        Map<String, Integer> mlUrgency = mlUrgencyByTaskId(tenantId,
+                taskIds);
         Map<String, Urgency> rankings = new HashMap<>();
         for (TaskRef task : tasks) {
             SlaInstanceEntity instance = byTaskId.get(task.taskId());
@@ -199,7 +201,8 @@ public class SlaWorkQueryService implements SlaWorkQuery {
                     ? null
                     : UrgencyScorer.score(
                             SlaOverviewService.snapshotOf(instance), now,
-                            window);
+                            window,
+                            mlUrgency.getOrDefault(task.taskId(), 0));
             boolean suspended = task.suspended() || (instance != null
                     && InstanceStates.SUSPENDED.equals(
                             instance.getState()));
@@ -255,10 +258,15 @@ public class SlaWorkQueryService implements SlaWorkQuery {
                     .setParameter("ids", chunk)
                     .setMaxResults(INSTANCE_SCAN_CAP)
                     .getResultList();
+            Map<String, Integer> mlUrgency = mlUrgencyBySubjectId(
+                    tenantId, chunk);
             for (SlaInstanceEntity instance : attached) {
+                int floor = ownersOf(instance, chunk).stream()
+                        .mapToInt(owner -> mlUrgency.getOrDefault(owner, 0))
+                        .max().orElse(0);
                 UrgencyScorer.Score score = UrgencyScorer.score(
                         SlaOverviewService.snapshotOf(instance), now,
-                        window);
+                        window, floor);
                 boolean suspended = InstanceStates.SUSPENDED.equals(
                         instance.getState());
                 for (String owner : ownersOf(instance, chunk)) {
@@ -298,6 +306,56 @@ public class SlaWorkQueryService implements SlaWorkQuery {
             }
         }
         return owners;
+    }
+
+    /**
+     * Stored multilevel urgency per task id (active clocks only),
+     * bounded by the supplied ids. Floors the derived classic score
+     * so milestone boosts rank in the same Work ordering (slice A).
+     */
+    private Map<String, Integer> mlUrgencyByTaskId(String tenantId,
+                                                   List<String> taskIds) {
+        Map<String, Integer> out = new HashMap<>();
+        for (List<String> chunk : chunks(taskIds)) {
+            entityManager.createQuery(
+                            "select e.taskId, max(e.urgency) "
+                                    + "from MlClockEntity e where "
+                                    + "e.tenantId = :tenant and "
+                                    + "e.state in :active and "
+                                    + "e.taskId in :ids "
+                                    + "group by e.taskId",
+                            Object[].class)
+                    .setParameter("tenant", tenantId)
+                    .setParameter("active", List.of("RUNNING", "PAUSED"))
+                    .setParameter("ids", chunk)
+                    .getResultList().forEach(row -> out.merge(
+                            (String) row[0],
+                            ((Number) row[1]).intValue(), Math::max));
+        }
+        return out;
+    }
+
+    /** Stored multilevel urgency per subject (case/process) id. */
+    private Map<String, Integer> mlUrgencyBySubjectId(String tenantId,
+                                                      List<String> ids) {
+        Map<String, Integer> out = new HashMap<>();
+        for (List<String> chunk : chunks(ids)) {
+            entityManager.createQuery(
+                            "select e.subjectId, max(e.urgency) "
+                                    + "from MlClockEntity e where "
+                                    + "e.tenantId = :tenant and "
+                                    + "e.state in :active and "
+                                    + "e.subjectId in :ids "
+                                    + "group by e.subjectId",
+                            Object[].class)
+                    .setParameter("tenant", tenantId)
+                    .setParameter("active", List.of("RUNNING", "PAUSED"))
+                    .setParameter("ids", chunk)
+                    .getResultList().forEach(row -> out.merge(
+                            (String) row[0],
+                            ((Number) row[1]).intValue(), Math::max));
+        }
+        return out;
     }
 
     private SlaInstanceEntity latest(String jpql, String id) {
