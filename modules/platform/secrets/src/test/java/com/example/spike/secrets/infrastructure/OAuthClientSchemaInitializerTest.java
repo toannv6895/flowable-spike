@@ -12,7 +12,7 @@ import org.springframework.mock.env.MockEnvironment;
  * {@code oauth_client} exists where Flyway is off
  * (dev/default profile), and the initializer never touches the
  * schema where Flyway owns it (postgres profile), so it cannot
- * pre-create the table ahead of migration V39.
+ * pre-create the table ahead of migration V43.
  */
 class OAuthClientSchemaInitializerTest {
 

@@ -1,0 +1,68 @@
+# Alert rules for the application. Metric names are the Micrometer
+# Prometheus exposition names served by /actuator/prometheus
+# (http histogram enabled via
+# management.metrics.distribution.percentiles-histogram).
+groups:
+  - name: flowable-spike
+    rules:
+      - alert: AppDown
+        expr: up{job="flowable-spike"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Application scrape target is down"
+          description: "Prometheus cannot scrape /actuator/prometheus for {{ $labels.instance }} for over 1 minute."
+
+      - alert: HighHttp5xxRate
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{job="flowable-spike", status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{job="flowable-spike"}[5m])), 0.001)
+          ) > 0.05
+          and sum(rate(http_server_requests_seconds_count{job="flowable-spike"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP 5xx rate above 5% for 5 minutes"
+          description: "5xx share of HTTP requests is {{ $value | humanizePercentage }}."
+
+      - alert: HttpLatencyP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_server_requests_seconds_bucket{job="flowable-spike"}[5m]))
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP p95 latency above 1s for 10 minutes"
+          description: "p95 HTTP latency is {{ $value | humanizeDuration }}."
+
+      - alert: JvmHeapPressure
+        expr: |
+          sum(jvm_memory_used_bytes{job="flowable-spike", area="heap"})
+          /
+          clamp_min(sum(jvm_memory_committed_bytes{job="flowable-spike", area="heap"}), 1)
+          > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "JVM heap above 90% of committed for 10 minutes"
+          description: "Heap used/committed is {{ $value | humanizePercentage }}."
+
+      - alert: HikariPoolSaturation
+        expr: |
+          sum(hikaricp_connections_active{job="flowable-spike"})
+          /
+          clamp_min(sum(hikaricp_connections_max{job="flowable-spike"}), 1)
+          > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HikariCP pool above 90% active for 5 minutes"
+          description: "Active/max connections is {{ $value | humanizePercentage }}."

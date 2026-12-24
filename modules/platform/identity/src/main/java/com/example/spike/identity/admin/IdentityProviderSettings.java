@@ -12,7 +12,35 @@ public record IdentityProviderSettings(
         String userClaim, String groupsClaim, String rolesClaim,
         String tenantClaim, String nameClaim, String emailClaim,
         String defaultTenant, boolean opaqueTokenIntrospection,
-        String emailDomains, String orgHandle, String directoryType) {
+        String emailDomains, String orgHandle, String directoryType,
+        String directoryBaseUrl, String directoryRealm,
+        String directoryTokenUrl, String directoryClientId,
+        String directoryClientSecretRef, String directoryUsername,
+        String directoryPasswordRef, String directoryApiTokenRef,
+        String directoryRegion, String directoryUserPoolId,
+        String directoryAccessKeyRef, String directorySecretKeyRef) {
+
+    /** Pre-directory-config arity, kept for stored JSON / callers. */
+    public IdentityProviderSettings(
+            String mode, String preset, String issuerUri,
+            String discoveryUri, String jwkSetUri,
+            String authorizationUri, String tokenUri, String userInfoUri,
+            String endSessionUri, String introspectionUri, String audience,
+            String clientId, String clientSecretRef, String redirectUri,
+            String postLogoutRedirectUri, String scopes, String userClaim,
+            String groupsClaim, String rolesClaim, String tenantClaim,
+            String nameClaim, String emailClaim, String defaultTenant,
+            boolean opaqueTokenIntrospection, String emailDomains,
+            String orgHandle, String directoryType) {
+        this(mode, preset, issuerUri, discoveryUri, jwkSetUri,
+                authorizationUri, tokenUri, userInfoUri, endSessionUri,
+                introspectionUri, audience, clientId, clientSecretRef,
+                redirectUri, postLogoutRedirectUri, scopes, userClaim,
+                groupsClaim, rolesClaim, tenantClaim, nameClaim, emailClaim,
+                defaultTenant, opaqueTokenIntrospection, emailDomains,
+                orgHandle, directoryType, null, null, null, null, null,
+                null, null, null, null, null, null, null);
+    }
 
     public static IdentityProviderSettings from(IdentityProperties properties) {
         IdentityProperties.Oidc o = properties.getOidc();
@@ -24,7 +52,9 @@ public record IdentityProviderSettings(
                 o.getPostLogoutRedirectUri(), o.getScopes(), o.getUserClaim(),
                 o.getGroupsClaim(), o.getRolesClaim(), o.getTenantClaim(),
                 o.getNameClaim(), o.getEmailClaim(), o.getDefaultTenant(),
-                o.isOpaqueTokenIntrospection(), null, null, null);
+                o.isOpaqueTokenIntrospection(), null, null, null,
+                null, null, null, null, null, null, null, null, null,
+                null, null, null);
     }
 
     public IdentityProperties.Oidc toOidc(IdentityProperties.Oidc base) {

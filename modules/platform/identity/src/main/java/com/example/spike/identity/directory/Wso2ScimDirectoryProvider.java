@@ -156,7 +156,7 @@ public class Wso2ScimDirectoryProvider implements IdentityDirectoryProvider {
 
     private String token(DirectoryProperties.Wso2 cfg) {
         if (cfg.getBearerTokenRef() != null && !cfg.getBearerTokenRef().isBlank()) {
-            return http.secret(cfg.getBearerTokenRef());
+            return http.secret(cfg.getBearerTokenRef(), cfg.getBaseUrl());
         }
         if (cfg.getTokenUrl() == null || cfg.getClientId() == null) {
             throw new DirectoryException("WSO2 directory not configured (token-url/client-id/client-secret-ref or bearer-token-ref)");

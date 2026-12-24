@@ -37,6 +37,7 @@ import org.flowable.identitylink.api.IdentityLink;
 import org.flowable.task.api.Task;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -480,6 +481,29 @@ public class SlaRuntimeService {
         if (instance == null || InstanceStates.COMPLETED.equals(instance.getState())) {
             return;
         }
+        // Tenant MDC for this firing (observability), whichever
+        // scheduler delivered it (poller or Flowable job); restored
+        // afterwards so the tenant never leaks into the next unit
+        // of work on this thread.
+        java.util.Map<String, String> previousMdc =
+                MDC.getCopyOfContextMap();
+        if (instance.getTenantId() != null
+                && !instance.getTenantId().isBlank()) {
+            MDC.put("tenantId", instance.getTenantId());
+        }
+        try {
+            onTimerFiredInternal(instance, kind, stepId);
+        } finally {
+            if (previousMdc == null || previousMdc.isEmpty()) {
+                MDC.clear();
+            } else {
+                MDC.setContextMap(previousMdc);
+            }
+        }
+    }
+
+    private void onTimerFiredInternal(SlaInstanceEntity instance,
+                                      String kind, String stepId) {
         switch (kind) {
             case TimerKinds.AUTO_RESUME -> resumeInternal(instance, null, true);
             case TimerKinds.REACTION_BREACH -> {

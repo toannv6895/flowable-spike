@@ -22,7 +22,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * JDBC OAuth2 client registry (table {@code oauth_client}:
- * Flyway V39 under postgres, {@code OAuthClientSchemaInitializer}
+ * Flyway V43 under postgres, {@code OAuthClientSchemaInitializer}
  * with the same DDL where Flyway is off, i.e. dev/default).
  * Every statement carries the tenant predicate; a key that
  * exists only under another tenant is indistinguishable from a

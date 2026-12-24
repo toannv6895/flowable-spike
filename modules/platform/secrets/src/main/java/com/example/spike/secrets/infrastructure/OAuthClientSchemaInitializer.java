@@ -13,12 +13,12 @@ import org.springframework.stereotype.Component;
  * (Flyway off, Hibernate {@code ddl-auto=update} creating only
  * entity tables) the table would otherwise never exist.
  *
- * <p>The DDL is the Flyway V39 definition verbatim, made
+ * <p>The DDL is the Flyway V43 definition verbatim, made
  * idempotent. It runs <em>only</em> when
  * {@code spring.flyway.enabled=false}: under the postgres
- * profile Flyway owns the table via V39 and this bean is a
+ * profile Flyway owns the table via V43 and this bean is a
  * no-op, so it can never pre-create the table ahead of the
- * migration on a fresh database (V39 has no
+ * migration on a fresh database (V43 has no
  * {@code IF NOT EXISTS} and would fail) nor drift from the
  * migrated schema.
  */
@@ -26,7 +26,7 @@ import org.springframework.stereotype.Component;
 public class OAuthClientSchemaInitializer
         implements InitializingBean {
 
-    /** Flyway V39 DDL, verbatim apart from IF NOT EXISTS. */
+    /** Flyway V43 DDL, verbatim apart from IF NOT EXISTS. */
     static final String CREATE_TABLE =
             "create table if not exists oauth_client ("
                     + "tenant_id varchar(255) not null, "
@@ -61,7 +61,7 @@ public class OAuthClientSchemaInitializer
     @Override
     public void afterPropertiesSet() {
         // Default true matches Spring Boot: with Flyway enabled
-        // (postgres profile, or no explicit setting) V39 owns
+        // (postgres profile, or no explicit setting) V43 owns
         // the table and this must not touch the schema.
         boolean flywayEnabled = environment.getProperty(
                 "spring.flyway.enabled", Boolean.class, true);

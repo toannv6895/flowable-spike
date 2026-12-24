@@ -2,7 +2,7 @@
 
 Ngày: 2026-12-24. Trạng thái: áp dụng trên cây hợp nhất
 integrator (hub-oauth-20261224 `395a7e9` + hub-gitpr-20261224
-`9a411b4` + hub-ui-20261224, trên main `6d48088`), theo design
+`9a411b4` + hub-ui-20261224, trên main `c20845b`), theo design
 `2026-12-24-hub-oauth-gitpr` §2/D2. Bản gốc trên branch lát 2
 chỉ ghi phần governance; bản này là trạng thái hợp nhất.
 
@@ -40,11 +40,11 @@ surface→surface mới, không vòng.
   `OAuthClientRuntime` ← {secrets, serviceregistry};
   `SecretContext`/`SecretRefs`/`HttpTransport` thêm governance.
 - Baseline ratchet đo lại trên cây hợp nhất, checkpoint trong
-  `architecture-baseline.txt` (crossModuleImports 975,
+  `architecture-baseline.txt` (crossModuleImports 985,
   moduleEdges 191, apiSurfaceSecrets 8/32, bidirectionalPairs 0).
-- Migration liên tục sau main: `V39__oauth_client_registry`,
-  `V40__governance_git_pr_multi_env` (V38 của lát 2 đánh số lại
-  vì trùng V38 core GD3 trên main).
+- Migration liên tục sau main: `V43__oauth_client_registry`,
+  `V44__governance_git_pr_multi_env` (đánh số lại khi hợp
+  nhất: V38 core GD3, V39-V42 core GD4 trên main c20845b).
 - Credential git chỉ cấp khi host:port trong operator
   allowlist mọi profile, kiểm trước khi resolve secret; token
   qua askpass+env, không vào URL/argv/log/audit. PR đọc live

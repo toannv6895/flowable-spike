@@ -312,7 +312,7 @@ Không push, không redeploy AWS trong batch này.
   hiện có), ghi `gov_promotion`
   SUCCESS/PARTIAL/FAILED + snapshot hash + audit. Xuyên
   instance/DB đi qua PR merge + pull ở instance đích, không
-  fake deploy xuyên DB. Migration `V40` (đánh số lại khi hợp nhất: V38 là core GD3, V39 là OAuth registry).
+  fake deploy xuyên DB. Migration `V44` (đánh số lại khi hợp nhất: V38 core GD3, V39-V42 core GD4, V43 OAuth registry).
 - **Lệch hợp đồng ghi rõ**: contract commit integrator
   (`BoundSecretPort` + ADR-0004 + PORT_CONSUMERS/baseline)
   chưa có trên branch lúc mở lát nên lát 2 mang contract +
