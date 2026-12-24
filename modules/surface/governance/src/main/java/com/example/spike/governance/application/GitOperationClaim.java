@@ -81,7 +81,21 @@ public class GitOperationClaim {
 
     public Claim acquire(String tenant, String workspace,
                          String appKey) {
-        String key = tenant + "|" + workspace + "|" + appKey;
+        return acquireKey(tenant + "|" + workspace + "|" + appKey);
+    }
+
+    /**
+     * Claim under a caller prefix (cross-instance promotion
+     * apply/rollback serialise among themselves without
+     * blocking unrelated git operations on the same app).
+     */
+    public Claim acquirePrefixed(String prefix, String tenant,
+                                 String workspace, String appKey) {
+        return acquireKey(prefix + "|" + tenant + "|" + workspace
+                + "|" + appKey);
+    }
+
+    private Claim acquireKey(String key) {
         Map<String, Hold> held = holds.get();
         Hold current = held.get(key);
         if (current != null) {
@@ -93,7 +107,7 @@ public class GitOperationClaim {
         if (!tryClaim(key, owner, expiresAt)) {
             throw new DesignException(
                     GovernanceConstants.ERR_CONFLICT, 409,
-                    "Another git operation is in progress for "
+                    "Another operation is in progress for "
                             + "this app");
         }
         held.put(key, new Hold(owner, expiresAt, 1));

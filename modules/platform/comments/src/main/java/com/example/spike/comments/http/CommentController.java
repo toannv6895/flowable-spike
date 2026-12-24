@@ -97,7 +97,8 @@ public class CommentController {
                 request == null ? null : request.scopeId(),
                 request == null ? null : request.parentId(),
                 request == null ? null : request.body(),
-                request == null ? null : request.mentions());
+                request == null ? null : request.mentions(),
+                request == null ? null : request.bodyHtml());
         return ResponseEntity.status(HttpStatus.CREATED).body(view);
     }
 
@@ -127,7 +128,8 @@ public class CommentController {
                 commentId,
                 request == null ? null : request.body(),
                 request == null ? null : request.expectedVersion(),
-                request == null ? null : request.mentions());
+                request == null ? null : request.mentions(),
+                request == null ? null : request.bodyHtml());
     }
 
     @DeleteMapping(ApiPaths.COMMENT)

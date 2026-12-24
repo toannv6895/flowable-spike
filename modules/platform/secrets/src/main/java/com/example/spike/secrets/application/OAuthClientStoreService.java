@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 
 import com.example.spike.secrets.api.OAuthClientAdmin;
 import com.example.spike.secrets.api.OAuthClientRuntime;
+import com.example.spike.secrets.api.OAuthTokenRevocationPort;
 import com.example.spike.secrets.api.SecretRefs;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -38,6 +39,20 @@ import org.springframework.stereotype.Service;
  * time in the Service Registry OPERATOR guard, which checks
  * the endpoint before the secret is resolved and pins the
  * checked addresses into the transport.
+ *
+ * <p>Revocation trigger: disabling an ACTIVE client,
+ * rotating a credential-bearing field or deleting the client
+ * denylists still-valid minted tokens and attempts RFC 7009
+ * revocation through {@link OAuthTokenRevocationService}
+ * (see {@link OAuthTokenRevocationPort}). The client row is
+ * updated first, so runtime resolution stops immediately
+ * even if the provider call fails or is still pending; the
+ * outcome is visible via {@link #revocationSummary}. Each
+ * incarnation of a key carries a {@code registration_id}
+ * (assigned on create, kept across edits, new after
+ * delete/recreate; rows predating V48 stay null until their
+ * first edit) so a mint racing a delete/recreate cannot
+ * pass as current.
  */
 @Service
 public class OAuthClientStoreService
@@ -58,14 +73,23 @@ public class OAuthClientStoreService
                     + "client_secret_ref, auth_method, scope, "
                     + "audience, allowed_propagation_modes, "
                     + "status, version, created_by, updated_by, "
-                    + "created_at, updated_at";
+                    + "created_at, updated_at, revocation_url, "
+                    + "registration_id";
 
     private final JdbcTemplate jdbc;
+    private final OAuthTokenRevocationService revocation;
     private Clock clock = Clock.systemUTC();
 
     @Autowired
-    public OAuthClientStoreService(JdbcTemplate jdbc) {
+    public OAuthClientStoreService(JdbcTemplate jdbc,
+            OAuthTokenRevocationService revocation) {
         this.jdbc = jdbc;
+        this.revocation = revocation;
+    }
+
+    /** Hash-only ledger; provider revocation stays pending. */
+    public OAuthClientStoreService(JdbcTemplate jdbc) {
+        this(jdbc, new OAuthTokenRevocationService(jdbc));
     }
 
     /** Test constructor with a controllable clock. */
@@ -121,6 +145,7 @@ public class OAuthClientStoreService
             }
             return get(tenant, key);
         }
+        Client before = existingOrNull(tenant, key);
         int updated = jdbc.update(
                 "update oauth_client set display_name = ?, "
                         + "token_url = ?, token_exchange_url = ?, "
@@ -129,6 +154,9 @@ public class OAuthClientStoreService
                         + "audience = ?, "
                         + "allowed_propagation_modes = ?, "
                         + "status = ?, version = version + 1, "
+                        + "revocation_url = ?, "
+                        + "registration_id = coalesce("
+                        + "registration_id, ?), "
                         + "updated_by = ?, updated_at = ? "
                         + "where tenant_id = ? and client_key = ? "
                         + "and version = ?",
@@ -137,7 +165,9 @@ public class OAuthClientStoreService
                 valid.clientSecretRef(), valid.authMethod(),
                 valid.scope(), valid.audience(),
                 String.join(",", valid.allowedPropagationModes()),
-                valid.status(), actor, Timestamp.from(now),
+                valid.status(), valid.revocationUrl(),
+                java.util.UUID.randomUUID().toString(), actor,
+                Timestamp.from(now),
                 tenant, key, expectedVersion);
         if (updated == 0) {
             // Stale version vs missing/other-tenant: the row's
@@ -153,13 +183,80 @@ public class OAuthClientStoreService
             }
             throw notFound(key);
         }
-        return get(tenant, key);
+        Client saved = get(tenant, key);
+        revokeOnCutover(tenant, key, before, valid, saved);
+        return saved;
+    }
+
+    /**
+     * Disable/rotate cutover: only an ACTIVE registration can
+     * have live minted tokens, and only a status drop to
+     * DISABLED or a credential-bearing change revokes them.
+     * Runs after the row update, so a provider failure can
+     * never resurrect the old registration.
+     */
+    private void revokeOnCutover(String tenant, String key,
+                                 Client before,
+                                 ClientDraft valid,
+                                 Client saved) {
+        if (before == null
+                || !STATUS_ACTIVE.equals(before.status())) {
+            return;
+        }
+        boolean disabled = STATUS_DISABLED.equals(valid.status());
+        boolean rotated = !eq(before.tokenUrl(), valid.tokenUrl())
+                || !eq(before.tokenExchangeUrl(),
+                        valid.tokenExchangeUrl())
+                || !eq(before.clientId(), valid.clientId())
+                || !eq(before.clientSecretRef(),
+                        valid.clientSecretRef())
+                || !eq(before.authMethod(), valid.authMethod())
+                || !eq(before.revocationUrl(),
+                        valid.revocationUrl());
+        if (!disabled && !rotated) {
+            return;
+        }
+        revocation.cutover(tenant, key, registrationId(tenant, key),
+                before.version(),
+                disabled
+                        ? OAuthTokenRevocationService
+                                .REASON_DISABLED
+                        : OAuthTokenRevocationService
+                                .REASON_ROTATED,
+                valid.revocationUrl() != null
+                        ? valid.revocationUrl()
+                        : before.revocationUrl());
+    }
+
+    private Client existingOrNull(String tenant, String key) {
+        List<Client> rows = jdbc.query(
+                "select " + COLUMNS + " from oauth_client "
+                        + "where tenant_id = ? and client_key = ?",
+                (rs, row) -> client(rs), tenant, key);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private String registrationId(String tenant, String key) {
+        List<String> ids = jdbc.queryForList(
+                "select registration_id from oauth_client "
+                        + "where tenant_id = ? and client_key = ?",
+                String.class, tenant, key);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    private static boolean eq(String a, String b) {
+        return java.util.Objects.equals(
+                a == null || a.isBlank() ? null : a.trim(),
+                b == null || b.isBlank() ? null : b.trim());
     }
 
     @Override
     public void delete(String tenantId, String clientKey) {
         String tenant = requireTenant(tenantId);
         String key = requireKey(clientKey);
+        Client before = existingOrNull(tenant, key);
+        String registrationId = before == null ? null
+                : registrationId(tenant, key);
         int deleted = jdbc.update(
                 "delete from oauth_client where tenant_id = ? "
                         + "and client_key = ? and status = ?",
@@ -178,6 +275,38 @@ public class OAuthClientStoreService
                     "OAuth client '" + key + "' is ACTIVE; "
                             + "disable it before deleting");
         }
+        // Tokens minted before the disable were cut over
+        // then; this catches any that raced it. Ledger rows
+        // survive the delete: a recreated key must not
+        // resurrect a revoked token hash.
+        revocation.cutover(tenant, key, registrationId,
+                before == null ? Long.MAX_VALUE
+                        : before.version(),
+                OAuthTokenRevocationService.REASON_DELETED,
+                before == null ? null : before.revocationUrl());
+    }
+
+    @Override
+    public RevocationSummary revocationSummary(String tenantId,
+                                               String clientKey) {
+        String tenant = requireTenant(tenantId);
+        String key = requireKey(clientKey);
+        get(tenant, key);
+        return revocation.summary(tenant, key);
+    }
+
+    /** Ledger delegate for slice tests; the port bean is
+     * {@link OAuthTokenRevocationService}. */
+    public boolean recordMinted(
+            OAuthTokenRevocationPort.Minted minted) {
+        return revocation.recordMinted(minted);
+    }
+
+    public boolean isTokenRevoked(String tenantId,
+                                  String clientKey,
+                                  String tokenValue) {
+        return revocation.isTokenRevoked(tenantId, clientKey,
+                tokenValue);
     }
 
     @Override
@@ -202,7 +331,9 @@ public class OAuthClientStoreService
                             client.authMethod(), client.scope(),
                             client.audience(),
                             client.allowedPropagationModes(),
-                            client.version());
+                            client.version(),
+                            client.revocationUrl(),
+                            rs.getString("registration_id"));
                 }, tenantId, clientKey, STATUS_ACTIVE);
         return rows.stream().findFirst();
     }
@@ -217,16 +348,19 @@ public class OAuthClientStoreService
                         + "client_secret_ref, auth_method, scope, "
                         + "audience, allowed_propagation_modes, "
                         + "status, version, created_by, "
-                        + "updated_by, created_at, updated_at) "
+                        + "updated_by, created_at, updated_at, "
+                        + "revocation_url, registration_id) "
                         + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                        + "?, ?, 1, ?, ?, ?, ?)",
+                        + "?, ?, 1, ?, ?, ?, ?, ?, ?)",
                 tenant, key, valid.displayName(), valid.tokenUrl(),
                 valid.tokenExchangeUrl(), valid.clientId(),
                 valid.clientSecretRef(), valid.authMethod(),
                 valid.scope(), valid.audience(),
                 String.join(",", valid.allowedPropagationModes()),
                 valid.status(), actor, actor,
-                Timestamp.from(now), Timestamp.from(now));
+                Timestamp.from(now), Timestamp.from(now),
+                valid.revocationUrl(),
+                java.util.UUID.randomUUID().toString());
     }
 
     private static Client client(java.sql.ResultSet rs)
@@ -246,7 +380,8 @@ public class OAuthClientStoreService
                 rs.getString("created_by"),
                 rs.getString("updated_by"),
                 instant(rs.getTimestamp("created_at")),
-                instant(rs.getTimestamp("updated_at")));
+                instant(rs.getTimestamp("updated_at")),
+                rs.getString("revocation_url"));
     }
 
     private static Instant instant(Timestamp value) {
@@ -284,6 +419,10 @@ public class OAuthClientStoreService
                 || draft.tokenExchangeUrl().isBlank() ? null
                 : requireHttpsUrl(draft.tokenExchangeUrl(),
                         "tokenExchangeUrl");
+        String revocationUrl = draft.revocationUrl() == null
+                || draft.revocationUrl().isBlank() ? null
+                : requireHttpsUrl(draft.revocationUrl(),
+                        "revocationUrl");
         String clientId = requireText(draft.clientId(),
                 "clientId", 512);
         if (clientId.chars().anyMatch(Character::isWhitespace)
@@ -322,7 +461,7 @@ public class OAuthClientStoreService
         }
         return new ClientDraft(displayName, tokenUrl,
                 tokenExchangeUrl, clientId, secretRef, authMethod,
-                scope, audience, modes, status);
+                scope, audience, modes, status, revocationUrl);
     }
 
     private static List<String> requireModes(List<String> modes) {

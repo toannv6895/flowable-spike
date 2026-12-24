@@ -44,8 +44,12 @@ public class CommentEntity {
     private int depth;
     @Column(name = "author_id", nullable = false, length = 128)
     private String authorId;
+    /** Plain text: the legacy body, or the extract of bodyHtml. */
     @Column(name = "body", nullable = false, length = 4000)
     private String body;
+    /** Sanitized rich-text HTML; null for plain-text comments. */
+    @Column(name = "body_html", length = 20000)
+    private String bodyHtml;
     @Column(name = "version", nullable = false)
     private long version;
     @Version
@@ -67,7 +71,7 @@ public class CommentEntity {
 
     public CommentEntity(String tenantId, String scopeType, String scopeId,
                          Long parentId, int depth, String authorId,
-                         String body, Instant now) {
+                         String body, String bodyHtml, Instant now) {
         this.tenantId = tenantId;
         this.scopeType = scopeType;
         this.scopeId = scopeId;
@@ -75,14 +79,16 @@ public class CommentEntity {
         this.depth = depth;
         this.authorId = authorId;
         this.body = body;
+        this.bodyHtml = bodyHtml;
         this.version = 1;
         this.deleted = false;
         this.createdAt = now;
         this.updatedAt = now;
     }
 
-    public void edit(String newBody, Instant now) {
+    public void edit(String newBody, String newBodyHtml, Instant now) {
         this.body = newBody;
+        this.bodyHtml = newBodyHtml;
         this.version++;
         this.updatedAt = now;
     }
@@ -103,6 +109,7 @@ public class CommentEntity {
     public int getDepth() { return depth; }
     public String getAuthorId() { return authorId; }
     public String getBody() { return body; }
+    public String getBodyHtml() { return bodyHtml; }
     public long getVersion() { return version; }
     public boolean isDeleted() { return deleted; }
     public String getDeletedBy() { return deletedBy; }

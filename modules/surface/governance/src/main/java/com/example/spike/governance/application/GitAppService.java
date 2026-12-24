@@ -47,7 +47,11 @@ import com.example.spike.audit.api.AuditTrail;
  * row or response); the remote host:port must be on the
  * operator allowlist in every profile and pass the egress
  * check before the secret resolves, redirects are never
- * followed, and a present-but-unresolvable secret or missing
+ * followed, the single checked DNS resolution is pinned into
+ * the git child ({@code http.curloptResolve}, single-use with
+ * a TTL) so libcurl never re-resolves a rebound answer while
+ * TLS SNI/certificate verification stays on the hostname, and
+ * a present-but-unresolvable secret or missing
  * allowlist entry reports BLOCKED without spawning git. With
  * no secret reference, https push keeps its legacy anonymous
  * behaviour; https pull stays BLOCKED. Operations serialise
@@ -539,12 +543,17 @@ public class GitAppService {
         String branch = target.branch();
         GovernanceService.ValidatedRemote validated;
         GitCredentialInjector.Prepared prepared = null;
+        GitDnsPin pin = null;
         try {
             validated = governance.validateRemoteUrl(remote,
                     tenant);
             if (validated.https()
                     && target.secretRef() != null) {
-                governance.checkHttpsEgress(validated);
+                // Resolve + scope-check + pin first, allowlist
+                // second, secret last: a host outside the
+                // allowlist or a rebound answer is refused
+                // before the secret store is touched.
+                pin = governance.pinHttpsEgress(validated);
                 governance.requireAllowlistedHttps(validated);
                 prepared = injector.prepare(tenant,
                         target.secretRef(), validated, baseDir);
@@ -557,8 +566,9 @@ public class GitAppService {
             } else if (validated.https()) {
                 // Anonymous https push: legacy behaviour when
                 // no secret reference is configured. Egress
-                // still applies; no credential exists to leak.
-                governance.checkHttpsEgress(validated);
+                // and the DNS pin still apply; no credential
+                // exists to leak.
+                pin = governance.pinHttpsEgress(validated);
             }
         } catch (DesignException e) {
             return blocked(view, tenant, identity, appKey,
@@ -579,8 +589,8 @@ public class GitAppService {
             GitAskpass askpass = channel == null ? null
                     : channel.askpass();
             String out = validated.https()
-                    ? git(bare, false, askpass, "push", "--",
-                            validated.remote(),
+                    ? git(bare, false, askpass, pin, "push",
+                            "--", validated.remote(),
                             "HEAD:refs/heads/" + branch)
                     : git(bare, true, "push", receivePackArg(),
                             "--", validated.remote(),
@@ -784,11 +794,12 @@ public class GitAppService {
         String branch = target.branch();
         GovernanceService.ValidatedRemote validated;
         GitCredentialInjector.Prepared prepared = null;
+        GitDnsPin pin = null;
         try {
             validated = governance.validateRemoteUrl(remote,
                     tenant);
             if (validated.https()) {
-                governance.checkHttpsEgress(validated);
+                pin = governance.pinHttpsEgress(validated);
                 if (target.secretRef() == null) {
                     return blocked(view, tenant, identity,
                             appKey, "pull",
@@ -817,7 +828,7 @@ public class GitAppService {
             GitAskpass askpass = channel == null ? null
                     : channel.askpass();
             if (validated.https()) {
-                git(work, false, askpass, "fetch", "--",
+                git(work, false, askpass, pin, "fetch", "--",
                         validated.remote(),
                         "refs/heads/" + branch);
             } else {
@@ -983,20 +994,65 @@ public class GitAppService {
      * injection, ssh command, askpass) with a private HOME and no
      * system/global config, so {@code insteadOf} rewrites and
      * credential helpers from operator/global config cannot change
-     * which URL git actually calls; stdin closed, terminal prompt
+     * which URL git actually calls; an https remote operation
+     * must carry its single-use DNS pin (inherited
+     * {@code http.curloptResolve} is reset first, then the
+     * checked addresses are pinned, TLS verification forced
+     * on, proxy environment scrubbed so no proxy re-resolves
+     * the hostname); stdin closed, terminal prompt
      * off; output drained on a side thread with a 64 KiB cap while
      * the timeout really fires (reading to EOF first would make a
      * hung git hang the request forever).
      */
     private String git(Path dir, boolean allowFileProtocol,
                        String... args) {
-        return git(dir, allowFileProtocol, null, args);
+        return git(dir, allowFileProtocol, null, null, args);
     }
 
     private String git(Path dir, boolean allowFileProtocol,
                        GitAskpass askpass, String... args) {
+        return git(dir, allowFileProtocol, askpass, null, args);
+    }
+
+    private String git(Path dir, boolean allowFileProtocol,
+                       GitAskpass askpass, GitDnsPin pin,
+                       String... args) {
         if (isRemoteOperation(args)) {
             requireCleanRepoConfig(dir);
+        }
+        // An https remote operation without its DNS pin would
+        // let libcurl re-resolve (rebinding); a pin for a
+        // different host:port than the URL in argv is a caller
+        // bug. Both fail closed before spawn, so a future
+        // caller cannot silently drop the pin.
+        String httpsRemote = null;
+        for (String arg : args) {
+            if (arg.startsWith("https://")) {
+                httpsRemote = arg;
+            }
+        }
+        String pinValue = null;
+        if (httpsRemote != null && isRemoteOperation(args)) {
+            if (pin == null) {
+                throw gitError("https git operation without a "
+                        + "DNS pin is not allowed");
+            }
+            GovernanceService.ValidatedRemote target =
+                    governance.validateRemoteUrl(httpsRemote,
+                            "pin-check");
+            if (!target.host().equals(pin.host())
+                    || target.port() != pin.port()) {
+                throw gitError("git DNS pin does not match the "
+                        + "remote host");
+            }
+            try {
+                pinValue = pin.consume(governance.gitNow());
+            } catch (IllegalStateException e) {
+                throw gitError(e.getMessage());
+            }
+        } else if (pin != null) {
+            throw gitError("git DNS pin without an https remote "
+                    + "operation is not allowed");
         }
         List<String> command = new ArrayList<>();
         command.add(gitExecutable);
@@ -1020,7 +1076,20 @@ public class GitAppService {
                 "-c", "core.gitProxy=",
                 "-c", "http.proxy=",
                 "-c", "https.proxy=",
-                "-c", "http.followRedirects=false"));
+                "-c", "http.followRedirects=false",
+                "-c", "http.sslVerify=true"));
+        if (httpsRemote != null && isRemoteOperation(args)) {
+            // Empty value resets every inherited resolve entry
+            // (repo/system config) before the checked pin is
+            // added; order matters and both are command-line,
+            // parsed after repo config.
+            command.addAll(List.of(
+                    "-c", "http.curloptResolve="));
+            if (pinValue != null) {
+                command.addAll(List.of("-c",
+                        "http.curloptResolve=" + pinValue));
+            }
+        }
         if (askpass != null) {
             // Prompt carries host + repo path so the askpass
             // script can refuse any other destination.
@@ -1093,7 +1162,14 @@ public class GitAppService {
         env.keySet().removeIf(key -> key.startsWith("GIT_")
                 || key.startsWith("SPIKE_GIT_")
                 || key.equals("SSH_ASKPASS")
-                || key.equals("SSH_AUTH_SOCK"));
+                || key.equals("SSH_AUTH_SOCK")
+                // A proxy would resolve the hostname itself and
+                // bypass the DNS pin; an inherited CA bundle
+                // override would weaken certificate checks.
+                || key.toLowerCase(java.util.Locale.ROOT)
+                        .endsWith("_proxy")
+                || key.equals("SSL_CERT_FILE")
+                || key.equals("SSL_CERT_DIR"));
         Path home = baseDir.resolve(".git-home");
         try {
             Files.createDirectories(home.resolve(".config"));
@@ -1166,7 +1242,16 @@ public class GitAppService {
     /**
      * A pre-planted bare/work repo config must not rewrite the
      * validated remote ({@code url.*.insteadOf}), pull in more
-     * config ({@code include.*}), or run a proxy command. Those
+     * config ({@code include.*}), run a proxy command, or carry
+     * any {@code http.*}/{@code https.*}/{@code credential.*}
+     * key: URL-scoped variants ({@code http.<url>.sslVerify},
+     * {@code credential.<url>.helper}) outrank generic
+     * command-line overrides, and {@code http.curloptResolve} /
+     * {@code http.extraHeader} accumulate instead of replacing,
+     * so presence fails closed rather than trusting override
+     * order against the DNS pin, TLS verification, redirect
+     * policy or credential channel. Our own repos never write
+     * those keys. Those
      * keys are multi-valued or read before command-line overrides,
      * so presence fails closed instead of trying to override them.
      * Listing config keys executes nothing.
@@ -1191,6 +1276,9 @@ public class GitAppService {
             if (name.matches("url\\..*\\.(insteadof|pushinsteadof)")
                     || name.startsWith("include.")
                     || name.startsWith("includeif.")
+                    || name.startsWith("http.")
+                    || name.startsWith("https.")
+                    || name.startsWith("credential.")
                     || name.equals("core.gitproxy")) {
                 throw gitError("git repository config contains a "
                         + "forbidden key: " + name);

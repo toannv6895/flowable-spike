@@ -92,6 +92,8 @@ export interface GovPolicy {
   gitRemoteUrl?: string | null;
   gitBranch: string;
   gitSecretRef?: string | null;
+  gitProvider?: string | null;
+  gitBaseBranch?: string | null;
   approverUsers?: string[];
   approverGroups?: string[];
   updatedBy?: string | null;
@@ -110,11 +112,73 @@ export interface GovRoles {
   allPermissions: string[];
 }
 
+export interface GovPullRequest {
+  provider: string;
+  number: number;
+  title?: string | null;
+  state?: string | null;
+  merged?: boolean;
+  draft?: boolean;
+  headBranch?: string | null;
+  baseBranch?: string | null;
+  url?: string | null;
+  existed?: boolean;
+}
+
 export interface GovCommit {
   commit: string;
   author?: string | null;
   date?: string | null;
   message?: string | null;
+}
+
+export interface GovEnvironment {
+  envKey: string;
+  displayName?: string | null;
+  gitRemoteUrl?: string | null;
+  gitBranch?: string | null;
+  gitBaseBranch?: string | null;
+  gitProvider?: string | null;
+  gitSecretRef?: string | null;
+  targetBaseUrl?: string | null;
+  targetSecretRef?: string | null;
+  inboundEnabled: boolean;
+  inboundSecretRef?: string | null;
+  approvalRequired: boolean;
+  production: boolean;
+  version: number;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface GovPromotion {
+  id: number;
+  envKey: string;
+  commit?: string | null;
+  snapshotHash?: string | null;
+  status: string;
+  channel?: string | null;
+  targetBaseUrl?: string | null;
+  packageHash?: string | null;
+  remoteStatus?: string | null;
+  actor?: string | null;
+  reason?: string | null;
+  createdAt: string;
+}
+
+export interface GovInboundPromotion {
+  id: number;
+  envKey: string;
+  status: string;
+  packageHash?: string | null;
+  snapshotHash?: string | null;
+  sourceInstanceId?: string | null;
+  sourceActor?: string | null;
+  reason?: string | null;
+  decidedBy?: string | null;
+  createdAt: string;
+  result?: { restored: unknown[]; failed: unknown[] };
+  rollbackResult?: { restored: unknown[]; failed: unknown[] };
 }
 
 const BASE = '/api/design/governance';
@@ -215,6 +279,17 @@ export const governanceApi = {
       appPath(appKey, '/git/branches', workspaceKey), {
         method: 'POST', body: JSON.stringify({ name, create }),
       }),
+  gitPullRequests: (identity: Identity, appKey: string,
+    workspaceKey: string) =>
+    requestJson<{ status: string; provider?: string;
+      items: GovPullRequest[] }>(identity,
+      appPath(appKey, '/git/pull-requests', workspaceKey)),
+  gitPullRequestCreate: (identity: Identity, appKey: string,
+    workspaceKey: string, title: string) =>
+    requestJson<GovPullRequest>(identity,
+      appPath(appKey, '/git/pull-requests', workspaceKey), {
+        method: 'POST', body: JSON.stringify({ title }),
+      }),
   gitPull: (identity: Identity, appKey: string, workspaceKey: string) =>
     requestJson<{ status: string; detail?: string; commit?: string;
       restored?: number; failed?: number }>(identity,
@@ -232,6 +307,39 @@ export const governanceApi = {
       appPath(appKey, '/roles/assignments', workspaceKey), {
         method: 'POST', body: JSON.stringify(body),
       }),
+  environments: (identity: Identity, appKey: string,
+    workspaceKey?: string) =>
+    requestJson<GovEnvironment[]>(identity,
+      appPath(appKey, '/environments', workspaceKey)),
+  saveEnvironment: (identity: Identity, appKey: string,
+    workspaceKey: string, envKey: string,
+    body: Partial<GovEnvironment> & { expectedVersion?: number }) =>
+    requestJson<GovEnvironment>(identity, appPath(appKey,
+      `/environments/${encodeURIComponent(envKey)}`, workspaceKey),
+      { method: 'PUT', body: JSON.stringify(body) }),
+  promotions: (identity: Identity, appKey: string,
+    workspaceKey: string, envKey: string) =>
+    requestJson<GovPromotion[]>(identity, appPath(appKey,
+      `/environments/${encodeURIComponent(envKey)}/promotions`,
+      workspaceKey)),
+  promoteDirect: (identity: Identity, appKey: string,
+    workspaceKey: string, envKey: string, reason?: string) =>
+    requestJson<GovPromotion>(identity, appPath(appKey,
+      `/environments/${encodeURIComponent(envKey)}/promote-direct`,
+      workspaceKey),
+      { method: 'POST', body: JSON.stringify({ reason }) }),
+  inboundPromotions: (identity: Identity, appKey: string,
+    workspaceKey: string, envKey: string) =>
+    requestJson<GovInboundPromotion[]>(identity, appPath(appKey,
+      `/environments/${encodeURIComponent(envKey)}/inbound`,
+      workspaceKey)),
+  decideInbound: (identity: Identity, appKey: string,
+    workspaceKey: string, envKey: string, id: number,
+    action: 'approve' | 'reject' | 'rollback', reason?: string) =>
+    requestJson<GovInboundPromotion>(identity, appPath(appKey,
+      `/environments/${encodeURIComponent(envKey)}/inbound/${id}/${action}`,
+      workspaceKey),
+      { method: 'POST', body: JSON.stringify({ reason }) }),
   deleteRole: (identity: Identity, appKey: string, workspaceKey: string,
     roleKey: string) =>
     requestJson<GovRoles>(identity, appPath(appKey,

@@ -625,6 +625,11 @@ class ArchitectureRatchetTest {
                     Set.of("secrets", "hub")),
             Map.entry("com.example.spike.secrets.api.OAuthClientRuntime",
                     Set.of("secrets", "serviceregistry")),
+            // Hub/OAuth revoke slice (2026-12-24): minted-token
+            // ledger port, consumer serviceregistry only; the
+            // admin trigger stays behind OAuthClientAdmin/hub.
+            Map.entry("com.example.spike.secrets.api.OAuthTokenRevocationPort",
+                    Set.of("secrets", "serviceregistry")),
             Map.entry("com.example.spike.web.api.HttpTransport",
                     Set.of("web", "serviceregistry", "identity",
                             "governance")),

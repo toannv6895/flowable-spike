@@ -22,6 +22,7 @@ import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretLookup;
 import com.example.spike.secrets.application.BoundSecretResolver;
 import com.example.spike.secrets.application.OAuthClientStoreService;
+import com.example.spike.secrets.application.OAuthTokenRevocationService;
 import com.example.spike.secrets.application.TenantSecretCrypto;
 import com.example.spike.secrets.application.TenantSecretStoreService;
 import com.example.spike.serviceregistry.api.ServiceDefinition;
@@ -63,6 +64,8 @@ class OAuthClientSecretWiringTest {
 
     private TenantSecretStoreService tenantSecrets;
     private OAuthClientStoreService registry;
+    private OAuthTokenRevocationService revocation;
+    private JdbcTemplate jdbc;
     private SecretResolverImpl srSecrets;
     private EventSecretResolver eventSecrets;
     private AtomicInteger transportHits;
@@ -133,7 +136,7 @@ class OAuthClientSecretWiringTest {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:oauth-wiring-"
                 + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
-        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("create table tenant_secret ("
                 + "tenant_id varchar(255) not null, "
                 + "name varchar(128) not null, "
@@ -162,14 +165,40 @@ class OAuthClientSecretWiringTest {
                 + "updated_by varchar(255), "
                 + "created_at timestamp not null, "
                 + "updated_at timestamp not null, "
+                + "revocation_url varchar(2048), "
+                + "registration_id varchar(64), "
                 + "primary key (tenant_id, client_key))");
+        jdbc.execute("create table oauth_minted_token ("
+                + "tenant_id varchar(255) not null, "
+                + "client_key varchar(64) not null, "
+                + "registration_id varchar(64), "
+                + "client_version bigint not null, "
+                + "token_kind varchar(16) not null, "
+                + "token_hash varchar(64) not null, "
+                + "token_ciphertext text, "
+                + "secret_fingerprint varchar(128), "
+                + "revocation_url varchar(2048), "
+                + "client_id varchar(512), "
+                + "client_secret_ref varchar(512), "
+                + "auth_method varchar(32), "
+                + "status varchar(16) not null, "
+                + "revocation_status varchar(16) not null, "
+                + "revoke_reason varchar(32), "
+                + "attempts int not null, "
+                + "last_attempt_at timestamp, "
+                + "expires_at timestamp not null, "
+                + "created_at timestamp not null, "
+                + "revoked_at timestamp, "
+                + "primary key (tenant_id, client_key, "
+                + "token_hash))");
         SecretLookup legacy = legacyBinding();
         tenantSecrets = new TenantSecretStoreService(jdbc,
                 new TenantSecretCrypto(new MockEnvironment()
                         .withProperty(
                                 "TENANT_SECRET_ENCRYPTION_KEY",
                                 KEY), legacy), legacy);
-        registry = new OAuthClientStoreService(jdbc);
+        revocation = new OAuthTokenRevocationService(jdbc);
+        registry = new OAuthClientStoreService(jdbc, revocation);
         BoundSecretResolver bound = new BoundSecretResolver(
                 tenantSecrets, legacy);
         srSecrets = new SecretResolverImpl(new MockEnvironment(),
@@ -192,7 +221,7 @@ class OAuthClientSecretWiringTest {
         };
         provider = new OAuth2TokenProvider(transport, bound,
                 new UrlCodec(), null,
-                new SsrfGuard(guard(), ""), registry);
+                new SsrfGuard(guard(), ""), registry, revocation);
 
         tenantSecrets.put(TENANT, "erp-oauth-secret", SECRET_V1,
                 "op1");
@@ -298,7 +327,7 @@ class OAuthClientSecretWiringTest {
                 tenantSecrets, legacyBinding());
         OAuth2TokenProvider concurrent = new OAuth2TokenProvider(
                 slow, bound, new UrlCodec(), null,
-                new SsrfGuard(guard(), ""), registry);
+                new SsrfGuard(guard(), ""), registry, revocation);
         var pool = java.util.concurrent.Executors
                 .newFixedThreadPool(8);
         try {
@@ -539,5 +568,73 @@ class OAuthClientSecretWiringTest {
         assertThatThrownBy(() -> validator.validate(freeForm))
                 .isInstanceOf(ServiceRegistryException.class)
                 .hasMessageContaining("oauthClientKey");
+    }
+
+    @Test
+    void disableDenylistsMintedTokenImmediately() {
+        assertThat(provider.token(definition(TENANT),
+                registryAuth(null, null, null))).isEqualTo("tok-1");
+        assertThat(registry.isTokenRevoked(TENANT, "erp-oauth",
+                "tok-1")).isFalse();
+        registry.put(TENANT, "erp-oauth",
+                draft("secret://tenant/erp-oauth-secret",
+                        "https://idp.example.com/oauth/token",
+                        "CLIENT_SECRET_POST", "read write",
+                        "https://api.example.com",
+                        List.of("NONE"), "DISABLED"),
+                "op2", 1L);
+        assertThat(registry.isTokenRevoked(TENANT, "erp-oauth",
+                "tok-1")).isTrue();
+        // No revocation endpoint registered in this fixture:
+        // unsupported is reported, never faked as revoked.
+        assertThat(registry.revocationSummary(TENANT, "erp-oauth"))
+                .isEqualTo(new OAuthClientAdmin
+                        .RevocationSummary(0, 0, 1));
+        assertThatThrownBy(() -> provider.token(
+                definition(TENANT), registryAuth(null, null, null)))
+                .isInstanceOf(ServiceRegistryException.class);
+        assertThat(transportHits.get()).isEqualTo(1);
+    }
+
+    @Test
+    void denylistedCachedTokenIsEvictedAndReminted() {
+        assertThat(provider.token(definition(TENANT),
+                registryAuth(null, null, null))).isEqualTo("tok-1");
+        jdbc.update("update oauth_minted_token set "
+                + "status = 'REVOKED', "
+                + "revocation_status = 'UNSUPPORTED'");
+        // Cache hit must consult the denylist, not serve tok-1.
+        assertThat(provider.token(definition(TENANT),
+                registryAuth(null, null, null))).isEqualTo("tok-2");
+        assertThat(transportHits.get()).isEqualTo(2);
+    }
+
+    @Test
+    void mintRacingDisableIsDiscardedNotServedOrCached() {
+        BoundSecretResolver bound = new BoundSecretResolver(
+                tenantSecrets, legacyBinding());
+        HttpTransport disabling = (method, url, headers, body) -> {
+            registry.put(TENANT, "erp-oauth",
+                    draft("secret://tenant/erp-oauth-secret",
+                            "https://idp.example.com/oauth/token",
+                            "CLIENT_SECRET_POST", "read write",
+                            "https://api.example.com",
+                            List.of("NONE"), "DISABLED"),
+                    "op2", 1L);
+            return new HttpTransport.Response(200,
+                    "{\"access_token\":\"tok-raced\","
+                            + "\"expires_in\":3600}");
+        };
+        OAuth2TokenProvider racing = new OAuth2TokenProvider(
+                disabling, bound, new UrlCodec(), null,
+                new SsrfGuard(guard(), ""), registry, revocation);
+        assertThatThrownBy(() -> racing.token(definition(TENANT),
+                registryAuth(null, null, null)))
+                .isInstanceOf(ServiceRegistryException.class)
+                .extracting(e -> ((ServiceRegistryException) e)
+                        .getErrorCode())
+                .isEqualTo("OAUTH2_TOKEN_FAILED");
+        assertThat(registry.isTokenRevoked(TENANT, "erp-oauth",
+                "tok-raced")).isTrue();
     }
 }

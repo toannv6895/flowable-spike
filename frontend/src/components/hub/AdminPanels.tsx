@@ -90,7 +90,7 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
       <div className="hub-filters">
         {canRebuild && (
           <>
-            <Button type="primary" icon={<SyncOutlined aria-hidden />}
+            <Button type="primary" data-primary="true" icon={<SyncOutlined aria-hidden />}
               loading={rebuilding} onClick={rebuild}>
               {tr('hub.rebuild')}
             </Button>

@@ -7,7 +7,7 @@ import type { Locale } from '../formspike/schema';
 import {
   CloseOutlined, CodeOutlined, DragOutlined, EllipsisOutlined,
   LeftOutlined, MenuFoldOutlined,
-  MenuUnfoldOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined,
+  MenuUnfoldOutlined, QuestionCircleOutlined, RedoOutlined, ReloadOutlined, RightOutlined,
   DownOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import { pageCount } from './pagination';
@@ -484,7 +484,7 @@ export function InlineError({ error, onRetry, onDismiss }: {
       <WarningOutlined aria-hidden />
       <span className="inline-error-text">{friendly}</span>
       {onRetry && (
-        <IconBtn label={tr('common.retry')} onClick={onRetry}><ReloadOutlined /></IconBtn>
+        <IconBtn label={tr('common.retry')} onClick={onRetry}><RedoOutlined /></IconBtn>
       )}
       {onDismiss && (
         <IconBtn label={tr('common.close')} onClick={onDismiss}><CloseOutlined /></IconBtn>

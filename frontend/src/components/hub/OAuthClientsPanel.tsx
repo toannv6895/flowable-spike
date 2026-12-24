@@ -48,6 +48,7 @@ interface FormState {
   audience: string;
   modes: string[];
   status: string;
+  revocationUrl: string;
   version?: number;
   editing: boolean;
 }
@@ -56,7 +57,8 @@ const EMPTY_FORM: FormState = {
   clientKey: '', displayName: '', tokenUrl: '',
   tokenExchangeUrl: '', clientId: '', clientSecretRef: '',
   authMethod: 'CLIENT_SECRET_POST', scope: '', audience: '',
-  modes: ['NONE'], status: 'ACTIVE', editing: false,
+  modes: ['NONE'], status: 'ACTIVE', revocationUrl: '',
+  editing: false,
 };
 
 function draftOf(form: FormState): HubOAuthClientDraft {
@@ -71,6 +73,7 @@ function draftOf(form: FormState): HubOAuthClientDraft {
     audience: form.audience.trim() || undefined,
     allowedPropagationModes: form.modes,
     status: form.status,
+    revocationUrl: form.revocationUrl.trim() || undefined,
     expectedVersion: form.editing ? form.version : undefined,
   };
 }
@@ -144,6 +147,7 @@ export function OAuthClientsPanel({ identity, canWrite }: {
       modes: client.allowedPropagationModes?.length
         ? client.allowedPropagationModes : ['NONE'],
       status: client.status ?? 'ACTIVE',
+      revocationUrl: client.revocationUrl ?? '',
       version: client.version,
       editing: true,
     });
@@ -196,6 +200,7 @@ export function OAuthClientsPanel({ identity, canWrite }: {
         allowedPropagationModes:
           client.allowedPropagationModes ?? ['NONE'],
         status,
+        revocationUrl: client.revocationUrl ?? undefined,
         expectedVersion: client.version,
       });
       toastSuccess(tr('hub.oauthSaved'));
@@ -340,6 +345,10 @@ export function OAuthClientsPanel({ identity, canWrite }: {
               aria-label={tr('hub.oauthTokenExchangeUrl')}
               placeholder={tr('hub.oauthTokenExchangeUrl')}
               onChange={(event) => set({ tokenExchangeUrl: event.target.value })} />
+            <Input value={form.revocationUrl} autoComplete="off"
+              aria-label={tr('hub.oauthRevocationUrl')}
+              placeholder={tr('hub.oauthRevocationUrl')}
+              onChange={(event) => set({ revocationUrl: event.target.value })} />
             <Input value={form.clientId} autoComplete="off"
               aria-label={tr('hub.oauthClientId')}
               placeholder={tr('hub.oauthClientId')}

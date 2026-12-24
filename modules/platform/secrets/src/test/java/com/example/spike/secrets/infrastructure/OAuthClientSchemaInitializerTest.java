@@ -57,6 +57,18 @@ class OAuthClientSchemaInitializerTest {
         assertThat(jdbc.queryForObject(
                 "select count(*) from oauth_client", Long.class))
                 .isEqualTo(1L);
+        // V48: revocation columns + minted-token ledger.
+        assertThat(jdbc.queryForObject(
+                "select count(*) from information_schema.columns"
+                        + " where lower(table_name) = 'oauth_client'"
+                        + " and lower(column_name) in"
+                        + " ('revocation_url', 'registration_id')",
+                Long.class)).isEqualTo(2L);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from information_schema.tables"
+                        + " where lower(table_name)"
+                        + " = 'oauth_minted_token'",
+                Long.class)).isEqualTo(1L);
     }
 
     @Test

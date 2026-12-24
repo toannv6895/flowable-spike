@@ -14,7 +14,10 @@ import java.util.Objects;
  * (design 2026-12-24 §4.1/§4.4): its own git remote/branch/base/
  * provider/secret reference and approval rule. The secret is a
  * reference only; {@code production} forces
- * {@code approvalRequired} at the service layer.
+ * {@code approvalRequired} at the service layer. Cross-instance
+ * promotion (lát D) adds a nullable direct target (base URL +
+ * secret reference) and an inbound switch + secret reference,
+ * both off/unset by default.
  */
 @Entity
 @Table(name = "gov_app_environment")
@@ -71,6 +74,14 @@ public class GovAppEnvironmentEntity {
     private boolean approvalRequired;
     @Column(name="production")
     private boolean production;
+    @Column(name="target_base_url", length=2048)
+    private String targetBaseUrl;
+    @Column(name="target_secret_ref", length=512)
+    private String targetSecretRef;
+    @Column(name="inbound_enabled")
+    private boolean inboundEnabled;
+    @Column(name="inbound_secret_ref", length=512)
+    private String inboundSecretRef;
     @Column(name="version")
     private long version;
     @Column(name="updated_by")
@@ -108,6 +119,26 @@ public class GovAppEnvironmentEntity {
     }
     public boolean isProduction() { return production; }
     public void setProduction(boolean v) { this.production=v; }
+    public String getTargetBaseUrl() { return targetBaseUrl; }
+    public void setTargetBaseUrl(String v) {
+        this.targetBaseUrl=v;
+    }
+    public String getTargetSecretRef() {
+        return targetSecretRef;
+    }
+    public void setTargetSecretRef(String v) {
+        this.targetSecretRef=v;
+    }
+    public boolean isInboundEnabled() { return inboundEnabled; }
+    public void setInboundEnabled(boolean v) {
+        this.inboundEnabled=v;
+    }
+    public String getInboundSecretRef() {
+        return inboundSecretRef;
+    }
+    public void setInboundSecretRef(String v) {
+        this.inboundSecretRef=v;
+    }
     public long getVersion() { return version; }
     public void setVersion(long v) { this.version=v; }
     public String getUpdatedBy() { return updatedBy; }

@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=639
+# total=645
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -91,6 +91,7 @@ GET /api/design/governance/approvals/{id}
 GET /api/design/governance/approvals/{id}/comments
 GET /api/design/governance/apps/{appKey}/approvals
 GET /api/design/governance/apps/{appKey}/environments
+GET /api/design/governance/apps/{appKey}/environments/{envKey}/inbound
 GET /api/design/governance/apps/{appKey}/environments/{envKey}/promotions
 GET /api/design/governance/apps/{appKey}/git
 GET /api/design/governance/apps/{appKey}/git/branches
@@ -374,7 +375,11 @@ POST /api/design/governance/approvals/{id}/approve
 POST /api/design/governance/approvals/{id}/comments
 POST /api/design/governance/approvals/{id}/reject
 POST /api/design/governance/apps/{appKey}/approvals
+POST /api/design/governance/apps/{appKey}/environments/{envKey}/inbound/{id}/approve
+POST /api/design/governance/apps/{appKey}/environments/{envKey}/inbound/{id}/reject
+POST /api/design/governance/apps/{appKey}/environments/{envKey}/inbound/{id}/rollback
 POST /api/design/governance/apps/{appKey}/environments/{envKey}/promote
+POST /api/design/governance/apps/{appKey}/environments/{envKey}/promote-direct
 POST /api/design/governance/apps/{appKey}/git/branches
 POST /api/design/governance/apps/{appKey}/git/commit
 POST /api/design/governance/apps/{appKey}/git/commits/{commit}/restore
@@ -384,6 +389,7 @@ POST /api/design/governance/apps/{appKey}/git/push
 POST /api/design/governance/apps/{appKey}/models/{type}/{key}/revisions
 POST /api/design/governance/apps/{appKey}/roles
 POST /api/design/governance/apps/{appKey}/roles/assignments
+POST /api/design/governance/inbound/promotions
 POST /api/design/models
 POST /api/design/models/{key}/lock
 POST /api/design/models/{key}/star

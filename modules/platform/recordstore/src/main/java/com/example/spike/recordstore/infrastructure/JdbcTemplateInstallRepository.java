@@ -16,7 +16,7 @@ import com.example.spike.recordstore.application.TemplateInstallRepository;
 
 /**
  * Lịch sử + claim cài template trên bảng
- * {@code record_template_install} (Flyway V49, chỉ profile
+ * {@code record_template_install} (Flyway V52, chỉ profile
  * postgres). Claim bằng một câu upsert có điều kiện: hàng mới,
  * hàng đã chốt kết quả, hoặc claim IN_PROGRESS quá hạn bỏ dở thì
  * giữ được; claim đang chạy của lần cài khác thì không.

@@ -66,7 +66,7 @@ public class RecordReportService {
     private static final Set<String> SYSTEM_GROUP_FIELDS =
             Set.of("status", "createdBy", "updatedBy", "businessKey");
 
-    /** Lưu trữ định nghĩa báo cáo (V48), một draft + một published. */
+    /** Lưu trữ định nghĩa báo cáo (V51), một draft + một published. */
     public interface ReportDefinitionRepository {
         Optional<ReportDefinition> findDraft(String tenantId, String key);
 

@@ -100,6 +100,19 @@ public class GovernanceService implements GovernanceAccess {
     private final boolean gitLocalRemoteAllowProd;
     /** DNS seam so egress checks are testable without real DNS. */
     private final GitHostResolver hostResolver;
+    /** Clock seam for the git DNS pin TTL (tests script expiry). */
+    private java.util.function.Supplier<Instant> gitClock =
+            Instant::now;
+
+    /** Test seam: script the pin clock. Package-private. */
+    void gitClock(java.util.function.Supplier<Instant> clock) {
+        this.gitClock = clock;
+    }
+
+    /** Current time on the pin clock. */
+    Instant gitNow() {
+        return gitClock.get();
+    }
 
     /** Resolves a hostname to all its addresses (egress check). */
     @FunctionalInterface
@@ -823,7 +836,19 @@ public class GovernanceService implements GovernanceAccess {
         if (normalized == null) {
             throw invalid("Invalid git remote host");
         }
-        return new ValidatedRemote(remote, true, normalized,
+        // Canonical remote handed to git: normalized host
+        // (lowercase punycode, no trailing dot, bracketed IPv6)
+        // so the URL hostname, the DNS pin entry, the TLS
+        // SNI/certificate name and the askpass prompt binding
+        // are byte-identical. A trailing-dot or uppercase host
+        // would otherwise miss the pin entry or bounce through
+        // a redirect git is configured never to follow.
+        String authority = normalized.contains(":")
+                ? "[" + normalized + "]" : normalized;
+        String canonical = "https://" + authority
+                + (port < 0 ? "" : ":" + port)
+                + uri.getRawPath();
+        return new ValidatedRemote(canonical, true, normalized,
                 port < 0 ? 443 : port);
     }
 
@@ -871,16 +896,23 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     /**
-     * Egress check for an https remote, run at push/pull (DNS
-     * changes after save). Resolve-all and classify every address
-     * with the kernel vocabulary: metadata/link-local are blocked
-     * even for allowlisted hosts; any non-public address needs an
-     * exact operator allowlist entry; in production every https
-     * host needs one. The git subprocess resolves again, so the
-     * production allowlist is the compensating control and DNS
-     * rebinding on an allowlisted host stays a named residual.
+     * Egress check + DNS pin for an https remote, run at
+     * push/pull (DNS changes after save). The host resolves
+     * exactly once; every answer is classified with the kernel
+     * vocabulary: metadata/link-local are blocked even for
+     * allowlisted hosts, any non-public address needs an exact
+     * operator allowlist entry, and in production every https
+     * host needs one (checked before resolution, so a host
+     * outside the allowlist is refused before DNS and before
+     * any secret resolves). The validated addresses freeze in
+     * a single-use {@link GitDnsPin} the git runner hands to
+     * libcurl as {@code http.curloptResolve}, so the git
+     * subprocess connects only to a checked address and never
+     * re-resolves — DNS rebinding between check and connect
+     * has no second answer to land on. An IP-literal host
+     * resolves nothing and pins nothing.
      */
-    void checkHttpsEgress(ValidatedRemote remote) {
+    GitDnsPin pinHttpsEgress(ValidatedRemote remote) {
         String host = remote.host();
         boolean allowlisted = gitRemoteAllowedHosts.contains(
                 host + ":" + remote.port());
@@ -892,24 +924,40 @@ public class GovernanceService implements GovernanceAccess {
                     + "allowlist (spike.governance"
                     + ".git-remote-allowed-hosts)");
         }
-        List<AddressScope.Scope> scopes = new ArrayList<>();
         var literal = AddressScope.parseLiteral(host);
         if (literal.isPresent()) {
-            scopes.add(AddressScope.classify(literal.get()));
-        } else {
-            InetAddress[] addresses;
-            try {
-                addresses = hostResolver.resolve(host);
-            } catch (UnknownHostException e) {
-                throw invalid("git remote host does not resolve");
-            }
-            if (addresses == null || addresses.length == 0) {
-                throw invalid("git remote host does not resolve");
-            }
-            for (InetAddress address : addresses) {
-                scopes.add(AddressScope.classify(address));
-            }
+            checkScopes(List.of(
+                    AddressScope.classify(literal.get())),
+                    allowlisted);
+            return GitDnsPin.literal(host, remote.port(),
+                    gitNow());
         }
+        InetAddress[] addresses;
+        try {
+            addresses = hostResolver.resolve(host);
+        } catch (UnknownHostException e) {
+            throw invalid("git remote host does not resolve");
+        }
+        if (addresses == null || addresses.length == 0) {
+            throw invalid("git remote host does not resolve");
+        }
+        List<AddressScope.Scope> scopes = new ArrayList<>();
+        for (InetAddress address : addresses) {
+            scopes.add(AddressScope.classify(address));
+        }
+        checkScopes(scopes, allowlisted);
+        try {
+            return GitDnsPin.of(host, remote.port(),
+                    List.of(addresses), gitNow());
+        } catch (IllegalStateException e) {
+            throw invalid(e.getMessage());
+        }
+    }
+
+    /** Scope policy shared by literal and resolved answers. */
+    private static void checkScopes(
+            List<AddressScope.Scope> scopes,
+            boolean allowlisted) {
         for (AddressScope.Scope scope : scopes) {
             if (scope.isAlwaysBlocked()) {
                 throw invalid("git remote host is not allowed");
@@ -920,6 +968,18 @@ public class GovernanceService implements GovernanceAccess {
                         + "operator allowlist");
             }
         }
+    }
+
+    /**
+     * Validation-only egress check (pull-request provider: the
+     * git host itself is never connected to, the API host is
+     * pinned separately by the egress transport). Push/pull
+     * must use {@link #pinHttpsEgress} and hand the pin to the
+     * git runner; discarding a pin anywhere a connection to
+     * the git host follows reopens the rebinding window.
+     */
+    void checkHttpsEgress(ValidatedRemote remote) {
+        pinHttpsEgress(remote);
     }
 
     private static ValidatedRemote validateLocalRemote(
@@ -1017,12 +1077,17 @@ public class GovernanceService implements GovernanceAccess {
      * port under the allowlist conditions of design §4.2.
      */
     static String validateGitSecretRef(String ref) {
+        return validateSecretRef(ref, "gitSecretRef");
+    }
+
+    /** Same secret-reference grammar for every governance field. */
+    static String validateSecretRef(String ref, String field) {
         if (ref == null) {
             return null;
         }
         if (SecretRefs.tenantStoreName(ref) == null
                 && SecretRefs.tenantName(ref) == null) {
-            throw invalid("gitSecretRef must be "
+            throw invalid(field + " must be "
                     + "secret://tenant/<name> or "
                     + "secret://<name>; plaintext credentials "
                     + "and direct env/store paths are never "
@@ -1032,16 +1097,17 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     /**
-     * Pull-request provider: null/NONE (not configured) or
-     * GITHUB. Anything else — GITLAB included — is a 400
-     * unsupported, never a fake success (design §4.3).
+     * Pull/merge-request provider: null/NONE (not configured),
+     * GITHUB or GITLAB. Anything else is a 400 unsupported,
+     * never a fake success (design §4.3).
      */
     static String validateGitProvider(String provider) {
         if (provider == null) {
             return null;
         }
         String value = provider.trim().toUpperCase(Locale.ROOT);
-        if (!value.equals("NONE") && !value.equals("GITHUB")) {
+        if (!value.equals("NONE") && !value.equals("GITHUB")
+                && !value.equals("GITLAB")) {
             throw invalid("git provider '" + provider
                     + "' is not supported");
         }

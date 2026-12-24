@@ -17,6 +17,7 @@ import com.example.spike.comments.application.CommentAccessControl.Identity;
 import com.example.spike.comments.api.CommentConstants;
 import com.example.spike.comments.api.CommentException;
 import com.example.spike.comments.api.ErrorCodes;
+import com.example.spike.comments.domain.CommentBodySanitizer;
 import com.example.spike.comments.infrastructure.persistence.CommentAttachmentEntity;
 import com.example.spike.comments.infrastructure.persistence.CommentAttachmentRepository;
 import com.example.spike.comments.infrastructure.persistence.CommentEntity;
@@ -45,7 +46,11 @@ import com.example.spike.audit.api.AuditTrail;
  * {@code admin}-group moderator soft-deletes; edits carry
  * expectedVersion and keep the replaced body in history; mentions
  * must resolve to users of the same tenant directory and notify
- * through the shared notification delivery email queue.
+ * through the shared notification delivery email queue. Rich-text
+ * bodies arrive as {@code bodyHtml}, are sanitized against the
+ * comment allowlist before storage, and keep {@code body} as the
+ * plain-text extract that mentions, search and notifications read;
+ * without {@code bodyHtml} a comment stays legacy plain text.
  *
  * <p>Every successful effect (create/edit/delete/reaction/
  * attachment add+delete) writes exactly one scoped business audit
@@ -69,7 +74,8 @@ public class CommentService {
 
     public record CommentView(Long id, String tenantId, String scopeType,
                               String scopeId, Long parentId, int depth,
-                              String authorId, String body, long version,
+                              String authorId, String body, String bodyHtml,
+                              long version,
                               boolean deleted, boolean edited,
                               List<String> mentions,
                               List<AttachmentView> attachments,
@@ -83,8 +89,8 @@ public class CommentService {
                               List<CommentView> items) {
     }
 
-    public record HistoryView(long version, String body, String editedBy,
-                              String editedAt) {
+    public record HistoryView(long version, String body, String bodyHtml,
+                              String editedBy, String editedAt) {
     }
 
     public record DeleteResult(Long id, boolean deleted, long version) {
@@ -118,6 +124,8 @@ public class CommentService {
     private final IdentityDirectory identityService;
     private final NotificationDelivery notificationService;
     private final AuditTrail auditService;
+    private final CommentBodySanitizer bodySanitizer =
+            new CommentBodySanitizer();
 
     public CommentService(CommentRepository comments,
                           CommentHistoryRepository history,
@@ -208,7 +216,8 @@ public class CommentService {
         return history.findByTenantIdAndCommentIdOrderByVersionAsc(
                         identity.effectiveTenant(), commentId).stream()
                 .map(row -> new HistoryView(row.getVersion(), row.getBody(),
-                        row.getEditedBy(), iso(row.getEditedAt())))
+                        row.getBodyHtml(), row.getEditedBy(),
+                        iso(row.getEditedAt())))
                 .toList();
     }
 
@@ -217,13 +226,15 @@ public class CommentService {
     @Transactional
     public CommentView create(Identity identity, String scopeType,
                               String scopeId, Long parentId, String body,
-                              List<String> explicitMentions) {
+                              List<String> explicitMentions,
+                              String bodyHtml) {
         String type = validScopeType(scopeType);
         String id = validScopeId(scopeId);
         // Scope (tenant) check before body validation, so a
         // cross-tenant scope is the same 404 whatever the body holds.
         scopeValidator.requireScope(identity.effectiveTenant(), type, id);
-        String text = validBody(body);
+        ResolvedBody resolved = resolveBody(body, bodyHtml);
+        String text = resolved.text();
         int depth = 0;
         if (parentId != null) {
             CommentEntity parent = required(identity, parentId);
@@ -243,7 +254,7 @@ public class CommentService {
         Instant now = Instant.now();
         CommentEntity comment = comments.save(new CommentEntity(
                 identity.effectiveTenant(), type, id, parentId, depth,
-                identity.userId(), text, now));
+                identity.userId(), text, resolved.html(), now));
         notifyMentions(identity, comment, mentioned, now);
         audit(identity, comment, CommentConstants.AUDIT_CREATE,
                 "parentId=" + parentId + " depth=" + depth
@@ -258,7 +269,8 @@ public class CommentService {
     @Transactional
     public CommentView update(Identity identity, Long commentId,
                               String body, Long expectedVersion,
-                              List<String> explicitMentions) {
+                              List<String> explicitMentions,
+                              String bodyHtml) {
         CommentEntity comment = required(identity, commentId);
         if (comment.isDeleted()) {
             throw CommentException.notFound();
@@ -274,15 +286,16 @@ public class CommentService {
         if (expectedVersion != comment.getVersion()) {
             throw CommentException.versionConflict();
         }
-        String text = validBody(body);
+        ResolvedBody resolved = resolveBody(body, bodyHtml);
+        String text = resolved.text();
         Set<String> mentioned = resolveMentions(identity, text,
                 explicitMentions);
         Instant now = Instant.now();
         history.save(new CommentHistoryEntity(identity.effectiveTenant(),
                 comment.getId(), comment.getVersion(), comment.getBody(),
-                identity.userId(), now));
+                comment.getBodyHtml(), identity.userId(), now));
         long previousVersion = comment.getVersion();
-        comment.edit(text, now);
+        comment.edit(text, resolved.html(), now);
         comments.save(comment);
         syncMentions(identity, comment, mentioned, now);
         audit(identity, comment, CommentConstants.AUDIT_EDIT,
@@ -652,6 +665,7 @@ public class CommentService {
                 comment.getParentId(), comment.getDepth(),
                 comment.getAuthorId(),
                 comment.isDeleted() ? null : comment.getBody(),
+                comment.isDeleted() ? null : comment.getBodyHtml(),
                 comment.getVersion(), comment.isDeleted(),
                 comment.getVersion() > 1 && !comment.isDeleted(),
                 comment.isDeleted() ? List.of()
@@ -759,6 +773,40 @@ public class CommentService {
             throw CommentException.validation("scopeId is required");
         }
         return scopeId.trim();
+    }
+
+    /** Plain text always present; html only for rich-text comments. */
+    private record ResolvedBody(String text, String html) {
+    }
+
+    /**
+     * Rich text wins when {@code bodyHtml} is present: it is sanitized
+     * server-side and the plain-text extract becomes {@code body}, so
+     * mention parsing, search and notification excerpts never see
+     * markup (an @userId inside an href is not a mention). Without
+     * {@code bodyHtml} the legacy plain-text path is unchanged and no
+     * HTML is stored.
+     */
+    private ResolvedBody resolveBody(String body, String bodyHtml) {
+        if (bodyHtml == null) {
+            return new ResolvedBody(validBody(body), null);
+        }
+        if (bodyHtml.length()
+                > CommentConstants.MAX_RAW_BODY_HTML_LENGTH) {
+            throw CommentException.validation("Comment body is too long");
+        }
+        CommentBodySanitizer.SanitizedBody sanitized =
+                bodySanitizer.sanitize(bodyHtml);
+        if (sanitized.text().isBlank()) {
+            throw CommentException.validation("Comment body is required");
+        }
+        if (sanitized.text().length()
+                > CommentConstants.MAX_BODY_LENGTH
+                || sanitized.html().length()
+                        > CommentConstants.MAX_BODY_HTML_LENGTH) {
+            throw CommentException.validation("Comment body is too long");
+        }
+        return new ResolvedBody(sanitized.text(), sanitized.html());
     }
 
     private String validBody(String body) {

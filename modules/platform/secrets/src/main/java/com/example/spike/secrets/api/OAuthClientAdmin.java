@@ -25,6 +25,19 @@ import java.util.List;
  * key is CONFLICT), a non-null value must match the stored
  * version or the update is CONFLICT. Deletion is two-step: an
  * ACTIVE client cannot be deleted (ACTIVE), disable it first.
+ *
+ * <p>Revocation (2026-12-24): disabling an ACTIVE client,
+ * rotating a credential-bearing field ({@code clientId},
+ * {@code clientSecretRef}, {@code authMethod}, {@code tokenUrl},
+ * {@code tokenExchangeUrl}, {@code revocationUrl}) or deleting
+ * the client immediately denylists every still-valid token
+ * minted under the previous registration and attempts RFC 7009
+ * revocation at {@code revocationUrl} when one is registered;
+ * see {@link OAuthTokenRevocationPort}. A non-credential edit
+ * (display name, scope ceiling, audience, modes) revokes
+ * nothing. Local cutover never waits for the provider: a
+ * failed provider call stays pending and is visible through
+ * {@link #revocationSummary}, never reported as revoked.
  */
 public interface OAuthClientAdmin {
 
@@ -41,7 +54,39 @@ public interface OAuthClientAdmin {
                   List<String> allowedPropagationModes,
                   String status, long version,
                   String createdBy, String updatedBy,
-                  Instant createdAt, Instant updatedAt) {
+                  Instant createdAt, Instant updatedAt,
+                  String revocationUrl) {
+
+        /** Pre-revocation shape; no revocation endpoint. */
+        public Client(String clientKey, String displayName,
+                      String tokenUrl, String tokenExchangeUrl,
+                      String clientId, String clientSecretRef,
+                      String authMethod, String scope,
+                      String audience,
+                      List<String> allowedPropagationModes,
+                      String status, long version,
+                      String createdBy, String updatedBy,
+                      Instant createdAt, Instant updatedAt) {
+            this(clientKey, displayName, tokenUrl,
+                    tokenExchangeUrl, clientId, clientSecretRef,
+                    authMethod, scope, audience,
+                    allowedPropagationModes, status, version,
+                    createdBy, updatedBy, createdAt, updatedAt,
+                    null);
+        }
+    }
+
+    /**
+     * Provider-revocation outcome counts for still-valid
+     * minted tokens of one client: {@code pending} awaits or
+     * retries the RFC 7009 call, {@code revoked} was confirmed
+     * by the provider (HTTP 200), {@code unsupported} can
+     * never be called (no revocation endpoint registered, or
+     * no encrypted token copy) but is denylisted locally.
+     * Counts only — never a token value or hash.
+     */
+    record RevocationSummary(long pending, long revoked,
+                             long unsupported) {
     }
 
     /** One page of clients plus the tenant's real total. */
@@ -60,7 +105,22 @@ public interface OAuthClientAdmin {
                        String clientSecretRef, String authMethod,
                        String scope, String audience,
                        List<String> allowedPropagationModes,
-                       String status) {
+                       String status, String revocationUrl) {
+
+        /** Pre-revocation shape; no revocation endpoint. */
+        public ClientDraft(String displayName, String tokenUrl,
+                           String tokenExchangeUrl,
+                           String clientId,
+                           String clientSecretRef,
+                           String authMethod, String scope,
+                           String audience,
+                           List<String> allowedPropagationModes,
+                           String status) {
+            this(displayName, tokenUrl, tokenExchangeUrl,
+                    clientId, clientSecretRef, authMethod, scope,
+                    audience, allowedPropagationModes, status,
+                    null);
+        }
     }
 
     /** Clients of the tenant, clientKey order, capped. */
@@ -81,6 +141,14 @@ public interface OAuthClientAdmin {
 
     /** Delete a DISABLED client; ACTIVE is refused. */
     void delete(String tenantId, String clientKey);
+
+    /**
+     * Revocation outcome counts for one client of exactly
+     * this tenant; missing or another tenant's is NOT_FOUND,
+     * indistinguishable as everywhere on this contract.
+     */
+    RevocationSummary revocationSummary(String tenantId,
+                                        String clientKey);
 
     /** Registry failure; messages never carry a secret value. */
     class OAuthClientException extends RuntimeException {

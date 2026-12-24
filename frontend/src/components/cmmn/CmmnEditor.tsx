@@ -798,7 +798,7 @@ export function CmmnEditor({ identity, model, onDirtyChange, onOpenForm }: {
           kiem tra, trien khai, tran) + StatusDot; phu vao menu tran. */}
       <div className="modeling-toolbar" data-region="cmmn.toolbar" data-row>
         <span className="builder-mode-toggle" role="group" aria-label={tr('cmmn.cMMNEditMode')}>
-          {([['lifecycle', 'Lifecycle'], ['canvas', 'Diagram'], ['xml', 'XML']] as const)
+          {([['lifecycle', tr('cmmn.lifecycle')], ['canvas', tr('cmmn.diagram')], ['xml', 'XML']] as const)
             .map(([value, label]) => (
               <Btn variant="ghost" size="sm" key={value} aria-label={label}
                 aria-pressed={mode === value}

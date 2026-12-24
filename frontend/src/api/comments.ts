@@ -24,7 +24,6 @@ export interface CommentAttachment {
   name: string;
   size?: number;
   contentType?: string;
-  downloadUrl?: string;
 }
 
 export interface CollabComment {
@@ -34,7 +33,10 @@ export interface CollabComment {
   parentId: string | null;
   authorId: string;
   authorName: string;
+  /** Text thuần (backend trích từ bodyHtml khi có định dạng). */
   message: string;
+  /** HTML đã sanitize phía backend; null/thiếu = plain text cũ. */
+  bodyHtml?: string | null;
   mentions: string[];
   reactions: CommentReaction[];
   attachments: CommentAttachment[];
@@ -48,6 +50,7 @@ export interface CollabComment {
 export interface CommentHistoryEntry {
   version?: number;
   message: string;
+  bodyHtml?: string | null;
   editedBy?: string;
   editedAt?: string;
 }
@@ -122,7 +125,9 @@ export function normalizeAttachment(raw: unknown): CommentAttachment | null {
     name: name ?? t('comments.attachmentFallback'),
     size: num(raw.size) ?? num(raw.fileSize) ?? num(raw.sizeBytes),
     contentType: str(raw.contentType) ?? str(raw.mimeType),
-    downloadUrl: str(raw.downloadUrl) ?? str(raw.url) ?? str(raw.href),
+    // Không tin downloadUrl/url/href từ payload: URL tải luôn dựng
+    // nội bộ theo comment+attachment id, tránh fetch kèm header
+    // identity sang host lạ nếu payload bị chèn (QA F08).
   };
 }
 
@@ -151,6 +156,8 @@ export function normalizeComment(
     message: typeof raw.message === 'string' ? raw.message
       : typeof raw.body === 'string' ? raw.body
         : typeof raw.content === 'string' ? raw.content : '',
+    bodyHtml: typeof raw.bodyHtml === 'string' && raw.bodyHtml
+      ? raw.bodyHtml : null,
     mentions: mentionsRaw.map((m) => isRow(m)
       ? (str(m.userId) ?? str(m.id) ?? '') : String(m)).filter(Boolean),
     reactions: normalizeReactions(raw.reactions, currentUser),
@@ -194,9 +201,11 @@ export function normalizeHistory(raw: unknown): CommentHistoryEntry[] {
       : typeof row.body === 'string' ? row.body
         : typeof row.previousMessage === 'string'
           ? row.previousMessage : '',
+    bodyHtml: typeof row.bodyHtml === 'string' && row.bodyHtml
+      ? row.bodyHtml : null,
     editedBy: str(row.editedBy) ?? str(row.userId) ?? str(row.authorId),
     editedAt: str(row.editedAt) ?? str(row.time) ?? str(row.createdAt),
-  })).filter((entry) => entry.message !== '');
+  })).filter((entry) => entry.message !== '' || entry.bodyHtml);
 }
 
 const BASE = '/api/comments';
@@ -249,14 +258,20 @@ export const commentsApi = {
     scopeId: string;
     parentId?: string;
     message: string;
+    bodyHtml?: string;
     mentions: string[];
   }): Promise<CollabComment | null> {
+    // Contract ADR-0005: có định dạng gửi bodyHtml (nguồn sự thật,
+    // backend tự trích body text); không định dạng gửi body plain
+    // như cũ. Không bao giờ nhét HTML vào body.
     const raw = await requestJson<unknown>(identity, BASE, {
       method: 'POST',
       body: JSON.stringify({
         scopeType: body.scopeType, scopeId: body.scopeId,
         parentId: body.parentId ? Number(body.parentId) : null,
-        body: body.message, mentions: body.mentions,
+        ...(body.bodyHtml
+          ? { bodyHtml: body.bodyHtml } : { body: body.message }),
+        mentions: body.mentions,
       }),
     });
     return normalizeComments(raw, identity.user)[0] ?? null;
@@ -265,11 +280,17 @@ export const commentsApi = {
   async update(
     identity: Identity, id: string, message: string,
     expectedVersion: number, mentions: string[] = [],
+    bodyHtml?: string,
   ): Promise<CollabComment | null> {
+    // Như create: bodyHtml khi có định dạng; body plain khi không
+    // (backend xoá HTML đã lưu khi PATCH không có bodyHtml).
     const raw = await requestJson<unknown>(
       identity, `${BASE}/${encodeURIComponent(id)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ body: message, expectedVersion, mentions }),
+        body: JSON.stringify({
+          ...(bodyHtml ? { bodyHtml } : { body: message }),
+          expectedVersion, mentions,
+        }),
       });
     return normalizeComments(raw, identity.user)[0] ?? null;
   },
@@ -317,11 +338,10 @@ export const commentsApi = {
       ?? null;
   },
 
-  /** URL tải tệp khi backend không trả downloadUrl trong payload. */
+  /** URL tải tệp luôn nội bộ theo id (không tin URL từ payload). */
   attachmentUrl(commentId: string, attachment: CommentAttachment): string {
-    return attachment.downloadUrl
-      ?? `${BASE}/${encodeURIComponent(commentId)}/attachments/`
-        + `${encodeURIComponent(attachment.id)}/content`;
+    return `${BASE}/${encodeURIComponent(commentId)}/attachments/`
+      + `${encodeURIComponent(attachment.id)}/content`;
   },
 
   async downloadAttachment(

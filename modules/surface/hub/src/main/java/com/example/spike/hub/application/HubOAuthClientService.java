@@ -22,7 +22,14 @@ import com.example.spike.web.api.HeaderAccessService;
  * particular a plain {@code clientSecret}) is a 400, not
  * silently dropped. Audit detail carries only key, version,
  * changed field names and token host — not the full clientId,
- * not the secret reference, never a value.
+ * not the secret reference, never a value. Disabling an
+ * ACTIVE client or rotating a credential-bearing field
+ * revokes minted tokens (denylist immediately, RFC 7009 at
+ * {@code revocationUrl} when registered); the audit detail
+ * marks that with {@code tokenRevoke=cutover} and the
+ * response carries {@code tokenRevocation} outcome counts
+ * (pending/revoked/unsupported) — counts only, never a token
+ * value or hash.
  *
  * <p>Gate: {@code hub:oauth:read} / {@code hub:oauth:write},
  * operator/admin by default. The Cluster Reader role
@@ -46,7 +53,7 @@ public class HubOAuthClientService {
             "displayName", "tokenUrl", "tokenExchangeUrl",
             "clientId", "clientSecretRef", "authMethod", "scope",
             "audience", "allowedPropagationModes", "status",
-            "expectedVersion");
+            "expectedVersion", "revocationUrl");
 
     private final HubSupport support;
     private final OAuthClientAdmin clients;
@@ -80,7 +87,8 @@ public class HubOAuthClientService {
         return support.audited(identity, "oauth-client.get",
                 RES_OAUTH_CLIENT, key, "key=" + key,
                 () -> view(call(() -> clients.get(
-                        support.tenant(identity), key))));
+                        support.tenant(identity), key)),
+                        summary(identity, key)));
     }
 
     /**
@@ -101,14 +109,16 @@ public class HubOAuthClientService {
         String detail = "key=" + key + " version="
                 + intendedVersion + " changed="
                 + changedFields(before, draft)
-                + " host=" + tokenHost(draft.tokenUrl());
+                + " host=" + tokenHost(draft.tokenUrl())
+                + (revokesMinted(before, draft)
+                        ? " tokenRevoke=cutover" : "");
         return support.audited(identity, "oauth-client.put",
                 RES_OAUTH_CLIENT, key, detail, () -> {
                     OAuthClientAdmin.Client saved = call(() ->
                             clients.put(support.tenant(identity),
                                     key, draft, identity.userId(),
                                     expectedVersion));
-                    return view(saved);
+                    return view(saved, summary(identity, key));
                 });
     }
 
@@ -116,7 +126,8 @@ public class HubOAuthClientService {
             HeaderAccessService.Identity identity, String key) {
         require(identity, true);
         return support.audited(identity, "oauth-client.delete",
-                RES_OAUTH_CLIENT, key, "key=" + key, () -> {
+                RES_OAUTH_CLIENT, key,
+                "key=" + key + " tokenRevoke=cutover", () -> {
                     call(() -> {
                         clients.delete(support.tenant(identity),
                                 key);
@@ -127,6 +138,43 @@ public class HubOAuthClientService {
                     body.put("deleted", true);
                     return body;
                 });
+    }
+
+    /** Outcome counts; another tenant's key is 404 here too. */
+    private OAuthClientAdmin.RevocationSummary summary(
+            HeaderAccessService.Identity identity, String key) {
+        return call(() -> clients.revocationSummary(
+                support.tenant(identity), key));
+    }
+
+    /** Mirror of the store cutover rule, for audit detail. */
+    private static boolean revokesMinted(
+            OAuthClientAdmin.Client before,
+            OAuthClientAdmin.ClientDraft draft) {
+        if (before == null || !OAuthClientAdmin.STATUS_ACTIVE
+                .equals(before.status())) {
+            return false;
+        }
+        String status = draft.status() == null
+                || draft.status().isBlank()
+                ? OAuthClientAdmin.STATUS_ACTIVE
+                : draft.status().trim().toUpperCase();
+        return OAuthClientAdmin.STATUS_DISABLED.equals(status)
+                || !eq(before.tokenUrl(), draft.tokenUrl())
+                || !eq(before.tokenExchangeUrl(),
+                        draft.tokenExchangeUrl())
+                || !eq(before.clientId(), draft.clientId())
+                || !eq(before.clientSecretRef(),
+                        draft.clientSecretRef())
+                || !eq(before.authMethod(),
+                        draft.authMethod() == null
+                                || draft.authMethod().isBlank()
+                                ? OAuthClientAdmin
+                                        .AUTH_METHOD_POST
+                                : draft.authMethod().trim()
+                                        .toUpperCase())
+                || !eq(before.revocationUrl(),
+                        draft.revocationUrl());
     }
 
     private OAuthClientAdmin.Client existing(
@@ -184,6 +232,9 @@ public class HubOAuthClientService {
         if (!eq(before.status(), draft.status())) {
             changed.add("status");
         }
+        if (!eq(before.revocationUrl(), draft.revocationUrl())) {
+            changed.add("revocationUrl");
+        }
         return changed.isEmpty() ? "none"
                 : String.join(",", changed);
     }
@@ -232,7 +283,8 @@ public class HubOAuthClientService {
                 text(body, "scope", false),
                 text(body, "audience", false),
                 modes(body),
-                text(body, "status", false));
+                text(body, "status", false),
+                text(body, "revocationUrl", false));
     }
 
     private static List<String> modes(Map<String, Object> body) {
@@ -301,6 +353,12 @@ public class HubOAuthClientService {
     /** Registration view; the secret reference is safe to show,
      * the secret value is not part of this surface at all. */
     static Map<String, Object> view(OAuthClientAdmin.Client client) {
+        return view(client, null);
+    }
+
+    static Map<String, Object> view(
+            OAuthClientAdmin.Client client,
+            OAuthClientAdmin.RevocationSummary revocation) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("clientKey", client.clientKey());
         body.put("displayName", client.displayName());
@@ -321,6 +379,14 @@ public class HubOAuthClientService {
                 : client.createdAt().toString());
         body.put("updatedAt", client.updatedAt() == null ? null
                 : client.updatedAt().toString());
+        body.put("revocationUrl", client.revocationUrl());
+        if (revocation != null) {
+            Map<String, Object> counts = new LinkedHashMap<>();
+            counts.put("pending", revocation.pending());
+            counts.put("revoked", revocation.revoked());
+            counts.put("unsupported", revocation.unsupported());
+            body.put("tokenRevocation", counts);
+        }
         return body;
     }
 

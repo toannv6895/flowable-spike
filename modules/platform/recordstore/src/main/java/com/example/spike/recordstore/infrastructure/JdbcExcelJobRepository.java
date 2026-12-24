@@ -22,7 +22,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Lưu job Excel + đọc định nghĩa published + quét hàng xuất
- * (GĐ6 đội C). Bảng {@code record_excel_job} do migration V47 tạo;
+ * (GĐ6 đội C). Bảng {@code record_excel_job} do migration V50 tạo;
  * DDL lười {@code IF NOT EXISTS} cùng hình dạng để test/tenant
  * chưa chạy migration vẫn chạy (mẫu JdbcDataAccessPolicyStore).
  * File xuất/preview giữ dạng bytea trong chính hàng job theo thời

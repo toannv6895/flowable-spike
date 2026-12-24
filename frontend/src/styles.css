@@ -4101,6 +4101,47 @@ body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
   font-size:var(--ds-font-sm)}
 .comments-history{margin:0;padding-left:18px;display:flex;
   flex-direction:column;gap:12px}
+/* Rich editor bình luận: hộp soạn một khung, toolbar icon-only
+   phía trên ô nhập khi focus; render rich cùng token, danh sách/link
+   không tràn mobile. */
+.comments-rich-editor{min-height:44px;max-height:180px;overflow-y:auto;
+  padding:8px 10px;border:1px solid var(--ds-border);
+  border-radius:var(--ds-radius);background:var(--ds-surface);font-size:var(--ds-font);
+  line-height:1.5;overflow-wrap:anywhere;outline:none}
+.comments-rich-editor:focus{border-color:var(--ds-primary);
+  box-shadow:0 0 0 2px var(--ds-primary-tint)}
+.comments-rich-editor[aria-disabled="true"]{background:var(--ds-surface-2);
+  color:var(--ds-placeholder);cursor:not-allowed}
+.comments-rich-editor[data-empty]::before{content:attr(data-placeholder);
+  color:var(--ds-placeholder);pointer-events:none}
+.comments-rich-editor p,.comments-rich-p{margin:0 0 4px}
+.comments-rich-editor p:last-child,.comments-rich-p:last-child{margin-bottom:0}
+.comments-rich-toolbar{display:flex;align-items:center;gap:2px;flex-wrap:wrap;
+  margin-bottom:4px;padding:2px;border:1px solid var(--ds-border);
+  border-radius:var(--ds-radius);background:var(--ds-surface)}
+.comments-rich-sep{width:1px;align-self:stretch;margin:4px 3px;
+  background:var(--ds-border)}
+.comments-rich-linkbox{display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  max-width:min(340px,calc(100vw - 48px))}
+.comments-rich-linkinput{flex:1 1 200px;min-height:32px;padding:4px 8px;
+  border:1px solid var(--ds-border);border-radius:var(--ds-radius);
+  font:inherit;font-size:var(--ds-font-sm);outline:none}
+.comments-rich-linkinput:focus{border-color:var(--ds-primary)}
+.comments-rich-linkerror{flex-basis:100%;font-size:var(--ds-font-sm);
+  color:var(--ds-danger)}
+.comments-rich-too-long{font-size:var(--ds-font-sm);
+  color:var(--ds-danger)}
+.comments-rich-list{margin:2px 0 6px;padding-left:20px}
+.comments-rich-list li{margin:2px 0}
+.comments-rich-link{color:var(--ds-primary);text-decoration:underline;
+  overflow-wrap:anywhere}
+@media (max-width:560px){
+  .comments-rich-toolbar{gap:0;flex-wrap:nowrap}
+  .comments-rich-toolbar>*{flex:1 1 0;min-width:0}
+  .comments-rich-toolbar .ds-icon-btn{width:100%;height:40px}
+  .comments-rich-sep{display:none}
+  .comments-rich-editor{min-height:48px}
+}
 @media (max-width:560px){
   .comments-item{padding-left:6px}
   .comments-head{gap:6px}
@@ -5367,3 +5408,97 @@ body .ant-input-search>.ant-btn{
   .work-sidebar-wrap .work-sidebar{flex-direction:row;flex-wrap:nowrap;
     align-items:center;overflow-x:auto;overflow-y:hidden;gap:6px}
 }
+
+/* UI Gate desktop Design 2026-12-24: the scope/home khong cat icon khi ten dai
+   (height co dinh 88 + center lam icon/count bi clip), tile palette Form/Page
+   mot chieu cao, toolbar editor/builder mot thang control 32. */
+.design-home-tile{height:auto;min-height:88px;justify-content:flex-start}
+.design-home-tile>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.builder-palette-tile{height:76px;min-height:76px}
+.modeling-toolbar .ant-btn-sm,.builder-topbar .ant-btn-sm{height:var(--ds-control-h);min-height:var(--ds-control-h)}
+.modeling-toolbar .ant-segmented,.builder-topbar .ant-segmented{min-height:var(--ds-control-h);align-items:center}
+.modeling-toolbar .ant-segmented-item-label,.builder-topbar .ant-segmented-item-label{min-height:calc(var(--ds-control-h) - 4px);line-height:calc(var(--ds-control-h) - 4px);display:flex;align-items:center}
+/* ===== UI Gate desktop 2026-12-24 =====
+   Quét desktop Work/Tổng quan/SLA/Bình luận/Tài liệu/Tìm kiếm/Báo cáo
+   (38 trạng thái, main 6d48088). Sửa lớp chung, không sửa từng màn:
+   1) Focus ring vẽ quanh input TRONG affix/select/picker tạo hộp lồng
+      hộp + vạch ngăn giả ở suffix clear (Search/Tạo mới/Tài liệu khi
+      autoFocus) -> chỉ wrapper vẽ ring focus-within.
+   2) Nút primary disabled antd chữ rgba(0,0,0,.25) trên nền .04
+      (contrast ~1,6, linter contrast-aa ở nút Gửi Bình luận) ->
+      token muted/surface-2 đọc được mà vẫn rõ trạng thái tắt.
+   3) Chip "Cuộn xuống" absolute đè thẻ việc cuối khung (đo chồng
+      108,5x32) -> dải riêng dưới vùng cuộn khi còn nội dung.
+   4) Hàng lọc Báo cáo lệch thang cao segmented 34 / select 32 /
+      input small 26 -> một thang --ds-control-h.
+   5) Panel Tài liệu/Báo cáo cao theo nội dung (250px) để khoảng
+      trắng 2/3 viewport -> panel lấp chiều cao vùng làm việc,
+      danh sách cuộn bên trong.
+   6) Tab Work hẹp desktop (1024): "Thêm tab" đè tab Người 3px ->
+      nav-wrap co được, extra-content không co, tab hẹp lại.
+   7) Danh sách đồng hồ SLA đa cấp mở hết (panel cao 2772px, cột
+      trái trống) -> vùng cuộn riêng có scrollbar-gutter.
+   8) Kết quả Tìm kiếm: footer tách khỏi danh sách, gutter ổn định
+      để dòng cuối không bị footer che. */
+body .ant-input-affix-wrapper>.ant-input:focus,
+body .ant-input-affix-wrapper>.ant-input:focus-visible,
+body .ant-select .ant-select-input:focus,
+body .ant-select .ant-select-input:focus-visible,
+body .ant-picker-input>input:focus,
+body .ant-picker-input>input:focus-visible,
+body .ant-input-number-input:focus,
+body .ant-input-number-input:focus-visible{
+  outline:none!important;box-shadow:none!important}
+body .ant-btn-primary:disabled,
+body .ant-btn-primary.ant-btn-disabled,
+.btn:disabled,.ds-btn:disabled{
+  color:var(--muted);background:var(--surface-2);
+  border-color:var(--border);opacity:1;cursor:not-allowed}
+.scroll-cue-wrap.has-more{padding-bottom:40px;box-sizing:border-box}
+.scroll-cue-wrap.has-more .scroll-cue{padding-bottom:0}
+.scroll-cue-wrap.has-more::after{bottom:40px}
+.scroll-cue-chip{bottom:4px}
+.reports-filters .ant-segmented,
+.reports-filters .ant-select,
+.reports-filters .ant-input-affix-wrapper,
+.reports-filters>.ant-input{
+  height:var(--ds-control-h);min-height:var(--ds-control-h);
+  box-sizing:border-box;align-items:center}
+.reports-filters .ant-segmented-item-label{min-height:26px}
+.doc-panel,.reports-panel{
+  min-height:calc(100dvh - 88px);display:flex;flex-direction:column}
+.doc-list-scroll{flex:1 1 auto;max-height:none;min-height:160px}
+body .ant-tabs-nav-wrap{min-width:0}
+body .ant-tabs-extra-content{flex:0 0 auto}
+.sla9-clock-list{display:grid;gap:8px;max-height:600px;
+  overflow-y:auto;scrollbar-gutter:stable;padding-right:4px;
+  scrollbar-width:thin;
+  scrollbar-color:var(--ds-scroll-thumb,rgba(51,65,85,.85)) transparent}
+.gsearch-results{scrollbar-gutter:stable;padding-right:2px}
+.gsearch-foot{border-top:1px solid var(--border);padding-top:8px}
+.ds-table .badge{white-space:nowrap}
+@media (max-width:1100px){
+  body .ant-tabs-tab{margin-inline:0 12px}
+  .work-tabs-more-btn{margin-left:4px}
+  /* Hẹp hơn nữa tab Người bị Thêm tab cắt chữ: hàng tab xuống dòng,
+     Thêm tab neo phải ở dòng dưới thay vì đè/cắt tab cuối. */
+  body .ant-tabs-nav{flex-wrap:wrap}
+  body .ant-tabs-extra-content{margin-left:auto}
+}
+@media (max-width:640px){
+  .doc-panel,.reports-panel{min-height:0}
+  .scroll-cue-wrap.has-more{padding-bottom:48px}
+  .scroll-cue-wrap.has-more::after{bottom:48px}
+}
+/* ===== UI Gate Inspect/Hub/Admin (2026-12-24) =====
+   Hub row: ds-btn can giua de hub-row-main -> tieu de can giua, ten dai
+   tran de badge. Khoa can trai + ellipsis trong khung. */
+.ds-btn.hub-row-main{align-items:flex-start;text-align:left;min-width:0}
+.hub-row-main strong,.hub-row-main span{max-width:100%}
+/* Inspect bien/bieu thuc: flex-basis tren input trong .ds-field cot
+   thanh chieu cao ~160px (cung lop loi Work mobile select). Basis ap
+   cho wrapper field, input/button cao token. */
+.inspect-evaluate{align-items:flex-start}
+.inspect-evaluate>.ds-field{flex:1 1 160px;min-width:0}
+.inspect-evaluate input{flex:none;width:100%;box-sizing:border-box}
+.inspect-evaluate>.ds-btn{flex:0 0 auto;min-height:32px}

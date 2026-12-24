@@ -1,5 +1,5 @@
 -- Core generic GĐ6 đội B: báo cáo + mẫu in (gd6-design §3.4, §1.3
--- phân bổ V48). Vòng đời draft -> publish đóng băng bất biến +
+-- phân bổ V51). Vòng đời draft -> publish đóng băng bất biến +
 -- content_hash, bản published cũ chuyển retired; một draft và một
 -- published duy nhất cho mỗi (tenant_id, key). Nội dung định nghĩa
 -- nằm ở definition_json; cột là nguồn sự thật trạng thái/version.

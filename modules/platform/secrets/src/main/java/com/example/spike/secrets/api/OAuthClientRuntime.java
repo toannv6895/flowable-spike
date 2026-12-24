@@ -20,13 +20,32 @@ public interface OAuthClientRuntime {
      * reference only, never a value; {@code version} is part
      * of the token cache key so rotate/edit/disable takes
      * effect on the next call in every instance.
+     * {@code registrationId} identifies this incarnation of
+     * the key (delete + recreate is a new id), so a mint that
+     * raced a delete/recreate cannot pass as current.
      */
     record ClientConfig(String clientKey, String tokenUrl,
                         String tokenExchangeUrl, String clientId,
                         String clientSecretRef, String authMethod,
                         String scope, String audience,
                         List<String> allowedPropagationModes,
-                        long version) {
+                        long version, String revocationUrl,
+                        String registrationId) {
+
+        /** Pre-revocation shape. */
+        public ClientConfig(String clientKey, String tokenUrl,
+                            String tokenExchangeUrl,
+                            String clientId,
+                            String clientSecretRef,
+                            String authMethod, String scope,
+                            String audience,
+                            List<String> allowedPropagationModes,
+                            long version) {
+            this(clientKey, tokenUrl, tokenExchangeUrl,
+                    clientId, clientSecretRef, authMethod, scope,
+                    audience, allowedPropagationModes, version,
+                    null, null);
+        }
     }
 
     /**

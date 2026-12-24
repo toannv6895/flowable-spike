@@ -42,8 +42,9 @@ describe('reports logic', () => {
     expect(itemTitle({ id: 'uuid-1', type: 'case', definitionKey: 'loanCase' }))
       .toBe('loanCase');
     expect(itemTitle({ id: 'uuid-1', type: 'process' })).toBe('Quy trình');
+    // Subtitle không hiện mã định nghĩa thô (approve) cho người dùng.
     expect(itemSubtitle({ id: 'x', type: 'task', definitionKey: 'approve',
-      assignee: 'olivia' })).toBe('Việc · approve · olivia');
+      assignee: 'olivia' })).toBe('Việc · olivia');
     // Chuẩn thuật ngữ: Case = Hồ sơ (nhãn cứng cũ 'Case' đã gỡ).
     expect(typeLabel('case')).toBe('Hồ sơ');
     expect(REPORT_LABELS['case-instance-count']).toBe('Số hồ sơ');

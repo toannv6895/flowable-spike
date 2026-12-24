@@ -1,10 +1,21 @@
-# GD6 builder/Excel/report-print/template integrator merge
-# (2026-12-24, gd6-design.md frozen contract, no new module,
-# no new module edge; poi-ooxml external dep for recordstore):
-# apiSurfaceRecordstore 31/109->47/151 (Excel/Report/Print/
-# Template api records), recordstore->recordmodel 56->83,
-# recordstore->expression 13->14, cross 1009->1037,
-# kernel 118->122. Re-measured exact by arch-gate, no buffer.
+# GD6 integrator merge onto cc89737 (2026-12-24): builder/
+# Excel/report-print/template, migrations renumbered
+# V47-V49 -> V50-V52 (main took V47 comment/V48 oauth/
+# V49 governance). Baseline = main 1033 + GD6 delta exact:
+# cross 1061, recordstore->recordmodel 56->83,
+# recordstore->expression 13->14, apiSurfaceRecordstore
+# 31/109->47/151, kernel 118->122. Re-measured, no buffer.
+# Hub integrator merge 4/4 (2026-12-24): hub-multienv
+# e453ca0 onto revoke+dns-pin+gitlab merges; migration
+# renumbered V48->V49. Baseline additive exact:
+# crossModuleImports 1010+23=1033, apiSurfaceSecrets
+# 9 classes / 35+2=37 members, governance edges as
+# measured on branch. Re-measured exact after merge.
+# Hub integrator merge 1/4 (2026-12-24): hub-oauth-revoke
+# d1d521a onto main cc18799; migration renumbered V46->V48
+# (V46 data access + V47 comment rich on main). Baseline
+# additive exact: crossModuleImports 1009+1=1010,
+# serviceregistry->secrets 11->12, apiSurfaceSecrets 9/35.
 # Parity ledger backend slice 2 (2026-12-24, ADR-0006): W2-GEN-5
 # stale delete refresh via new driven port
 # content.api.ContentIndexRefreshPort (content owner, search
@@ -16,6 +27,16 @@
 # apiSurfaceEnginesharedPublicMembers 342->343.
 # crossModuleImports 1007->1009. No new module/edge/pair.
 # GD5 data authorization merged onto SLA main: apiSurfaceRecordstore 23/85->31/109, recordstore->recordmodel 35->56, cross 986->1007, kernel 115->118, domainFramework 8->11. Architect-reviewed stage contract, exact.
+# Hub multi-env cross-instance promotion checkpoint
+# (2026-12-24, branch hub-multienv-xinstance-20261224 on main
+# 827c344, architect design lát D): direct package channel
+# beside git PR, migration V48 on branch, renumbered V49 at integrator merge (V48 oauth revoke).
+# No new module/edge/pair; growth on existing governance
+# edges only (sender/inbound/policy classes): audit 8->12,
+# design 11->17, engineshared 7->9, secrets 3->7, web 5->12,
+# crossModuleImports 986->1009, apiSurfaceSecrets members
+# 32->34 (SecretContext inbound-purpose helpers). Measured
+# exact by ratchet, no buffer; integrator re-measures at merge.
 # SLA 4-slice integrator merge (2026-12-24, hardening c18c036 +
 # shadow 51f0230 + requeue-ui 592d2a2 + alo 1a54838, merged onto
 # main e6036af after GD4/production/hub landed): effect ledger
@@ -437,8 +458,16 @@
 # BoundSecretPort/OAuthClientAdmin/OAuthClientRuntime
 # consumers. Delta measured exact on base 2962998, applied
 # to merged main; arch-gate re-measures, no buffer.
+# Hub/OAuth revoke slice (2026-12-24, architect review in
+# slice report): minted-token ledger + RFC 7009 revocation
+# live in secrets (no new module, no new module edge).
+# serviceregistry->secrets 11->12 (OAuthTokenRevocationPort
+# import in OAuth2TokenProvider), crossModuleImports
+# 986->987, apiSurfaceSecrets 8/32 -> 9/35 (one new api
+# port). PORT_CONSUMERS locks its consumer to
+# serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1037
+metric.crossModuleImports=1061
 metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -465,8 +494,8 @@ metric.frameworkApiWork=0
 metric.apiSurfaceAuditClasses=5
 metric.apiSurfaceAuditPublicMembers=54
 metric.frameworkApiAudit=0
-metric.apiSurfaceSecretsClasses=8
-metric.apiSurfaceSecretsPublicMembers=32
+metric.apiSurfaceSecretsClasses=9
+metric.apiSurfaceSecretsPublicMembers=37
 metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=41
@@ -633,11 +662,11 @@ edge.form->org=1
 edge.form->security=2
 edge.form->serviceregistry=2
 edge.form->web=8
-edge.governance->audit=8
-edge.governance->design=11
-edge.governance->engineshared=7
-edge.governance->secrets=3
-edge.governance->web=5
+edge.governance->audit=12
+edge.governance->design=17
+edge.governance->engineshared=9
+edge.governance->secrets=7
+edge.governance->web=12
 edge.history->audit=3
 edge.history->content=2
 edge.history->engineshared=2
@@ -704,7 +733,7 @@ edge.security->engineshared=2
 edge.security->org=1
 edge.security->web=1
 edge.serviceregistry->engineshared=1
-edge.serviceregistry->secrets=11
+edge.serviceregistry->secrets=12
 edge.serviceregistry->security=1
 edge.serviceregistry->sla=1
 edge.serviceregistry->web=10

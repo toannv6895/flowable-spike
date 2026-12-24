@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 
 import com.example.spike.secrets.api.OAuthClientAdmin;
+import com.example.spike.secrets.api.OAuthTokenRevocationPort;
 import com.example.spike.secrets.api.OAuthClientAdmin.OAuthClientException;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,7 +57,11 @@ class OAuthClientStoreServiceTest {
                 + "updated_by varchar(255), "
                 + "created_at timestamp not null, "
                 + "updated_at timestamp not null, "
+                + "revocation_url varchar(2048), "
+                + "registration_id varchar(64), "
                 + "primary key (tenant_id, client_key))");
+        jdbc.execute(OAuthClientSchemaInitializerForTest
+                .MINTED_DDL);
         registry = new OAuthClientStoreService(jdbc);
     }
 
@@ -206,5 +211,141 @@ class OAuthClientStoreServiceTest {
                 "op1", null))
                 .isInstanceOf(OAuthClientException.class);
         assertThat(registry.list("acme").total()).isZero();
+    }
+
+    private boolean mint(String token, String fingerprint) {
+        var config = registry.resolveClient("acme", "erp-oauth")
+                .orElseThrow();
+        return registry.recordMinted(
+                new OAuthTokenRevocationPort.Minted("acme",
+                        "erp-oauth", config.registrationId(),
+                        config.version(), fingerprint, token, null,
+                        java.time.Instant.now().plusSeconds(3600),
+                        config.revocationUrl(), config.clientId(),
+                        config.clientSecretRef(),
+                        config.authMethod()));
+    }
+
+    @Test
+    void disableRevokesMintedAndReenableKeepsDenylist() {
+        registry.put("acme", "erp-oauth", ERP, "op1", null);
+        assertThat(mint("tok-live-1", "tenant:1")).isTrue();
+        assertThat(registry.isTokenRevoked("acme", "erp-oauth",
+                "tok-live-1")).isFalse();
+        // Another tenant learns nothing from the denylist.
+        assertThat(registry.isTokenRevoked("other", "erp-oauth",
+                "tok-live-1")).isFalse();
+
+        registry.put("acme", "erp-oauth",
+                draft("secret://tenant/erp-secret",
+                        "https://idp.example.com/oauth/token",
+                        "DISABLED"),
+                "op2", 1L);
+        assertThat(registry.isTokenRevoked("acme", "erp-oauth",
+                "tok-live-1")).isTrue();
+        // No revocation endpoint registered: unsupported, and
+        // the summary says so instead of claiming revoked.
+        assertThat(registry.revocationSummary("acme", "erp-oauth"))
+                .isEqualTo(new OAuthClientAdmin
+                        .RevocationSummary(0, 0, 1));
+        assertThatThrownBy(() -> registry.revocationSummary(
+                "other", "erp-oauth"))
+                .isInstanceOf(OAuthClientException.class)
+                .extracting(e -> ((OAuthClientException) e).kind())
+                .isEqualTo(OAuthClientException.Kind.NOT_FOUND);
+
+        // Re-enable: the old hash stays denylisted, a fresh
+        // mint under the new version is allowed.
+        registry.put("acme", "erp-oauth",
+                draft("secret://tenant/erp-secret",
+                        "https://idp.example.com/oauth/token",
+                        "ACTIVE"),
+                "op2", 2L);
+        assertThat(registry.isTokenRevoked("acme", "erp-oauth",
+                "tok-live-1")).isTrue();
+        assertThat(mint("tok-live-2", "tenant:1")).isTrue();
+        // Token values are never stored in the ledger.
+        assertThat(jdbc.queryForObject(
+                "select count(*) from oauth_minted_token "
+                        + "where token_ciphertext like '%tok-live%'",
+                Long.class)).isZero();
+    }
+
+    @Test
+    void rotateRevokesButDisplayNameEditDoesNot() {
+        registry.put("acme", "erp-oauth", ERP, "op1", null);
+        assertThat(mint("tok-a", "tenant:1")).isTrue();
+        OAuthClientAdmin.ClientDraft renamed =
+                new OAuthClientAdmin.ClientDraft("ERP renamed",
+                        "https://idp.example.com/oauth/token",
+                        null, "erp-client",
+                        "secret://tenant/erp-secret",
+                        "CLIENT_SECRET_POST", "read write",
+                        "https://api.example.com",
+                        List.of("NONE", "TOKEN_EXCHANGE"),
+                        "ACTIVE");
+        registry.put("acme", "erp-oauth", renamed, "op2", 1L);
+        assertThat(registry.isTokenRevoked("acme", "erp-oauth",
+                "tok-a")).isFalse();
+
+        assertThat(mint("tok-b", "tenant:1")).isTrue();
+        registry.put("acme", "erp-oauth",
+                draft("secret://tenant/erp-secret-2",
+                        "https://idp.example.com/oauth/token",
+                        "ACTIVE"),
+                "op2", 2L);
+        assertThat(registry.isTokenRevoked("acme", "erp-oauth",
+                "tok-a")).isTrue();
+        assertThat(registry.isTokenRevoked("acme", "erp-oauth",
+                "tok-b")).isTrue();
+    }
+
+    @Test
+    void mintRacingDisableIsDiscardedAndDenylisted() {
+        registry.put("acme", "erp-oauth", ERP, "op1", null);
+        var config = registry.resolveClient("acme", "erp-oauth")
+                .orElseThrow();
+        registry.put("acme", "erp-oauth",
+                draft("secret://tenant/erp-secret",
+                        "https://idp.example.com/oauth/token",
+                        "DISABLED"),
+                "op2", 1L);
+        boolean allowed = registry.recordMinted(
+                new OAuthTokenRevocationPort.Minted("acme",
+                        "erp-oauth", config.registrationId(),
+                        config.version(), "tenant:1",
+                        "tok-raced", null,
+                        java.time.Instant.now().plusSeconds(3600),
+                        null, "erp-client",
+                        "secret://tenant/erp-secret",
+                        "CLIENT_SECRET_POST"));
+        assertThat(allowed).isFalse();
+        assertThat(registry.isTokenRevoked("acme", "erp-oauth",
+                "tok-raced")).isTrue();
+    }
+
+    @Test
+    void revocationUrlValidatedHttps() {
+        OAuthClientAdmin.ClientDraft bad =
+                new OAuthClientAdmin.ClientDraft("ERP",
+                        "https://idp.example.com/oauth/token",
+                        null, "erp-client",
+                        "secret://tenant/erp-secret",
+                        "CLIENT_SECRET_POST", null, null, null,
+                        "ACTIVE", "http://idp.example.com/revoke");
+        assertThatThrownBy(() -> registry.put("acme", "erp-oauth",
+                bad, "op1", null))
+                .isInstanceOf(OAuthClientException.class);
+        OAuthClientAdmin.ClientDraft good =
+                new OAuthClientAdmin.ClientDraft("ERP",
+                        "https://idp.example.com/oauth/token",
+                        null, "erp-client",
+                        "secret://tenant/erp-secret",
+                        "CLIENT_SECRET_POST", null, null, null,
+                        "ACTIVE",
+                        "https://idp.example.com/oauth/revoke");
+        assertThat(registry.put("acme", "erp-oauth", good, "op1",
+                null).revocationUrl())
+                .isEqualTo("https://idp.example.com/oauth/revoke");
     }
 }

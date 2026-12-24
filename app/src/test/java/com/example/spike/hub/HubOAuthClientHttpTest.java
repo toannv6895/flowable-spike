@@ -32,7 +32,10 @@ import org.springframework.web.context.WebApplicationContext;
  * stable codes, reader/empty identity and read-only
  * fine-grained writes are 403, cross-tenant get/delete is
  * 404, and a plain client secret or an http token URL is 400
- * storing nothing.
+ * storing nothing. Revocation slice: {@code revocationUrl}
+ * round-trips, the minted-token ledger table exists on the
+ * dev profile, responses carry {@code tokenRevocation}
+ * counts, and a cross-tenant rotate attempt is 404.
  */
 @SpringBootTest
 class HubOAuthClientHttpTest {
@@ -71,6 +74,8 @@ class HubOAuthClientHttpTest {
                 + "\"https://idp.example.com/oauth/token\","
                 + "\"clientId\":\"" + clientId + "\","
                 + "\"clientSecretRef\":\"" + secretRef + "\","
+                + "\"revocationUrl\":"
+                + "\"https://idp.example.com/oauth/revoke\","
                 + "\"scope\":\"read\",\"status\":\"" + status + "\""
                 + (expectedVersion == null ? ""
                         : ",\"expectedVersion\":"
@@ -85,6 +90,11 @@ class HubOAuthClientHttpTest {
                         + " where lower(table_name) = 'oauth_client'",
                 Long.class);
         assertThat(tables).isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from information_schema.tables"
+                        + " where lower(table_name)"
+                        + " = 'oauth_minted_token'",
+                Long.class)).isEqualTo(1L);
 
         JsonNode created = ok(put(url), tenant, OPERATOR,
                 body("erp-client", "ACTIVE", null));
@@ -92,6 +102,10 @@ class HubOAuthClientHttpTest {
         assertThat(created.path("version").asLong()).isEqualTo(1L);
         assertThat(created.path("clientSecretRef").asText())
                 .isEqualTo(secretRef);
+        assertThat(created.path("revocationUrl").asText())
+                .isEqualTo("https://idp.example.com/oauth/revoke");
+        assertThat(created.path("tokenRevocation")
+                .path("pending").asLong()).isZero();
 
         // Create-only over an existing key: 409 stable code.
         mvc.perform(as(put(url), tenant, OPERATOR)
@@ -121,6 +135,15 @@ class HubOAuthClientHttpTest {
                         .value("HUB_NOT_FOUND"));
         mvc.perform(as(delete(url), otherTenant, OPERATOR))
                 .andExpect(status().isNotFound());
+        // Cross-tenant rotate/disable attempt: 404, and the
+        // real client's version does not move.
+        mvc.perform(as(put(url), otherTenant, OPERATOR)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("erp-client-x", "DISABLED",
+                                1L)))
+                .andExpect(status().isNotFound());
+        assertThat(oauthClients.get(tenant, key).version())
+                .isEqualTo(1L);
 
         // Gates: reader blocked even for read, empty identity
         // blocked, fine-grained read cannot write.
@@ -174,6 +197,7 @@ class HubOAuthClientHttpTest {
         assertThat(disabled.path("version").asLong()).isEqualTo(2L);
         assertThat(disabled.path("status").asText())
                 .isEqualTo("DISABLED");
+        assertThat(disabled.has("tokenRevocation")).isTrue();
         JsonNode deleted = ok(delete(url), tenant, OPERATOR, null);
         assertThat(deleted.path("deleted").asBoolean()).isTrue();
         mvc.perform(as(get(url), tenant, OPERATOR))

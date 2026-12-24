@@ -131,6 +131,21 @@ describe('normalize contract tolerance', () => {
       .toEqual([['a', null], ['b', 'a']]);
   });
 
+  it('keeps bodyHtml separate from plain body (ADR-0005)', () => {
+    const [rich, plain] = normalizeComments([
+      { id: 'r', authorId: 'an', body: 'Xin chào',
+        bodyHtml: '<p>Xin <strong>chào</strong></p>' },
+      { id: 'p', authorId: 'an', body: '<b>cũ</b>', bodyHtml: null },
+    ]);
+    expect(rich.message).toBe('Xin chào');
+    expect(rich.bodyHtml).toBe('<p>Xin <strong>chào</strong></p>');
+    expect(plain.message).toBe('<b>cũ</b>');
+    expect(plain.bodyHtml).toBeNull();
+    expect(normalizeHistory([
+      { version: 1, body: 'cũ', bodyHtml: '<p><em>cũ</em></p>' },
+    ])[0].bodyHtml).toBe('<p><em>cũ</em></p>');
+  });
+
   it('normalizes reaction arrays and history rows', () => {
     expect(normalizeReactions(
       [{ emoji: '🎉', users: ['an'] }], 'an',

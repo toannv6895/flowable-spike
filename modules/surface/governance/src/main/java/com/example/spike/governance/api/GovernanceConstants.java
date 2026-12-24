@@ -38,6 +38,15 @@ public final class GovernanceConstants {
     public static final String ERR_INVALID = "GOVERNANCE_INVALID";
     public static final String ERR_NOT_FOUND = "GOVERNANCE_NOT_FOUND";
     public static final String ERR_CONFLICT = "GOVERNANCE_CONFLICT";
+    /** Cross-instance promotion package rejected (generic, no oracle). */
+    public static final String ERR_PROMOTION_REJECTED =
+            "GOVERNANCE_PROMOTION_REJECTED";
+    /** Cross-instance promotion send/apply failure at the target. */
+    public static final String ERR_PROMOTION_FAILED =
+            "GOVERNANCE_PROMOTION_FAILED";
+    /** Promotion package exceeds the size/model cap. */
+    public static final String ERR_PROMOTION_TOO_LARGE =
+            "GOVERNANCE_PROMOTION_TOO_LARGE";
     /** Owner role created by explicit bootstrap / legacy seed. */
     public static final String ROLE_APP_ADMIN = "appAdmin";
     public static final String ROLE_APP_ADMIN_NAME = "App Admin";

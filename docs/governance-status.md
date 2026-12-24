@@ -245,19 +245,31 @@ Không push, không redeploy AWS trong batch này.
   non-public cần host trong
   `spike.governance.git-remote-allowed-hosts` (exact host[:port],
   host-only = cổng 443); production (`prod` hoặc `postgres`
-  không `dev`) mọi host https phải có trong allowlist. Git
-  subprocess tự resolve lại nên rebinding trên host đã allowlist
-  là residual có tên. (Credential injection đã wired ở lát 2
-  dưới, với allowlist mọi profile.)
+  không `dev`) mọi host https phải có trong allowlist. Lát B
+  (2026-12-24): host resolve đúng một lần, mọi địa chỉ qua
+  phân loại AddressScope rồi đóng băng vào pin single-use TTL
+  120 giây, truyền cho git qua `http.curloptResolve` (reset
+  entry thừa kế trước) nên libcurl chỉ nối tới địa chỉ đã
+  kiểm, không resolve lại — rebinding giữa kiểm và nối không
+  còn đáp án thứ hai; URL giữ hostname nên SNI/chứng chỉ
+  (`http.sslVerify=true` ép) và askpass vẫn buộc theo
+  hostname. Host ngoài allowlist/metadata chặn trước DNS và
+  trước secret; redirect không bao giờ follow; config repo
+  chứa `http.*`/`https.*`/`credential.*` bị chặn; env proxy
+  bị scrub. (Credential injection đã wired ở lát 2 dưới, với
+  allowlist mọi profile.)
 - Tiến trình git: một runner duy nhất, argv không shell,
   `protocol.allow=never` (+https, file chỉ khi local đã
   validate/origin nội bộ, ext/fd/ssh/git/http never), credential
   helper/hooks/fsmonitor/pager/ssh-command/proxy bị vô hiệu,
   hook repo đích local không chạy
   (`--receive-pack/--upload-pack` hooksPath rỗng), env scrub
-  `GIT_*`, HOME riêng, không system/global config, config repo
-  chứa `insteadOf`/include/gitProxy bị chặn, timeout thật +
-  output cap 64 KiB, stdin đóng.
+  `GIT_*` + `*_proxy` + `SSL_CERT_FILE/DIR`, HOME riêng, không
+  system/global config, config repo chứa
+  `insteadOf`/include/gitProxy/`http.*`/`https.*`/
+  `credential.*` bị chặn, https remote không có DNS pin bị
+  chặn trước spawn, timeout thật + output cap 64 KiB, stdin
+  đóng.
 - Branch validate mọi điểm lưu/đọc (kể cả `HEAD`/`refs/`);
   refspec luôn `HEAD:refs/heads/<branch>`. `gitSecretRef` một
   grammar `SecretRefs`: `secret://tenant/<name>` hoặc
@@ -330,3 +342,55 @@ Không push, không redeploy AWS trong batch này.
   local HTTPS fixture server thật (pull/push https chứng minh
   bằng fake git + askpass, không TLS thật) và chưa QA
   assurance 3 QA — cổng đóng đợt còn nợ hai mục này.
+
+- **Multi-env xuyên instance/DB, kênh direct (lát D,
+  2026-12-24, own-decision; demo Hub 404)**: supersede một
+  phần D9 — thêm kênh direct API bên cạnh kênh git PR, không
+  xoá kênh git. Env registry mở rộng nullable
+  `targetBaseUrl/targetSecretRef/inboundEnabled/
+  inboundSecretRef` (mặc định tắt, secret chỉ reference).
+  Gói v1 canonical JSON `{type,key,refKey,snapshot,modelHash}`
+  + `snapshotHash` cùng chuẩn approval + `packageHash`
+  SHA-256 canonical toàn manifest (trừ chính field hash) bọc
+  mọi trường định danh; cap 500 model/4MB. Xác thực hai lớp:
+  Bearer secret bound exact destination (purpose
+  `GOVERNANCE_PROMOTION`) + HMAC-SHA256
+  timestamp.idempotencyKey.packageHash cửa sổ 5 phút, đích
+  verify bằng purpose `GOVERNANCE_PROMOTION_INBOUND`
+  (không destination, mẫu CHANNEL_INBOUND), constant-time,
+  sai bất kỳ = 401 generic + audit DENY, không oracle
+  tenant/env. Host đích phải exact host:port trong operator
+  allowlist `spike.governance.promotion-allowed-hosts`
+  (rỗng = tắt fail-closed), https bắt buộc trừ khi operator
+  bật `promotion-allow-http`, egress guard + DNS pin trước
+  khi resolve secret, không redirect. Idempotency hai phía:
+  nguồn lưu nguyên gói trên `gov_promotion` (channel DIRECT)
+  để retry cùng key gửi byte-identical; đích unique
+  (tenant, idempotency_key) trong `gov_promotion_inbound`,
+  cùng key cùng hash trả kết quả đã lưu, khác hash 409.
+  Approval production hai phía: nguồn chỉ gửi khi có approval
+  APPROVED/DEPLOYED khớp snapshotHash (approve() cũ vẫn deploy
+  tại nguồn, lát này chỉ đọc trạng thái duyệt để gate); đích
+  env approval-required/production giữ PENDING_APPROVAL,
+  operator đích approve/reject (chống self-approval theo actor
+  nguồn; giới hạn: actor nguồn là chuỗi danh tính instance
+  khác, chỉ so khớp cùng tenant/user naming). Apply chụp
+  pre-state từng model (ABSENT nếu chưa có) rồi deploy qua
+  owning module như git restore, trạng thái
+  APPLIED/PARTIAL/FAILED trung thực; rollback deploy lại
+  pre-state, model gói tạo mới không có API xoá an toàn nên
+  báo ROLLBACK_PARTIAL liệt kê đúng model, không tuyên bố
+  rollback sạch; rollback idempotent. Đích không tin tenant
+  trong gói: phải khớp env registry đang bật inbound. Audit
+  hai phía `environment.promote.direct.*` /
+  `environment.promote.inbound.*`, không secret/token/URL
+  userinfo. API +6 mappings (638): promote-direct, inbound
+  machine (public-path, tự auth), inbound list/approve/
+  reject/rollback. UI tab Môi trường trong GovernancePanel
+  (form env, promote, lịch sử, gói đến) VI/EN. Migration V49 (renumbered from V48 at integrator merge; V48 is oauth token revocation)
+  (V46 đã có trên main mới hơn lúc kiểm va chạm; kiểm lại số
+  khi hợp nhất). Verify: CrossInstancePromotionTest 9/9
+  (replay/tamper/SSRF-allowlist/secret-leak/tenant/approval/
+  rollback), governance 35/35, secrets 24/24, frontend
+  955/955 + build, arch-gate PASS (baseline đo lại exact).
+  Hai instance/DB thật + screenshot: xem báo cáo lát D.

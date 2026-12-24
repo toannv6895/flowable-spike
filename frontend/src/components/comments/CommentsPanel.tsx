@@ -1,19 +1,18 @@
 // Bình luận cộng tác dùng chung cho Hồ sơ / nhiệm vụ / quy trình:
 // luồng trả lời thụt cấp, @nhắc tên, đính kèm, phản ứng, sửa/xóa
-// của mình, lịch sử chỉnh sửa, SSE + polling dự phòng.
+// của mình, lịch sử chỉnh sửa, SSE + polling dự phòng. Soạn thảo
+// rich text ở RichComposer, render allowlist ở RichMessage.
 // Mọi chuỗi qua i18n catalog (comments.* VI/EN); thuật ngữ chuẩn
 // Hồ sơ/Biểu mẫu/Trang mẫu/Tổng quan, hành động Xóa/Hủy một cách viết.
 import {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
-  Avatar, Button, Input, Modal, Popconfirm, Popover, Spin,
-  Tooltip,
+  Avatar, Button, Modal, Popconfirm, Popover, Spin, Tooltip,
 } from 'antd';
 import {
-  CloseOutlined, DeleteOutlined, DownloadOutlined, EditOutlined,
-  MessageOutlined, PaperClipOutlined, SendOutlined,
-  SmileOutlined,
+  DeleteOutlined, DownloadOutlined, EditOutlined,
+  MessageOutlined, PaperClipOutlined, SmileOutlined,
 } from '@ant-design/icons';
 import type { Identity } from '../../api/types';
 import {
@@ -25,13 +24,16 @@ import { describeError } from '../../formspike/api';
 import { formatDateTime, t as tr, useLocale } from '../../i18n';
 import { assignmentApi } from '../assignment/api';
 import { saveBlob } from '../documents/blob';
-import { IconBtn, InlineError, toastApiError, toastSuccess } from '../ui';
+import { InlineError, toastApiError, toastSuccess } from '../ui';
 import {
-  applyMention, buildCommentTree, extractMentions, filterMentionUsers,
-  formatFileSize, initialsOf, mentionQueryAt, mergeComments,
+  buildCommentTree, extractMentions,
+  formatFileSize, initialsOf, mergeComments,
   personDisplayName, toggleReaction,
   type CommentNode, type MentionUser,
 } from './logic';
+import { RichComposer } from './RichComposer';
+import { RichMessage } from './RichMessage';
+import type { CommentBodyPayload } from './richText';
 import { Btn, Chip, IconBtn as DsIconBtn } from '../../ui';
 // Chỉ emoji backend cho phép (CommentConstants.ALLOWED_EMOJIS).
 const REACTION_CHOICES = ['👍', '❤️', '😂', '🎉', '👀'];
@@ -87,178 +89,6 @@ export interface CommentsPanelProps {
    * host đã có tiêu đề riêng thì tắt để không trùng. */
   showHeading?: boolean;
   onCountChange?: (count: number) => void;
-}
-
-interface ComposerProps {
-  users: MentionUser[];
-  placeholder: string;
-  submitLabel: string;
-  initial?: string;
-  autoFocus?: boolean;
-  allowFiles?: boolean;
-  busy?: boolean;
-  /** Danh sách chưa tải được: khóa viết, placeholder giải thích. */
-  disabled?: boolean;
-  onSubmit: (message: string, files: File[]) => Promise<boolean>;
-  onCancel?: () => void;
-}
-
-function Composer({
-  users, placeholder, submitLabel, initial = '', autoFocus,
-  allowFiles = true, busy, disabled, onSubmit, onCancel,
-}: ComposerProps) {
-  useLocale();
-  const narrow = useNarrow();
-  const [text, setText] = useState(initial);
-  const [files, setFiles] = useState<File[]>([]);
-  const [mention, setMention] = useState<
-    { query: string; start: number; caret: number } | null>(null);
-  const [active, setActive] = useState(0);
-  const areaRef = useRef<{
-    resizableTextArea?: { textArea: HTMLTextAreaElement };
-  } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  const suggestions = mention
-    ? filterMentionUsers(users, mention.query) : [];
-
-  const syncMention = (value: string, caret: number) => {
-    const found = mentionQueryAt(value, caret);
-    setMention(found ? { ...found, caret } : null);
-    setActive(0);
-  };
-
-  const pick = (user: MentionUser) => {
-    if (!mention) return;
-    const next = applyMention(text, mention.start, mention.caret, user.id);
-    setText(next.text);
-    setMention(null);
-    requestAnimationFrame(() => {
-      const area = areaRef.current?.resizableTextArea?.textArea;
-      area?.focus();
-      area?.setSelectionRange(next.caret, next.caret);
-    });
-  };
-
-  const submit = async () => {
-    if (!text.trim() || busy) return;
-    if (await onSubmit(text.trim(), files)) {
-      setText('');
-      setFiles([]);
-      setMention(null);
-    }
-  };
-
-  return (
-    <div className="comments-composer">
-      <div className="comments-composer-box">
-        <Input.TextArea
-          ref={areaRef as never}
-          value={text}
-          disabled={disabled}
-          autoFocus={autoFocus}
-          autoSize={{ minRows: 2, maxRows: 5 }}
-          placeholder={placeholder}
-          aria-label={placeholder}
-          onChange={(e) => {
-            setText(e.target.value);
-            syncMention(e.target.value, e.target.selectionStart ?? 0);
-          }}
-          onSelect={(e) => {
-            const target = e.target as HTMLTextAreaElement;
-            syncMention(target.value, target.selectionStart ?? 0);
-          }}
-          onBlur={() => window.setTimeout(() => setMention(null), 150)}
-          onKeyDown={(e) => {
-            if (suggestions.length > 0) {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                setActive((i) => (i
-                  + (e.key === 'ArrowDown' ? 1 : suggestions.length - 1))
-                  % suggestions.length);
-                return;
-              }
-              if (e.key === 'Enter' || e.key === 'Tab') {
-                e.preventDefault();
-                pick(suggestions[active]);
-                return;
-              }
-              if (e.key === 'Escape') { setMention(null); return; }
-            }
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-        />
-        {suggestions.length > 0 && (
-          <ul className="comments-mentions" role="listbox"
-            aria-label={tr('comments.mention')}>
-            {suggestions.map((user, index) => (
-              <li key={user.id}>
-                <Btn variant="ghost" type="button" role="option"
-                  aria-selected={index === active}
-                  className={index === active ? 'active' : undefined}
-                  onMouseDown={(e) => { e.preventDefault(); pick(user); }}>
-                  <Avatar size={22} className="comments-avatar">
-                    {initialsOf(user.label)}
-                  </Avatar>
-                  <span>{user.label}</span>
-                  <span className="comments-mention-id">@{user.id}</span>
-                </Btn>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      {files.length > 0 && (
-        <ul className="comments-file-chips">
-          {files.map((file, index) => (
-            <li key={`${file.name}-${index}`}>
-              <PaperClipOutlined aria-hidden />
-              <span title={file.name}>{file.name}</span>
-              <span className="muted">{formatFileSize(file.size)}</span>
-              <IconBtn label={tr('comments.removeFile', [file.name])}
-                onClick={() => setFiles(files.filter((_, i) => i !== index))}>
-                <CloseOutlined />
-              </IconBtn>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="comments-composer-actions">
-        {allowFiles && (
-          <>
-            <Button size="small" icon={<PaperClipOutlined />}
-              disabled={disabled}
-              style={narrow ? { minHeight: 40 } : undefined}
-              onClick={() => fileRef.current?.click()}>
-              {tr('comments.attach')}
-            </Button>
-            <input ref={fileRef} type="file" multiple hidden
-              aria-label={tr('comments.attachFile')}
-              onChange={(e) => {
-                setFiles([...files, ...Array.from(e.target.files ?? [])]);
-                e.target.value = '';
-              }} />
-          </>
-        )}
-        <span className="comments-composer-spacer" />
-        {onCancel && (
-          <Button size="small" onClick={onCancel}
-            style={narrow ? { minHeight: 40 } : undefined}>
-            {tr('common.cancel')}
-          </Button>
-        )}
-        <Button size="small" type="primary" icon={<SendOutlined />}
-          style={narrow ? { minHeight: 40 } : undefined}
-          loading={busy} disabled={disabled || !text.trim()}
-          onClick={() => void submit()}>
-          {submitLabel}
-        </Button>
-      </div>
-    </div>
-  );
 }
 
 export function CommentsPanel({
@@ -486,13 +316,14 @@ export function CommentsPanel({
   };
 
   const create = async (
-    message: string, files: File[], parentId?: string,
+    payload: CommentBodyPayload, files: File[], parentId?: string,
   ): Promise<boolean> => {
     setBusy(parentId ?? 'root');
     try {
       const created = await commentsApi.create(identity, {
-        scopeType, scopeId, parentId, message,
-        mentions: extractMentions(message, users),
+        scopeType, scopeId, parentId, message: payload.body,
+        bodyHtml: payload.bodyHtml,
+        mentions: extractMentions(payload.body, users),
       });
       if (created) {
         replace(created);
@@ -511,13 +342,13 @@ export function CommentsPanel({
   };
 
   const saveEdit = async (
-    comment: CollabComment, message: string,
+    comment: CollabComment, payload: CommentBodyPayload,
   ): Promise<boolean> => {
     setBusy(comment.id);
     try {
       const updated = await commentsApi.update(
-        identity, comment.id, message, comment.version,
-        extractMentions(message, users));
+        identity, comment.id, payload.body, comment.version,
+        extractMentions(payload.body, users), payload.bodyHtml);
       if (updated) replace(updated); else await load(true);
       setEditing(null);
       return true;
@@ -540,7 +371,10 @@ export function CommentsPanel({
       const hasReplies = comments.some((c) => c.parentId === comment.id);
       setComments((current) => hasReplies
         ? current.map((c) => c.id === comment.id
-          ? { ...c, deleted: true, message: '', attachments: [] } : c)
+          ? {
+            ...c, deleted: true, message: '', bodyHtml: null,
+            attachments: [],
+          } : c)
         : current.filter((c) => c.id !== comment.id));
       toastSuccess(tr('comments.deletedToast'));
     } catch (removeError) {
@@ -587,18 +421,6 @@ export function CommentsPanel({
     } catch (downloadError) {
       toastApiError(downloadError);
     }
-  };
-
-  const renderMessage = (comment: CollabComment) => {
-    const parts = comment.message.split(/(@[\p{L}\p{N}._-]+)/gu);
-    return parts.map((part, index) => {
-      const id = part.startsWith('@') ? part.slice(1) : null;
-      const user = id ? users.find((u) => u.id === id) : undefined;
-      return user
-        ? <span key={index} className="comments-mention-chip"
-            title={`@${user.id}`}>@{user.label}</span>
-        : <span key={index}>{part}</span>;
-    });
   };
 
   const renderNode = (node: CommentNode) => {
@@ -697,14 +519,19 @@ export function CommentsPanel({
             {comment.deleted ? (
               <p className="muted comments-text">{tr('comments.deleted')}</p>
             ) : editing === comment.id ? (
-              <Composer users={users} initial={comment.message}
+              <RichComposer users={users} narrow={narrow}
+                initial={comment.message}
+                initialBodyHtml={comment.bodyHtml}
                 placeholder={tr('comments.editPlaceholder')}
                 submitLabel={tr('comments.save')}
                 allowFiles={false} autoFocus busy={busy === comment.id}
                 onCancel={() => setEditing(null)}
-                onSubmit={(message) => saveEdit(comment, message)} />
+                onSubmit={(payload) => saveEdit(comment, payload)} />
             ) : (
-              <p className="comments-text">{renderMessage(comment)}</p>
+              <div className="comments-text">
+                <RichMessage body={comment.message}
+                  bodyHtml={comment.bodyHtml} users={users} />
+              </div>
             )}
             {comment.attachments.length > 0 && (
               <ul className="comments-attachments">
@@ -768,13 +595,13 @@ export function CommentsPanel({
               </div>
             )}
             {replyTo === comment.id && !readOnly && (
-              <Composer users={users} autoFocus
+              <RichComposer users={users} narrow={narrow} autoFocus
                 placeholder={tr('comments.replyTo', [name])}
                 submitLabel={tr('comments.send')}
                 busy={busy === comment.id}
                 onCancel={() => setReplyTo(null)}
-                onSubmit={(message, files) =>
-                  create(message, files, comment.id)} />
+                onSubmit={(payload, files) =>
+                  create(payload, files, comment.id)} />
             )}
           </div>
         </article>
@@ -877,13 +704,13 @@ export function CommentsPanel({
         </div>
       )}
       {!readOnly && !loading && (
-        <Composer users={users}
+        <RichComposer users={users} narrow={narrow}
           disabled={Boolean(error) && comments.length === 0}
           placeholder={error && comments.length === 0
             ? tr('comments.composerUnavailable')
             : tr('comments.writePlaceholder')}
           submitLabel={tr('comments.send')} busy={busy === 'root'}
-          onSubmit={(message, files) => create(message, files)} />
+          onSubmit={(payload, files) => create(payload, files)} />
       )}
       <input ref={attachRef} type="file" multiple hidden
         aria-label={tr('comments.attachToComment')}
@@ -943,9 +770,10 @@ export function CommentsPanel({
                     </span>
                   )}
                 </div>
-                <p className="comments-text" style={{ marginTop: 4 }}>
-                  {historyOf.message}
-                </p>
+                <div className="comments-text" style={{ marginTop: 4 }}>
+                  <RichMessage body={historyOf.message}
+                    bodyHtml={historyOf.bodyHtml} users={users} />
+                </div>
               </li>
             )}
             {[...history].reverse().map((entry, index) => (
@@ -969,9 +797,10 @@ export function CommentsPanel({
                     </span>
                   )}
                 </div>
-                <p className="comments-text" style={{ marginTop: 4 }}>
-                  {entry.message}
-                </p>
+                <div className="comments-text" style={{ marginTop: 4 }}>
+                  <RichMessage body={entry.message}
+                    bodyHtml={entry.bodyHtml} users={users} />
+                </div>
               </li>
             ))}
           </ol>
