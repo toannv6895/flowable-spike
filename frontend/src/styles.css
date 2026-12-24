@@ -5408,3 +5408,13 @@ body .ant-input-search>.ant-btn{
   .work-sidebar-wrap .work-sidebar{flex-direction:row;flex-wrap:nowrap;
     align-items:center;overflow-x:auto;overflow-y:hidden;gap:6px}
 }
+
+/* UI Gate desktop Design 2026-12-24: the scope/home khong cat icon khi ten dai
+   (height co dinh 88 + center lam icon/count bi clip), tile palette Form/Page
+   mot chieu cao, toolbar editor/builder mot thang control 32. */
+.design-home-tile{height:auto;min-height:88px;justify-content:flex-start}
+.design-home-tile>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.builder-palette-tile{height:76px;min-height:76px}
+.modeling-toolbar .ant-btn-sm,.builder-topbar .ant-btn-sm{height:var(--ds-control-h);min-height:var(--ds-control-h)}
+.modeling-toolbar .ant-segmented,.builder-topbar .ant-segmented{min-height:var(--ds-control-h);align-items:center}
+.modeling-toolbar .ant-segmented-item-label,.builder-topbar .ant-segmented-item-label{min-height:calc(var(--ds-control-h) - 4px);line-height:calc(var(--ds-control-h) - 4px);display:flex;align-items:center}
