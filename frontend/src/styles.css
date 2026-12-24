@@ -6400,3 +6400,11 @@ body .ant-picker .ant-picker-clear{
   .inspect-var-grid{flex:1 1 auto}
   .inspect-empty-main{flex:1 1 auto}
 }
+
+/* ===== Hub listview bottom-balance residual 2026-12-24 =====
+   Phần sót sau panel-fill: list Bí mật là con trực tiếp của
+   .hub-panel (không qua .hub-split/.hub-oauth-split) nên vẫn
+   h=162px, đáy 325/900, lệch 558px so với panel (rule
+   panel-listview-bottom-balance). Kéo flex hết panel như listview
+   khác, bỏ max-height cũ chặn ở 650px. */
+.hub-panel>.hub-list{flex:1 1 auto;min-height:160px;max-height:none}
