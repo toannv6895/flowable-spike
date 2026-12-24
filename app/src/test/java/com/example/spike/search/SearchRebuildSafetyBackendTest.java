@@ -83,10 +83,10 @@ class SearchRebuildSafetyBackendTest {
         deployCase(caseKey);
         ok(put("/api/search/variable-extractors/case/" + caseKey),
                 DESIGNER,
-                "{\"variables\":[\"customerName\",\"secretNote\"]}");
+                "{\"variables\":[\"customerName\",\"internalNote\"]}");
         String token = "secrettoken" + suffix;
         var instance = startCase(caseKey, Map.of(
-                "customerName", "Dana Le", "secretNote", token));
+                "customerName", "Dana Le", "internalNote", token));
         assertThat(awaitSearchTotal(token, 1))
                 .isGreaterThanOrEqualTo(1);
 
@@ -97,7 +97,7 @@ class SearchRebuildSafetyBackendTest {
                 put("/api/search/variable-extractors/case/" + caseKey),
                 DESIGNER, "{\"variables\":[\"customerName\"]}");
         assertThat(narrowed.path("removedVariables").toString())
-                .contains("secretNote");
+                .contains("internalNote");
         assertThat(narrowed.path("scrubbedItems").asLong())
                 .isGreaterThanOrEqualTo(1);
         assertThat(narrowed.path("reindex").path("status").asText())
@@ -106,7 +106,7 @@ class SearchRebuildSafetyBackendTest {
         assertThat(searchTotal("dana")).isGreaterThanOrEqualTo(1);
         SearchIndexItem caseRow = index.find(tenant, "case",
                 instance.getId()).orElseThrow();
-        assertThat(caseRow.variables()).doesNotContainKey("secretNote");
+        assertThat(caseRow.variables()).doesNotContainKey("internalNote");
         assertThat(caseRow.searchText()).doesNotContain(token);
         List<SearchIndexItem> tasks = index.query(
                 new SearchIndexPort.Criteria(tenant, Set.of("task"),
@@ -114,20 +114,20 @@ class SearchRebuildSafetyBackendTest {
         assertThat(tasks).isNotEmpty();
         assertThat(tasks).allSatisfy(task -> {
             assertThat(task.variables())
-                    .doesNotContainKey("secretNote");
+                    .doesNotContainKey("internalNote");
             assertThat(task.searchText()).doesNotContain(token);
         });
         Long variableRows = jdbc.queryForObject(
                 "select count(*) from work_index_variable"
                         + " where tenant_id = ?"
-                        + " and variable_name = 'secretNote'",
+                        + " and variable_name = 'internalNote'",
                 Long.class, tenant);
         assertThat(variableRows).isZero();
 
         // Widen again: scoped reindex restores the variable.
         ok(put("/api/search/variable-extractors/case/" + caseKey),
                 DESIGNER,
-                "{\"variables\":[\"customerName\",\"secretNote\"]}");
+                "{\"variables\":[\"customerName\",\"internalNote\"]}");
         assertThat(searchTotal(token)).isGreaterThanOrEqualTo(1);
 
         // Delete: everything extracted is scrubbed at once.
@@ -217,7 +217,7 @@ class SearchRebuildSafetyBackendTest {
         jdbc.update("insert into work_index_variable (id, tenant_id,"
                 + " item_type, item_id, variable_name, value_type,"
                 + " text_value) values (?, ?, 'case', 'no-such-item',"
-                + " 'secretNote', 'string', 'orphan-secret')",
+                + " 'internalNote', 'string', 'orphan-secret')",
                 UUID.randomUUID().toString(), tenant);
         // Purge needs the design write gate.
         mvc.perform(as(post("/api/search/index/purge"), WORK))
