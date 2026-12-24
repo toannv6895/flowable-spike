@@ -1575,13 +1575,6 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                         formValuesRef.current = values;
                       }}
                       onFormPresence={setTaskHasForm}
-                      noFormHint={isCompletedTask(detailTask)
-                        ? tr('work.noFormHint')
-                        : isUnassignedTask(detailTask)
-                          ? tr('work.noFormClaimHint')
-                          : detailTask.delegationState === 'PENDING'
-                            ? tr('work.noFormResolveHint')
-                            : tr('work.noFormCompleteHint')}
                       summary={[
                         ...(detailTask.assignee ? [{
                           label: tr('common.assignee'),
