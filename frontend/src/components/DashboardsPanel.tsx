@@ -14,7 +14,9 @@ import { CanonicalIcon } from '../icons';
 import { SlaOverviewPanel } from './sla-phase1/SlaOverviewPanel';
 import { SlaMultilevelPanel } from './sla-multilevel/SlaMultilevelPanel';
 import { SlaFailedSignalsPanel } from './sla/SlaFailedSignalsPanel';
-import { useSlaAllowed } from '../api/rbacPermissions';
+import {
+  can, usePermissions, useSlaAllowed,
+} from '../api/rbacPermissions';
 
 export interface DashboardWidget {
   id: string;
@@ -383,6 +385,8 @@ function LinePoints({ points }: {
 
 export function DashboardsPanel({ identity }: { identity: Identity }) {
   const slaAllowed = useSlaAllowed(identity);
+  const { permissions } = usePermissions(identity);
+  const canWrite = can(permissions, 'dashboardWrite');
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [selectedKey, setSelectedKey] = useState<string>();
   const [editing, setEditing] = useState(false);
@@ -450,15 +454,20 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
                 : d.name }))}
             onChange={setSelectedKey} />
           <span className="dashboard-head-icons">
+          {canWrite && (
           <DsIconBtn label={tr('dashboards.newDashboard')}
             icon={<CanonicalIcon action="plus" />} dataIcon="plus"
             onClick={() => setCreateOpen(true)} />
+          )}
           {selected && <>
+            {canWrite && (
             <DsIconBtn label={tr('common.favorite')}
               icon={selected.favorite
                 ? <StarFilled aria-hidden /> : <StarOutlined aria-hidden />}
               dataIcon="star" active={selected.favorite}
               onClick={() => void save({ ...selected, favorite: !selected.favorite })} />
+            )}
+            {canWrite && (
             <DsIconBtn label={tr('common.duplicate')}
               icon={<CopyOutlined aria-hidden />} dataIcon="copy"
               onClick={async () => {
@@ -466,14 +475,15 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
                   { method: 'POST' });
                 await load(); setSelectedKey(copy.key);
               }} />
+            )}
             <DsIconBtn label={tr('common.refresh')}
               icon={<CanonicalIcon action="refresh" />} dataIcon="refresh"
               onClick={() => setRefreshKey((k) => k + 1)} />
-            {selected.mine && <DsIconBtn label={tr('common.edit')}
+            {canWrite && selected.mine && <DsIconBtn label={tr('common.edit')}
               icon={<EditOutlined aria-hidden />} dataIcon="edit"
               active={editing}
               onClick={() => setEditing(!editing)} />}
-            {selected.mine && editing && <DsIconBtn
+            {canWrite && selected.mine && editing && <DsIconBtn
               label={tr('dashboards.deleteDashboard')}
               icon={<DeleteOutlined aria-hidden />} dataIcon="trash" danger
               onClick={async () => {
@@ -492,11 +502,13 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
           <span className="muted">
             {tr('common.noData')}
           </span>
+          {canWrite && (
           <Btn variant="primary"
             icon={<CanonicalIcon action="plus" />} dataIcon="plus"
             onClick={() => setCreateOpen(true)}>
             {tr('dashboards.newDashboard')}
           </Btn>
+          )}
         </div>
       )}
       {selected && (
@@ -506,7 +518,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
           gap: 12, marginTop: 12 }}>
           {selected.widgets.map((w) => (
             <WidgetView key={w.id} identity={identity} dashboard={selected} widget={w} narrow={narrow}
-              refreshKey={refreshKey} editing={editing && selected.mine}
+              refreshKey={refreshKey} editing={canWrite && editing && selected.mine}
               onToggleFavorite={() => void save({ ...selected, widgets: selected.widgets.map(
                 (x) => x.id === w.id ? { ...x, favorite: !x.favorite } : x) })}
               onRemove={() => void save({ ...selected,

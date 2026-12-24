@@ -1,4 +1,7 @@
 import type { MessageKey } from '../../i18n';
+import {
+  NAV_PERMISSIONS, visibleHubSections,
+} from '../../api/rbacPermissions';
 
 // Logic thuần RBAC Hub + Môi trường; API thật qua adapter hubApi
 // (/api/rbac/**, /api/identity/admin/environments).
@@ -78,6 +81,11 @@ export type SsoMode = 'off' | 'oidc' | 'saml';
 
 export interface HubEnvironment {
   subdomain: string;
+  displayName?: string | null;
+  production?: boolean;
+  enabled?: boolean;
+  accessGroups?: string[];
+  adminGroups?: string[];
   /** Domain gốc do backend trả; thiếu thì UI suy từ hostname. */
   domain?: string | null;
   version: number;
@@ -86,6 +94,8 @@ export interface HubEnvironment {
     issuerUri?: string | null;
     clientId?: string | null;
     clientSecretRef?: string | null;
+    /** Backend đã có bí mật (không trả ref): đủ điều kiện SSO. */
+    secretConfigured?: boolean;
     scopes?: string | null;
     emailDomains?: string | null;
   };
@@ -116,8 +126,9 @@ export function ssoError(env: HubEnvironment): boolean {
   const issuerOk = /^https:\/\/\S+$/.test((sso.issuerUri ?? '').trim());
   if (!issuerOk) return true;
   if (sso.mode === 'saml') return false;
-  return !(sso.clientId ?? '').trim()
-    || !/^secret:\/\/\S+$/.test((sso.clientSecretRef ?? '').trim());
+  const secretOk = /^secret:\/\/\S+$/.test(
+    (sso.clientSecretRef ?? '').trim()) || Boolean(sso.secretConfigured);
+  return !(sso.clientId ?? '').trim() || !secretOk;
 }
 
 
@@ -143,7 +154,15 @@ const SENSITIVE_ACTIONS = new Set([
 export function isSensitivePermission(
   key: string, catalogSensitive?: ReadonlySet<string>,
 ): boolean {
-  if (catalogSensitive) return catalogSensitive.has(key);
+  if (key.includes('*')) {
+    const pool = catalogSensitive ?? SENSITIVE_PERMISSIONS;
+    for (const sensitive of pool) {
+      if (grantMatches(key, sensitive)) return true;
+    }
+    if (catalogSensitive) return false;
+  } else if (catalogSensitive) {
+    return catalogSensitive.has(key);
+  }
   const action = key.split(':').at(-1) ?? '';
   return SENSITIVE_PERMISSIONS.has(key)
     || SENSITIVE_ACTIONS.has(action)
@@ -311,43 +330,39 @@ export function approvalState(
 }
 
 /** Menu/route Hub theo permission Xem hiệu lực (mô phỏng):
- * section không có permission view tương ứng bị ẩn. */
+ * dùng chung mapping tập trung với HubShell thật, không tự chế
+ * lối tắt admin. `permission` là permission Xem đại diện để hiển
+ * thị; quyết định hiện/ẩn lấy từ visibleHubSections. */
 export const SECTION_VIEW_PERMISSIONS: {
   section: string; labelKey: MessageKey; permission: string;
-}[] = [
-  { section: 'instances', labelKey: 'hub.sectionInstances',
-    permission: 'hub:content:read' },
-  { section: 'jobs', labelKey: 'hub.sectionJobs',
-    permission: 'hub:job:read' },
-  { section: 'deployments', labelKey: 'hub.sectionDeployments',
-    permission: 'hub:deployment:read' },
-  { section: 'content', labelKey: 'hub.sectionContent',
-    permission: 'hub:content:read' },
-  { section: 'indexes', labelKey: 'hub.sectionIndexes',
-    permission: 'hub:index:read' },
-  { section: 'identity', labelKey: 'hub.sectionIdentity',
-    permission: 'identity:user:view' },
-  { section: 'audit', labelKey: 'hub.sectionAudit',
-    permission: 'audit:log:view' },
-  { section: 'logs', labelKey: 'hub.sectionLogs',
-    permission: 'hub:log:read' },
-  { section: 'security', labelKey: 'hub.sectionSecurity',
-    permission: 'identity:role:view' },
-  { section: 'environment', labelKey: 'hub.sectionEnvironment',
-    permission: 'identity:provider:admin' },
-];
+}[] = ([
+  ['instances', 'hub.sectionInstances'],
+  ['jobs', 'hub.sectionJobs'],
+  ['deployments', 'hub.sectionDeployments'],
+  ['content', 'hub.sectionContent'],
+  ['indexes', 'hub.sectionIndexes'],
+  ['identity', 'hub.sectionIdentity'],
+  ['audit', 'hub.sectionAudit'],
+  ['logs', 'hub.sectionLogs'],
+  ['security', 'hub.sectionSecurity'],
+  ['environment', 'hub.sectionEnvironment'],
+] as const).map(([section, labelKey]) => ({
+  section,
+  labelKey: labelKey as MessageKey,
+  permission: NAV_PERMISSIONS.hubSections[section][0],
+}));
 
 export function menuVisibility(effective: string[]): {
   visible: typeof SECTION_VIEW_PERMISSIONS;
   hidden: typeof SECTION_VIEW_PERMISSIONS;
 } {
-  const granted = new Set(effective);
-  const admin = granted.has('identity:role:admin');
+  const visible = new Set(
+    visibleHubSections(new Set(effective)));
   return {
     visible: SECTION_VIEW_PERMISSIONS.filter(
-      (s) => admin || granted.has(s.permission)),
+      (s) => visible.has(s.section as never)),
     hidden: SECTION_VIEW_PERMISSIONS.filter(
-      (s) => !admin && !granted.has(s.permission)),
+      (s) => !visible.has(s.section as never)),
   };
 }
 
@@ -714,4 +729,40 @@ export function approvalDiff(
       .sort((a, b) => b.version - a.version)[0]
     ?? null;
   return diffVersions(before, draft);
+}
+
+// Nhãn hiển thị ma trận quyền: khóa registry giữ nguyên ở
+// title/aria, nhãn nhìn thấy theo ngôn ngữ giao diện.
+const PERM_LABELS: Record<string, [string, string]> = {
+  audit: ['Kiểm toán', 'Audit'], dashboard: ['Tổng quan', 'Dashboard'],
+  data: ['Dữ liệu', 'Data'], design: ['Thiết kế', 'Design'],
+  governance: ['Quản trị', 'Governance'], hub: ['Hub', 'Hub'],
+  identity: ['Danh tính', 'Identity'], inspect: ['Inspect', 'Inspect'],
+  sla: ['SLA', 'SLA'], work: ['Công việc', 'Work'],
+  case: ['Hồ sơ', 'Case'], channel: ['Kênh', 'Channel'],
+  content: ['Nội dung', 'Content'], document: ['Tài liệu', 'Document'],
+  event: ['Sự kiện', 'Event'], form: ['Biểu mẫu', 'Form'],
+  log: ['Nhật ký', 'Log'], model: ['Mô hình', 'Model'],
+  page: ['Trang mẫu', 'Page'], process: ['Quy trình', 'Process'],
+  record: ['Bản ghi', 'Record'], report: ['Báo cáo', 'Report'],
+  role: ['Vai trò', 'Role'], secret: ['Bí mật', 'Secret'],
+  service: ['Dịch vụ', 'Service'], task: ['Việc', 'Task'],
+  app: ['Ứng dụng', 'App'], workspace: ['Không gian', 'Workspace'],
+  policy: ['Chính sách', 'Policy'], provider: ['Nhà cung cấp', 'Provider'],
+  environment: ['Môi trường', 'Environment'],
+  deployment: ['Triển khai', 'Deployment'], job: ['Việc chờ', 'Job'],
+  instance: ['Phiên chạy', 'Instance'], index: ['Chỉ mục', 'Index'],
+  variable: ['Biến', 'Variable'], comment: ['Bình luận', 'Comment'],
+  create: ['Tạo', 'Create'], delete: ['Xoá', 'Delete'],
+  update: ['Sửa', 'Update'], view: ['Xem', 'View'],
+  export: ['Xuất', 'Export'], import: ['Nhập', 'Import'],
+  publish: ['Phát hành', 'Publish'], approve: ['Duyệt', 'Approve'],
+  admin: ['Quản trị', 'Admin'], execute: ['Chạy', 'Execute'],
+  assign: ['Gán', 'Assign'], read: ['Đọc', 'Read'],
+  write: ['Ghi', 'Write'], manage: ['Quản lý', 'Manage'],
+};
+export function permLabel(value: string, locale: string): string {
+  const hit = PERM_LABELS[value];
+  if (!hit) return value;
+  return locale.startsWith('en') ? hit[1] : hit[0];
 }

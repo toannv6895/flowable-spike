@@ -37,7 +37,7 @@ const LOCAL_CSS = `
   font-variant-numeric:tabular-nums;line-height:20px}
 .sla9o-pct+.sla9o-pct{border-left:1px solid var(--border);padding-left:16px}
 .sla9o-flags{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-.sla9o-kpi{display:grid;gap:2px;padding:10px 12px;
+.sla9o-kpi{display:grid;gap:2px;padding:10px 12px;white-space:nowrap;
   background:var(--ds-surface);font-size:12px;color:var(--muted)}
 .sla9o-kpi strong{font-size:18px;line-height:22px;color:var(--text)}
 .sla9o-kpi.warn strong{color:var(--ds-warning)}

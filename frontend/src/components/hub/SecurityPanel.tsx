@@ -6,8 +6,8 @@ import {
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import {
-  canSeeSecurityPanel, canWriteSecurityPanel,
-} from './logic';
+  canWriteSecurityTab, usePermissions, visibleSecurityTabs,
+} from '../../api/rbacPermissions';
 import { OAuthClientsPanel } from './OAuthClientsPanel';
 import { RolesPanel } from './RolesPanel';
 import { SecretsPanel } from './SecretsPanel';
@@ -18,9 +18,11 @@ import { SecretsPanel } from './SecretsPanel';
 type SecurityTab = 'roles' | 'oauth' | 'secrets';
 
 export function SecurityPanel({ identity }: { identity: Identity }) {
-  const showRoles = canSeeSecurityPanel(identity.groups, 'roles');
-  const showOAuth = canSeeSecurityPanel(identity.groups, 'oauth');
-  const showSecrets = canSeeSecurityPanel(identity.groups, 'secret');
+  const { permissions } = usePermissions(identity);
+  const tabs = visibleSecurityTabs(permissions);
+  const showRoles = tabs.includes('roles');
+  const showOAuth = tabs.includes('oauth');
+  const showSecrets = tabs.includes('secret');
   const visible: SecurityTab[] = [
     ...(showRoles ? ['roles' as const] : []),
     ...(showOAuth ? ['oauth' as const] : []),
@@ -65,15 +67,15 @@ export function SecurityPanel({ identity }: { identity: Identity }) {
       )}
       {active === 'roles' && showRoles && (
         <RolesPanel identity={identity}
-          canWrite={canWriteSecurityPanel(identity.groups, 'roles')} />
+          canWrite={canWriteSecurityTab(permissions, 'roles')} />
       )}
       {active === 'oauth' && showOAuth && (
         <OAuthClientsPanel identity={identity}
-          canWrite={canWriteSecurityPanel(identity.groups, 'oauth')} />
+          canWrite={canWriteSecurityTab(permissions, 'oauth')} />
       )}
       {active === 'secrets' && showSecrets && (
         <SecretsPanel identity={identity}
-          canWrite={canWriteSecurityPanel(identity.groups, 'secret')} />
+          canWrite={canWriteSecurityTab(permissions, 'secret')} />
       )}
     </section>
   );

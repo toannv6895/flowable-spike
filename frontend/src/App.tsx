@@ -5,7 +5,11 @@ import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import { setLocale, useLocale } from './i18n';
 import { DEFAULT_TENANT_ID, Identity, normalizeTenantId } from './api/types';
-import { useVisibleAreas } from './api/rbacPermissions';
+import {
+  PermissionsProvider, clearMyPermissionsCache, useMyPermissions,
+  visibleAreas as selectVisibleAreas, visibleDesignViews,
+  visibleWorkSections,
+} from './api/rbacPermissions';
 import { DesignShell, UtilityView } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
 import { EnvironmentBanner } from './components/EnvironmentPanel';
@@ -147,17 +151,32 @@ export default function App() {
   const [designView, setDesignView] = useState<UtilityView>(() =>
     parseDesignHash(window.location.hash)?.type === 'recordType'
       ? 'records' : 'models');
-  const visibleAreas = useVisibleAreas(identity);
-  // Route guard: khu vực hiện tại không còn trong menu (quyền
-  // hiệu lực không có Xem) thì chuyển về khu vực được phép đầu
-  // tiên thay vì để màn bị cấm.
+  // Permission hiệu lực là nguồn sự thật cho menu; chưa tải xong
+  // hoặc lỗi thì fail-closed (không render nav/nội dung khu vực).
+  const [permissionReload, setPermissionReload] = useState(0);
+  const permissionState = useMyPermissions(identity, permissionReload);
+  const visibleAreas = selectVisibleAreas(
+    permissionState.permissions, identity.groups);
+  const designViews = visibleDesignViews(
+    permissionState.permissions);
+  // Route guard: deep-link/khu vực hiện tại không có quyền Xem
+  // thì chuyển về khu vực được phép đầu tiên, không render màn
+  // bị cấm dù chỉ một khung hình.
   useEffect(() => {
+    if (permissionState.status !== 'ready') return;
     if (!visibleAreas[area]) {
       const next = (['work', 'design', 'hub', 'inspect'] as const)
         .find((candidate) => visibleAreas[candidate]);
       if (next && next !== area) setArea(next);
     }
-  }, [visibleAreas, area]);
+    if (visibleAreas.design
+      && !designViews.includes(designView)
+      && designViews[0]) {
+      setDesignView(designViews[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [permissionState.status, visibleAreas.design, visibleAreas.work,
+    visibleAreas.hub, visibleAreas.inspect, area, designView]);
   // Ctrl+K document hit: Work > Documents opens its drawer.
   const [pendingDocument, setPendingDocument] =
     useState<DocumentItem | null>(null);
@@ -310,9 +329,57 @@ export default function App() {
     );
   }
 
+  // Fail-closed: chưa có permission hiệu lực thì không menu, không
+  // nội dung khu vực (tránh flash menu cấm theo group legacy).
+  if (permissionState.status !== 'ready'
+    || !Object.values(visibleAreas).some(Boolean)) {
+    const failed = permissionState.status === 'error';
+    const noAccess = permissionState.status === 'ready';
+    return (
+      <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
+        theme={DS_ANTD_THEME}>
+      <div className="app">
+        <header className="topbar" data-region="shell.topbar">
+          <div className="brand">
+            <h1><PartitionOutlined aria-hidden /> {tr('app.orchestrateStudio')}</h1>
+          </div>
+          <div className="row topbar-actions">
+            <LocaleSelect value={locale} onChange={setLocale} />
+            <IdentityBar identity={identity} onChange={setIdentity} session={session} />
+          </div>
+        </header>
+        <main style={{
+          display: 'flex', flexDirection: 'column', alignItems: 'center',
+          gap: 12, padding: '64px 16px', textAlign: 'center',
+        }} role={failed || noAccess ? 'alert' : 'status'}>
+          {failed || noAccess ? (
+            <>
+              <SafetyCertificateOutlined aria-hidden
+                style={{ fontSize: 28, color: 'var(--muted)' }} />
+              <strong>{failed
+                ? tr('app.permissionsLoadFailed')
+                : tr('app.noAccessTitle')}</strong>
+              <span className="muted">{tr('app.noAccessHint')}</span>
+              {failed && (
+                <Btn variant="primary" onClick={() => {
+                  clearMyPermissionsCache(identity);
+                  setPermissionReload((n) => n + 1);
+                }}>
+                  {tr('common.retry')}
+                </Btn>
+              )}
+            </>
+          ) : <Spin />}
+        </main>
+      </div>
+      </ConfigProvider>
+    );
+  }
+
   return (
     <ConfigProvider locale={locale === 'vi' ? viVN : enUS}
         theme={DS_ANTD_THEME}>
+    <PermissionsProvider value={permissionState}>
     <AntdApp component={false}
         message={{ top: 72, maxCount: 3 }}
         notification={{ top: 72, maxCount: 3 }}>
@@ -346,7 +413,9 @@ export default function App() {
                   // Đồng bộ tile Design home: Import OpenAPI là đưa
                   // nội dung lên hệ thống — icon upload (mũi tên lên).
                   ['import', tr('design.importOpenAPI'), <CanonicalIcon key="p" action="upload" />, tr('common.createServiceFromOpenAPI')],
-                ] as const).map(([view, label, icon, hint]) => (
+                ] as const)
+                  .filter(([view]) => designViews.includes(view))
+                  .map(([view, label, icon, hint]) => (
                   <Btn variant="ghost" key={view} role="menuitem" title={hint}
                     className={designView === view ? 'active' : ''}
                     aria-current={designView === view ? 'page' : undefined}
@@ -393,33 +462,36 @@ export default function App() {
         </div>
       </header>
 
-      {area === 'design' && (
+      {area === 'design' && visibleAreas.design && (
         <DesignShell identity={identity} utility={designView}
           onUtilityChange={setDesignView}
           onOpenDocument={(item) => {
+            if (!visibleWorkSections(permissionState.permissions)
+              .includes('documents')) return;
             setPendingDocument(item);
             setArea('work');
           }} />
       )}
-      {area === 'work' && (
+      {area === 'work' && visibleAreas.work && (
         <Suspense fallback={<EditorLoading centered />}>
           <WorkPanel identity={identity} locale={locale}
             pendingDocument={pendingDocument}
             onPendingDocumentConsumed={() => setPendingDocument(null)} />
         </Suspense>
       )}
-      {area === 'hub' && (
+      {area === 'hub' && visibleAreas.hub && (
         <Suspense fallback={<EditorLoading centered />}>
           <HubShell identity={identity} />
         </Suspense>
       )}
-      {area === 'inspect' && (
+      {area === 'inspect' && visibleAreas.inspect && (
         <Suspense fallback={<EditorLoading centered />}>
           <InspectShell identity={identity} />
         </Suspense>
       )}
     </div>
     </AntdApp>
+    </PermissionsProvider>
     </ConfigProvider>
   );
 }

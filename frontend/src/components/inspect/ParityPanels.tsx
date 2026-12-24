@@ -388,7 +388,7 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
   };
 
   return (
-    <section className="inspect-card"
+    <section className="inspect-card inspect-tools-card"
       aria-label={tr('inspect.formDebugger')}>
       <div className="inspect-actions" style={{ marginBottom: 8 }}>
         <Btn variant="secondary" size="sm" onClick={fastForward}>
@@ -419,7 +419,7 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
         detail.currentActivities.length === 0
           ? <p className="muted">{tr('inspect.noVariables')}</p>
           : (
-            <div className="inspect-list inspect-list-sub">
+            <div className="inspect-skip-form">
               <SelectField value={activityId}
                 aria-label={tr('inspect.skipActivity')}
                 onChange={(e) => setActivityId(e.target.value)}
@@ -431,7 +431,7 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
                 placeholder={tr('inspect.skipReason')}
                 aria-label={tr('inspect.skipReason')}
                 onChange={(e) => setReason(e.target.value)} />
-              <TextAreaField value={mock} rows={3}
+              <TextAreaField value={mock} rows={2}
                 placeholder={tr('inspect.mockVariables')}
                 aria-label={tr('inspect.mockVariables')}
                 onChange={(e) => setMock(e.target.value)} />

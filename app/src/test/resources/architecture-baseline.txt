@@ -3,10 +3,14 @@
 # RecordFieldRuleEngine o dmn.api (+1 lop), namespace binding
 # tren RecordFieldBinding (+1 public member engineshared).
 # Khong module/canh moi, khong consumer port moi:
-# dmn->engineshared 45->51. Drift san tren main 5933eded
-# (RBAC sau lan do baseline 5a18b9f4, khong thuoc lat nay):
-# security->audit 6->8, security->identity 2->3. Tong exact
-# do ArchitectureRatchetTest: cross 1118->1128, khong buffer.
+# dmn->engineshared 45->51, cross 1122->1128 exact do
+# ArchitectureRatchetTest sau merge main 6402d056, khong buffer.
+# Perm-hide integrator 2026-12-24: merge backend 0aec9adf +
+# frontend f7a2a45a len main 5933eded (rbac feature-centric
+# chua cap nhat baseline). Additive exact do ratchet:
+# security->audit 6->8, security->identity 2->3 (audit/
+# membership trong RbacFeatureAccessService cua main),
+# cross 1118->1122, khong module/canh moi, khong buffer.
 # Integrator merge main 5a18b9f4 2026-12-24: hop nhat baseline
 # core-define + RBAC/CP-narrow, so exact do lai bang
 # ArchitectureRatchetTest tren cay hop nhat (cross 1118,

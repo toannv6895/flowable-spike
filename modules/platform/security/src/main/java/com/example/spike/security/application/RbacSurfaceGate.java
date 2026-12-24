@@ -96,6 +96,32 @@ public class RbacSurfaceGate {
     }
 
     private static String hubPermission(String p, boolean write) {
+        // Đường nhạy cảm/query tường minh trước luật contains
+        // chung: rebuild/backfill audit không rơi vào audit:read,
+        // app-logs/search/panels không rơi vào access chung.
+        if (p.contains("/audit-index/rebuild")) {
+            return "hub:index:rebuild";
+        }
+        if (p.contains("/audit-backfill")) {
+            return "hub:audit:backfill";
+        }
+        if (p.contains("/audit-index")) {
+            return "hub:index:read";
+        }
+        if (p.contains("/app-logs")) {
+            return "hub:log:read";
+        }
+        if (p.contains("/panels/sla-audit")) {
+            // Panel kiểm toán SLA lộ dữ liệu SLA: cần quyền SLA,
+            // hub-readonly không có thì không xem được.
+            return "sla:sla:view";
+        }
+        if (p.endsWith("/search") || p.contains("/panels/")) {
+            return "hub:access:read";
+        }
+        if (p.contains("/domain-events")) {
+            return "hub:incident:read";
+        }
         if (p.contains("/indexes/rebuild")
                 || p.contains("/indexes/purge")) {
             return "hub:index:rebuild";
@@ -195,7 +221,6 @@ public class RbacSurfaceGate {
                     ? caller.contains("access-inspect")
                             || caller.contains("admin")
                     : caller.contains("access-inspect")
-                            || caller.contains("access-design")
                             || caller.contains("admin");
         };
     }
