@@ -208,15 +208,21 @@ public final class ComponentTypes {
     // --- Element P1 cụm A workflow/data (schema/adapter riêng) --------
     /** Saved views + filter chips; binds a filter object. */
     public static final String SAVED_VIEW = "savedView";
-    /** Display-only activity timeline; never in the payload. */
+    /** Display-only activity timeline; events are static config data
+     *  (own-decision), not real activity history; never in payload. */
     public static final String ACTIVITY_TIMELINE = "activityTimeline";
-    /** Approval steps + checklist; binds an array of step state. */
+    /** Approval steps + checklist; binds an array of step state.
+     *  Assignee enforced + server-stamped checker (own-decision);
+     *  without an actor it is self-declared form data. */
     public static final String APPROVAL_CHECKLIST = "approvalChecklist";
-    /** Import mapping/preview/errors; binds a result object. */
+    /** Import mapping/preview/errors; binds rows + result recomputed
+     *  server-side from the submitted rows. */
     public static final String IMPORT_WIZARD = "importWizard";
-    /** Display-only audit/version/permission/quality/duplicate diff. */
+    /** Display-only audit/version/permission/quality/duplicate diff;
+     *  entries are static config data (own-decision), not audit records. */
     public static final String AUDIT_DIFF = "auditDiff";
-    /** Display-only notification center (mark read is session state). */
+    /** Display-only notification center (mark read is session state);
+     *  items are static config data (own-decision), not a real inbox. */
     public static final String NOTIFICATION_CENTER = "notificationCenter";
     // --- Element P1 cụm B layout/input -----------------------------------
     /** Card/gallery/section list; binds selected card id string. */
@@ -232,11 +238,15 @@ public final class ComponentTypes {
     /** Formula/JSON/markdown editor; binds a string. */
     public static final String CODE_EDITOR = "codeEditor";
     // --- P1 cụm C viz/collab/a11y (own-decision) -----------------------
-    /** Display-only mini chart (gauge/sparkline/heatmap/funnel). */
+    /** Display-only mini chart (gauge/sparkline/heatmap/funnel);
+     *  static points are config data (own-decision), not measurements. */
     public static final String MINI_CHART = "miniChart";
-    /** Display-only organisation chart (people tree). */
+    /** Display-only organisation chart (people tree); static nodes are
+     *  config data (own-decision), not the real org structure. */
     public static final String ORG_CHART = "orgChart";
-    /** Chat thread; binds an array of messages (append at runtime). */
+    /** Chat thread; binds an array of messages (append at runtime).
+     *  New messages must match the actor, append-only vs the stored
+     *  value of the same scope (own-decision). */
     public static final String CHAT_THREAD = "chatThread";
     /** Display-only accessibility toolbar (applies document attrs). */
     public static final String A11Y_TOOLBAR = "a11yToolbar";

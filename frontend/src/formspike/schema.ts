@@ -726,6 +726,8 @@ export interface ActivityEvent {
   at?: string;
   kind?: BadgeLevel;
 }
+/** activityTimeline: events là dữ liệu tĩnh trong cấu hình
+ *  (own-decision, display-only), không phải lịch sử hoạt động thật. */
 export interface ActivityTimelineConfig {
   events?: ActivityEvent[];
   maxItems?: number;
@@ -734,7 +736,10 @@ export interface ActivityTimelineConfig {
 
 /** approvalChecklist: bước phê duyệt + danh sách kiểm tra. Giá trị
  *  nộp là mảng trạng thái [{stepId, checked, note?}]; bước required
- *  chưa tích làm giá trị không hợp lệ khi nộp. */
+ *  chưa tích làm giá trị không hợp lệ khi nộp. Thẩm quyền
+ *  (own-decision): bước có assignee chỉ actor/nhóm đó tích được,
+ *  server đóng dấu checkedBy/checkedAt; không có actor thì đây là
+ *  dữ liệu form tự khai, không phải sự thật quy trình phê duyệt. */
 export interface ApprovalStep {
   id: string;
   label: LocalizedText;
@@ -750,10 +755,14 @@ export interface ApprovalChecklistItem {
   stepId: string;
   checked: boolean;
   note?: string;
+  /** Server đóng dấu khi tích; client gửi bị ghi đè. */
+  checkedBy?: string;
+  checkedAt?: string;
 }
 
 /** importWizard: ánh xạ cột, xem trước, lỗi dòng và danh sách việc
- *  nhập. Giá trị nộp là object kết quả (không chứa dữ liệu dòng thô). */
+ *  nhập. Giá trị nộp kèm rows (dữ liệu dòng theo tên cột) để server
+ *  tính lại total/valid/error/status; counts client khai bị bỏ qua. */
 export interface ImportField {
   name: string;
   label: LocalizedText;
@@ -771,11 +780,15 @@ export interface ImportWizardValue {
   validRows: number;
   errorRows: number;
   mapping: Record<string, string>;
+  /** Dòng dữ liệu theo tên cột; server tính lại kết quả từ đây. */
+  rows: Record<string, string>[];
   status: 'ready' | 'partial' | 'invalid';
 }
 
 /** auditDiff: so sánh/đối chiếu, display-only. mode quyết định cách
- *  đọc entries (trước/sau, quyền, chất lượng, trùng lặp). */
+ *  đọc entries (trước/sau, quyền, chất lượng, trùng lặp). Entries là
+ *  dữ liệu tĩnh trong cấu hình (own-decision), không phải bản ghi
+ *  kiểm toán thật của hệ thống. */
 export type AuditDiffMode =
   | 'audit-diff' | 'version-compare' | 'permission-preview'
   | 'data-quality' | 'duplicate';
@@ -795,7 +808,8 @@ export interface AuditDiffConfig {
 }
 
 /** notificationCenter: hộp thông báo, display-only; đánh dấu đã đọc
- *  là trạng thái phiên hiển thị, không ghi payload. */
+ *  là trạng thái phiên hiển thị, không ghi payload. Items là dữ liệu
+ *  tĩnh trong cấu hình (own-decision), không phải hộp thư thật. */
 export interface NotificationItem {
   id: string;
   title: LocalizedText;
@@ -918,6 +932,8 @@ export interface SmartInputConfig {
 /** barcode: hiển thị QR svg (adapter antd QRCode) hoặc
  *  mã vạch Code39-subset svg tự vẽ từ displayValue/biến; ô quét/nhập ghi
  *  chuỗi vào variable. pattern tuỳ chọn kiểm mã quét (regex). */
+/** pattern tối đa 200 ký tự, cấm lượng hoá lồng nhau/backreference
+ *  (chống ReDoS); server kiểm lại và giới hạn bước khớp. */
 export interface BarcodeConfig {
   format?: 'qr' | 'barcode';
   displayValue?: string;
@@ -963,7 +979,8 @@ export interface CodeEditorConfig {
 }
 
 /** miniChart: biểu đồ nhỏ tĩnh/biến tham chiếu, không vào payload.
- *  points dùng chung ChartPoint; gauge lấy điểm đầu hoặc biến số. */
+ *  points dùng chung ChartPoint; gauge lấy điểm đầu hoặc biến số.
+ *  Điểm tĩnh là dữ liệu cấu hình (own-decision), không phải số đo thật. */
 export type MiniChartKind = 'gauge' | 'sparkline' | 'heatmap' | 'funnel';
 export const MINI_CHART_KINDS: readonly MiniChartKind[] = [
   'gauge', 'sparkline', 'heatmap', 'funnel',
@@ -991,6 +1008,8 @@ export interface OrgChartNode {
   parentId?: string;
   presence?: PresenceState;
 }
+/** orgChart: nodes tĩnh trong cấu hình hoặc biến tham chiếu
+ *  (own-decision, display-only), không phải cơ cấu tổ chức thật. */
 export interface OrgChartConfig {
   nodes?: OrgChartNode[];
   orientation?: 'vertical' | 'horizontal';
@@ -1002,7 +1021,10 @@ export interface ChatParticipant {
   name: LocalizedText;
   presence?: PresenceState;
 }
-/** chatThread: giá trị là mảng ChatMessage, runtime chỉ thêm cuối. */
+/** chatThread: giá trị là mảng ChatMessage, runtime chỉ thêm cuối.
+ *  Thẩm quyền (own-decision): tin mới phải đúng authorId của actor,
+ *  server đóng dấu lại tên; có bản đã lưu cùng scope thì append-only
+ *  so với bản đó. Không actor/bản đã lưu = dữ liệu form tự khai. */
 export interface ChatThreadConfig {
   participants?: ChatParticipant[];
   allowMention?: boolean;

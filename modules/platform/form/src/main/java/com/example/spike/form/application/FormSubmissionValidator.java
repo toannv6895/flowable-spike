@@ -105,9 +105,17 @@ public class FormSubmissionValidator {
     private static final class State {
         private final AttachmentSubmissionValidator.Context attachmentContext;
         private final List<String> attachmentFileIds = new ArrayList<>();
+        /** Biến đã lưu của lần nộp trước cùng scope (append-only/stamp). */
+        private final JsonNode previousVariables;
 
         private State(AttachmentSubmissionValidator.Context attachmentContext) {
+            this(attachmentContext, null);
+        }
+
+        private State(AttachmentSubmissionValidator.Context attachmentContext,
+                      JsonNode previousVariables) {
             this.attachmentContext = attachmentContext;
+            this.previousVariables = previousVariables;
         }
     }
 
@@ -180,6 +188,19 @@ public class FormSubmissionValidator {
      */
     public Result validate(JsonNode definition, String outcome, JsonNode variablesNode,
                            AttachmentSubmissionValidator.Context attachmentContext) {
+        return validate(definition, outcome, variablesNode,
+                attachmentContext, null);
+    }
+
+    /**
+     * Như trên, kèm biến đã lưu của lần nộp trước cùng scope để
+     * chatThread append-only và approvalChecklist giữ dấu người tích.
+     * Không có bản đã lưu (nộp lần đầu/không scope) thì giá trị các
+     * element này là dữ liệu form tự khai, chỉ đóng dấu actor hiện tại.
+     */
+    public Result validate(JsonNode definition, String outcome, JsonNode variablesNode,
+                           AttachmentSubmissionValidator.Context attachmentContext,
+                           JsonNode previousVariables) {
         String actor = attachmentContext == null ? null : attachmentContext.actor();
         List<ValidationProblem> problems = new ArrayList<>();
         JsonNode outcomeNode = findOutcome(definition, outcome, problems);
@@ -213,11 +234,11 @@ public class FormSubmissionValidator {
         boolean ignorePayload = outcomeNode != null
                 && outcomeNode.path(FormFields.IGNORE_PAYLOAD).asBoolean(false);
         ObjectNode cleaned = objectMapper.createObjectNode();
-        State state = new State(attachmentContext);
+        State state = new State(attachmentContext, previousVariables);
         JsonNode components = definition.get(FormFields.COMPONENTS);
         if (components != null && components.isArray()) {
             cleanComponents(components, submitted, context, cleaned, problems, ignoreValidation,
-                    false, "", actor, state);
+                    false, "", actor, state, previousVariables);
         }
         return new Result(outcome, ignoreValidation,
                 ignorePayload ? objectMapper.createObjectNode() : cleaned, problems,
@@ -250,7 +271,8 @@ public class FormSubmissionValidator {
     private void cleanComponents(JsonNode components, ObjectNode submitted, Map<String, Object> context,
                                  ObjectNode cleaned, List<ValidationProblem> problems,
                                  boolean ignoreValidation, boolean suppressRequired,
-                                 String pathPrefix, String actor, State state) {
+                                 String pathPrefix, String actor, State state,
+                                 JsonNode previousScope) {
         for (JsonNode component : components) {
             String variable = text(component, FormFields.VARIABLE);
             String type = text(component, FormFields.TYPE);
@@ -301,7 +323,7 @@ public class FormSubmissionValidator {
                 if (isVisible(component, context, actor)) {
                     cleanContainer(component, type, submitted, context, cleaned, problems,
                             ignoreValidation, suppressRequired || !enabled, pathPrefix, actor,
-                            state);
+                            state, previousScope);
                 }
                 continue;
             }
@@ -370,7 +392,9 @@ public class FormSubmissionValidator {
             String path = pathPrefix + variable;
             if (ComponentTypes.SUBFORM.equals(type)) {
                 cleanSubform(component, value, context, cleaned, problems, ignoreValidation,
-                        suppressRequired || !enabled, required, path, actor, state);
+                        suppressRequired || !enabled, required, path, actor, state,
+                        previousScope == null ? null
+                                : previousScope.get(variable));
                 continue;
             }
             String computed = text(component, FormFields.COMPUTED);
@@ -388,7 +412,10 @@ public class FormSubmissionValidator {
                     continue;
                 }
                 JsonNode coerced = ignoreValidation ? computedValue
-                        : checkType(component, type, computedValue, path, problems);
+                        : checkType(component, type, computedValue, path,
+                                problems, actor, state,
+                                previousScope == null ? null
+                                        : previousScope.get(variable));
                 if (coerced != null) {
                     storeValue(component, cleaned, variable, type, coerced,
                             required, path, problems);
@@ -416,6 +443,18 @@ public class FormSubmissionValidator {
                                 context, path, problems, actor);
                     }
                 }
+                continue;
+            }
+            // chatThread append-only: nộp rỗng không xoá được lịch sử
+            // đã lưu cùng scope, bản đã lưu được giữ nguyên.
+            if (FormP1VizValidator.isChatThread(type)
+                    && isEmptyValue(value)
+                    && previousScope != null
+                    && previousScope.get(variable) != null
+                    && previousScope.get(variable).isArray()
+                    && !previousScope.get(variable).isEmpty()) {
+                cleaned.set(variable,
+                        previousScope.get(variable).deepCopy());
                 continue;
             }
             if (isEmptyValue(value)
@@ -458,7 +497,9 @@ public class FormSubmissionValidator {
                                                     .system(),
                                     problems)
                             : checkType(component, type, value, path,
-                                    problems);
+                                    problems, actor, state,
+                                    previousScope == null ? null
+                                            : previousScope.get(variable));
             if (coerced != null) {
                 storeValue(component, cleaned, variable, type, coerced, required,
                         path, problems);
@@ -641,12 +682,13 @@ public class FormSubmissionValidator {
                                 Map<String, Object> context, ObjectNode cleaned,
                                 List<ValidationProblem> problems, boolean ignoreValidation,
                                 boolean suppressRequired, String pathPrefix, String actor,
-                                State state) {
+                                State state, JsonNode previousScope) {
         if (ComponentTypes.PANEL.equals(type) || ComponentTypes.MODAL.equals(type)) {
             JsonNode nested = component.get(FormFields.COMPONENTS);
             if (nested != null && nested.isArray()) {
                 cleanComponents(nested, submitted, context, cleaned, problems,
-                        ignoreValidation, suppressRequired, pathPrefix, actor, state);
+                        ignoreValidation, suppressRequired, pathPrefix, actor,
+                        state, previousScope);
             }
             return;
         }
@@ -668,7 +710,7 @@ public class FormSubmissionValidator {
             if (nested != null && nested.isArray()) {
                 cleanComponents(nested, submitted, context, cleaned, problems,
                         ignoreValidation, suppressRequired || !isEnabled(group, context, actor),
-                        pathPrefix, actor, state);
+                        pathPrefix, actor, state, previousScope);
             }
         }
     }
@@ -676,7 +718,8 @@ public class FormSubmissionValidator {
     private void cleanSubform(JsonNode component, JsonNode value, Map<String, Object> context,
                               ObjectNode cleaned, List<ValidationProblem> problems,
                               boolean ignoreValidation, boolean suppressRequired,
-                              boolean required, String path, String actor, State state) {
+                              boolean required, String path, String actor, State state,
+                              JsonNode previousValue) {
         String variable = text(component, FormFields.VARIABLE);
         boolean repeat = component.path(FormFields.REPEAT).asBoolean(false);
         JsonNode nested = component.get(FormFields.COMPONENTS);
@@ -719,8 +762,13 @@ public class FormSubmissionValidator {
                 rowNodes.add(value);
             }
             for (int i = 0; i < rowNodes.size(); i++) {
+                JsonNode previousRow = previousValue != null
+                        && previousValue.isArray()
+                        && i < previousValue.size()
+                        ? previousValue.get(i) : null;
                 rows.add(cleanRow(nested, rowNodes.get(i), context, problems, ignoreValidation,
-                        suppressRequired, path + "[" + i + "].", actor, state));
+                        suppressRequired, path + "[" + i + "].", actor, state,
+                        previousRow));
             }
             cleaned.set(variable, rows);
             if (!ignoreValidation) {
@@ -737,7 +785,9 @@ public class FormSubmissionValidator {
                 return;
             }
             ObjectNode row = cleanRow(nested, value, context, problems, ignoreValidation,
-                    suppressRequired, path + ".", actor, state);
+                    suppressRequired, path + ".", actor, state,
+                    previousValue != null && previousValue.isObject()
+                            ? previousValue : null);
             cleaned.set(variable, row);
             if (!ignoreValidation) {
                 applyValidationRules(component, row, context, path, problems, actor);
@@ -748,7 +798,7 @@ public class FormSubmissionValidator {
     private ObjectNode cleanRow(JsonNode nested, JsonNode row, Map<String, Object> outerContext,
                                 List<ValidationProblem> problems, boolean ignoreValidation,
                                 boolean suppressRequired, String pathPrefix, String actor,
-                                State state) {
+                                State state, JsonNode previousScope) {
         ObjectNode cleanedRow = objectMapper.createObjectNode();
         if (row == null || !row.isObject()) {
             if (!ignoreValidation) {
@@ -760,7 +810,7 @@ public class FormSubmissionValidator {
         Map<String, Object> context = new LinkedHashMap<>(outerContext);
         context.putAll(toContext((ObjectNode) row));
         cleanComponents(nested, (ObjectNode) row, context, cleanedRow, problems, ignoreValidation,
-                suppressRequired, pathPrefix, actor, state);
+                suppressRequired, pathPrefix, actor, state, previousScope);
         return cleanedRow;
     }
 
@@ -1040,14 +1090,16 @@ public class FormSubmissionValidator {
 
     /** Returns the (possibly coerced) value, or null after recording a problem. */
     private JsonNode checkType(JsonNode component, String type, JsonNode value, String path,
-                               List<ValidationProblem> problems) {
+                               List<ValidationProblem> problems, String actor,
+                               State state, JsonNode previousValue) {
         if (FormP1WorkflowValidator.isInput(type)) {
             return FormP1WorkflowValidator.checkValue(
-                    component, type, value, path, problems);
+                    component, type, value, path, problems, actor,
+                    caller(state).groups(), previousValue);
         }
         if (FormP1VizValidator.isChatThread(type)) {
             return FormP1VizValidator.checkChatValue(
-                    component, value, path, problems);
+                    component, value, path, problems, actor, previousValue);
         }
         if (FormElementValidator.isElement(type)) {
             JsonNode elementValue = FormElementValidator.checkValue(

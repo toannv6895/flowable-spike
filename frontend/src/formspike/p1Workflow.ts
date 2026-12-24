@@ -92,7 +92,13 @@ export function normalizeApprovalValue(
     seen.add(stepId);
     const note = text(raw.note, 1000);
     if (config?.requireNote && raw.checked && !note) return null;
-    out.push({ stepId, checked: raw.checked, ...(note ? { note } : {}) });
+    out.push({
+      stepId, checked: raw.checked, ...(note ? { note } : {}),
+      ...(typeof raw.checkedBy === 'string' && raw.checkedBy
+        ? { checkedBy: raw.checkedBy } : {}),
+      ...(typeof raw.checkedAt === 'string' && raw.checkedAt
+        ? { checkedAt: raw.checkedAt } : {}),
+    });
   }
   // Bước bắt buộc phải có mặt và đã tích mới hợp lệ khi nộp.
   for (const step of steps) {
@@ -213,6 +219,9 @@ export function previewImport(
       totalRows: rows.length,
       validRows: rows.length - errorRows,
       errorRows, mapping, status,
+      // Rows theo tên cột để server tính lại kết quả, không tin counts.
+      rows: rows.map((row) => Object.fromEntries(
+        headers.map((header, index) => [header, row[index] ?? '']))),
     },
   };
 }
@@ -220,19 +229,23 @@ export function previewImport(
 export function normalizeImportValue(
   value: unknown, config?: ImportWizardConfig,
 ): ImportWizardValue | null {
-  if (!isRecord(value)) return null;
-  const counts = ['totalRows', 'validRows', 'errorRows'] as const;
-  for (const key of counts) {
-    const count = value[key];
-    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
-      return null;
+  if (!isRecord(value) || !Array.isArray(value.rows)) return null;
+  const maxRows = Math.min(config?.maxRows ?? 1000, 10000);
+  if (value.rows.length > maxRows) return null;
+  const rows: Record<string, string>[] = [];
+  let totalChars = 0;
+  for (const raw of value.rows) {
+    if (!isRecord(raw) || Object.keys(raw).length > 100) return null;
+    const row: Record<string, string> = {};
+    for (const [column, cell] of Object.entries(raw)) {
+      if (!column.trim() || column.length > 255
+        || typeof cell !== 'string' || cell.length > 2000) return null;
+      totalChars += cell.length;
+      if (totalChars > 2_000_000) return null;
+      row[column] = cell.trim();
     }
+    rows.push(row);
   }
-  const total = value.totalRows as number;
-  const valid = value.validRows as number;
-  const error = value.errorRows as number;
-  if (valid + error !== total) return null;
-  if (config?.maxRows && total > Math.min(config.maxRows, 10000)) return null;
   if (!isRecord(value.mapping)) return null;
   const fieldNames = config?.fields?.length
     ? new Set(config.fields.map((field) => field.name)) : null;
@@ -245,19 +258,21 @@ export function normalizeImportValue(
   for (const field of config?.fields ?? []) {
     if (field.required && !mapping[field.name]) return null;
   }
-  const status = value.status;
-  if (status !== 'ready' && status !== 'partial' && status !== 'invalid') {
-    return null;
-  }
-  const expected = total === 0 || valid === 0 ? 'invalid'
-    : error > 0 ? 'partial' : 'ready';
-  if (status !== expected) return null;
+  // Tính lại từ rows; counts/status client khai bị bỏ qua.
+  const total = rows.length;
+  const error = rows.filter((row) => (config?.fields ?? []).some(
+    (field) => field.required
+      && !(row[mapping[field.name]] ?? '').trim())).length;
+  const valid = total - error;
+  const status: ImportWizardValue['status'] = total === 0 || valid === 0
+    ? 'invalid' : error > 0 ? 'partial' : 'ready';
   if (status === 'partial' && config?.allowErrors !== true) return null;
   if (status === 'invalid') return null;
   const fileName = text(value.fileName, 255);
   return {
     ...(fileName ? { fileName } : {}),
-    totalRows: total, validRows: valid, errorRows: error, mapping, status,
+    totalRows: total, validRows: valid, errorRows: error,
+    mapping, rows, status,
   };
 }
 

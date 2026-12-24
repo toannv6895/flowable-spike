@@ -10,6 +10,7 @@ import {
   barcodeBars, cardViews, formatJsonValue, formatVnPhone,
   mapPointFromRatio, mapRatioOfPoint, markdownToSafeHtml,
   normalizeMapValue, normalizeSmartInput, normalizeVnPhone,
+  sanitizeMarkdown,
 } from '../../formspike/p1bElements';
 import { t as tr } from '../../i18n';
 
@@ -570,7 +571,13 @@ function CodeEditorField(props: P1bElementFieldProps) {
         style={{ fontFamily: 'ui-monospace, Menlo, monospace',
           fontSize: 13 }}
         onChange={(event) => props.onChange?.(
-          event.target.value || undefined)} />
+          event.target.value || undefined)}
+        onBlur={(event) => {
+          if (kind === 'markdown' && event.target.value) {
+            props.onChange?.(
+              sanitizeMarkdown(event.target.value) || undefined);
+          }
+        }} />
       {kind === 'formula' && (config?.refs?.length ?? 0) > 0 ? (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap',
           marginTop: 8 }} aria-label={tr('form.p1bFormulaRefs')}>

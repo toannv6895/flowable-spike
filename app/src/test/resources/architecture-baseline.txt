@@ -1,3 +1,10 @@
+# P1 element dong cong 2026-12-24: 16 hang ComponentTypes P1
+# (savedView/activityTimeline/approvalChecklist/importWizard/
+# auditDiff/notificationCenter/cardList/smartInput/barcode/
+# mapPicker/unitDuration/codeEditor/miniChart/orgChart/chatThread/
+# a11yToolbar) da vao main 3bdea0a7 chua cap nhat baseline;
+# apiSurfaceFormPublicMembers 265->281 exact do ratchet tren
+# main sach va sau dong cong, khong canh/module moi, khong buffer.
 # P0 elements lat C 2026-12-24: audit download form-file
 # (form da la audit writer, chi them 2 import audit.api trong
 # FormFileService) + 4 hang schema media trong FormFields.api.
@@ -585,7 +592,7 @@ metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
 # P0 elements giai đoạn 1 A+B+C: 259; giai đoạn 2 lát D kanban/calendar +2, lát E richText/queryBuilder/wizard +4 = 265 exact, ratchet xác nhận.
-metric.apiSurfaceFormPublicMembers=265
+metric.apiSurfaceFormPublicMembers=281
 metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10

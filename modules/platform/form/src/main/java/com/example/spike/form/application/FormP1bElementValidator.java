@@ -47,6 +47,10 @@ final class FormP1bElementValidator {
             "if", "len", "upper", "lower", "trim", "coalesce", "today",
             "now");
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    /** Trần độ dài pattern barcode (chống ReDoS). */
+    static final int MAX_BARCODE_PATTERN = 200;
+    /** Trần bước đọc ký tự khi khớp pattern (chống ReDoS lúc nộp). */
+    private static final int MAX_PATTERN_STEPS = 100_000;
 
     private FormP1bElementValidator() {
     }
@@ -347,8 +351,11 @@ final class FormP1bElementValidator {
         intRange(cfg, "size", 80, 320, "barcode", problems);
         String pattern = text(cfg, "pattern");
         if (pattern != null) {
-            if (pattern.length() > 500) {
+            if (pattern.length() > MAX_BARCODE_PATTERN) {
                 invalid(problems, "barcode pattern is too long");
+            } else if (dangerousPattern(pattern)) {
+                invalid(problems, "barcode pattern is not allowed "
+                        + "(nested quantifier or backreference)");
             } else {
                 try {
                     Pattern.compile(pattern);
@@ -596,8 +603,14 @@ final class FormP1bElementValidator {
         JsonNode cfg = component.get("barcode");
         String pattern = cfg == null ? null : text(cfg, "pattern");
         if (pattern != null) {
+            if (pattern.length() > MAX_BARCODE_PATTERN
+                    || dangerousPattern(pattern)) {
+                return null;
+            }
             try {
-                if (!Pattern.compile(pattern).matcher(raw).matches()) {
+                if (!Pattern.compile(pattern)
+                        .matcher(new BoundedCharSequence(raw))
+                        .matches()) {
                     return null;
                 }
             } catch (RuntimeException e) {
@@ -791,6 +804,15 @@ final class FormP1bElementValidator {
         if (raw.length() > maxLength) {
             return null;
         }
+        if ("markdown".equals(kind)) {
+            // Sanitize khi lưu: HTML thô/thẻ nguy hiểm và scheme link
+            // nguy hiểm bị khử khỏi bản ghi, cú pháp markdown giữ nguyên
+            // (ngoài khối code fence). Bản đã lưu render ở đâu cũng an
+            // toàn, không chỉ preview của element này.
+            String sanitized = sanitizeMarkdown(raw);
+            return sanitized.isBlank() && !raw.isBlank()
+                    ? null : textNode(sanitized);
+        }
         boolean ok = switch (kind) {
             case "json" -> {
                 try {
@@ -800,13 +822,135 @@ final class FormP1bElementValidator {
                     yield false;
                 }
             }
-            case "markdown" -> !Pattern.compile(
-                    "<\\s*(script|iframe|object|embed|form)\\b",
-                    Pattern.CASE_INSENSITIVE).matcher(raw).find();
             case "formula" -> checkFormula(cfg, raw);
             default -> false;
         };
         return ok ? value : null;
+    }
+
+    /**
+     * Pattern nguy hiểm kiểu ReDoS: lượng hoá lồng nhau
+     * {@code (a+)+}, {@code (.*)*}, nhóm lượng hoá chứa lượng hoá,
+     * backreference. Kiểm bảo thủ lúc deploy và lúc nộp; kèm trần
+     * bước khớp {@link BoundedCharSequence} cho pattern còn lại.
+     */
+    static boolean dangerousPattern(String pattern) {
+        if (pattern == null) {
+            return false;
+        }
+        if (Pattern.compile("\\\\[1-9]").matcher(pattern).find()) {
+            return true;
+        }
+        // Nhóm (...) có lượng hoá ngay sau và bên trong có lượng hoá.
+        var group = Pattern.compile(
+                "\\((?:\\?[:=!<>a-zA-Z-]+)?([^()]*)\\)"
+                        + "(?:[+*]|\\{\\d+,?\\d*\\})")
+                .matcher(pattern);
+        while (group.find()) {
+            String inside = group.group(1);
+            if (Pattern.compile("[+*]|\\{\\d+,?\\d*\\}")
+                    .matcher(inside).find()) {
+                return true;
+            }
+        }
+        // .*.* / .+.+ liên tiếp cũng là backtracking mũ trên chuỗi dài.
+        return Pattern.compile("(\\.\\*|\\.\\+)\\s*(\\.\\*|\\.\\+)")
+                .matcher(pattern).find();
+    }
+
+    /** CharSequence đếm bước đọc; vượt trần thì ném để khớp thất bại. */
+    private static final class BoundedCharSequence
+            implements CharSequence {
+        private final String value;
+        private int steps;
+
+        private BoundedCharSequence(String value) {
+            this.value = value;
+        }
+
+        private void step() {
+            if (++steps > MAX_PATTERN_STEPS) {
+                throw new IllegalStateException("pattern step budget");
+            }
+        }
+
+        @Override
+        public int length() {
+            return value.length();
+        }
+
+        @Override
+        public char charAt(int index) {
+            step();
+            return value.charAt(index);
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            step();
+            return value.subSequence(start, end);
+        }
+
+        @Override
+        public String toString() {
+            return value;
+        }
+    }
+
+    private static final Pattern MARKDOWN_DROP = Pattern.compile(
+            "<\\s*(script|style|iframe|object|embed|form|link|meta|base)"
+                    + "\\b[^>]*>.*?<\\s*/\\s*\\1\\s*>",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern MARKDOWN_TAG = Pattern.compile(
+            "<\\s*/?\\s*[a-zA-Z][a-zA-Z0-9-]*(?:\\s[^>]*)?/?\\s*>");
+    private static final Pattern MARKDOWN_COMMENT = Pattern.compile(
+            "<!--.*?-->", Pattern.DOTALL);
+    private static final Pattern MARKDOWN_BAD_LINK = Pattern.compile(
+            "(\\]\\()\\s*(?:javascript|data|vbscript)\\s*:[^)]*(\\))",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern MARKDOWN_BAD_REF = Pattern.compile(
+            "(?im)^(\\s*\\[[^\\]]+\\]:\\s*)"
+                    + "(?:javascript|data|vbscript)\\s*:\\S+");
+
+    /** Khử HTML thô + scheme link nguy hiểm; giữ khối code fence. */
+    static String sanitizeMarkdown(String raw) {
+        StringBuilder out = new StringBuilder(raw.length());
+        StringBuilder segment = new StringBuilder();
+        boolean inFence = false;
+        for (String line : raw.split("\n", -1)) {
+            if (line.trim().startsWith("```")) {
+                if (!inFence) {
+                    out.append(sanitizeMarkdownSegment(segment.toString()));
+                    segment.setLength(0);
+                }
+                inFence = !inFence;
+                out.append(line).append('\n');
+                continue;
+            }
+            if (inFence) {
+                out.append(line).append('\n');
+            } else {
+                segment.append(line).append('\n');
+            }
+        }
+        out.append(sanitizeMarkdownSegment(segment.toString()));
+        String result = out.toString();
+        return result.endsWith("\n")
+                ? result.substring(0, result.length() - 1) : result;
+    }
+
+    private static String sanitizeMarkdownSegment(String segment) {
+        String clean = MARKDOWN_COMMENT.matcher(segment).replaceAll("");
+        clean = MARKDOWN_DROP.matcher(clean).replaceAll("");
+        // Thẻ nguy hiểm không đóng: khử thẻ mở còn sót.
+        clean = Pattern.compile(
+                "<\\s*/?\\s*(script|style|iframe|object|embed|form|"
+                        + "link|meta|base)\\b[^>]*>",
+                Pattern.CASE_INSENSITIVE).matcher(clean).replaceAll("");
+        clean = MARKDOWN_TAG.matcher(clean).replaceAll("");
+        clean = MARKDOWN_BAD_LINK.matcher(clean).replaceAll("$1#$2");
+        clean = MARKDOWN_BAD_REF.matcher(clean).replaceAll("$1#");
+        return clean;
     }
 
     private static boolean checkFormula(JsonNode cfg, String raw) {

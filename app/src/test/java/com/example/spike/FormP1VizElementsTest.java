@@ -145,4 +145,59 @@ class FormP1VizElementsTest {
                 mapper.readTree(payload), context(Set.of("support")));
         assertThat(allowed.problems()).isEmpty();
     }
+
+    @Test
+    void chatRejectsForgedAuthorAndStampsName() throws Exception {
+        var forged = submissions.validate(form(), "submit",
+                mapper.readTree("""
+                        {"messages":[{"id":"m1","authorId":"u2",
+                          "authorName":"Bình","text":"hi",
+                          "at":"2026-12-24T10:00:00Z"}]}
+                        """), context(Set.of("support")));
+        assertThat(forged.problems()).isNotEmpty();
+        var stamped = submissions.validate(form(), "submit",
+                mapper.readTree("""
+                        {"messages":[{"id":"m1","authorId":"u1",
+                          "authorName":"Giám đốc","text":"hi",
+                          "at":"2026-12-24T10:00:00Z"}]}
+                        """), context(Set.of("support")));
+        assertThat(stamped.problems()).isEmpty();
+        assertThat(stamped.variables().get("messages").get(0)
+                .get("authorName").asString()).isEqualTo("An");
+    }
+
+    @Test
+    void chatAppendOnlyAgainstStoredValue() throws Exception {
+        JsonNode previous = mapper.readTree("""
+                {"messages":[{"id":"m1","authorId":"u2",
+                  "authorName":"Bình","text":"cũ",
+                  "at":"2026-12-24T09:00:00Z"}]}
+                """);
+        var edited = submissions.validate(form(), "submit",
+                mapper.readTree("""
+                        {"messages":[{"id":"m1","authorId":"u2",
+                          "text":"sửa","at":"2026-12-24T09:00:00Z"}]}
+                        """), context(Set.of("support")), previous);
+        assertThat(edited.problems()).isNotEmpty();
+        var deleted = submissions.validate(form(), "submit",
+                mapper.readTree("{\"messages\":[]}"),
+                context(Set.of("support")), previous);
+        // Nộp rỗng không xoá lịch sử: bản đã lưu được giữ nguyên.
+        assertThat(deleted.problems()).isEmpty();
+        assertThat(deleted.variables().get("messages").size())
+                .isEqualTo(1);
+        var appended = submissions.validate(form(), "submit",
+                mapper.readTree("""
+                        {"messages":[
+                          {"id":"m1","authorId":"u2","text":"cũ",
+                           "at":"2026-12-24T09:00:00Z"},
+                          {"id":"m2","authorId":"u1","text":"mới",
+                           "at":"2026-12-24T10:00:00Z"}]}
+                        """), context(Set.of("support")), previous);
+        assertThat(appended.problems()).isEmpty();
+        assertThat(appended.variables().get("messages").size())
+                .isEqualTo(2);
+        assertThat(appended.variables().get("messages").get(0)
+                .get("authorName").asString()).isEqualTo("Bình");
+    }
 }

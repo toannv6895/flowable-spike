@@ -118,9 +118,24 @@ public class FormSubmissionService {
                 ? FormDefaults.DEFAULT_TENANT : tenantId;
         boolean system = actor == null || actor.isBlank()
                 || FormDefaults.SYSTEM_ACTOR.equals(actor);
+        // Bản đã lưu gần nhất cùng scope (nếu có) là mốc append-only
+        // cho chatThread và dấu người tích approvalChecklist; nộp
+        // không scope không có mốc này (dữ liệu form tự khai).
+        JsonNode previousVariables = null;
+        if (scopeId != null && !scopeId.isBlank()) {
+            var previous = submissionRepository
+                    .findFirstByTenantIdAndFormKeyAndScopeTypeAndScopeIdOrderByIdDesc(
+                            tenant, formKey, scopeType, scopeId);
+            if (previous.isPresent()) {
+                JsonNode parsed = fromJson(
+                        previous.get().getVariablesJson());
+                previousVariables = parsed.isObject() ? parsed : null;
+            }
+        }
         var result = submissionValidator.validate(definition, outcome, variables,
                 new AttachmentSubmissionValidator.Context(tenant, actor, system,
-                        scopeType, scopeId, groups));
+                        scopeType, scopeId, groups),
+                previousVariables);
         if (!result.problems().isEmpty()) {
             throw new FormException(ErrorCodes.SUBMISSION_INVALID, 422,
                     "Form submission is invalid", result.problems());

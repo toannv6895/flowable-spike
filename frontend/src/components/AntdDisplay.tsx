@@ -731,8 +731,15 @@ export function GalleryPreview(props: {
   const candidates: { url: string; kind: 'image' | 'pdf' }[] = [];
   if (props.large) {
     const preview = previewSource(rendition);
-    const url = preview?.url ?? original;
-    if (preview && url) candidates.push({ url, kind: preview.kind });
+    if (preview?.url) {
+      candidates.push({ url: preview.url, kind: preview.kind });
+    }
+    // Lightbox PDF/ảnh không có rendition xem trước vẫn mở bản gốc,
+    // không rơi về biểu tượng loại tệp.
+    if (kind !== 'file' && original
+      && !candidates.some((entry) => entry.url === original)) {
+      candidates.push({ url: original, kind });
+    }
   } else {
     const thumb = thumbnailSource(rendition);
     if (thumb) candidates.push({ url: thumb, kind: 'image' });

@@ -6,4 +6,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface FormSubmissionRepository extends JpaRepository<FormSubmissionEntity, Long> {
     List<FormSubmissionEntity> findByTenantIdAndFormKeyOrderByIdDesc(String tenantId, String formKey);
+
+    /** Lần nộp gần nhất cùng scope: bản đã lưu cho append-only/stamp. */
+    java.util.Optional<FormSubmissionEntity>
+            findFirstByTenantIdAndFormKeyAndScopeTypeAndScopeIdOrderByIdDesc(
+                    String tenantId, String formKey, String scopeType,
+                    String scopeId);
 }

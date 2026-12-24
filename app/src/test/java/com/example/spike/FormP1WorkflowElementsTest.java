@@ -94,14 +94,23 @@ class FormP1WorkflowElementsTest {
                 {"filter":{"viewId":"open","filters":[
                    {"field":"status","operator":"eq","value":" open "}]},
                  "approval":[{"stepId":"docs","checked":true,"note":" đủ "}],
-                 "importResult":{"fileName":"data.csv","totalRows":2,
-                   "validRows":2,"errorRows":0,"status":"ready",
-                   "mapping":{"code":"code","name":"name"}},
+                 "importResult":{"fileName":"data.csv","totalRows":99,
+                   "validRows":99,"errorRows":0,"status":"partial",
+                   "mapping":{"code":"code","name":"name"},
+                   "rows":[{"code":"A1","name":"An"},
+                           {"code":"A2","name":"Bình"}]},
                  "activityTimeline":"hack","notificationCenter":"hack"}
                 """), context(Set.of("approver")));
         assertThat(result.problems()).isEmpty();
         assertThat(result.variables().get("filter").get("filters")
                 .get(0).get("value").asString()).isEqualTo("open");
+        // Counts/status tính lại từ rows, không tin client khai.
+        assertThat(result.variables().get("importResult")
+                .get("totalRows").asLong()).isEqualTo(2);
+        assertThat(result.variables().get("importResult")
+                .get("status").asString()).isEqualTo("ready");
+        assertThat(result.variables().get("approval").get(0)
+                .get("checkedBy").asString()).isEqualTo("u1");
         assertThat(result.variables().has("activityTimeline")).isFalse();
         assertThat(result.variables().has("notificationCenter")).isFalse();
     }
@@ -126,7 +135,9 @@ class FormP1WorkflowElementsTest {
                 {"approval":[{"stepId":"docs","checked":false}],
                  "importResult":{"totalRows":2,"validRows":1,"errorRows":1,
                    "status":"partial",
-                   "mapping":{"code":"code","name":"name"}}}
+                   "mapping":{"code":"code","name":"name"},
+                   "rows":[{"code":"A1","name":"An"},
+                           {"code":"A2","name":""}]}}
                 """), context(Set.of("approver")));
         assertThat(result.problems().size()).isGreaterThanOrEqualTo(2);
     }
@@ -143,5 +154,45 @@ class FormP1WorkflowElementsTest {
                 "{\"approval\":[{\"stepId\":\"docs\",\"checked\":true}]}"),
                 context(Set.of("approver")));
         assertThat(allowed.problems()).isEmpty();
+    }
+
+    @Test
+    void approvalAssigneeEnforcedAndImportRequiresRows()
+            throws Exception {
+        JsonNode form = mapper.readTree("""
+                {"key":"auth","name":"Auth","components":[
+                  {"id":"a","type":"approvalChecklist","label":"A",
+                   "variable":"approval",
+                   "approvalChecklist":{"steps":[
+                     {"id":"docs","label":"Docs","required":true,
+                      "assignee":"boss"}]}},
+                  {"id":"b","type":"importWizard","label":"I",
+                   "variable":"imp",
+                   "importWizard":{"fields":[
+                     {"name":"code","label":"Mã","required":true}]}}
+                ],"outcomes":[{"value":"submit","label":"Gửi"}]}
+                """);
+        // u1 không phải assignee boss -> từ chối; counts tự khai
+        // không rows -> từ chối.
+        var denied = submissions.validate(form, "submit",
+                mapper.readTree("""
+                        {"approval":[{"stepId":"docs","checked":true,
+                           "checkedBy":"boss"}],
+                         "imp":{"totalRows":1,"validRows":1,"errorRows":0,
+                           "status":"ready","mapping":{"code":"code"}}}
+                        """), context(Set.of()));
+        assertThat(denied.problems().size()).isGreaterThanOrEqualTo(2);
+        // Nhóm boss tích được, dấu checkedBy là actor thật u1.
+        var allowed = submissions.validate(form, "submit",
+                mapper.readTree("""
+                        {"approval":[{"stepId":"docs","checked":true}],
+                         "imp":{"mapping":{"code":"code"},
+                           "rows":[{"code":"A1"}]}}
+                        """), context(Set.of("boss")));
+        assertThat(allowed.problems()).isEmpty();
+        assertThat(allowed.variables().get("approval").get(0)
+                .get("checkedBy").asString()).isEqualTo("u1");
+        assertThat(allowed.variables().get("imp").get("status")
+                .asString()).isEqualTo("ready");
     }
 }

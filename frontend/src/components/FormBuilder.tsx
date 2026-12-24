@@ -17,6 +17,7 @@ import {
   RocketOutlined, TabletOutlined, UndoOutlined,
   EyeInvisibleOutlined, EyeOutlined, SettingOutlined,
   ClockCircleOutlined, EnvironmentOutlined, FileTextOutlined,
+  MailOutlined,
   QrcodeOutlined,
   PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
   SwapOutlined,
@@ -1862,6 +1863,7 @@ function P1WorkflowPropertyEditor({ component, onPatch }: {
       onChange={(event) => apply(event.target.checked)} />
   );
   const hint = <Hint text={tr('formBuilder.p1ListHint')} />;
+  const staticHint = <Hint text={tr('formBuilder.p1StaticHint')} />;
   switch (component.type) {
     case 'savedView':
       return (<>
@@ -1891,10 +1893,12 @@ function P1WorkflowPropertyEditor({ component, onPatch }: {
           (maxItems) => onPatch({
             activityTimeline: { ...component.activityTimeline, maxItems },
           }))}
+        {staticHint}
         {hint}
       </>);
     case 'approvalChecklist':
       return (<>
+        <Hint text={tr('formBuilder.p1ApprovalAuthorityHint')} />
         {checkField(tr('formBuilder.p1RequireNote'),
           component.approvalChecklist?.requireNote === true,
           (requireNote) => onPatch({
@@ -1906,6 +1910,7 @@ function P1WorkflowPropertyEditor({ component, onPatch }: {
       </>);
     case 'importWizard':
       return (<>
+        <Hint text={tr('formBuilder.p1ImportAuthorityHint')} />
         {numField('prop-import-max-rows', tr('formBuilder.p1MaxRows'),
           component.importWizard?.maxRows,
           (maxRows) => onPatch({
@@ -1949,6 +1954,7 @@ function P1WorkflowPropertyEditor({ component, onPatch }: {
               {tr('form.p1AuditModeDuplicate')}</option>
           </SelectField>
         </div>
+        {staticHint}
         {hint}
       </>);
     case 'notificationCenter':
@@ -1968,6 +1974,7 @@ function P1WorkflowPropertyEditor({ component, onPatch }: {
               ...component.notificationCenter, maxItems,
             },
           }))}
+        {staticHint}
         {hint}
       </>);
     default:
@@ -2347,6 +2354,7 @@ function P1CPropertyEditor({ component, onPatch }: {
     });
     return (<>
       <Hint text={tr('formBuilder.miniChartHint')} />
+      <Hint text={tr('formBuilder.p1StaticHint')} />
       <div className="grid-2">
         <div className="field">
           <label htmlFor="prop-minichart-kind">
@@ -2432,6 +2440,7 @@ function P1CPropertyEditor({ component, onPatch }: {
       });
     return (<>
       <Hint text={tr('formBuilder.orgChartHint')} />
+      <Hint text={tr('formBuilder.p1StaticHint')} />
       <div className="field">
         <label htmlFor="prop-orgchart-orientation">
           {tr('formBuilder.orgChartOrientation')}</label>
@@ -2506,6 +2515,7 @@ function P1CPropertyEditor({ component, onPatch }: {
     });
     return (<>
       <Hint text={tr('formBuilder.chatHint')} />
+      <Hint text={tr('formBuilder.p1ChatAuthorityHint')} />
       {checkField(tr('formBuilder.chatAllowMention'),
         config.allowMention !== false,
         (allowMention) => patch({ allowMention }))}
@@ -3571,12 +3581,27 @@ function GalleryPropertyEditor({ identity, component, onPatch }: {
             })}  />
         </div>
         <div className="field">
-          <label htmlFor="prop-gallery-mime">MIME</label>
-          <TextField id="prop-gallery-mime" value={query.mimeType ?? ''}
-            placeholder={tr('formBuilder.applicationPdf')}
+          <label htmlFor="prop-gallery-mime">
+            {tr('formBuilder.fileType')}</label>
+          <SelectField id="prop-gallery-mime" value={query.mimeType ?? ''}
             onChange={(event) => patchQuery({
               mimeType: event.target.value || undefined,
-            })}  />
+            })}>
+            <option value="">{tr('formBuilder.fileTypeAll')}</option>
+            <option value="application/pdf">
+              {tr('formBuilder.fileTypePdf')}</option>
+            <option value="image/">
+              {tr('formBuilder.fileTypeImage')}</option>
+            <option value="application/msword">
+              {tr('formBuilder.fileTypeWord')}</option>
+            <option value="application/vnd.ms-excel">
+              {tr('formBuilder.fileTypeExcel')}</option>
+            {query.mimeType && !['application/pdf', 'image/',
+              'application/msword', 'application/vnd.ms-excel']
+              .includes(query.mimeType) ? (
+              <option value={query.mimeType}>{query.mimeType}</option>
+            ) : null}
+          </SelectField>
         </div>
         <div className="field">
           <label htmlFor="prop-gallery-preview">{tr('common.preview')}</label>
@@ -3801,7 +3826,7 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
           <TextAreaField id="prop-fileids" rows={3}
             style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
             value={(component.fileIds ?? []).join('\n')}
-            placeholder={'fileId1\nfileId2'}
+            placeholder={tr('formBuilder.oneIdPerLineItem')}
             onChange={(event) => onPatch({
               fileIds: event.target.value
                 .split(/[\n,]/).map((id) => id.trim()).filter(Boolean),
@@ -6154,31 +6179,53 @@ function CanvasMock({ component, locale, currentUser }: {
     case 'cardList': {
       const items = (component.cardList?.items ?? []).slice(0, 3);
       return (
-        <span data-mock className="builder-mock mock-table-real">
-          <span className="mock-table-head">
-            {items.length > 0 ? items.map((item) => (
-              <span key={item.id}>{canvasDisplayText(
-                resolveLabel(item.title, locale), currentUser)}</span>
-            )) : <span>{label}</span>}
-          </span>
-          <span className="mock-table-row" aria-hidden><i /></span>
+        <span data-mock className="builder-mock mock-options"
+          style={{ display: 'grid', gap: 8,
+            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+          {(items.length > 0 ? items : [null]).map((item, index) => (
+            <span key={item?.id ?? index} className="mock-option"
+              style={{ display: 'flex', flexDirection: 'column',
+                alignItems: 'flex-start', gap: 4, minWidth: 0,
+                border: '1px solid var(--ds-border-subtle)',
+                borderRadius: 8, padding: 8 }}>
+              <MockPart part="prefix" slot={0}
+                className="mock-input-prefix">
+                <CanonicalIcon action="grid" />
+              </MockPart>
+              <MockPart part="value" slot={1}>
+                {item ? canvasDisplayText(
+                  resolveLabel(item.title, locale), currentUser)
+                  : label}
+              </MockPart>
+            </span>
+          ))}
         </span>
       );
     }
-    case 'smartInput': case 'unitDuration':
+    case 'smartInput': case 'unitDuration': {
+      // Suffix đúng nghĩa theo kind; kind không có biểu tượng đủ
+      // nghĩa (segmented/color/otp/address) thì không suffix trang trí.
+      const smartKind = component.smartInput?.kind ?? 'phone';
+      const suffix = component.type === 'unitDuration'
+        ? <ClockCircleOutlined aria-hidden />
+        : smartKind === 'phone'
+          ? <MobileOutlined aria-hidden />
+          : smartKind === 'email'
+            ? <MailOutlined aria-hidden />
+            : null;
       return (
         <MockControl kind="select"
           className="builder-mock mock-input mock-select">
           <MockPart part="value" slot={1} className="mock-input-text">
             {placeholder}
           </MockPart>
-          <MockPart part="suffix" slot={3} className="mock-input-suffix">
-            {component.type === 'smartInput'
-              ? <MobileOutlined aria-hidden />
-              : <ClockCircleOutlined aria-hidden />}
-          </MockPart>
+          {suffix ? (
+            <MockPart part="suffix" slot={3}
+              className="mock-input-suffix">{suffix}</MockPart>
+          ) : null}
         </MockControl>
       );
+    }
     case 'barcode':
       return (
         <MockControl kind="file" className="builder-mock mock-dashed">

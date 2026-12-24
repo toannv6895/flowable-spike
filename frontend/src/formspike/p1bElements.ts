@@ -153,6 +153,17 @@ export function validateSmartInput(
 
 /** Mã quét hợp lệ: chuỗi không rỗng, không ký tự điều khiển, khớp
  *  pattern cấu hình khi khai (full-match, pattern hỏng = từ chối). */
+/** Pattern nguy hiểm ReDoS: lượng hoá lồng nhau/backreference. */
+export function dangerousBarcodePattern(pattern: string): boolean {
+  if (/\\[1-9]/.test(pattern)) return true;
+  const group = /\((?:\?[:=!<>a-zA-Z-]+)?([^()]*)\)(?:[+*]|\{\d+,?\d*\})/g;
+  let match: RegExpExecArray | null;
+  while ((match = group.exec(pattern)) !== null) {
+    if (/[+*]|\{\d+,?\d*\}/.test(match[1])) return true;
+  }
+  return /(\.\*|\.\+)\s*(\.\*|\.\+)/.test(pattern);
+}
+
 export function validateBarcodeValue(
   value: unknown, config: BarcodeConfig | undefined,
 ): boolean {
@@ -163,7 +174,8 @@ export function validateBarcodeValue(
     return false;
   }
   if (config?.pattern) {
-    if (config.pattern.length > 500) return false;
+    if (config.pattern.length > 200
+      || dangerousBarcodePattern(config.pattern)) return false;
     try {
       return new RegExp(`^(?:${config.pattern})$`).test(text);
     } catch {
@@ -396,8 +408,8 @@ export function validateCodeValue(
     }
   }
   if (kind === 'markdown') {
-    // HTML thô bị khử khi xem trước; lưu nguyên văn markdown.
-    return !/<\s*(script|iframe|object|embed|form)\b/i.test(value);
+    // Sanitize khi lưu (server khử lại): còn nội dung sau khi khử.
+    return sanitizeMarkdown(value).trim().length > 0;
   }
   // formula: cân ngoặc, không lệnh/chuỗi lạ, ref trong allowlist.
   const text = value.trim();
@@ -442,6 +454,37 @@ function inlineMarkdown(text: string): string {
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+}
+
+/** Khử HTML thô + scheme link nguy hiểm khỏi markdown khi lưu;
+ *  giữ khối code fence. Mirror của server sanitizeMarkdown. */
+export function sanitizeMarkdown(raw: string): string {
+  const cleanSegment = (segment: string) => segment
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\s*(script|style|iframe|object|embed|form|link|meta|base)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+    .replace(/<\s*\/?\s*(script|style|iframe|object|embed|form|link|meta|base)\b[^>]*>/gi, '')
+    .replace(/<\s*\/?\s*[a-zA-Z][a-zA-Z0-9-]*(?:\s[^>]*)?\/?\s*>/g, '')
+    .replace(/(\]\()\s*(?:javascript|data|vbscript)\s*:[^)]*(\))/gi, '$1#$2')
+    .replace(/^(\s*\[[^\]]+\]:\s*)(?:javascript|data|vbscript)\s*:\S+/gim, '$1#');
+  const out: string[] = [];
+  let segment: string[] = [];
+  let inFence = false;
+  for (const line of (raw ?? '').split('\n')) {
+    if (line.trim().startsWith('```')) {
+      if (!inFence) {
+        out.push(cleanSegment(segment.join('\n')));
+        segment = [];
+      }
+      inFence = !inFence;
+      out.push(line);
+    } else if (inFence) {
+      out.push(line);
+    } else {
+      segment.push(line);
+    }
+  }
+  out.push(cleanSegment(segment.join('\n')));
+  return out.join('\n');
 }
 
 /** Markdown -> HTML đã khử: escape toàn bộ HTML thô trước, chỉ sinh

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.form.api.ComponentTypes;
+import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.api.ValidationProblem;
 import com.example.spike.form.domain.ProblemIds;
 import tools.jackson.databind.JsonNode;
@@ -433,10 +434,27 @@ final class FormP1VizValidator {
      * Mảng tin nhắn {id, authorId, authorName?, text, at, mentions?}:
      * khoá lạ, id trùng, text quá dài, at không phải ISO date-time,
      * mention ngoài participants (khi đã khai) đều bị từ chối.
+     *
+     * <p>Thẩm quyền (own-decision, dữ liệu form tự khai không phải sự
+     * thật quy trình): tin mới phải mang authorId đúng actor đã xác
+     * thực — mạo authorId bị từ chối và authorName của tin mới bị
+     * đóng dấu lại từ participants (không tin client). Khi có giá trị
+     * đã lưu của cùng scope ({@code previousValue}), phần tiền tố đã
+     * lưu phải giữ nguyên (append-only: không sửa/xoá/đảo thứ tự) và
+     * được ghi lại nguyên văn từ bản đã lưu. Không có actor (system)
+     * hoặc không có bản đã lưu thì không kiểm được lịch sử: giá trị
+     * vẫn chỉ là dữ liệu form tự khai.
      */
     static JsonNode checkChatValue(JsonNode component, JsonNode value,
                                    String path,
                                    List<ValidationProblem> problems) {
+        return checkChatValue(component, value, path, problems, null, null);
+    }
+
+    static JsonNode checkChatValue(JsonNode component, JsonNode value,
+                                   String path,
+                                   List<ValidationProblem> problems,
+                                   String actor, JsonNode previousValue) {
         JsonNode cfg = component.get(CHAT_THREAD);
         int maxMessages = cfg != null && cfg.path("maxMessages").isNumber()
                 ? Math.min(MAX_MESSAGES_CAP,
@@ -544,6 +562,10 @@ final class FormP1VizValidator {
             }
             result = ok ? out : null;
         }
+        if (result != null) {
+            result = enforceChatAuthority(component, (ArrayNode) result,
+                    actor, previousValue);
+        }
         if (result == null) {
             problems.add(ValidationProblem.ofVariable(
                     ProblemIds.INVALID_TYPE, path,
@@ -551,6 +573,92 @@ final class FormP1VizValidator {
                             + " has an invalid value for type chatThread"));
         }
         return result;
+    }
+
+    /**
+     * Append-only + đóng dấu actor cho tin mới; null khi vi phạm.
+     * Tin đã lưu so theo id/authorId/text/at/mentions (authorName
+     * không so vì bản ghi lại lấy nguyên văn bản đã lưu).
+     */
+    private static JsonNode enforceChatAuthority(JsonNode component,
+            ArrayNode cleaned, String actor, JsonNode previousValue) {
+        ArrayNode previous = previousValue != null
+                && previousValue.isArray()
+                ? (ArrayNode) previousValue : null;
+        int prefix = previous == null ? 0 : previous.size();
+        if (cleaned.size() < prefix) {
+            return null; // xoá tin đã lưu
+        }
+        for (int i = 0; i < prefix; i++) {
+            JsonNode stored = previous.get(i);
+            JsonNode submitted = cleaned.get(i);
+            if (!sameMessage(stored, submitted)) {
+                return null; // sửa/đảo tin đã lưu
+            }
+        }
+        boolean hasActor = actor != null && !actor.isBlank()
+                && !FormDefaults.SYSTEM_ACTOR.equals(actor);
+        // Tên đóng dấu từ participants đã khai, không tin authorName.
+        String stampedName = null;
+        JsonNode cfg = component.get(CHAT_THREAD);
+        JsonNode participants = cfg == null ? null
+                : cfg.get("participants");
+        if (hasActor && participants != null && participants.isArray()) {
+            for (JsonNode participant : participants) {
+                if (actor.equals(text(participant, "id"))) {
+                    JsonNode name = participant.get("name");
+                    stampedName = name != null && name.isString()
+                            ? name.asString()
+                            : name != null && name.isObject()
+                                    ? text(name, "vi") != null
+                                            ? text(name, "vi")
+                                            : text(name, "en")
+                                    : null;
+                }
+            }
+        }
+        ArrayNode out = MAPPER.createArrayNode();
+        for (int i = 0; i < prefix; i++) {
+            out.add(previous.get(i).deepCopy());
+        }
+        for (int i = prefix; i < cleaned.size(); i++) {
+            ObjectNode message = (ObjectNode) cleaned.get(i).deepCopy();
+            if (hasActor) {
+                if (!actor.equals(text(message, "authorId"))) {
+                    return null; // mạo authorId
+                }
+                message.put("authorId", actor);
+                if (stampedName != null && !stampedName.isBlank()) {
+                    message.put("authorName", stampedName);
+                } else {
+                    message.remove("authorName");
+                }
+            }
+            out.add(message);
+        }
+        return out;
+    }
+
+    private static boolean sameMessage(JsonNode stored, JsonNode submitted) {
+        if (stored == null || !stored.isObject()
+                || submitted == null || !submitted.isObject()) {
+            return false;
+        }
+        for (String field : List.of("id", "authorId", "text", "at")) {
+            String a = text(stored, field);
+            String b = text(submitted, field);
+            if (a == null ? b != null : !a.equals(b == null ? null
+                    : "text".equals(field) ? b.trim() : b)) {
+                return false;
+            }
+        }
+        JsonNode a = stored.get("mentions");
+        JsonNode b = submitted.get("mentions");
+        boolean aEmpty = a == null || a.isNull()
+                || (a.isArray() && a.isEmpty());
+        boolean bEmpty = b == null || b.isNull()
+                || (b.isArray() && b.isEmpty());
+        return aEmpty && bEmpty || a != null && a.equals(b);
     }
 
     private static boolean isIsoDateTime(String text) {

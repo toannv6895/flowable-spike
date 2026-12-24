@@ -878,23 +878,11 @@ export function createComponent(
           { name: 'note', label: { vi: 'Ghi chú', en: 'Note' } },
         ],
       };
+      break;
     case 'cardList':
+      // Không thẻ mẫu giả: trống cho tới khi khai thẻ/nguồn dữ liệu.
       component.cardList = {
-        layout: 'card', columns: 3, selectable: true,
-        items: [
-          { id: 'card1', title: { vi: 'Thẻ 1', en: 'Card 1' },
-            subtitle: { vi: 'Mô tả ngắn', en: 'Short description' },
-            badge: { vi: 'Mới', en: 'New' }, status: 'info',
-            progress: 40 },
-          { id: 'card2', title: { vi: 'Thẻ 2', en: 'Card 2' },
-            subtitle: { vi: 'Mô tả ngắn', en: 'Short description' },
-            badge: { vi: 'Đang xử lý', en: 'In progress' },
-            status: 'warning', progress: 70 },
-          { id: 'card3', title: { vi: 'Thẻ 3', en: 'Card 3' },
-            subtitle: { vi: 'Mô tả ngắn', en: 'Short description' },
-            badge: { vi: 'Hoàn thành', en: 'Done' },
-            status: 'success', progress: 100 },
-        ],
+        layout: 'card', columns: 3, selectable: true, items: [],
       };
       break;
     case 'smartInput':

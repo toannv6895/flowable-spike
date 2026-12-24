@@ -88,19 +88,23 @@ describe('P1 A importWizard', () => {
       status: 'partial',
     });
   });
-  it('kết quả partial chỉ hợp lệ khi allowErrors, số đếm phải khớp', () => {
-    const partial = { totalRows: 2, validRows: 1, errorRows: 1,
-      mapping: { code: 'code', name: 'name' }, status: 'partial' };
+  it('kết quả tính lại từ rows, counts tự khai bị bỏ qua', () => {
+    const partial = { totalRows: 99, validRows: 99, errorRows: 0,
+      mapping: { code: 'code', name: 'name' }, status: 'ready',
+      rows: [{ code: 'A1', name: 'An' }, { code: 'A2', name: '' }] };
     expect(normalizeImportValue(partial, importWizard.importWizard))
       .toBeNull();
     expect(normalizeImportValue(partial,
-      { ...importWizard.importWizard, allowErrors: true })).not.toBeNull();
-    expect(normalizeImportValue(
-      { ...partial, validRows: 2, status: 'ready' },
-      importWizard.importWizard)).toBeNull();
+      { ...importWizard.importWizard, allowErrors: true }))
+      .toMatchObject({ totalRows: 2, validRows: 1, errorRows: 1,
+        status: 'partial' });
+    // Thiếu rows: không tin counts tự khai.
     expect(normalizeImportValue(
       { totalRows: 1, validRows: 1, errorRows: 0,
-        mapping: { code: 'code' }, status: 'ready' },
+        mapping: { code: 'code', name: 'name' }, status: 'ready' },
+      importWizard.importWizard)).toBeNull();
+    expect(normalizeImportValue(
+      { mapping: { code: 'code' }, rows: [{ code: 'A1' }] },
       importWizard.importWizard)).toBeNull();
   });
 });

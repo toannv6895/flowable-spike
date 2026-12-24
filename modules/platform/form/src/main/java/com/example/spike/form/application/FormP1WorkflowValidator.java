@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.example.spike.form.api.ComponentTypes;
+import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.api.ValidationProblem;
 import com.example.spike.form.domain.ProblemIds;
 import tools.jackson.databind.JsonNode;
@@ -523,10 +524,27 @@ final class FormP1WorkflowValidator {
     /** Giá trị đã chuẩn hoá, hoặc null kèm problem invalidType. */
     static JsonNode checkValue(JsonNode component, String type, JsonNode value,
                                String path, List<ValidationProblem> problems) {
+        return checkValue(component, type, value, path, problems,
+                null, Set.of(), null);
+    }
+
+    /**
+     * Như trên, kèm actor/groups đã xác thực và giá trị đã lưu cùng
+     * scope: approvalChecklist ép assignee + đóng dấu người tích,
+     * importWizard tính lại kết quả từ rows nộp lên (không tin counts
+     * client khai). Dữ liệu form tự khai không phải sự thật quy trình
+     * khi không có actor/bản đã lưu để đối chiếu (own-decision).
+     */
+    static JsonNode checkValue(JsonNode component, String type, JsonNode value,
+                               String path, List<ValidationProblem> problems,
+                               String actor, Set<String> groups,
+                               JsonNode previousValue) {
         JsonNode result = switch (type) {
             case ComponentTypes.SAVED_VIEW -> checkSavedView(component, value);
             case ComponentTypes.APPROVAL_CHECKLIST ->
-                    checkApproval(component, value);
+                    checkApproval(component, value, actor,
+                            groups == null ? Set.of() : groups,
+                            previousValue);
             case ComponentTypes.IMPORT_WIZARD ->
                     checkImport(component, value);
             default -> null;
@@ -610,7 +628,9 @@ final class FormP1WorkflowValidator {
         return out;
     }
 
-    private static JsonNode checkApproval(JsonNode component, JsonNode value) {
+    private static JsonNode checkApproval(JsonNode component, JsonNode value,
+                                          String actor, Set<String> groups,
+                                          JsonNode previousValue) {
         JsonNode cfg = configOf(component, ComponentTypes.APPROVAL_CHECKLIST);
         if (cfg == null || value == null || !value.isArray()) {
             return null;
@@ -621,12 +641,30 @@ final class FormP1WorkflowValidator {
         }
         Set<String> known = new HashSet<>();
         Set<String> required = new HashSet<>();
+        Map<String, String> assignees = new java.util.HashMap<>();
         for (JsonNode step : steps) {
             known.add(text(step, "id"));
             if (step.path("required").asBoolean(false)) {
                 required.add(text(step, "id"));
             }
+            String assignee = text(step, "assignee");
+            if (assignee != null && !assignee.isBlank()) {
+                assignees.put(text(step, "id"), assignee.trim());
+            }
         }
+        // Bước đã tích ở bản đã lưu: giữ nguyên dấu người tích, người
+        // nộp sau không bị ép assignee lại nếu không đổi trạng thái.
+        Map<String, JsonNode> previous = new java.util.HashMap<>();
+        if (previousValue != null && previousValue.isArray()) {
+            for (JsonNode item : previousValue) {
+                String id = text(item, "stepId");
+                if (id != null) {
+                    previous.put(id, item);
+                }
+            }
+        }
+        boolean hasActor = actor != null && !actor.isBlank()
+                && !FormDefaults.SYSTEM_ACTOR.equals(actor);
         boolean requireNote = cfg.path("requireNote").asBoolean(false);
         Set<String> seen = new HashSet<>();
         Set<String> checked = new HashSet<>();
@@ -636,8 +674,8 @@ final class FormP1WorkflowValidator {
                 return null;
             }
             for (Map.Entry<String, JsonNode> entry : item.properties()) {
-                if (!Set.of("stepId", "checked", "note")
-                        .contains(entry.getKey())) {
+                if (!Set.of("stepId", "checked", "note", "checkedBy",
+                        "checkedAt").contains(entry.getKey())) {
                     return null;
                 }
             }
@@ -657,14 +695,44 @@ final class FormP1WorkflowValidator {
                     && (note == null || note.isBlank())) {
                 return null;
             }
-            if (checkedNode.asBoolean()) {
+            boolean isChecked = checkedNode.asBoolean();
+            JsonNode before = previous.get(stepId);
+            boolean unchanged = before != null
+                    && before.path("checked").asBoolean(false) == isChecked
+                    && java.util.Objects.equals(
+                            text(before, "note") == null ? null
+                                    : text(before, "note").trim(),
+                            note == null || note.isBlank() ? null
+                                    : note.trim());
+            String assignee = assignees.get(stepId);
+            if (isChecked && !unchanged && hasActor
+                    && assignee != null
+                    && !assignee.equals(actor)
+                    && !groups.contains(assignee)) {
+                // Chỉ người/nhóm được giao bước mới tích được bước đó.
+                return null;
+            }
+            if (isChecked) {
                 checked.add(stepId);
             }
             ObjectNode outItem = MAPPER.createObjectNode();
             outItem.put("stepId", stepId);
-            outItem.put("checked", checkedNode.asBoolean());
+            outItem.put("checked", isChecked);
             if (note != null && !note.isBlank()) {
                 outItem.put("note", note.trim());
+            }
+            if (isChecked && unchanged && before != null
+                    && text(before, "checkedBy") != null) {
+                outItem.put("checkedBy", text(before, "checkedBy"));
+                if (text(before, "checkedAt") != null) {
+                    outItem.put("checkedAt", text(before, "checkedAt"));
+                }
+            } else if (isChecked && hasActor) {
+                // Đóng dấu server: checkedBy/checkedAt client gửi bị
+                // ghi đè, không mạo được người tích.
+                outItem.put("checkedBy", actor);
+                outItem.put("checkedAt",
+                        java.time.Instant.now().toString());
             }
             out.add(outItem);
         }
@@ -678,21 +746,44 @@ final class FormP1WorkflowValidator {
         }
         for (Map.Entry<String, JsonNode> entry : value.properties()) {
             if (!Set.of("fileName", "totalRows", "validRows", "errorRows",
-                    "mapping", "status").contains(entry.getKey())) {
+                    "mapping", "status", "rows")
+                    .contains(entry.getKey())) {
                 return null;
             }
         }
-        long total = count(value, "totalRows");
-        long valid = count(value, "validRows");
-        long error = count(value, "errorRows");
-        if (total < 0 || valid < 0 || error < 0 || valid + error != total) {
-            return null;
-        }
+        // Kết quả tính lại từ rows nộp lên; counts/status client khai
+        // bị bỏ qua (ghi đè), thiếu rows là từ chối fail-closed.
+        JsonNode rowsNode = value.get("rows");
         int maxRows = cfg.path("maxRows").isIntegralNumber()
                 ? Math.min(cfg.path("maxRows").asInt(), 10000) : 1000;
-        if (total > maxRows) {
+        if (rowsNode == null || !rowsNode.isArray()
+                || rowsNode.size() > maxRows) {
             return null;
         }
+        ArrayNode rows = MAPPER.createArrayNode();
+        long totalChars = 0;
+        for (JsonNode row : rowsNode) {
+            if (row == null || !row.isObject() || row.size() > 100) {
+                return null;
+            }
+            ObjectNode cleanRow = MAPPER.createObjectNode();
+            for (Map.Entry<String, JsonNode> cell : row.properties()) {
+                if (cell.getKey().isBlank()
+                        || cell.getKey().length() > 255
+                        || !cell.getValue().isString()
+                        || cell.getValue().asString().length() > 2000) {
+                    return null;
+                }
+                totalChars += cell.getValue().asString().length();
+                if (totalChars > 2_000_000) {
+                    return null;
+                }
+                cleanRow.put(cell.getKey(),
+                        cell.getValue().asString().trim());
+            }
+            rows.add(cleanRow);
+        }
+        long total = rows.size();
         JsonNode mapping = value.get("mapping");
         if (mapping == null || !mapping.isObject()) {
             return null;
@@ -719,10 +810,31 @@ final class FormP1WorkflowValidator {
                 }
             }
         }
-        String status = text(value, "status");
-        String expected = total == 0 || valid == 0 ? "invalid"
+        long error = 0;
+        JsonNode requiredFields = cfg.get("fields");
+        for (JsonNode row : rows) {
+            boolean rowError = false;
+            if (requiredFields != null && requiredFields.isArray()) {
+                for (JsonNode field : requiredFields) {
+                    if (!field.path("required").asBoolean(false)) {
+                        continue;
+                    }
+                    String column = text(outMapping, text(field, "name"));
+                    String cell = column == null ? null
+                            : text(row, column);
+                    if (cell == null || cell.isBlank()) {
+                        rowError = true;
+                    }
+                }
+            }
+            if (rowError) {
+                error += 1;
+            }
+        }
+        long valid = total - error;
+        String status = total == 0 || valid == 0 ? "invalid"
                 : error > 0 ? "partial" : "ready";
-        if (!expected.equals(status) || "invalid".equals(status)) {
+        if ("invalid".equals(status)) {
             return null;
         }
         if ("partial".equals(status)
@@ -742,13 +854,9 @@ final class FormP1WorkflowValidator {
         out.put("validRows", valid);
         out.put("errorRows", error);
         out.set("mapping", outMapping);
+        out.set("rows", rows);
         out.put("status", status);
         return out;
     }
 
-    private static long count(JsonNode value, String field) {
-        JsonNode node = value.get(field);
-        return node != null && node.isIntegralNumber() && node.asLong() >= 0
-                ? node.asLong() : -1;
-    }
 }

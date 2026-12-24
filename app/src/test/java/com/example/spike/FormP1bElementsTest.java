@@ -177,4 +177,42 @@ class FormP1bElementsTest {
                 """), context(Set.of()));
         assertThat(bad.problems().size()).isGreaterThanOrEqualTo(4);
     }
+
+    @Test
+    void markdownSanitizedOnSaveAndBarcodePatternGuarded()
+            throws Exception {
+        JsonNode form = mapper.readTree("""
+                {"key":"p1b3","name":"P1 B3","components":[
+                  {"id":"a","type":"codeEditor","label":"Ghi chú",
+                   "variable":"note","codeEditor":{"kind":"markdown"}},
+                  {"id":"b","type":"barcode","label":"Mã",
+                   "variable":"code",
+                   "barcode":{"format":"qr","showScanInput":true,
+                     "pattern":"(a+)+$"}}
+                ],"outcomes":[{"value":"submit","label":"Gửi"}]}
+                """);
+        // Pattern lượng hoá lồng nhau bị từ chối lúc deploy.
+        assertThat(definitions.validate(form)).isNotEmpty();
+        JsonNode okForm = mapper.readTree("""
+                {"key":"p1b4","name":"P1 B4","components":[
+                  {"id":"a","type":"codeEditor","label":"Ghi chú",
+                   "variable":"note","codeEditor":{"kind":"markdown"}},
+                  {"id":"b","type":"barcode","label":"Mã",
+                   "variable":"code",
+                   "barcode":{"format":"qr","showScanInput":true,
+                     "pattern":"[A-Z0-9-]{6,}"}}
+                ],"outcomes":[{"value":"submit","label":"Gửi"}]}
+                """);
+        assertThat(definitions.validate(okForm)).isEmpty();
+        var result = submissions.validate(okForm, "submit",
+                mapper.readTree("""
+                        {"note":"# Hi <script>alert(1)</script> **đậm** [x](javascript:alert(1)) <b>t</b>",
+                         "code":"ABC-123"}
+                        """), context(Set.of()));
+        assertThat(result.problems()).isEmpty();
+        String note = result.variables().get("note").asString();
+        assertThat(note).doesNotContain("<script", "javascript:",
+                "<b");
+        assertThat(note).contains("# Hi", "**đậm**", "[x](#)");
+    }
 }

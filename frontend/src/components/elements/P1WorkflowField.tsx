@@ -438,9 +438,10 @@ function AuditDiffField(props: P1WorkflowFieldProps) {
         ? <EmptyState text={tr('form.p1NoChanges')} />
         : (
           <Table size="small" pagination={false} rowKey="id"
+            tableLayout="fixed" style={{ width: '100%' }}
             dataSource={entries}
             columns={[
-              { title: tr('form.p1Field'), key: 'label',
+              { title: tr('form.p1Field'), key: 'label', width: '28%',
                 render: (_value: unknown, entry) => (
                   <Space>
                     {entry.level && <Badge status={
@@ -448,22 +449,34 @@ function AuditDiffField(props: P1WorkflowFieldProps) {
                         : entry.level === 'warning' ? 'warning'
                           : entry.level === 'success' ? 'success'
                             : 'processing'} />}
-                    <span>{resolveLabel(entry.label, locale)}</span>
+                    <span style={{ overflowWrap: 'anywhere' }}>
+                      {resolveLabel(entry.label, locale)}
+                    </span>
                   </Space>
                 ) },
               { title: tr('form.p1Before'), dataIndex: 'before',
-                key: 'before', render: (value?: string) => value ?? '—' },
+                key: 'before', width: '24%',
+                render: (value?: string) => (
+                  <span style={{ overflowWrap: 'anywhere' }}>
+                    {value ?? '—'}
+                  </span>
+                ) },
               { title: tr('form.p1After'), dataIndex: 'after',
-                key: 'after',
+                key: 'after', width: '24%',
                 render: (value: string | undefined, entry) => (
-                  <Typography.Text strong={entry.before !== entry.after}>
+                  <Typography.Text strong={entry.before !== entry.after}
+                    style={{ overflowWrap: 'anywhere' }}>
                     {value ?? (entry.score !== undefined
                       ? String(entry.score) : '—')}
                   </Typography.Text>
                 ) },
-              { title: tr('form.p1Note'), key: 'detail',
-                render: (_value: unknown, entry) => entry.detail
-                  ? resolveLabel(entry.detail, locale) : '—' },
+              { title: tr('form.p1Note'), key: 'detail', width: '24%',
+                render: (_value: unknown, entry) => (
+                  <span style={{ overflowWrap: 'anywhere' }}>
+                    {entry.detail
+                      ? resolveLabel(entry.detail, locale) : '—'}
+                  </span>
+                ) },
             ]} />
         )}
     </Card>

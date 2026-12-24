@@ -4,7 +4,8 @@ import { createComponent, PALETTE, paletteFor } from './builder';
 import {
   barcodeBars, cardViews, durationMinutes, formatVnPhone, formulaRefs,
   isP1bElementType, mapPointFromRatio, mapRatioOfPoint,
-  markdownToSafeHtml, normalizeVnPhone, validateBarcodeValue,
+  dangerousBarcodePattern, markdownToSafeHtml, normalizeVnPhone,
+  sanitizeMarkdown, validateBarcodeValue,
   validateCardSelection, validateCodeValue, validateMapValue,
   validateP1bValue, validateSmartInput, validateUnitDuration,
 } from './p1bElements';
@@ -23,7 +24,9 @@ describe('p1b: palette + create defaults', () => {
       expect(created.variable).toBeTruthy();
       expect(created[type]).toBeTruthy();
     }
-    expect(createComponent('cardList', []).cardList?.items).toHaveLength(3);
+    // Không thẻ mẫu giả khi mới tạo.
+    expect(createComponent('cardList', []).cardList?.items).toEqual([]);
+    expect(createComponent('importWizard', []).cardList).toBeUndefined();
     expect(createComponent('smartInput', []).smartInput?.kind).toBe('phone');
   });
 
@@ -206,5 +209,22 @@ describe('p1b: validation dùng chung', () => {
     expect(validateValue(map, {}, {}, 'vi')).toHaveLength(1);
     expect(validateP1bValue(map, { lat: 10, lng: 106, address: '' }))
       .toBe(true);
+  });
+  it('markdown sanitize khi lưu + barcode pattern nguy hiểm', () => {
+    const clean = sanitizeMarkdown(
+      '# Hi <script>alert(1)</script> [x](javascript:alert(1))');
+    expect(clean).not.toContain('<script');
+    expect(clean).not.toContain('javascript:');
+    expect(clean).toContain('[x](#)');
+    expect(sanitizeMarkdown('```\n<script>x</script>\n```'))
+      .toContain('<script>');
+    expect(validateCodeValue('<script>x</script>',
+      { kind: 'markdown' })).toBe(false);
+    expect(dangerousBarcodePattern('(a+)+$')).toBe(true);
+    expect(dangerousBarcodePattern('[A-Z0-9-]{6,}')).toBe(false);
+    expect(validateBarcodeValue('aaaa',
+      { pattern: '(a+)+$' })).toBe(false);
+    expect(validateBarcodeValue('ABC-123',
+      { pattern: '[A-Z0-9-]{6,}' })).toBe(true);
   });
 });
