@@ -2819,7 +2819,9 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         layout="vertical"
         initialValues={initial}
         onValuesChange={(changed, all) => {
-          setValues(all as Values);
+          // Giữ biến chưa đăng ký Form.Item (field masked/hidden theo
+          // quyền, biến khởi tạo) — ghi đè bằng all sẽ làm mất giá trị.
+          setValues({ ...valuesRef.current, ...(all as Values) });
           const changedKeys = Object.keys(changed ?? {});
           // Validation chéo: sửa biến nguồn -> revalidate field phụ
           // thuộc đã chạm/có lỗi, lỗi cũ không treo lại.
