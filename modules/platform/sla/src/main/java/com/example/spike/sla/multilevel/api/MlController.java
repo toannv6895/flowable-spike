@@ -16,6 +16,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.sla.application.SlaAccessControl;
+import com.example.spike.sla.multilevel.application.MlClockLifecycleFacade;
 import com.example.spike.sla.multilevel.application.MlClockService;
 import com.example.spike.sla.multilevel.application.MlReportService;
 import com.example.spike.sla.api.MlConstants;
@@ -43,16 +44,21 @@ public class MlController {
 
     private final SlaAccessControl accessControl;
     private final MlClockService clockService;
+    private final MlClockLifecycleFacade clockFacade;
     private final MlReportService reportService;
 
-    public MlController(SlaAccessControl accessControl, MlClockService clockService,
+    public MlController(SlaAccessControl accessControl,
+                        MlClockService clockService,
+                        MlClockLifecycleFacade clockFacade,
                         MlReportService reportService) {
         this.accessControl = accessControl;
         this.clockService = clockService;
+        this.clockFacade = clockFacade;
         this.reportService = reportService;
     }
 
-    private record Caller(String tenantId, String actor) {
+    private record Caller(String tenantId, String actor,
+                          java.util.Set<String> groups) {
     }
 
     /**
@@ -94,7 +100,8 @@ public class MlController {
         accessControl.requireAccessSlas(identity);
         return new Caller(identity.effectiveTenant(),
                 identity.userId() == null
-                        ? SlaDefaults.SYSTEM_ACTOR : identity.userId());
+                        ? SlaDefaults.SYSTEM_ACTOR : identity.userId(),
+                identity.groups());
     }
 
     @PostMapping("/clocks")
@@ -157,7 +164,8 @@ public class MlController {
             @PathVariable Long id,
             @RequestBody(required = false) MlRequests.Pause request) {
         Caller caller = caller(user, tenant, groups);
-        return clockService.pause(caller.tenantId(), caller.actor(), id, request);
+        return clockFacade.pauseClock(caller.tenantId(), caller.actor(),
+                caller.groups(), id, request);
     }
 
     @PostMapping("/clocks/{id}/resume")
@@ -168,7 +176,8 @@ public class MlController {
             @PathVariable Long id,
             @RequestBody(required = false) MlRequests.Resume request) {
         Caller caller = caller(user, tenant, groups);
-        return clockService.resume(caller.tenantId(), caller.actor(), id, request);
+        return clockFacade.resumeClock(caller.tenantId(), caller.actor(),
+                id, request);
     }
 
     /** Exit a level/scope; re-entry afterwards opens a new run. */
@@ -234,7 +243,7 @@ public class MlController {
             @PathVariable Long overrideId,
             @RequestBody(required = false) MlRequests.Decide request) {
         Caller caller = caller(user, tenant, groups);
-        return clockService.decideOverride(caller.tenantId(), caller.actor(),
+        return clockFacade.decideOverride(caller.tenantId(), caller.actor(),
                 overrideId, true, request);
     }
 
@@ -246,7 +255,7 @@ public class MlController {
             @PathVariable Long overrideId,
             @RequestBody(required = false) MlRequests.Decide request) {
         Caller caller = caller(user, tenant, groups);
-        return clockService.decideOverride(caller.tenantId(), caller.actor(),
+        return clockFacade.decideOverride(caller.tenantId(), caller.actor(),
                 overrideId, false, request);
     }
 

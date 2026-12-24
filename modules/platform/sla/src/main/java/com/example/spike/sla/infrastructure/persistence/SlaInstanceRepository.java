@@ -28,4 +28,10 @@ public interface SlaInstanceRepository extends JpaRepository<SlaInstanceEntity, 
     List<SlaInstanceEntity> findByTenantIdAndScopeIdOrderByIdDesc(String tenantId, String scopeId);
 
     List<SlaInstanceEntity> findByTaskIdInOrderByIdDesc(List<String> taskIds);
+
+    /** Stage instances of one case (multilevel STAGE pairing). */
+    List<SlaInstanceEntity>
+            findByTenantIdAndScopeTypeAndCaseInstanceIdOrderByIdDesc(
+                    String tenantId, String scopeType,
+                    String caseInstanceId);
 }

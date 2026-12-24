@@ -38,6 +38,9 @@ import com.example.spike.sla.multilevel.persistence.MlOverrideEntity;
 import com.example.spike.sla.multilevel.persistence.MlOverrideRepository;
 import com.example.spike.sla.multilevel.persistence.MlPauseEntity;
 import com.example.spike.sla.multilevel.persistence.MlPauseRepository;
+import com.example.spike.sla.shadow.ClockCoreSemantics;
+import com.example.spike.sla.shadow.ShadowConstants;
+import com.example.spike.sla.shadow.ShadowDifferentialService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
@@ -84,6 +87,10 @@ public class MlClockService {
     // Named wallClock, not clock: most methods hold a local
     // MlClockEntity named clock, which would shadow the field.
     private final Clock wallClock;
+    private final ClockCoreSemantics semantics;
+    // Shadow differential observer; null until Spring wires it,
+    // and a no-op unless the fail-closed gate allows the tenant.
+    private ShadowDifferentialService shadow;
 
     public MlClockService(MlClockRepository clocks, MlEventRepository events,
                           MlPauseRepository pauses, MlOverrideRepository overrides,
@@ -104,6 +111,12 @@ public class MlClockService {
         this.orgDirectory = orgDirectory;
         this.eventPublisher = eventPublisher;
         this.wallClock = wallClock;
+        this.semantics = new ClockCoreSemantics(engine);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setShadowDifferential(ShadowDifferentialService shadow) {
+        this.shadow = shadow;
     }
 
     /**
@@ -474,9 +487,33 @@ public class MlClockService {
     @Transactional
     public MlViews.ClockView pause(String tenantId, String actor, Long id,
                                    MlRequests.Pause request) {
+        return pauseInternal(tenantId, actor, id, request, false);
+    }
+
+    /**
+     * Pause entry for the classic-suspend sync (facade): identical
+     * validation to {@link #pause} except the reason may be
+     * {@link MlConstants#PAUSE_REASON_CLASSIC_SUSPEND} when the
+     * classic caller supplied no reason code. The long-pause approver
+     * rule, state checks and CASE propagation are unchanged, so the
+     * classic path cannot bypass multilevel anti-gaming rules.
+     */
+    MlViews.ClockView pauseFromClassicSuspend(String tenantId, String actor,
+                                              Long id,
+                                              MlRequests.Pause request) {
+        return pauseInternal(tenantId, actor, id, request, true);
+    }
+
+    private MlViews.ClockView pauseInternal(String tenantId, String actor,
+                                            Long id,
+                                            MlRequests.Pause request,
+                                            boolean classicOrigin) {
         MlClockEntity clock = requireClock(tenantId, id);
-        if (request == null || !MlConstants.PAUSE_REASONS.contains(
-                request.reasonCode() == null ? "" : request.reasonCode())) {
+        String reasonCode = request == null ? null : request.reasonCode();
+        boolean reasonOk = reasonCode != null
+                && (MlConstants.PAUSE_REASONS.contains(reasonCode)
+                || (classicOrigin && MlConstants.PAUSE_REASON_CLASSIC_SUSPEND.equals(reasonCode)));
+        if (!reasonOk) {
             throw invalid("reasonCode must be one of the closed set "
                     + MlConstants.PAUSE_REASONS);
         }
@@ -622,16 +659,20 @@ public class MlClockService {
                     "A named pause approver must be a real approver");
         }
         // Internal milestones shift by the business pause; the regulator
-        // deadline deliberately never moves.
-        if (pauseBusinessSeconds > 0) {
-            Duration shift = Duration.ofSeconds(pauseBusinessSeconds);
-            if (clock.getGoalAt() != null) {
-                clock.setGoalAt(engine.addWorkingTime(
-                        clock.getGoalAt(), shift, zone, schedule, holidays));
-            }
-            clock.setDeadlineAt(engine.addWorkingTime(
-                    clock.getDeadlineAt(), shift, zone, schedule, holidays));
-        }
+        // deadline deliberately never moves. A milestone already
+        // passed when the pause started shifts at most up to the
+        // pause start (shared MlConstants rule with the classic
+        // resume, slice A): the freeze preserves the overdue amount,
+        // a long pause after the deadline must not erase the breach.
+        // Semantics live in ClockCoreSemantics so the shadow
+        // differential runs identical code.
+        Instant deadlineBefore = clock.getDeadlineAt();
+        clock.setGoalAt(semantics.mlShiftDue(clock.getGoalAt(),
+                pause.getStartedAt(), pauseBusinessSeconds, zone,
+                schedule, holidays));
+        clock.setDeadlineAt(semantics.mlShiftDue(deadlineBefore,
+                pause.getStartedAt(), pauseBusinessSeconds, zone,
+                schedule, holidays));
         pause.setEndedAt(at);
         pause.setOpenClockKey(null);
         pauses.saveAndFlush(pause);
@@ -640,6 +681,14 @@ public class MlClockService {
         clocks.saveAndFlush(clock);
         record(clock, MlConstants.EVENT_RESUMED, actor, pause.getReasonCode(), null,
                 "pauseBusinessSeconds=" + pauseBusinessSeconds, at);
+        if (shadow != null) {
+            shadow.observeResume(clock.getTenantId(),
+                    ShadowConstants.SOURCE_ML, pause.getStartedAt(), at,
+                    deadlineBefore,
+                    deadlineBefore != null
+                            && !deadlineBefore.isAfter(pause.getStartedAt()),
+                    clock.getDeadlineAt(), zone, schedule, holidays);
+        }
     }
 
     /**
@@ -1306,13 +1355,27 @@ public class MlClockService {
                 clock.getVersion(), businessElapsed, elapsed, perceived,
                 pauseBusinessTotal,
                 // A paused clock is frozen: its deadline shifts on
-                // resume, so it is not breached (and earns no credit).
-                !MlConstants.STATE_PAUSED.equals(clock.getState())
-                        && end.isAfter(clock.getDeadlineAt()),
+                // resume, so it is not breached (and earns no credit)
+                // -- unless the deadline had already passed when the
+                // pause started, in which case the breach stands
+                // during the pause too (shared policy, slice A).
+                end.isAfter(clock.getDeadlineAt())
+                        && (!MlConstants.STATE_PAUSED.equals(clock.getState())
+                        || breachedBeforePause(clock, clockPauses)),
                 clock.getRegulatorDeadlineAt() != null
                         && end.isAfter(clock.getRegulatorDeadlineAt()),
                 pendingOverride);
     }
+
+    /** True when the open pause started at/after the deadline. */
+    private boolean breachedBeforePause(MlClockEntity clock,
+                                       List<MlPauseEntity> clockPauses) {
+        return clockPauses.stream()
+                .filter(pause -> pause.getEndedAt() == null)
+                .anyMatch(pause -> MlConstants.passedBeforePause(
+                        clock.getDeadlineAt(), pause.getStartedAt()));
+    }
+
 
     List<Instant> passedDeadlineAts(MlClockEntity clock) {
         if (clock.getPassedIntervalMinutes() == null || clock.getPassedMaxRepeats() == null) {

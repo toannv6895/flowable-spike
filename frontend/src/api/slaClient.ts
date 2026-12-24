@@ -300,6 +300,22 @@ function normalizeClock(raw: Record<string, unknown>): SlaClock {
   };
 }
 
+/** Một dòng tín hiệu SLA FAILED (GET /api/sla/pending-signals). */
+export interface FailedPendingSignal {
+  id: number;
+  kind: string;
+  attempts: number;
+  lastError: string | null;
+  updatedAt: string;
+}
+
+export interface RequeuedPendingSignal {
+  id: number;
+  kind: string;
+  state: string;
+  nextAttemptAt: string;
+}
+
 export const slaClient = {
   // ---------------------------------------------------------- phase 1
   expandTemplate: (identity: Identity, template: RepeatingTemplateInput) =>
@@ -317,6 +333,21 @@ export const slaClient = {
     slaRequest<T>(
       identity,
       `/api/sla/dashboard/overview?atRiskWithinHours=${atRiskWithinHours}`),
+
+  /** Tín hiệu SLA FAILED của tenant (mới nhất trước, tối đa 100). */
+  failedPendingSignals: async (
+    identity: Identity, limit = 50,
+  ): Promise<FailedPendingSignal[]> => {
+    const body = await slaRequest<unknown>(
+      identity, `/api/sla/pending-signals?limit=${limit}`);
+    return asArray<FailedPendingSignal>(body);
+  },
+
+  /** Đưa một tín hiệu FAILED lại hàng đợi (audit phía server). */
+  requeuePendingSignal: (identity: Identity, id: number) =>
+    slaRequest<RequeuedPendingSignal>(
+      identity, `/api/sla/pending-signals/${id}/requeue`,
+      { method: 'POST', body: JSON.stringify({}) }),
 
   /**
    * Lấy việc tiếp theo: POST /api/work/tasks/next (claim việc khẩn

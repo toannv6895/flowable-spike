@@ -2,6 +2,7 @@ package com.example.spike.sla.api;
 
 import java.util.Set;
 
+
 /**
  * Constants for the multilevel SLA core (phase 2 + phase 3 of
  * sla-implementation-plan-2026-12-22). Provenance: independent
@@ -43,14 +44,33 @@ public final class MlConstants {
     public static final String ANCHOR_ROOT = "ROOT";
     public static final Set<String> ANCHORS = Set.of(ANCHOR_SELF, ANCHOR_PARENT, ANCHOR_ROOT);
 
-    // Closed pause reason codes [quyet dinh rieng default list].
-    public static final String PAUSE_WAITING_CUSTOMER_INFO = "WAITING_CUSTOMER_INFO";
-    public static final String PAUSE_WAITING_THIRD_PARTY = "WAITING_THIRD_PARTY";
-    public static final String PAUSE_WAITING_EXTERNAL_APPROVAL = "WAITING_EXTERNAL_APPROVAL";
-    public static final String PAUSE_INFRASTRUCTURE_INCIDENT = "INFRASTRUCTURE_INCIDENT";
+    // Closed pause/suspend reason codes [own-decision default list],
+    // shared by the multilevel pause and the classic suspend API:
+    // one set for both SLA systems (hardening slice A, shared rules
+    // documented in docs/sla-two-system-hardening-2026-12-24.md).
+    public static final String PAUSE_WAITING_CUSTOMER_INFO =
+            "WAITING_CUSTOMER_INFO";
+    public static final String PAUSE_WAITING_THIRD_PARTY =
+            "WAITING_THIRD_PARTY";
+    public static final String PAUSE_WAITING_EXTERNAL_APPROVAL =
+            "WAITING_EXTERNAL_APPROVAL";
+    public static final String PAUSE_INFRASTRUCTURE_INCIDENT =
+            "INFRASTRUCTURE_INCIDENT";
     public static final Set<String> PAUSE_REASONS = Set.of(
             PAUSE_WAITING_CUSTOMER_INFO, PAUSE_WAITING_THIRD_PARTY,
-            PAUSE_WAITING_EXTERNAL_APPROVAL, PAUSE_INFRASTRUCTURE_INCIDENT);
+            PAUSE_WAITING_EXTERNAL_APPROVAL,
+            PAUSE_INFRASTRUCTURE_INCIDENT);
+    /**
+     * Reason recorded on the multilevel pause when the classic
+     * suspend API was called without a reason code (existing clients
+     * send an empty body). Deliberately not part of
+     * {@link #PAUSE_REASONS}: the multilevel REST pause still
+     * requires a real reason code, and the audit trail shows the
+     * pause originated from the classic suspend instead of
+     * fabricating a business reason.
+     */
+    public static final String PAUSE_REASON_CLASSIC_SUSPEND =
+            "CLASSIC_SUSPEND";
     /** Business minutes beyond which a pause needs an approver != actor. */
     public static final long LONG_PAUSE_BUSINESS_MINUTES = 24L * 60L;
 
@@ -87,7 +107,8 @@ public final class MlConstants {
     /** ~5 years of minutes; anything beyond is a caller error (422). */
     public static final long MAX_MINUTES = 5L * 365L * 24L * 60L;
     /** One approved extension may add at most 30 business days. */
-    public static final long MAX_EXTENSION_BUSINESS_MINUTES = 30L * 24L * 60L;
+    public static final long MAX_EXTENSION_BUSINESS_MINUTES =
+            30L * 24L * 60L;
     public static final int MAX_ID_LENGTH = 256;
     public static final int MAX_TENANT_LENGTH = 128;
     public static final int MAX_SHORT_LENGTH = 64;
@@ -138,6 +159,38 @@ public final class MlConstants {
     public static final String ERR_SELF_APPROVE = "SLA_ML_SELF_APPROVAL_FORBIDDEN";
     public static final String ERR_ANCHOR_NOT_FOUND = "SLA_ML_ANCHOR_CLOCK_NOT_FOUND";
     public static final String ERR_CALENDAR_NOT_FOUND = "SLA_ML_HOLIDAY_CALENDAR_NOT_FOUND";
+
+    /** Whether the milestone was already crossed at pause start. */
+    public static boolean passedBeforePause(java.time.Instant milestoneAt,
+                                            java.time.Instant pauseStartedAt) {
+        return milestoneAt != null && pauseStartedAt != null
+                && !milestoneAt.isAfter(pauseStartedAt);
+    }
+
+    /**
+     * Business seconds a milestone shifts on resume, shared by both
+     * SLA systems. Not yet crossed: the full pause (clock freeze).
+     * Already crossed: at most the overdue business amount at pause
+     * start, so the shifted milestone never passes the pause start
+     * and the breach stands however long the pause lasts.
+     */
+    public static long resumeShiftSeconds(boolean passedBeforePause,
+                                          long overdueBusinessSeconds,
+                                          long pauseBusinessSeconds) {
+        if (pauseBusinessSeconds <= 0) {
+            return 0;
+        }
+        if (!passedBeforePause) {
+            return pauseBusinessSeconds;
+        }
+        return Math.min(pauseBusinessSeconds,
+                Math.max(0, overdueBusinessSeconds));
+    }
+
+    /** Clamp an urgency value onto the shared 0..100 scale. */
+    public static int clampUrgency(int urgency) {
+        return Math.max(0, Math.min(URGENCY_MAX, urgency));
+    }
 
     private MlConstants() {
     }

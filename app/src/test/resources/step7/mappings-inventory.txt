@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=629
+# total=632
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -306,6 +306,8 @@ GET /api/sla/multilevel/clocks/{id}/pauses
 GET /api/sla/multilevel/report
 GET /api/sla/operational-timeouts
 GET /api/sla/operational-timeouts/{id}
+GET /api/sla/pending-signals
+GET /api/sla/shadow/metrics
 GET /api/sla/urgency/inbox
 GET /api/table-preferences/{scopeKey}/{componentId}
 GET /api/work/actions
@@ -556,6 +558,7 @@ POST /api/sla/operational-timeouts/{id}/complete
 POST /api/sla/operational-timeouts/{id}/fail
 POST /api/sla/operational-timeouts/{id}/heartbeat
 POST /api/sla/pending-signals/{id}/requeue
+POST /api/sla/shadow/corpus/run
 POST /api/work/audit-trail
 POST /api/work/definitions/{kind}/{key}/start
 POST /api/work/sample-case/deploy
