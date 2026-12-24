@@ -24,6 +24,7 @@ import {
   groupCatalog, isSensitivePermission, menuVisibility,
   nonMatrixGrants, removeGrant, roleNameError, slugRoleKey,
 } from './rbacLogic';
+import { RbacMatrixPanel } from './RbacMatrixPanel';
 import { HubEmpty, HubError } from './shared';
 
 // Bảo mật → Vai trò (lát 2): cấp quản trị/chỉ đọc, ma trận
@@ -83,7 +84,7 @@ export function RolesPanel({ identity, canWrite }: {
   const [assignDays, setAssignDays] = useState(90);
   // Feature-centric: xem/sửa theo tính năng thay vì theo vai.
   const [viewMode, setViewMode] =
-    useState<'role' | 'feature'>('role');
+    useState<'role' | 'feature' | 'matrix'>('role');
   const [featureKey, setFeatureKey] = useState('');
   const [access, setAccess] = useState<PermissionAccess | null>(null);
   const [accessLoading, setAccessLoading] = useState(false);
@@ -930,12 +931,13 @@ export function RolesPanel({ identity, canWrite }: {
         <Segmented value={viewMode}
           aria-label={tr('hub.securityRoles')}
           onChange={(value) =>
-            setViewMode(value as 'role' | 'feature')}
+            setViewMode(value as 'role' | 'feature' | 'matrix')}
           options={[
             { value: 'role', label: tr('hub.viewByRole') },
             { value: 'feature', label: tr('hub.viewByFeature') },
+            { value: 'matrix', label: tr('hub.viewByMatrix') },
           ]} />
-        {viewMode === 'role' ? (
+        {viewMode === 'matrix' ? null : viewMode === 'role' ? (
           <Input className="hub-search" value={query}
             aria-label={tr('hub.roleSearch')}
             placeholder={tr('hub.roleSearch')}
@@ -979,7 +981,15 @@ export function RolesPanel({ identity, canWrite }: {
       )}
       {loading ? (
         <Skeleton active paragraph={{ rows: 5 }} />
-      ) : unavailable ? null : viewMode === 'feature' ? featureView : (
+      ) : unavailable ? null : viewMode === 'matrix' ? (
+        <RbacMatrixPanel identity={identity} canWrite={canWrite}
+          catalog={catalog} roles={roles}
+          users={directoryUsers} groups={groups}
+          onChanged={() => {
+            setNonce((n) => n + 1);
+            setAccessNonce((n) => n + 1);
+          }} />
+      ) : viewMode === 'feature' ? featureView : (
         <div className="hub-rbac-grid">
           <div className="hub-rbac-list" role="listbox"
             aria-label={tr('hub.securityRoles')}>

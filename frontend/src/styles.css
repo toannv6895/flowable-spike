@@ -5408,6 +5408,50 @@ body .ant-input-number .ant-input-number-input{
   .hub-env-subdomain .ant-input-group-wrapper{flex:1 1 100%}
 }
 
+
+/* Ma trận phân quyền khu vực × hành động: cuộn ngang trên
+   mobile, cột khu vực dính trái (sticky) kèm bóng phân tách. */
+.hub-rbac-matrix-panel{min-width:0}
+.hub-rbac-matrix-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+.hub-rbac-area-matrix{min-width:780px}
+.hub-rbac-area-matrix th:first-child{position:sticky;left:0;z-index:2;min-width:150px;width:150px;background:var(--surface,var(--ds-surface));box-shadow:6px 0 8px -6px rgb(0 0 0/.25)}
+.hub-rbac-area-matrix thead th:first-child{z-index:3;background:var(--surface-2,var(--ds-surface-2))}
+.hub-rbac-area-matrix th:not(:first-child),.hub-rbac-area-matrix td{width:90px}
+.hub-rbac-matrix-rowhead{text-align:left!important}
+.hub-rbac-matrix-rowhead>span{display:block;font-weight:600;overflow-wrap:anywhere}
+.hub-rbac-matrix-rowpick{display:inline-flex;align-items:center;gap:4px;margin-top:4px;padding:2px 8px;min-height:28px;border:1px solid var(--ds-border-mid);border-radius:999px;background:var(--ds-surface);color:var(--ds-text-muted);font-size:12px;cursor:pointer;white-space:nowrap}
+.hub-rbac-matrix-rowpick:hover{color:var(--ds-primary);border-color:var(--ds-primary)}
+.hub-rbac-matrix-cell{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:64px;min-height:40px;padding:4px 8px;border:1px solid var(--ds-border-mid);border-radius:8px;background:var(--ds-surface);cursor:pointer;font-size:13px}
+.hub-rbac-matrix-cell:hover{border-color:var(--ds-primary)}
+.hub-rbac-matrix-allow{color:var(--ds-success);font-weight:600}
+.hub-rbac-matrix-deny{color:var(--ds-danger);font-weight:600}
+.hub-rbac-matrix-subjects{color:var(--ds-text-muted)}
+.hub-rbac-matrix-na{color:var(--ds-text-muted)}
+.hub-rbac-matrix-note{margin:8px 0 0;font-size:12px;overflow-wrap:anywhere}
+.hub-rbac-matrix-preview-cell{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:32px;padding:2px 8px;border-radius:8px;font-size:13px}
+.hub-rbac-matrix-preview-cell.allow{background:var(--ds-success-bg);color:var(--ds-success)}
+.hub-rbac-matrix-preview-cell.deny{background:var(--ds-danger-bg);color:var(--ds-danger)}
+.hub-rbac-matrix-preview-cell.partial{background:var(--ds-warning-bg,var(--surface-2,#f3f7f8));color:var(--ds-text)}
+.hub-rbac-matrix-picker{display:flex;flex-direction:column;gap:10px;min-width:0}
+.hub-rbac-matrix-picker h4{margin:8px 0 0;font-size:14px}
+.hub-rbac-matrix-effect{display:inline-flex;gap:14px;flex:0 0 auto}
+.hub-rbac-matrix-effect .ant-checkbox-wrapper{min-height:36px;align-items:center}
+.hub-rbac-matrix-pending{border-top:1px solid var(--border,var(--ds-border-subtle));padding-top:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+@media (max-width:640px){
+  .hub-rbac-area-matrix{min-width:720px}
+  .hub-rbac-area-matrix th:first-child{min-width:124px;width:124px}
+  .hub-rbac-area-matrix th:not(:first-child),.hub-rbac-area-matrix td{width:85px;padding:6px}
+  .hub-rbac-matrix-cell{min-width:58px;min-height:44px;gap:6px}
+  .hub-rbac-matrix-rowpick{min-height:36px}
+  .hub-rbac-matrix-effect{gap:8px}
+}
+.hub-rbac-matrix-picker .hub-rbac-feature-roles{max-height:288px;overflow-y:auto;scrollbar-gutter:stable;border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;padding:2px 10px}
+@media (max-width:640px){
+  .hub-rbac-matrix-panel .hub-rbac-legend .hub-search{flex:1 1 180px;max-width:none}
+  .hub-rbac-area-matrix th:first-child{min-width:112px;width:112px}
+  .hub-rbac-matrix-cell{min-width:54px;gap:4px;padding:4px 6px}
+}
+
 /* ===== UI Gate filter-create fix 2026-12-24 =====
    Finding ảnh tong-quan-many-mobile390 + dashboards-many-mobile390:
    1) Cụm lọc datatable: Input.Search small cao 28 (desktop) / affix
