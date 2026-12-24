@@ -402,6 +402,15 @@ public final class DefaultTypeChecker implements TypeChecker {
                     require(types.get(1), "Hàm daysBetween", ExprType.DATE);
                     yield ExprType.DECIMAL;
                 }
+                case "workingDays" -> {
+                    require(types.get(0), "Hàm workingDays", ExprType.DATE);
+                    require(types.get(1), "Hàm workingDays", ExprType.DATE);
+                    if (types.size() > 2) {
+                        require(types.get(2), "Hàm workingDays",
+                                ExprType.STRING);
+                    }
+                    yield ExprType.DECIMAL;
+                }
                 case "addDays" -> {
                     require(types.get(0), "Hàm addDays", ExprType.DATE);
                     require(types.get(1), "Hàm addDays", ExprType.DECIMAL);

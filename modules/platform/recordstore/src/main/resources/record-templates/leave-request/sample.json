@@ -6,7 +6,8 @@
     "data": {
       "code": "NV-001",
       "name": "Nhân viên mẫu",
-      "orgUnit": "PHONG-A"
+      "orgUnit": "PHONG-A",
+      "baseSalary": "20000000"
     }
   },
   {
@@ -21,6 +22,20 @@
       "days": "2",
       "fromDate": "2027-01-04",
       "toDate": "2027-01-05",
+      "reason": "Việc gia đình"
+    }
+  },
+  {
+    "sampleKey": "advance-1",
+    "typeKey": "salary_advance",
+    "businessKey": "UL-001",
+    "data": {
+      "code": "UL-001",
+      "employee": "$sample:emp-1",
+      "employeeCode": "NV-001",
+      "orgUnit": "PHONG-A",
+      "amount": "5000000",
+      "period": "2027-01",
       "reason": "Việc gia đình"
     }
   }

@@ -1,0 +1,79 @@
+[
+  {
+    "bindingKey": "leave_approval",
+    "labels": {
+      "vi": "Duyệt đơn phép",
+      "en": "Leave approval"
+    },
+    "typeKey": "leave_request",
+    "pendingStatuses": [
+      "PENDING"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "orgUnit",
+    "approveActionKey": "approve_leave",
+    "rejectTransition": "reject",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 4,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "employeeCode",
+      "orgUnit",
+      "days",
+      "fromDate",
+      "toDate",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "salary_advance_approval",
+    "labels": {
+      "vi": "Duyệt ứng lương",
+      "en": "Salary advance approval"
+    },
+    "typeKey": "salary_advance",
+    "pendingStatuses": [
+      "PENDING"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "orgUnit",
+    "approveActionKey": "approve_salary_advance",
+    "rejectTransition": "reject",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 4,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "employeeCode",
+      "orgUnit",
+      "amount",
+      "period",
+      "status"
+    ]
+  }
+]

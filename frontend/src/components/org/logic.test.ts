@@ -189,10 +189,11 @@ describe('org payload CRUD đúng DTO BE', () => {
     expect(buildOrgPayload('users', {
       id: 'officer1', name: 'Officer One', email: 'o@example.com',
       unitId: '2', positionCode: 'officer', managerUserId: 'manager1',
+      employeeId: 'NV-001',
     }, units)).toEqual({
       userId: 'officer1', displayName: 'Officer One', email: 'o@example.com',
       orgUnitId: 2, orgUnitCode: 'credit', managerUserId: 'manager1',
-      positionCodes: ['officer'],
+      positionCodes: ['officer'], employeeId: 'NV-001',
     });
     expect(buildOrgPayload('users', {
       id: 'x', name: 'X', email: '', unitId: '', positionCode: '',

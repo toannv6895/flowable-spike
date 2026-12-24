@@ -23,6 +23,7 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                                    String contentHash,
                                    Map<String, String> labels,
                                    List<StateTransition> transitions,
+                                   List<RecordConstraint> constraints,
                                    List<String> lockedStatuses) {
 
     /** Tương thích GĐ1: định nghĩa chưa khai máy trạng thái. */
@@ -36,10 +37,10 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                                 Map<String, String> labels) {
         this(tenantId, typeKey, version, status, dictionaryKey, fields,
                 allowedGroups, initialStatus, contentHash, labels,
-                List.of(), List.of());
+                List.of(), List.of(), List.of());
     }
 
-    /** Tương thích trước lockedStatuses. */
+    /** Tương thích: chưa khai ràng buộc/trạng thái khoá. */
     public RecordTypeDefinition(String tenantId, String typeKey,
                                 int version, DefinitionStatus status,
                                 String dictionaryKey,
@@ -51,7 +52,23 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                                 List<StateTransition> transitions) {
         this(tenantId, typeKey, version, status, dictionaryKey, fields,
                 allowedGroups, initialStatus, contentHash, labels,
-                transitions, List.of());
+                transitions, List.of(), List.of());
+    }
+
+    /** Tương thích: chưa khai trạng thái khoá. */
+    public RecordTypeDefinition(String tenantId, String typeKey,
+                                int version, DefinitionStatus status,
+                                String dictionaryKey,
+                                List<FieldDef> fields,
+                                List<String> allowedGroups,
+                                String initialStatus,
+                                String contentHash,
+                                Map<String, String> labels,
+                                List<StateTransition> transitions,
+                                List<RecordConstraint> constraints) {
+        this(tenantId, typeKey, version, status, dictionaryKey, fields,
+                allowedGroups, initialStatus, contentHash, labels,
+                transitions, constraints, List.of());
     }
 
     /** Trạng thái khoá sửa/xoá/thêm dòng con tường minh. */
@@ -91,6 +108,12 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                 .filter(t -> t != null && name != null
                         && name.equals(t.name()))
                 .findFirst().orElse(null);
+    }
+
+    /** Rỗng = không ràng buộc khai báo nào ngoài trường/unique. */
+    @JsonIgnore
+    public List<RecordConstraint> safeConstraints() {
+        return constraints == null ? List.of() : constraints;
     }
 
     @JsonIgnore

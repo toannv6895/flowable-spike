@@ -115,13 +115,17 @@ lại vô hướng). `sum(lines)` thiếu chiếu là lỗi kiểu.
 
 Đóng, thêm hàm là đổi đặc tả + corpus: `len upper lower trim contains
 startsWith endsWith round abs min max coalesce date daysBetween
-addDays year month day hourIn dateOf` + tổng hợp `sum count avg min
+workingDays addDays year month day hourIn dateOf` + tổng hợp `sum count avg min
 max`. Hàm lạ `EXPRESSION_UNKNOWN_FUNCTION`; sai arity
 `EXPRESSION_TYPE_ERROR`.
 
 - `date('YYYY-MM-DD')` literal ngày **[quyết định riêng, GĐ0 không
   có]**; ngày không tồn tại là lỗi chạy.
-- `daysBetween(d1, d2)` = d2 − d1 theo ngày; `addDays` số ngày
+- `daysBetween(d1, d2)` = d2 − d1 theo ngày; `workingDays(d1, d2)`
+  = số ngày thứ Hai–thứ Sáu trong khoảng đóng [d1, d2], tham số
+  thứ ba tuỳ chọn là chuỗi ngày lễ ISO cách nhau dấu phẩy cấu hình
+  ở định nghĩa (ngày lễ cuối tuần không trừ hai lần; d2 < d1 cho số
+  âm đối xứng; trần khoảng 3660 ngày); `addDays` số ngày
   nguyên ±365.000; `year/month/day` trên ngày.
 - `hourIn(ts, zone)`/`dateOf(ts, zone)` theo múi giờ IANA chỉ định;
   zone literal sai bắt ở type-check, zone động sai là lỗi chạy.

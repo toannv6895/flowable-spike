@@ -14,4 +14,5 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
     boolean existsByTenantIdAndManagerUserId(String tenantId, String managerUserId);
     Optional<UserProfile> findByTenantIdAndExternalId(String tenantId, String externalId);
     List<UserProfile> findByTenantIdAndSource(String tenantId, String source);
+    Optional<UserProfile> findByTenantIdAndEmployeeId(String tenantId, String employeeId);
 }

@@ -16,6 +16,13 @@
     },
     "steps": [
       {
+        "kind": "assert",
+        "stepId": "check_dates",
+        "expression": "$record.toDate >= $record.fromDate && $record.days > 0",
+        "errorCode": "GUARD_LEAVE_DATES",
+        "message": "Khoảng ngày phép không hợp lệ"
+      },
+      {
         "kind": "appendMovement",
         "stepId": "deduct",
         "targetKind": "reference",
@@ -72,6 +79,169 @@
           "value": "Cấp phép"
         },
         "guardOverride": false
+      }
+    ]
+  },
+  {
+    "actionKey": "cancel_leave",
+    "labels": {
+      "vi": "Huỷ đơn phép",
+      "en": "Cancel leave"
+    },
+    "callerGroups": [
+      "manager",
+      "hr"
+    ],
+    "targetTypeKey": "leave_request",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "restore",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Hoàn phép do huỷ đơn"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "approve_salary_advance",
+    "labels": {
+      "vi": "Duyệt ứng lương",
+      "en": "Approve salary advance"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "salary_advance",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_amount",
+        "expression": "$record.amount > 0",
+        "errorCode": "GUARD_ADVANCE_AMOUNT",
+        "message": "Số tiền ứng phải lớn hơn 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "record_outstanding",
+        "targetKind": "reference",
+        "typeKey": "employee",
+        "referenceField": "employee",
+        "deltas": {
+          "advanceOutstanding": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Ghi nhận ứng lương đã duyệt"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  },
+  {
+    "actionKey": "pay_salary_advance",
+    "labels": {
+      "vi": "Chi ứng lương",
+      "en": "Pay salary advance"
+    },
+    "callerGroups": [
+      "payroll"
+    ],
+    "targetTypeKey": "salary_advance",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_cap",
+        "expression": "$record.employee.advanceOutstanding <= $record.employee.baseSalary * 0.5 && $record.amount <= $record.employee.baseSalary * 0.5",
+        "errorCode": "GUARD_ADVANCE_CAP",
+        "message": "Ứng lương vượt trần 50% lương cơ bản"
+      },
+      {
+        "kind": "transition",
+        "stepId": "pay",
+        "transitionName": "pay"
+      }
+    ]
+  },
+  {
+    "actionKey": "settle_salary_advance",
+    "labels": {
+      "vi": "Quyết toán ứng lương",
+      "en": "Settle salary advance"
+    },
+    "callerGroups": [
+      "payroll"
+    ],
+    "targetTypeKey": "salary_advance",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "clear_outstanding",
+        "allowEmpty": false,
+        "reason": {
+          "kind": "literal",
+          "value": "Quyết toán ứng lương"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "settle",
+        "transitionName": "settle"
+      }
+    ]
+  },
+  {
+    "actionKey": "cancel_salary_advance",
+    "labels": {
+      "vi": "Huỷ ứng lương",
+      "en": "Cancel salary advance"
+    },
+    "callerGroups": [
+      "manager",
+      "hr"
+    ],
+    "targetTypeKey": "salary_advance",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "restore_outstanding",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Hoàn ứng lương do huỷ phiếu"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
       }
     ]
   }

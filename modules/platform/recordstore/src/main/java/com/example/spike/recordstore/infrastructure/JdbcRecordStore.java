@@ -33,6 +33,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
 import com.example.spike.recordmodel.api.FieldSensitivity;
+import com.example.spike.recordmodel.api.RecordConstraint;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordmodel.api.StateTransition;
 import com.example.spike.recordstore.api.ActorContext;
@@ -455,6 +456,19 @@ public class JdbcRecordStore implements RecordStore {
                 : access.hiddenFields();
         Set<String> readable = readableFields(actor, access,
                 rowMapForAccess);
+        // Mặt ghi tường minh (HR fix A 2026-12-24): operation
+        // UPDATE + fieldDefault READ chỉ mở phạm vi hàng cho
+        // hành động/transition, không cho sửa trực tiếp trường
+        // chỉ-đọc. Đổi giá trị trường ngoài tập WRITE của hàng
+        // này bị từ chối nêu trường, như trường ẩn.
+        Set<String> writable = gate.writableFieldsForRow(actor,
+                access, rowMapForAccess);
+        if (writable == null) {
+            writable = access.writableFieldsUniform();
+        }
+        if (writable == null) {
+            writable = Set.of();
+        }
         for (Map.Entry<String, Object> entry : payload.entrySet()) {
             String name = entry.getKey();
             FieldDef field = def.field(name);
@@ -488,6 +502,12 @@ public class JdbcRecordStore implements RecordStore {
                         "Trường " + name
                                 + " không thuộc quyền ghi của bạn");
             }
+            if (!writable.contains(name) && !sameAsCurrent) {
+                throw new RecordStoreException(
+                        ErrorCodes.FIELD_ACCESS_DENIED,
+                        "Trường " + name
+                                + " không thuộc quyền ghi của bạn");
+            }
         }
     }
 
@@ -510,6 +530,11 @@ public class JdbcRecordStore implements RecordStore {
         Set<String> hidden = access.hiddenFields() == null ? Set.of()
                 : access.hiddenFields();
         Set<String> readable = readableFields(actor, access, rowMap);
+        Set<String> writable = gate.writableFieldsForRow(actor,
+                access, rowMap);
+        if (writable == null) {
+            writable = access.writableFieldsUniform();
+        }
         for (FieldDef field : def.fields()) {
             if (input.containsKey(field.name())
                     || !currentData.containsKey(field.name())
@@ -520,7 +545,9 @@ public class JdbcRecordStore implements RecordStore {
             }
             if (hidden.contains(field.name())
                     || (readable != null
-                            && !readable.contains(field.name()))) {
+                            && !readable.contains(field.name()))
+                    || (writable != null
+                            && !writable.contains(field.name()))) {
                 input.put(field.name(), currentData.get(field.name()));
             }
         }
@@ -760,7 +787,8 @@ public class JdbcRecordStore implements RecordStore {
                 definition.status(), definition.dictionaryKey(), fields,
                 definition.allowedGroups(), definition.initialStatus(),
                 definition.contentHash(), definition.labels(),
-                definition.transitions(), definition.safeLockedStatuses());
+                definition.transitions(), definition.safeConstraints(),
+                definition.safeLockedStatuses());
     }
 
     /**
@@ -982,6 +1010,8 @@ public class JdbcRecordStore implements RecordStore {
             // trị unique là replay, không phải vi phạm unique.
             checkUnique(conn, actor, def, slots, data,
                     command.clientId());
+            checkConstraints(conn, actor, def, data,
+                    def.initialStatus(), id);
 
             Instant now = Instant.now();
             boolean inserted = insertRow(conn, actor, def, slots, id,
@@ -1225,6 +1255,8 @@ public class JdbcRecordStore implements RecordStore {
                     "Bản ghi sau khi sửa nằm ngoài phạm vi quyền của bạn");
             checkReferences(conn, actor, def, data);
             checkUnique(conn, actor, def, slots, data, row.id());
+            checkConstraints(conn, actor, def, data, row.status(),
+                    row.id());
 
             Map<String, Object> before = beforeData;
             Instant now = Instant.now();
@@ -1352,6 +1384,13 @@ public class JdbcRecordStore implements RecordStore {
                         "Transition " + t.name()
                                 + " không thuộc quyền gọi của bạn");
             }
+            if (t.actionOnlyFlag() && !command.viaAction()) {
+                throw new RecordStoreException(
+                        ErrorCodes.INVALID_TRANSITION,
+                        "Chuyển trạng thái " + t.name()
+                                + " phải thực hiện qua hành động đã khai"
+                                + " để hiệu ứng kèm theo chạy cùng lúc");
+            }
             if (!t.safeFromStatuses().contains(row.status())) {
                 throw new RecordStoreException(ErrorCodes.INVALID_TRANSITION,
                         "Transition " + t.name() + " cần trạng thái "
@@ -1363,6 +1402,8 @@ public class JdbcRecordStore implements RecordStore {
                     guardRecord(conn, actor, def, row, data),
                     loadChildCollections(conn, actor, def, row.id()),
                     actor);
+            checkConstraints(conn, actor, def, data, t.toStatus(),
+                    row.id());
             // Trạng thái đích vẫn phải trong phạm vi grant
             // TRANSITION (predicate có thể theo status).
             requireRowInScope(actor, target.access(),
@@ -1661,6 +1702,8 @@ public class JdbcRecordStore implements RecordStore {
             Map<String, PromotionRegistry.Slot> slots =
                     registry.slots(conn, actor.tenantId(), def.typeKey());
             checkUnique(conn, actor, def, slots, data, row.id());
+            checkConstraints(conn, actor, def, data, row.status(),
+                    row.id());
             Instant now = Instant.now();
             try (PreparedStatement ps = conn.prepareStatement(
                     "UPDATE record_instance SET deleted_at = NULL, "
@@ -2529,6 +2572,145 @@ public class JdbcRecordStore implements RecordStore {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Ràng buộc khai báo generic (expression/noOverlap/uniqueWhen)
+     * thi hành ở mọi đường ghi trong cùng giao dịch. Chồng/trùng
+     * tuần tự hoá bằng khoá advisory theo giá trị nhóm nên hai
+     * luồng đồng thời tạo hai đơn chồng nhau chỉ một lọt; kiểm
+     * không phụ thuộc phạm vi đọc của actor (hệ thống kiểm toàn
+     * tenant, thông điệp không lộ bản ghi đối thủ).
+     */
+    private void checkConstraints(Connection conn, ActorContext actor,
+                                  DefinitionSnapshot def,
+                                  Map<String, Object> data,
+                                  String status, UUID excludeId)
+            throws SQLException {
+        for (RecordConstraint c : def.definition().safeConstraints()) {
+            if (c == null || c.kind() == null) {
+                continue;
+            }
+            switch (c.kind()) {
+                case RecordConstraint.EXPRESSION -> computed
+                        .checkConstraintExpression(def, c, data, status,
+                                actor);
+                case RecordConstraint.NO_OVERLAP,
+                        RecordConstraint.UNIQUE_WHEN -> {
+                    if (!c.safeStatuses().contains(status)) {
+                        continue;
+                    }
+                    List<Object> groupValues = new ArrayList<>();
+                    boolean missing = false;
+                    for (String field : c.safeGroupFields()) {
+                        Object value = data.get(field);
+                        if (value == null) {
+                            missing = true;
+                            break;
+                        }
+                        groupValues.add(value);
+                    }
+                    if (missing || groupValues.isEmpty()) {
+                        continue;
+                    }
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "SELECT pg_advisory_xact_lock(hashtext(?))")) {
+                        ps.setString(1, "recordstore-constraint:"
+                                + actor.tenantId() + ":" + def.typeKey()
+                                + ":" + c.name() + ":" + groupValues);
+                        ps.execute();
+                    }
+                    StringBuilder sql = new StringBuilder(
+                            "SELECT data::text FROM record_instance"
+                                    + " WHERE tenant_id = ?"
+                                    + " AND type_key = ?"
+                                    + " AND deleted_at IS NULL"
+                                    + " AND status IN ("
+                                    + String.join(",", java.util.Collections
+                                            .nCopies(c.safeStatuses()
+                                                    .size(), "?"))
+                                    + ")");
+                    if (excludeId != null) {
+                        sql.append(" AND id <> ?");
+                    }
+                    for (String field : c.safeGroupFields()) {
+                        sql.append(" AND data->>? = ?");
+                    }
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            sql.toString())) {
+                        int i = 1;
+                        ps.setString(i++, actor.tenantId());
+                        ps.setString(i++, def.typeKey());
+                        for (String s : c.safeStatuses()) {
+                            ps.setString(i++, s);
+                        }
+                        if (excludeId != null) {
+                            ps.setObject(i++, excludeId);
+                        }
+                        for (int g = 0; g < c.safeGroupFields()
+                                .size(); g++) {
+                            ps.setString(i++,
+                                    c.safeGroupFields().get(g));
+                            ps.setString(i++,
+                                    String.valueOf(groupValues.get(g)));
+                        }
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                Map<String, Object> other =
+                                        parseData(rs.getString(1));
+                                if (RecordConstraint.UNIQUE_WHEN
+                                        .equals(c.kind())) {
+                                    throw constraintViolated(c);
+                                }
+                                java.time.LocalDate start =
+                                        constraintDate(data.get(
+                                                c.startField()));
+                                java.time.LocalDate end =
+                                        constraintDate(data.get(
+                                                c.endField()));
+                                java.time.LocalDate otherStart =
+                                        constraintDate(other.get(
+                                                c.startField()));
+                                java.time.LocalDate otherEnd =
+                                        constraintDate(other.get(
+                                                c.endField()));
+                                if (start != null && end != null
+                                        && otherStart != null
+                                        && otherEnd != null
+                                        && !start.isAfter(otherEnd)
+                                        && !otherStart.isAfter(end)) {
+                                    throw constraintViolated(c);
+                                }
+                            }
+                        }
+                    }
+                }
+                default -> {
+                    // Kind lạ bị validator chặn lúc publish; bản ghi
+                    // cũ không tự suy diễn thêm.
+                }
+            }
+        }
+    }
+
+    private RecordStoreException constraintViolated(
+            RecordConstraint c) {
+        return new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
+                c.message() == null
+                        ? "Bản ghi vi phạm ràng buộc " + c.name()
+                        : c.message());
+    }
+
+    private static java.time.LocalDate constraintDate(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return java.time.LocalDate.parse(
+                    value.toString().trim());
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 

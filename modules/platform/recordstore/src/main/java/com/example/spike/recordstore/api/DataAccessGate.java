@@ -103,6 +103,15 @@ public interface DataAccessGate {
         return readableFieldsForRow(actor, compiled, data);
     }
 
+    /** Như {@link #readableFieldsForRow(ActorContext, CompiledAccess,
+     *  Map)} cho quyền ghi (WRITE); mặc định là tập đồng nhất. */
+    default Set<String> writableFieldsForRow(ActorContext actor,
+                                             CompiledAccess compiled,
+                                             Map<String, Object> rowMap) {
+        return compiled == null ? Set.of()
+                : compiled.writableFieldsUniform();
+    }
+
     /** Như {@link #readableFieldsForRow} cho quyền ghi (WRITE). */
     default Set<String> writableFieldsForRow(ActorContext actor,
                                      RecordTypeDefinition definition,

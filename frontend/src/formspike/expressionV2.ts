@@ -41,7 +41,7 @@ const RESERVED_IDENTS = new Set([
 const SCALAR_FUNCTIONS = new Set([
   'len', 'upper', 'lower', 'trim', 'contains', 'startsWith', 'endsWith',
   'coalesce', 'round', 'abs', 'min', 'max', 'date',
-  'daysBetween', 'addDays', 'year', 'month', 'day', 'hourIn', 'dateOf',
+  'daysBetween', 'workingDays', 'addDays', 'year', 'month', 'day', 'hourIn', 'dateOf',
 ]);
 
 const AGGREGATE_FUNCTIONS = new Set(['sum', 'count', 'avg', 'min', 'max']);
@@ -1081,6 +1081,35 @@ function evalScalarCall(
       if (from === null || to === null) return null;
       return Decimal.of(BigInt(from.daysUntil(to)), 0);
     }
+    case 'workingDays': {
+      checkArity(name, args, 2, 3);
+      const from = requireDate(evalArg(0), name);
+      const to = requireDate(evalArg(1), name);
+      const holidayText = args.length > 2
+        ? requireString(evalArg(2), name) : '';
+      if (from === null || to === null || holidayText === null) {
+        return null;
+      }
+      const holidays = new Set(holidayText.split(',')
+        .map((part) => part.trim()).filter(Boolean)
+        .map((part) => ExprDate.parse(part).iso));
+      const span = from.daysUntil(to);
+      if (Math.abs(span) > 3660) {
+        fail('EXPRESSION_EVAL_ERROR', tr('form.exprTypeError',
+          [name, tr('form.exprTypeNumber'), tr('form.exprTypeNumber')]));
+      }
+      const sign = span < 0 ? -1 : 1;
+      let count = 0;
+      let day = sign < 0 ? to : from;
+      const end = sign < 0 ? from : to;
+      for (;;) {
+        const dow = new Date(`${day.iso}T00:00:00Z`).getUTCDay();
+        if (dow >= 1 && dow <= 5 && !holidays.has(day.iso)) count += 1;
+        if (day.iso === end.iso) break;
+        day = day.addDays(1);
+      }
+      return Decimal.of(BigInt(sign * count), 0);
+    }
     case 'addDays': {
       checkArity(name, args, 2, 2);
       const date = requireDate(evalArg(0), name);
@@ -1318,7 +1347,7 @@ const SCALAR_ARITY: Record<string, [number, number]> = {
   len: [1, 1], upper: [1, 1], lower: [1, 1], trim: [1, 1],
   contains: [2, 2], startsWith: [2, 2], endsWith: [2, 2],
   round: [2, 2], abs: [1, 1], min: [1, -1], max: [1, -1],
-  coalesce: [1, -1], date: [1, 1], daysBetween: [2, 2],
+  coalesce: [1, -1], date: [1, 1], daysBetween: [2, 2], workingDays: [2, 3],
   addDays: [2, 2], year: [1, 1], month: [1, 1], day: [1, 1],
   hourIn: [2, 2], dateOf: [2, 2],
 };
@@ -1587,6 +1616,10 @@ class TypeChecker {
         req(0, ['STRING']); return 'DATE';
       case 'daysBetween':
         req(0, ['DATE']); req(1, ['DATE']); return 'DECIMAL';
+      case 'workingDays':
+        req(0, ['DATE']); req(1, ['DATE']);
+        if (types.length > 2) req(2, ['STRING']);
+        return 'DECIMAL';
       case 'addDays':
         req(0, ['DATE']); req(1, ['DECIMAL']); return 'DATE';
       case 'year': case 'month': case 'day':
