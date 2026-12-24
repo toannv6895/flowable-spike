@@ -245,19 +245,31 @@ Không push, không redeploy AWS trong batch này.
   non-public cần host trong
   `spike.governance.git-remote-allowed-hosts` (exact host[:port],
   host-only = cổng 443); production (`prod` hoặc `postgres`
-  không `dev`) mọi host https phải có trong allowlist. Git
-  subprocess tự resolve lại nên rebinding trên host đã allowlist
-  là residual có tên. (Credential injection đã wired ở lát 2
-  dưới, với allowlist mọi profile.)
+  không `dev`) mọi host https phải có trong allowlist. Lát B
+  (2026-12-24): host resolve đúng một lần, mọi địa chỉ qua
+  phân loại AddressScope rồi đóng băng vào pin single-use TTL
+  120 giây, truyền cho git qua `http.curloptResolve` (reset
+  entry thừa kế trước) nên libcurl chỉ nối tới địa chỉ đã
+  kiểm, không resolve lại — rebinding giữa kiểm và nối không
+  còn đáp án thứ hai; URL giữ hostname nên SNI/chứng chỉ
+  (`http.sslVerify=true` ép) và askpass vẫn buộc theo
+  hostname. Host ngoài allowlist/metadata chặn trước DNS và
+  trước secret; redirect không bao giờ follow; config repo
+  chứa `http.*`/`https.*`/`credential.*` bị chặn; env proxy
+  bị scrub. (Credential injection đã wired ở lát 2 dưới, với
+  allowlist mọi profile.)
 - Tiến trình git: một runner duy nhất, argv không shell,
   `protocol.allow=never` (+https, file chỉ khi local đã
   validate/origin nội bộ, ext/fd/ssh/git/http never), credential
   helper/hooks/fsmonitor/pager/ssh-command/proxy bị vô hiệu,
   hook repo đích local không chạy
   (`--receive-pack/--upload-pack` hooksPath rỗng), env scrub
-  `GIT_*`, HOME riêng, không system/global config, config repo
-  chứa `insteadOf`/include/gitProxy bị chặn, timeout thật +
-  output cap 64 KiB, stdin đóng.
+  `GIT_*` + `*_proxy` + `SSL_CERT_FILE/DIR`, HOME riêng, không
+  system/global config, config repo chứa
+  `insteadOf`/include/gitProxy/`http.*`/`https.*`/
+  `credential.*` bị chặn, https remote không có DNS pin bị
+  chặn trước spawn, timeout thật + output cap 64 KiB, stdin
+  đóng.
 - Branch validate mọi điểm lưu/đọc (kể cả `HEAD`/`refs/`);
   refspec luôn `HEAD:refs/heads/<branch>`. `gitSecretRef` một
   grammar `SecretRefs`: `secret://tenant/<name>` hoặc
