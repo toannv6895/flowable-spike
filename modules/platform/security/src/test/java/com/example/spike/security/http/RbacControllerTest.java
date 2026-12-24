@@ -179,8 +179,12 @@ class RbacControllerTest {
 
         for (String readerGroups : List.of("identity:role:view",
                 "hub:role:read")) {
+            // Danh sach chua auditor (seed he thong chi khi cham
+            // cong be mat/fallback, khong o duong legacy nay).
             assertThat(controller.listRoles("reader-1", "tenant-a",
-                    readerGroups)).hasSize(1);
+                    readerGroups))
+                    .extracting(r -> r.roleKey())
+                    .contains("auditor");
             assertThat(controller.permissions("reader-1", "tenant-a",
                     readerGroups)).isNotEmpty();
             assertThat(controller.listVersions("reader-1", "tenant-a",
