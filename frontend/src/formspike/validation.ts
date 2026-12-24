@@ -8,6 +8,7 @@ import {
   evaluateExpression, expressionVariables, isEmptyValue,
 } from './expression';
 import { validateAttachmentValue } from './attachment';
+import { validatePropertyGrid } from './p0Grid';
 
 // Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
@@ -180,6 +181,13 @@ export function validateValue(
       component, value, locale, required);
     if (attachmentErrors.length > 0) return attachmentErrors;
     if (empty) return [];
+  } else if (component.type === 'propertyGrid') {
+    const propertyErrors = validatePropertyGrid(
+      component, value, locale);
+    if (propertyErrors.length > 0) return propertyErrors;
+    if (empty) {
+      return required ? [MESSAGES[locale].required(label)] : [];
+    }
   } else if (empty) {
     return required ? [MESSAGES[locale].required(label)] : [];
   }
@@ -243,8 +251,9 @@ export function validateComponents(
         || !evaluateCondition(component.enabledWhen, scope, true, options)) continue;
       const sections = component.type === 'tabs' ? component.tabs
         : component.type === 'wizard' ? component.steps
-          : component.type === 'accordion' ? component.sections
-            : undefined;
+          : (component.type === 'accordion'
+            || component.type === 'splitter')
+            ? component.sections : undefined;
       if (sections) {
         for (const section of sections) {
           if (!evaluateCondition(section.visibleWhen, scope, true, options)) continue;
@@ -315,7 +324,8 @@ export function validateComponents(
       const required = Boolean(component.required)
         || evaluateCondition(component.requiredWhen, scope, false, options);
       if (!required && !hasValidations(component)
-        && component.type !== 'file') continue;
+        && component.type !== 'file'
+        && component.type !== 'propertyGrid') continue;
       for (const message of validateValue(
         component, value, scope, locale,
         { required, expressionOptions: options })) {

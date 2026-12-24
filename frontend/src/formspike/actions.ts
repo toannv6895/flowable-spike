@@ -173,8 +173,9 @@ export function flatFormComponents(components: FormComponent[]): FormComponent[]
     for (const component of list) {
       const sections = component.type === 'tabs' ? component.tabs
         : component.type === 'wizard' ? component.steps
-          : component.type === 'accordion' ? component.sections
-            : undefined;
+          : (component.type === 'accordion'
+            || component.type === 'splitter')
+            ? component.sections : undefined;
       if (sections) {
         for (const section of sections) walk(section.components);
       } else if ((component.type === 'panel' || component.type === 'modal')

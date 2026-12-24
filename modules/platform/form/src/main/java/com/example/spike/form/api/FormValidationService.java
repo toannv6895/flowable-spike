@@ -32,4 +32,7 @@ public interface FormValidationService {
                                                String type);
 
     List<String> stylingProblems(JsonNode component, String type);
+
+    /** P0 slice B element config (gridData/propertyGrid/splitter/masterDetail). */
+    List<ValidationProblem> p0GridProblems(JsonNode component, String type);
 }

@@ -180,6 +180,12 @@ public final class ComponentTypes {
      * existing record components. Never in the payload.
      */
     public static final String RECORD = "record";
+    /** Server-side query grid; binds the selected row key (array when multiple). */
+    public static final String GRID_DATA = "gridData";
+    /** Editable property list; binds one object variable. */
+    public static final String PROPERTY_GRID = "propertyGrid";
+    /** Two-pane splitter container (sections); child variables bind flat. */
+    public static final String SPLITTER = "splitter";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
@@ -193,7 +199,7 @@ public final class ComponentTypes {
             USER_EVENT_LISTENER_BUTTON, EXPRESSION_BUTTON, SERVICE_BUTTON,
             DATA_OBJECT_SELECT, DATA_OBJECT_TABLE, SERVICE_MODEL_SELECT,
             SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION,
-            RECORD);
+            RECORD, GRID_DATA, PROPERTY_GRID, SPLITTER);
 
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
@@ -205,13 +211,15 @@ public final class ComponentTypes {
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,
-            CASE_LIST, QUERY_TABLE, MASTER_DETAIL, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE);
+            CASE_LIST, QUERY_TABLE, MASTER_DETAIL, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE,
+            GRID_DATA);
 
     /** Allowed {@code instanceKind} values of a createInstanceButton / create-instance action. */
     public static final Set<String> INSTANCE_KINDS = Set.of("process", "case");
 
     /** Containers whose children bind variables flat in the same payload. */
-    public static final Set<String> CONTAINER_VALUES = Set.of(PANEL, TABS, WIZARD, ACCORDION, MODAL);
+    public static final Set<String> CONTAINER_VALUES = Set.of(PANEL, TABS, WIZARD, ACCORDION, MODAL,
+            SPLITTER);
 
     /** Allowed {@code level} values of a badge/alert component. */
     public static final Set<String> BADGE_LEVELS = Set.of("info", "success", "warning", "danger");

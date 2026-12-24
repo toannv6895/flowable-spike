@@ -142,6 +142,9 @@ public class FormSubmissionService {
         // submission keeps the real values for completion.
         ObjectNode stored = cleaned.deepCopy();
         maskPasswords(definition.get(FormFields.COMPONENTS), stored);
+        FormP0GridValidator.maskSensitiveProperties(
+                definition.get(FormFields.COMPONENTS), stored,
+                PASSWORD_MASK);
         FormSubmissionEntity entity = submissionRepository.save(new FormSubmissionEntity(
                 tenant, formKey, version, outcome, toJson(stored), effectiveActor, taskId,
                 scopeType, scopeId, createdAt));
@@ -180,6 +183,9 @@ public class FormSubmissionService {
             }
             maskPasswords(pinned.get(FormFields.COMPONENTS),
                     (ObjectNode) variables);
+            FormP0GridValidator.maskSensitiveProperties(
+                    pinned.get(FormFields.COMPONENTS),
+                    (ObjectNode) variables, PASSWORD_MASK);
         }
         view.put("variables", variables);
         view.put("actor", entity.getActor());

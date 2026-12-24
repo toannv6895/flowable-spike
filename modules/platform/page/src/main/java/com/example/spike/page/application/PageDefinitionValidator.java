@@ -149,6 +149,10 @@ public class PageDefinitionValidator {
             formValidator.attachmentProblems(component, type)
                     .forEach(problem -> problems.add(ValidationProblem.of(
                             problem.problemId(), problem.description())));
+            // P0 slice B element config, same contract as forms.
+            formValidator.p0GridProblems(component, type)
+                    .forEach(problem -> problems.add(ValidationProblem.of(
+                            problem.problemId(), problem.description())));
             validateBlockOptions(component, type, problems);
             validateBindings(component, problems);
             JsonNode datasource = component.get(PageFields.PAGE_DATASOURCE);

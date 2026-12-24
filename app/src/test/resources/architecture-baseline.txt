@@ -567,7 +567,8 @@ metric.apiSurfaceContentClasses=12
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
-metric.apiSurfaceFormPublicMembers=241
+# apiSurfaceFormPublicMembers 241 -> 244: +3 ComponentTypes hang P0 lat B (gridData/propertyGrid/splitter), architect review trong diff nay
+metric.apiSurfaceFormPublicMembers=244
 metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
