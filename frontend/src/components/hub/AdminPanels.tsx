@@ -1,14 +1,20 @@
 import { t as tr } from '../../i18n';
 import { useEffect, useState } from 'react';
 import { Button, Input, Tag } from 'antd';
-import { SearchOutlined, SyncOutlined } from '@ant-design/icons';
+import {
+  ClearOutlined, SearchOutlined, SyncOutlined,
+} from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
-import { Pager, toastError, toastSuccess, RefreshBtn } from '../ui';
+import {
+  Pager, toastError, toastSuccess, toastWarning, RefreshBtn,
+} from '../ui';
 import { PAGE_SIZE, clampPage, pageSlice } from '../pagination';
 import { HubIdentity, HubIndexStatus, hubApi } from './api';
 import { AuditSearchPanel } from '../audit/AuditSearchPanel';
-import { formatDateTime, groupLabel, statusLabel, typeLabel } from './logic';
+import {
+  formatDateTime, groupLabel, hasHubPermission, statusLabel, typeLabel,
+} from './logic';
 import { HubEmpty, HubError, MetaRow, confirmWithReason } from './shared';
 
 // Indexes / Identity (read-only) / Audit của Hub.
@@ -17,6 +23,9 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
   const [status, setStatus] = useState<HubIndexStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
+  const [purging, setPurging] = useState(false);
+  const canRebuild = hasHubPermission(
+    identity.groups, 'hub:index:rebuild');
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
@@ -49,13 +58,48 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
     });
   };
 
+  const purge = () => {
+    confirmWithReason({
+      title: tr('hub.purgeOrphansConfirm'),
+      okText: tr('hub.purgeOrphans'),
+      danger: true,
+      onOk: async () => {
+        setPurging(true);
+        try {
+          const job = await hubApi.indexPurge(identity);
+          const cleaned = (job.purged?.variableRows ?? 0)
+            + (job.purged?.participantRows ?? 0);
+          toastSuccess(tr('hub.purgeDone', [cleaned]));
+          setNonce((n) => n + 1);
+        } catch (actionError) {
+          if ((actionError as { status?: unknown })?.status === 409) {
+            toastWarning(tr('hub.purgeBusy'));
+          } else {
+            toastError(describeError(actionError));
+          }
+          throw actionError;
+        } finally {
+          setPurging(false);
+        }
+      },
+    });
+  };
+
   return (
     <section className="hub-panel" aria-label={tr('hub.indexes')}>
       <div className="hub-filters">
-        <Button type="primary" icon={<SyncOutlined aria-hidden />}
-          loading={rebuilding} onClick={rebuild}>
-          {tr('hub.rebuild')}
-        </Button>
+        {canRebuild && (
+          <>
+            <Button type="primary" icon={<SyncOutlined aria-hidden />}
+              loading={rebuilding} onClick={rebuild}>
+              {tr('hub.rebuild')}
+            </Button>
+            <Button danger icon={<ClearOutlined aria-hidden />}
+              loading={purging} onClick={purge}>
+              {tr('hub.purgeOrphans')}
+            </Button>
+          </>
+        )}
         <RefreshBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)} />
       </div>
       <HubError error={error} />
