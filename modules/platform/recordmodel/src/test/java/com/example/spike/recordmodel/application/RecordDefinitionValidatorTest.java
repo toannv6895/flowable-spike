@@ -149,6 +149,19 @@ class RecordDefinitionValidatorTest {
     }
 
     @Test
+    void computedTaintedBySensitiveCannotBeProjectable() {
+        // QA GĐ4 F9: salaryBand suy diễn từ salary sensitive.
+        List<DefinitionIssue> issues = errors(definition("employee",
+                field("salary", "decimal").sensitive().build(),
+                field("salaryBand", "decimal").projectable()
+                        .computedExpr("salary / 1000").build(),
+                field("bandLabel", "string").projectable()
+                        .computedExpr("salaryBand").build()));
+        assertTrue(issues.stream().anyMatch(
+                i -> i.message().contains("taint")), issues.toString());
+    }
+
+    @Test
     void computedThroughReferenceCannotBeIndexed() {
         List<DefinitionIssue> issues = errors(definition("order",
                 field("customer", null).reference("customer").build(),

@@ -1,3 +1,16 @@
+# Core generic GD4 Dev A outbox checkpoint (2026-12-24, branch
+# core-gd4-outbox-20261224 on main d47bd39): event_outbox V39 +
+# standard record/movement events in source transaction, payload
+# allowlist/taint (QA F9), retroactive desensitization (F10),
+# tenant-scoped writer/maintenance (F12). No new module, no new
+# edge, bidirectionalPairs stays 0; growth only on existing
+# recordstore->recordmodel edge 29 -> 30 (FieldSensitivity in
+# EventOutboxWriter), crossModuleImports 952 -> 953;
+# apiSurfaceRecordstore
+# classes 13 -> 14 (RecordEvent envelope, publicMembers stays
+# 50), apiSurfaceRecordmodel 12/52 -> 13/54 (FieldSensitivity
+# taint contract shared by validator + writer). Measured exact
+# by ratchet, no buffer; integrator/architect reviews at merge.
 # Core generic GD3 merge checkpoint (2026-12-24, integrator,
 # branch core-gd3b-rollup-reverse-reconcile 617ff59 on main
 # 2962998): rollup + movement reversal + reconciliation +
@@ -320,7 +333,7 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 metric.modules=41
-metric.crossModuleImports=952
+metric.crossModuleImports=953
 metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -422,10 +435,10 @@ metric.frameworkApiEngineshared=26
 metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=4
 metric.frameworkApiExpression=0
-metric.apiSurfaceRecordmodelClasses=12
-metric.apiSurfaceRecordmodelPublicMembers=52
+metric.apiSurfaceRecordmodelClasses=13
+metric.apiSurfaceRecordmodelPublicMembers=54
 metric.frameworkApiRecordmodel=7
-metric.apiSurfaceRecordstoreClasses=13
+metric.apiSurfaceRecordstoreClasses=14
 metric.apiSurfaceRecordstorePublicMembers=50
 metric.frameworkApiRecordstore=6
 edge.action->cmmn=2
@@ -571,7 +584,7 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=12
-edge.recordstore->recordmodel=29
+edge.recordstore->recordmodel=30
 edge.search->assignment=1
 edge.search->content=1
 edge.search->engineshared=3
