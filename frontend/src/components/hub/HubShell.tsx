@@ -19,6 +19,7 @@ import { ContentPanel } from './ContentPanel';
 import { AuditPanel, IdentityPanel, IndexesPanel } from './AdminPanels';
 import { HousekeepingPanel } from './HousekeepingPanel';
 import { AppLogsPanel } from './AppLogsPanel';
+import { SecurityPanel } from './SecurityPanel';
 import { Btn } from '../../ui';
 // Hub shell: sidebar ít chữ (icon + nhãn ngắn), mỗi section một panel
 // tập trung. Thiếu access-hub/admin thì panel 403 gọn, backend vẫn
@@ -34,6 +35,7 @@ const SECTION_ICONS: Record<HubSection, ReactElement> = {
   audit: <UnorderedListOutlined aria-hidden />,
   logs: <FileTextOutlined aria-hidden />,
   housekeeping: <ClearOutlined aria-hidden />,
+  security: <SafetyCertificateOutlined aria-hidden />,
 };
 
 export function HubShell({ identity }: { identity: Identity }) {
@@ -166,6 +168,7 @@ export function HubShell({ identity }: { identity: Identity }) {
         {section === 'housekeeping' && (
           <HousekeepingPanel identity={identity} />
         )}
+        {section === 'security' && <SecurityPanel identity={identity} />}
       </main>
     </div>
   );

@@ -150,8 +150,11 @@ describe('wave1b hub-audit dev round 1', () => {
     const { visibleHubSections } = await import('./logic');
     expect(visibleHubSections('hub:permission:audit:read,access-forms'))
       .toEqual(['audit']);
-    expect(visibleHubSections('access-hub')).toHaveLength(9);
+    // 10 section gồm Bảo mật; reader không thấy Bảo mật.
+    expect(visibleHubSections('access-hub')).toHaveLength(10);
     expect(visibleHubSections('access-hub-readonly')).toHaveLength(9);
+    expect(visibleHubSections('access-hub-readonly'))
+      .not.toContain('security');
     expect(visibleHubSections('hub:job:read')).toEqual(['jobs']);
   });
   it('deep-link hash Hub (adv-4)', async () => {

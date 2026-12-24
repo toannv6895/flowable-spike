@@ -5,7 +5,7 @@ import { DS_PRIMARY } from '../../designSystem';
 
 export const HUB_SECTIONS = [
   'instances', 'jobs', 'deployments', 'content', 'indexes',
-  'identity', 'audit', 'logs', 'housekeeping',
+  'identity', 'audit', 'logs', 'housekeeping', 'security',
 ] as const;
 
 export type HubSection = typeof HUB_SECTIONS[number];
@@ -20,6 +20,7 @@ export const HUB_SECTION_LABELS: Record<HubSection, string> = {
   get audit() { return tr('hub.sectionAudit'); },
   get logs() { return tr('hub.sectionLogs'); },
   get housekeeping() { return tr('hub.sectionHousekeeping'); },
+  get security() { return tr('hub.sectionSecurity'); },
 };
 
 export function parseGroups(groups: string): Set<string> {
@@ -76,6 +77,7 @@ export const HUB_SECTION_PERMISSIONS: Record<HubSection, string> = {
   audit: 'hub:permission:audit:read',
   logs: 'hub:log:read',
   housekeeping: 'hub:instance:housekeeping:read',
+  security: 'hub:secret:read',
 };
 
 /**
@@ -84,8 +86,70 @@ export const HUB_SECTION_PERMISSIONS: Record<HubSection, string> = {
  * lands on it, instead of a full sidebar over a 403 panel.
  */
 export function visibleHubSections(groups: string): HubSection[] {
-  return HUB_SECTIONS.filter((section) =>
-    hasHubPermission(groups, HUB_SECTION_PERMISSIONS[section]));
+  return HUB_SECTIONS.filter((section) => {
+    // Bảo mật (OAuth/bí mật): reader chỉ-đọc không vào được,
+    // khớp gate backend hub:oauth:*/hub:secret:* (write-side).
+    if (section === 'security') {
+      return canSeeSecurityPanel(groups, 'oauth')
+        || canSeeSecurityPanel(groups, 'secret');
+    }
+    return hasHubPermission(groups, HUB_SECTION_PERMISSIONS[section]);
+  });
+}
+
+/** Panel Bảo mật theo quyền mịn: operator thấy đủ, reader ẩn,
+ * hub:secret:read chỉ panel Bí mật, hub:oauth:* chỉ OAuth. */
+export function canSeeSecurityPanel(
+  groups: string, area: 'oauth' | 'secret',
+): boolean {
+  const set = parseGroups(groups);
+  if (set.has('access-hub') || set.has('admin')) return true;
+  return [...set].some((g) => g === `hub:${area}:read`
+    || g === `hub:${area}:write` || g === `hub:${area}:*`
+    || g === 'hub:*');
+}
+
+export function canWriteSecurityPanel(
+  groups: string, area: 'oauth' | 'secret',
+): boolean {
+  const set = parseGroups(groups);
+  if (set.has('access-hub') || set.has('admin')) return true;
+  return [...set].some((g) => g === `hub:${area}:write`
+    || g === `hub:${area}:*` || g === 'hub:*');
+}
+
+/** API chưa sẵn sàng (404) hoặc kho chưa bật (503):
+ * UI hiện trạng thái gọn thay vì lỗi thô. */
+export function hubApiPending(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 404 || status === 503;
+}
+
+/** Phiên bản đích chuyển được: cùng key, đúng engine, khác
+ * phiên bản hiện tại; mới nhất trước. */
+export function migrationTargets(
+  deployments: {
+    engine: string;
+    definitions?: {
+      id: string; key: string; name?: string | null;
+      version: number; suspended?: boolean;
+    }[];
+  }[],
+  detail: {
+    type: string; definitionId?: string | null;
+    definitionKey?: string | null;
+  },
+) {
+  const engine = detail.type === 'case' ? 'cmmn' : 'bpmn';
+  const seen = new Set<string>();
+  return deployments
+    .filter((deployment) => deployment.engine === engine)
+    .flatMap((deployment) => deployment.definitions ?? [])
+    .filter((definition) =>
+      definition.key === detail.definitionKey
+      && definition.id !== detail.definitionId
+      && !seen.has(definition.id) && seen.add(definition.id))
+    .sort((a, b) => b.version - a.version);
 }
 
 /** Deep-link hash for a Hub section: #/hub/<section> (adv-4). */
