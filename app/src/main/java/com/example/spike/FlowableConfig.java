@@ -1,7 +1,11 @@
 package com.example.spike;
 
+import com.example.spike.dmn.api.RecordFieldRuleEngine;
 import org.flowable.cmmn.engine.CmmnEngineConfiguration;
+import org.flowable.dmn.engine.DmnEngineConfiguration;
 import org.flowable.spring.boot.EngineConfigurationConfigurer;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -28,6 +32,41 @@ public class FlowableConfig {
             configuration.setDefaultFailedJobWaitTime(1);
             configuration.setDisableCmmnXmlValidation(true);
             configuration.setEnableSafeCmmnXml(false);
+        };
+    }
+
+    /**
+     * DMN native (businessRuleTask/decisionTask) nạp binding
+     * sr:recordField qua executor bọc mặc định của engine
+     * (ADR-0010); không gắn thì binding chỉ chạy ở đường
+     * DmnEvaluation và task native lặng lẽ dùng biến caller.
+     *
+     * <p>BeanPostProcessor chứ không phải
+     * EngineConfigurationConfigurer: autoconfigure DMN của
+     * Flowable không thu thập configurer cho
+     * DmnEngineConfiguration (kiểm chứng 2026-12-24, configurer
+     * DMN khai báo lặng lẽ không chạy). Post-processor chạy
+     * ngay sau khi configuration bean khởi tạo, trước khi
+     * DmnEngine bean phụ thuộc nó được build.
+     */
+    @Bean
+    public static BeanPostProcessor dmnRecordFieldPostProcessor(
+            ObjectProvider<RecordFieldRuleEngine> ruleEngine) {
+        return new BeanPostProcessor() {
+            @Override
+            public Object postProcessAfterInitialization(
+                    Object bean, String beanName) {
+                if (bean instanceof DmnEngineConfiguration
+                        configuration
+                        && !(configuration.getRuleEngineExecutor()
+                                instanceof RecordFieldRuleEngine)) {
+                    RecordFieldRuleEngine executor =
+                            ruleEngine.getObject();
+                    executor.bindConfiguration(configuration);
+                    configuration.setRuleEngineExecutor(executor);
+                }
+                return bean;
+            }
         };
     }
 }
