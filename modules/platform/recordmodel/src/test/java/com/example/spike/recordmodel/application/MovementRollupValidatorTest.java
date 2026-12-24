@@ -34,7 +34,7 @@ class MovementRollupValidatorTest {
     private static FieldDef scalar(String name, String typeRef) {
         return new FieldDef(name, typeRef, FieldKind.SCALAR, false, false,
                 false, false, false, null, null, null, null, null, null,
-                null, null, Map.of(), null, true, false);
+                null, null, Map.of(), null, true, false, null, null);
     }
 
     private static FieldDef movement(String name,
@@ -73,7 +73,7 @@ class MovementRollupValidatorTest {
                         null, null, null, null,
                         new FieldDef.ReferenceDef("parent",
                                 FieldDef.OnDeleteBehavior.BLOCK),
-                        null, Map.of(), null, true, false),
+                        null, Map.of(), null, true, false, null, null),
                 scalar("hours", "decimal"),
                 scalar("status_note", "string")));
         RecordTypeDefinition parent = definition("parent", List.of(
@@ -153,7 +153,7 @@ class MovementRollupValidatorTest {
                 null, null, null, null, null, null,
                 new FieldDef.ReferenceDef("customer",
                         FieldDef.OnDeleteBehavior.BLOCK),
-                null, Map.of(), null, true, false);
+                null, Map.of(), null, true, false, null, null);
         for (String guard : List.of(
                 "$balanceAfter <= $target.customer.creditLimit",
                 "$balanceAfter <= customer.creditLimit",

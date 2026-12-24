@@ -85,7 +85,7 @@ public final class FieldTypes {
      */
     public static boolean isPromoted(FieldDef field) {
         return (field.aggregatable() || field.unique()
-                || field.isMovement() || field.isRollup())
+                || field.hasMovement() || field.hasRollup())
                 && storageKind(field) != StorageKind.OTHER
                 && field.effectiveKind() != FieldKind.CHILD_COLLECTION
                 && field.effectiveKind() != FieldKind.RELATION;

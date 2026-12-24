@@ -296,7 +296,7 @@ class ExcelServiceUnitTest {
                         false, false, false, false, true, null,
                         ExpressionSource.of("$amount * 2", 2), null,
                         null, null, null, null, null,
-                        Map.of("vi", "Tổng"), null, true, false),
+                        Map.of("vi", "Tổng"), null, true, false, null, null),
                 new FieldDef("rollupSum", "decimal", FieldKind.SCALAR,
                         false, false, false, false, true, null, null,
                         null, null, null, null, null, null,
@@ -315,7 +315,7 @@ class ExcelServiceUnitTest {
                                   Map<String, String> labels) {
         return new FieldDef(name, typeRef, FieldKind.SCALAR, required,
                 false, false, false, false, null, null, null, null,
-                null, null, null, null, labels, null, true, sensitive);
+                null, null, null, null, labels, null, true, sensitive, null, null);
     }
 
     static final class FakeRepository extends JdbcExcelJobRepository {

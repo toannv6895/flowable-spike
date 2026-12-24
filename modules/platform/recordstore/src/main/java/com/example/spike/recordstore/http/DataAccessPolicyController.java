@@ -34,6 +34,7 @@ import com.example.spike.recordstore.api.DataAccessGate;
 import com.example.spike.recordstore.api.Operation;
 import com.example.spike.recordstore.api.RecordStore;
 import com.example.spike.recordstore.api.RecordStoreException;
+import com.example.spike.recordstore.application.DataGrantJson;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -56,13 +57,6 @@ public class DataAccessPolicyController {
     private static final Logger LOG =
             LoggerFactory.getLogger(DataAccessPolicyController.class);
     private static final String ADMIN_GROUP = "admin";
-    private static final int MAX_GRANTS = 512;
-    private static final int MAX_PREDICATE_LENGTH = 4_000;
-    private static final Set<String> SUBJECT_KINDS = Set.of("group",
-            "user", "orgUnit", "tenantRole", "automation", "agent");
-    private static final Set<String> OPERATIONS = Set.of("read",
-            "create", "update", "delete", "transition", "export",
-            "aggregate", "search");
 
     private final ObjectProvider<DataAccessPolicyStore> stores;
     private final ObjectProvider<DataAccessGate> gates;
@@ -119,7 +113,9 @@ public class DataAccessPolicyController {
                                 policyKey));
         var policy = found.orElseThrow(() -> notFound());
         Map<String, Object> out = summary(policy);
-        out.put("grants", mapper.readTree(policy.grantsJson()));
+        out.put("grants", DataGrantJson.toHttp(
+                DataGrantJson.parseStored(policy.grantsJson(), mapper),
+                mapper));
         return out;
     }
 
@@ -144,7 +140,9 @@ public class DataAccessPolicyController {
                 actor.tenantId(), actor.userId(), policyKey,
                 saved.version());
         Map<String, Object> out = summary(saved);
-        out.put("grants", mapper.readTree(saved.grantsJson()));
+        out.put("grants", DataGrantJson.toHttp(
+                DataGrantJson.parseStored(saved.grantsJson(), mapper),
+                mapper));
         return out;
     }
 
@@ -236,6 +234,17 @@ public class DataAccessPolicyController {
         try {
             access = gate.authorize(sample, definition, operation);
         } catch (RecordStoreException denied) {
+            // Chỉ chối quyền/không thấy mới là "không được phép";
+            // lỗi chính sách hỏng (DATA_POLICY_INVALID) phải lộ ra
+            // thay vì giả dạng denied (gốc blocker GĐ6 bị che ở đây).
+            if (!"ACCESS_FORBIDDEN".equals(denied.errorCode())
+                    && !"RECORD_NOT_FOUND".equals(denied.errorCode())
+                    && !"DATA_ACCESS_DENIED".equals(
+                            denied.errorCode())
+                    && !"RECORD_FORBIDDEN".equals(
+                            denied.errorCode())) {
+                throw denied;
+            }
             access = null;
         }
         boolean allowed = access != null && (access.admin()
@@ -269,64 +278,15 @@ public class DataAccessPolicyController {
      * trường sai, không echo giá trị người dùng gửi.
      */
     String validateGrants(JsonNode grants) {
-        if (grants == null || !grants.isArray()) {
-            throw invalid("grants phải là mảng");
+        try {
+            // Chuẩn hoá về canonical DataGrant trước khi lưu: cổng
+            // đọc đúng hình dạng này (DataGrantJson). Hình dạng HTTP
+            // chỉ sống ở biên request/response.
+            return DataGrantJson.toStoredJson(
+                    DataGrantJson.parse(grants, mapper), mapper);
+        } catch (DataGrantJson.InvalidGrantException e) {
+            throw invalid(e.getMessage());
         }
-        if (grants.size() > MAX_GRANTS) {
-            throw invalid("grants vượt trần " + MAX_GRANTS);
-        }
-        for (int i = 0; i < grants.size(); i++) {
-            JsonNode grant = grants.get(i);
-            String at = "grants[" + i + "]";
-            if (grant == null || !grant.isObject()) {
-                throw invalid(at + " phải là object");
-            }
-            JsonNode subject = grant.get("subject");
-            if (subject == null || !subject.isObject()
-                    || !SUBJECT_KINDS.contains(
-                            text(subject, "kind"))
-                    || blank(text(subject, "key"))) {
-                throw invalid(at + ".subject không hợp lệ");
-            }
-            if (blank(text(grant, "typeKey"))) {
-                throw invalid(at + ".typeKey trống");
-            }
-            JsonNode operations = grant.get("operations");
-            if (operations == null || !operations.isArray()
-                    || operations.isEmpty()) {
-                throw invalid(at + ".operations trống");
-            }
-            for (JsonNode operation : operations) {
-                if (!operation.isTextual() || !OPERATIONS.contains(
-                        operation.asText())) {
-                    throw invalid(at + ".operations có thao tác lạ");
-                }
-            }
-            JsonNode predicate = grant.get("rowPredicate");
-            if (predicate != null && !predicate.isNull()
-                    && (!predicate.isTextual() || predicate.asText()
-                            .length() > MAX_PREDICATE_LENGTH)) {
-                throw invalid(at + ".rowPredicate không hợp lệ");
-            }
-            JsonNode fields = grant.get("fields");
-            if (fields != null && !fields.isNull()
-                    && !fields.isObject()) {
-                throw invalid(at + ".fields phải là object");
-            }
-            JsonNode actions = grant.get("actions");
-            if (actions != null && !actions.isNull()) {
-                if (!actions.isArray()) {
-                    throw invalid(at + ".actions phải là mảng");
-                }
-                for (JsonNode action : actions) {
-                    if (!action.isTextual()
-                            || blank(action.asText())) {
-                        throw invalid(at + ".actions có phần tử lạ");
-                    }
-                }
-            }
-        }
-        return mapper.writeValueAsString(grants);
     }
 
     private Map<String, Object> summary(

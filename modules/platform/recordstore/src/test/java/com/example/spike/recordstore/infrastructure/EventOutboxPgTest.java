@@ -160,14 +160,14 @@ class EventOutboxPgTest {
         return new FieldDef(name, typeRef, FieldKind.SCALAR, false,
                 false, false, false, false, null, null, null, null,
                 null, null, null, null, Map.of(), null, projectable,
-                sensitive);
+                sensitive, null, null);
     }
 
     private static FieldDef computedBand() {
         return new FieldDef("salaryBand", "decimal", FieldKind.SCALAR,
                 false, false, false, false, false, null,
                 ExpressionSource.of("salary / 1000", 2), null, null,
-                null, null, null, null, Map.of(), null, true, false);
+                null, null, null, null, Map.of(), null, true, false, null, null);
     }
 
     private static FieldDef movement(String name, boolean sensitive) {

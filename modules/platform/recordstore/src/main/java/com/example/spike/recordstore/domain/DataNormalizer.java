@@ -102,7 +102,7 @@ public final class DataNormalizer {
             }
             Object value;
             if (field.computedExpression() != null
-                    || field.isMovement() || field.isRollup()) {
+                    || field.hasMovement() || field.hasRollup()) {
                 // Client gửi gì cũng không vào: computed do server
                 // tính, gương movement/rollup do engine GĐ3 duy trì
                 // (caller đưa giá trị hệ thống qua computedValues;

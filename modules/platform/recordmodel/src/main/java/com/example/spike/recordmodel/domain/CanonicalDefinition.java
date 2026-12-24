@@ -137,6 +137,38 @@ public final class CanonicalDefinition {
         } else {
             node.put("child", null);
         }
+        // Chỉ thêm khoá khi có khai: hash loại không movement/rollup
+        // không đổi; loại có khai thì sửa movement/rollup đổi hash
+        // (trước đây canonical bỏ qua nên hash mù hai thuộc tính này).
+        if (field.movement() != null) {
+            Map<String, Object> movement = new TreeMap<>();
+            movement.put("scale", field.movement().scale());
+            movement.put("minBalance", trim(field.movement().minBalance()));
+            movement.put("maxBalance", trim(field.movement().maxBalance()));
+            movement.put("guard", trim(field.movement().guard()));
+            movement.put("guardMessage",
+                    trim(field.movement().guardMessage()));
+            movement.put("allowGuardOverride",
+                    trim(field.movement().allowGuardOverride()));
+            movement.put("reversalGuard",
+                    trim(field.movement().reversalGuard()));
+            node.put("movement", movement);
+        }
+        if (field.rollup() != null) {
+            Map<String, Object> rollup = new TreeMap<>();
+            rollup.put("sourceKind", trim(field.rollup().sourceKind()));
+            rollup.put("sourceTypeKey",
+                    trim(field.rollup().sourceTypeKey()));
+            rollup.put("referenceField",
+                    trim(field.rollup().referenceField()));
+            rollup.put("childField", trim(field.rollup().childField()));
+            rollup.put("relationKey", trim(field.rollup().relationKey()));
+            rollup.put("function", trim(field.rollup().function()));
+            rollup.put("sourceField", trim(field.rollup().sourceField()));
+            rollup.put("filter", trim(field.rollup().filter()));
+            rollup.put("scale", field.rollup().scale());
+            node.put("rollup", rollup);
+        }
         return node;
     }
 

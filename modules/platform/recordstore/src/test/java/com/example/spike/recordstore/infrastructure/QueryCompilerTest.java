@@ -43,7 +43,7 @@ class QueryCompilerTest {
                         com.example.spike.recordmodel.api.FieldKind.SCALAR,
                         false, false, true, false, false, null, null, null,
                         null, null, null, null, null, Map.of(), null, false,
-                        true)),
+                        true, null, null)),
                 List.of());
     }
 
@@ -165,13 +165,13 @@ class QueryCompilerTest {
                         new FieldDef("salary", "decimal", FieldKind.SCALAR,
                                 false, false, true, false, true, null, null,
                                 null, null, null, null, null, null, Map.of(),
-                                null, false, true),
+                                null, false, true, null, null),
                         new FieldDef("salaryBand", "decimal",
                                 FieldKind.SCALAR, false, false, true, false,
                                 true, null,
                                 ExpressionSource.of("salary / 1000", 2),
                                 null, null, null, null, null, null, Map.of(),
-                                null, false, false)),
+                                null, false, false, null, null)),
                 List.of());
         QueryCompiler taintCompiler = new QueryCompiler(tainted, Map.of(),
                 actor, t -> null);
@@ -214,7 +214,7 @@ class QueryCompilerTest {
                                 false, false, false, null, null, null, null,
                                 null, null, null,
                                 new FieldDef.ChildDef("line", null),
-                                Map.of(), null, true, false)),
+                                Map.of(), null, true, false, null, null)),
                 List.of());
         DefinitionSnapshot child = new DefinitionSnapshot(
                 new RecordTypeDefinition("tenant-a", "line", 1,

@@ -135,7 +135,9 @@ public record DataActionCommand(String actionKey, int actionVersion,
          * Delta là FieldValue decimal (chuỗi/BigDecimal, không
          * float); biểu thức thấy {@code $record/$input/$item}.
          * Chứng từ nguồn của biến động là đích chính của lệnh.
-         * {@code kind}: NORMAL (mặc định)/OPENING/ADJUSTMENT.
+         * {@code movementKind}: NORMAL (mặc định)/OPENING/ADJUSTMENT
+         * (không đặt tên {@code kind}: trùng khoá phân loại bước
+         * {@code @JsonTypeInfo} khiến Jackson ghi đè/đánh rơi).
          */
         record AppendMovementStep(String stepId, String when,
                                   String targetKind, String typeKey,
@@ -144,7 +146,7 @@ public record DataActionCommand(String actionKey, int actionVersion,
                                   Map<String, FieldValue> createFields,
                                   Map<String, FieldValue> deltas,
                                   FieldValue reason, boolean guardOverride,
-                                  String kind) implements Step {
+                                  String movementKind) implements Step {
         }
 
         /**

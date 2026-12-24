@@ -48,7 +48,7 @@ public final class DataAccessTestFixtures {
     public static FieldDef field(String name, String typeRef, boolean sensitive) {
         return new FieldDef(name, typeRef, FieldKind.SCALAR, false,
                 false, false, false, false, null, null, null, null,
-                null, null, null, null, Map.of(), null, false, sensitive);
+                null, null, null, null, Map.of(), null, false, sensitive, null, null);
     }
 
     public static RecordTypeDefinition definition() {

@@ -286,13 +286,13 @@ public final class DataActionPayloads {
                 inForEach);
         validateFieldValue(append, append.reason(), createdSteps,
                 inForEach);
-        if (append.kind() != null
+        if (append.movementKind() != null
                 && !Set.of("NORMAL", "OPENING", "ADJUSTMENT")
-                        .contains(append.kind())) {
+                        .contains(append.movementKind())) {
             throw invalid("Bước appendMovement " + append.stepId()
                     + " kind chỉ nhận NORMAL/OPENING/ADJUSTMENT");
         }
-        if ("ADJUSTMENT".equals(append.kind()) && append.reason() == null) {
+        if ("ADJUSTMENT".equals(append.movementKind()) && append.reason() == null) {
             throw invalid("Bước appendMovement " + append.stepId()
                     + " kind ADJUSTMENT bắt buộc khai reason");
         }
@@ -554,7 +554,7 @@ public final class DataActionPayloads {
                 node.put("reason", s.reason() == null ? null
                         : fieldValueNodes(Map.of("reason", s.reason())));
                 node.put("guardOverride", s.guardOverride());
-                node.put("movementKind", s.kind());
+                node.put("movementKind", s.movementKind());
             }
             case DataActionCommand.Step.ReverseMovementsStep s -> {
                 node.put("kind", "reverseMovementsOf");

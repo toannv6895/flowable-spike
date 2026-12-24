@@ -141,7 +141,7 @@ class Gd4IntegratorPgTest {
         FieldDef name = new FieldDef("name", "string",
                 FieldKind.SCALAR, false, false, false, false, false,
                 null, null, null, null, null, null, null, null,
-                Map.of(), null, true, false);
+                Map.of(), null, true, false, null, null);
         RecordTypeDefinition definition = new RecordTypeDefinition(
                 TENANT, "note", 1,
                 RecordTypeDefinition.DefinitionStatus.PUBLISHED, null,

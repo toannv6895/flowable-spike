@@ -458,7 +458,7 @@ public class JdbcRecordStore implements RecordStore {
             if (field == null
                     || field.effectiveKind() == FieldKind.CHILD_COLLECTION
                     || field.effectiveKind() == FieldKind.RELATION
-                    || field.isMovement() || field.isRollup()) {
+                    || field.hasMovement() || field.hasRollup()) {
                 continue; // normalize/systemFieldValues xử lý
             }
             if (hidden.contains(name)) {
@@ -847,12 +847,12 @@ public class JdbcRecordStore implements RecordStore {
             Map<String, Object> current) {
         Map<String, Object> out = new LinkedHashMap<>();
         for (FieldDef field : def.fields()) {
-            if (!field.isMovement() && !field.isRollup()) {
+            if (!field.hasMovement() && !field.hasRollup()) {
                 continue;
             }
             Object currentValue = current == null ? null
                     : current.get(field.name());
-            if (current == null && (field.isMovement()
+            if (current == null && (field.hasMovement()
                     || "count".equals(field.rollup().effectiveFunction())
                     || "sum".equals(field.rollup().effectiveFunction()))) {
                 currentValue = "0";
@@ -867,13 +867,13 @@ public class JdbcRecordStore implements RecordStore {
                         && sentDecimal.compareTo(currentDecimal) == 0;
                 if (!same) {
                     throw new RecordStoreException(
-                            field.isMovement()
+                            field.hasMovement()
                                     ? ErrorCodes.MOVEMENT_FIELD_READONLY
                                     : ErrorCodes.ROLLUP_FIELD_READONLY,
                             "Trường " + field.name()
                                     + " do hệ thống duy trì, không sửa "
                                     + "trực tiếp được"
-                                    + (field.isMovement()
+                                    + (field.hasMovement()
                                             ? ": số dư chỉ đổi qua biến động"
                                             : ": giá trị tổng hợp từ bản ghi nguồn"));
                 }

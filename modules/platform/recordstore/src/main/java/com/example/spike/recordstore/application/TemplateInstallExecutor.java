@@ -644,7 +644,7 @@ public class TemplateInstallExecutor {
                             append.businessKey(), append.onMissing(),
                             append.createFields(), append.deltas(),
                             append.reason(), append.guardOverride(),
-                            append.kind());
+                            append.movementKind());
         }
         return step;
     }
@@ -741,19 +741,13 @@ public class TemplateInstallExecutor {
 
     private static FieldDef normalizeField(FieldDef f) {
         return new FieldDef(f.name(), f.typeRef(), f.effectiveKind(),
-                f.required(), f.unique(), f.indexed(), f.searchable(),
+f.required(), f.unique(), f.indexed(), f.searchable(),
                 f.aggregatable(), normalizeExpr(f.defaultExpression()),
                 normalizeExpr(f.computedExpression()), f.pattern(),
                 f.minValue(), f.maxValue(),
                 normalizeExpr(f.requiredWhen()), f.reference(),
                 f.child(), new java.util.TreeMap<>(f.safeLabels()), 0, f.projectable(),
-                f.sensitive(),
-                // movement/rollup bị Jackson đánh rơi khi đọc lại
-                // định nghĩa đã publish (finding ngoài cụm D): so
-                // sánh bỏ qua hai thuộc tính này để cài lại không
-                // báo trùng mã giả; khác biệt movement thuần tuý
-                // chưa phát hiện được tới khi integrator sửa gốc.
-                null, null);
+                f.sensitive(), f.movement(), f.rollup());
     }
 
     private static ExpressionSource normalizeExpr(

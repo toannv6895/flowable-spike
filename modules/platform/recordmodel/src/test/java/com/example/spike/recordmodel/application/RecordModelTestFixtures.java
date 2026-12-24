@@ -113,7 +113,7 @@ public final class RecordModelTestFixtures {
             return new FieldDef(name, typeRef, kind, required, unique, indexed,
                     searchable, aggregatable, defaultExpression, computedExpression,
                     pattern, minValue, maxValue, requiredWhen, reference, child,
-                    labels, order, projectable, sensitive);
+                    labels, order, projectable, sensitive, null, null);
         }
     }
 

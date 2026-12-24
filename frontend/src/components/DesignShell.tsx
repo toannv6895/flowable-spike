@@ -118,6 +118,11 @@ const OrgPanel = lazy(() =>
 const IdentityAdminPanel = lazy(() =>
   import('./IdentityAdminPanel').then((m) => ({ default: m.IdentityAdminPanel })),
 );
+// Bản ghi GĐ6: builder/danh sách/báo cáo/in/Excel/mẫu sẵn một cửa.
+const RecordHomePanel = lazy(() =>
+  import('./recordhome/RecordHomePanel')
+    .then((m) => ({ default: m.RecordHomePanel })),
+);
 
 // Design shell v1: workspace/app selector + unified model list (filter by
 // type, search) + unified properties panel; clicking a model opens its
@@ -126,7 +131,7 @@ const IdentityAdminPanel = lazy(() =>
 // visual editors (diagram-js canvas / decision table).
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
-export type UtilityView = 'models' | 'org' | 'identity' | 'logs' | 'import';
+export type UtilityView = 'models' | 'records' | 'org' | 'identity' | 'logs' | 'import';
 
 // Đọc label mỗi lần gọi để đổi VI/EN không bị đóng băng lúc load module.
 /** Key tự sinh từ tên (docs: key automatically filled from name):
@@ -840,7 +845,8 @@ export function DesignShell({ identity, utility, onUtilityChange,
           </Btn>
           <span aria-hidden>/</span>
           <Btn variant="ghost" size="sm" className="current">
-            {{ org: tr('common.organization'), identity: tr('common.identity'),
+            {{ records: tr('design.records'),
+              org: tr('common.organization'), identity: tr('common.identity'),
               logs: tr('common.logs'), import: tr('design.importOpenAPI') }[utility]}
           </Btn>
           <span className="design-quick-btn">
@@ -858,6 +864,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
       {utility === 'identity' && (
         <Suspense fallback={<EditorLoading centered />}>
           <IdentityAdminPanel identity={identity} />
+        </Suspense>
+      )}
+      {utility === 'records' && (
+        <Suspense fallback={<EditorLoading centered />}>
+          <RecordHomePanel identity={identity} />
         </Suspense>
       )}
       {utility === 'logs' && <LogsPanel identity={identity} />}

@@ -72,7 +72,7 @@ final class MovementEngine {
                    DefinitionSnapshot def, UUID targetId)
             throws SQLException {
         for (FieldDef field : def.fields()) {
-            if (!field.isMovement()) {
+            if (!field.hasMovement()) {
                 continue;
             }
             insertStateIfAbsent(conn, actor, def, targetId, field);
@@ -171,7 +171,7 @@ final class MovementEngine {
             }
             FieldDef field = defs.get(command.targetId())
                     .field(command.fieldKey());
-            if (field == null || !field.isMovement()) {
+            if (field == null || !field.hasMovement()) {
                 throw new RecordStoreException(
                         ErrorCodes.VALIDATION_FAILED,
                         "Trường " + command.fieldKey()
@@ -860,7 +860,7 @@ final class MovementEngine {
         Map<String, Object> data = store.parseData(row.dataJson());
         List<MovementApi.BalanceView> out = new ArrayList<>();
         for (FieldDef field : def.fields()) {
-            if (!field.isMovement()) {
+            if (!field.hasMovement()) {
                 continue;
             }
             BigDecimal balance = null;
@@ -915,7 +915,7 @@ final class MovementEngine {
         DefinitionSnapshot def = store.requireDefinition(conn, actor,
                 typeKey);
         FieldDef field = def.field(fieldKey);
-        if (field == null || !field.isMovement()) {
+        if (field == null || !field.hasMovement()) {
             throw new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
                     "Trường " + fieldKey
                             + " không phải trường biến động của loại "
@@ -1165,7 +1165,7 @@ final class MovementEngine {
         }
         DefinitionSnapshot def = store.shapeDefinition(conn, actor, target);
         FieldDef field = def.field(finding.fieldKey());
-        if (field == null || !field.isMovement()) {
+        if (field == null || !field.hasMovement()) {
             throw new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
                     "Finding không thuộc trường biến động");
         }

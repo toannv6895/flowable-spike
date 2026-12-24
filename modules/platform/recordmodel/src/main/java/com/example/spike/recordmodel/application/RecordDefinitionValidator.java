@@ -685,11 +685,11 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                                         FieldDef field,
                                         FieldTypes.Category category,
                                         List<DefinitionIssue> issues) {
-        if (!field.isMovement() && !field.isRollup()) {
+        if (!field.hasMovement() && !field.hasRollup()) {
             return;
         }
         String name = field.name();
-        if (field.isMovement() && field.isRollup()) {
+        if (field.hasMovement() && field.hasRollup()) {
             issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
                     "Trường " + name
                             + " không khai cả biến động và rollup: một "
@@ -700,7 +700,7 @@ public class RecordDefinitionValidator implements DefinitionValidator {
         if (field.effectiveKind() != FieldKind.SCALAR
                 || category != FieldTypes.Category.NUMERIC) {
             issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
-                    "Trường " + (field.isMovement() ? "biến động" : "rollup")
+                    "Trường " + (field.hasMovement() ? "biến động" : "rollup")
                             + " " + name + " phải là trường số vô hướng"));
         }
         if (field.computed() || field.hasDefault()) {
@@ -716,7 +716,7 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                             + " không khai required/unique: giá trị do "
                             + "hệ thống duy trì"));
         }
-        if (field.isMovement()) {
+        if (field.hasMovement()) {
             validateMovementDef(definition, dictionary, field, issues);
         } else {
             validateRollupDef(definition, dictionary, field, issues);
@@ -869,8 +869,8 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                 for (List<String> path : filterFieldRefs(rollup.filter())) {
                     FieldDef sourceField = source.get().field(path.get(0));
                     if (sourceField != null
-                            && (sourceField.isMovement()
-                                    || sourceField.isRollup())) {
+                            && (sourceField.hasMovement()
+                                    || sourceField.hasRollup())) {
                         issues.add(error(name,
                                 ErrorCodes.DEFINITION_INVALID,
                                 "Filter rollup " + name + " đọc trường "
@@ -913,7 +913,7 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                             + rollup.sourceField()));
             return;
         }
-        if (sourceField.isMovement() || sourceField.isRollup()) {
+        if (sourceField.hasMovement() || sourceField.hasRollup()) {
             issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
                     "Rollup " + field.name() + " không tổng hợp trên trường "
                             + rollup.sourceField()
@@ -1096,14 +1096,14 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                             + ": bỏ indexed hoặc chuyển sang aggregatable/unique (promotion)"));
         }
         long movementFields = definition.safeFields().stream()
-                .filter(f -> f != null && f.isMovement()).count();
+                .filter(f -> f != null && f.hasMovement()).count();
         if (movementFields > 8) {
             issues.add(error(null, ErrorCodes.FIELD_LIMIT_EXCEEDED,
                     "Có " + movementFields
                             + " trường biến động, trần là 8 trường/loại"));
         }
         long rollupFields = definition.safeFields().stream()
-                .filter(f -> f != null && f.isRollup()).count();
+                .filter(f -> f != null && f.hasRollup()).count();
         if (rollupFields > 8) {
             issues.add(error(null, ErrorCodes.FIELD_LIMIT_EXCEEDED,
                     "Có " + rollupFields

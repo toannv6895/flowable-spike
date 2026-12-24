@@ -1391,9 +1391,9 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                         "targetKind không hỗ trợ: " + targetKind);
             }
             String reason = resolveText(step.reason(), item);
-            MovementApi.Kind kind = step.kind() == null
+            MovementApi.Kind kind = step.movementKind() == null
                     ? MovementApi.Kind.NORMAL
-                    : MovementApi.Kind.valueOf(step.kind());
+                    : MovementApi.Kind.valueOf(step.movementKind());
             List<MovementApi.AppendCommand> commands = new ArrayList<>();
             for (Map.Entry<String, DataActionCommand.FieldValue> entry
                     : step.deltas().entrySet()) {

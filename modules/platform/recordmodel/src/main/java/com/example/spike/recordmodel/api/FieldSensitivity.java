@@ -82,8 +82,8 @@ public final class FieldSensitivity {
                 && field.projectable()
                 && !field.sensitive()
                 && !tainted.contains(field.name())
-                && !field.isMovement()
-                && !field.isRollup()
+                && !field.hasMovement()
+                && !field.hasRollup()
                 && field.effectiveKind() != FieldKind.CHILD_COLLECTION
                 && field.effectiveKind() != FieldKind.RELATION;
     }

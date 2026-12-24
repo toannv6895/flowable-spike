@@ -55,7 +55,7 @@ class RecordReportPrintServiceTest {
         return new FieldDef(name, typeRef, FieldKind.SCALAR, false,
                 false, indexed, true, aggregatable, null, null, null,
                 null, null, null, null, null,
-                Map.of("vi", name, "en", name), null, true, sensitive);
+                Map.of("vi", name, "en", name), null, true, sensitive, null, null);
     }
 
     private static RecordTypeDefinition typeDef() {

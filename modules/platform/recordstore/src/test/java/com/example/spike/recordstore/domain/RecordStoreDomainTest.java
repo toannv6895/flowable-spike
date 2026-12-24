@@ -25,7 +25,7 @@ public class RecordStoreDomainTest {
                           boolean aggregatable) {
         return new FieldDef(name, typeRef, FieldKind.SCALAR, required, unique,
                 indexed, searchable, aggregatable, null, null, null, null,
-                null, null, null, null, Map.of(), null, false, false);
+                null, null, null, null, Map.of(), null, false, false, null, null);
     }
 
     public static DefinitionSnapshot definition(List<FieldDef> fields,
@@ -60,7 +60,7 @@ public class RecordStoreDomainTest {
         FieldDef total = new FieldDef("total", "decimal", FieldKind.SCALAR,
                 false, false, false, false, true, null,
                 ExpressionSource.of("sum(lines.amount)", 2), null, null,
-                null, null, null, null, Map.of(), null, false, false);
+                null, null, null, null, Map.of(), null, false, false, null, null);
         DefinitionSnapshot def = definition(List.of(
                 field("name", "string", true, false, false, true, false),
                 total), List.of());

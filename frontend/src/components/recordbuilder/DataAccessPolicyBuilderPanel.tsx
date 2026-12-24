@@ -39,7 +39,9 @@ export interface DataAccessPolicyBuilderPanelProps {
 }
 
 const SUBJECT_KINDS: SubjectKind[] = [
-  'group', 'user', 'orgUnit', 'tenantRole', 'automation', 'agent',
+  // orgUnit không là chủ thể v1: phạm vi đơn vị đi qua điều kiện
+  // thuộc tính orgUnit trong phạm vi hàng (cổng GĐ5).
+  'group', 'user', 'tenantRole', 'automation', 'agent',
 ];
 
 function emptyGrant(typeKey: string): PolicyGrant {

@@ -52,10 +52,10 @@ class ComputedFields {
                 f.computedExpression() != null
                         || f.defaultExpression() != null
                         || f.requiredWhen() != null
-                        || (f.isMovement()
+                        || (f.hasMovement()
                                 && f.movement().guard() != null
                                 && !f.movement().guard().isBlank())
-                        || (f.isRollup()
+                        || (f.hasRollup()
                                 && f.rollup().filter() != null
                                 && !f.rollup().filter().isBlank()));
     }
@@ -79,7 +79,7 @@ class ComputedFields {
         for (FieldDef field : def.fields()) {
             if (field.defaultExpression() != null
                     && field.computedExpression() == null
-                    && !field.isMovement() && !field.isRollup()
+                    && !field.hasMovement() && !field.hasRollup()
                     && (input == null || input.get(field.name()) == null)) {
                 Object value = evaluate(field.defaultExpression(), def,
                         input == null ? Map.of() : input, Map.of(), actor);

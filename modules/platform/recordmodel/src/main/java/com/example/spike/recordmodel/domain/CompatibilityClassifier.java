@@ -167,15 +167,15 @@ public final class CompatibilityClassifier {
                                         List<String> breaking,
                                         List<String> warnings) {
         String name = newF.name();
-        if (oldF.isMovement() != newF.isMovement()
-                || oldF.isRollup() != newF.isRollup()) {
+        if (oldF.hasMovement() != newF.hasMovement()
+                || oldF.hasRollup() != newF.hasRollup()) {
             breaking.add("Trường " + name
                     + " đổi nguồn sự thật (thường/biến động/rollup): "
                     + "lịch sử và vật chất hoá cũ không chuyển đổi "
                     + "im lặng được, cần migration tường minh");
             return;
         }
-        if (oldF.isMovement()
+        if (oldF.hasMovement()
                 && !oldF.movement().equals(newF.movement())) {
             FieldDef.MovementDef oldM = oldF.movement();
             FieldDef.MovementDef newM = newF.movement();
@@ -199,7 +199,7 @@ public final class CompatibilityClassifier {
                         + "có có thể ngoài định nghĩa mới");
             }
         }
-        if (oldF.isRollup() && !oldF.rollup().equals(newF.rollup())) {
+        if (oldF.hasRollup() && !oldF.rollup().equals(newF.rollup())) {
             breaking.add("Trường rollup " + name
                     + " đổi hàm/nguồn/filter: đường đúng là trường "
                     + "rollup mới + backfill + đối soát lệch 0");

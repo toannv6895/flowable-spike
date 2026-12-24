@@ -69,7 +69,7 @@ final class RollupEngine {
                    DefinitionSnapshot def, UUID parentId)
             throws SQLException {
         for (FieldDef field : def.fields()) {
-            if (!field.isRollup()) {
+            if (!field.hasRollup()) {
                 continue;
             }
             insertStateIfAbsent(conn, actor, def, parentId, field,
@@ -176,7 +176,7 @@ final class RollupEngine {
         }
         Map<UUID, List<RunnableDelta>> byParent = new LinkedHashMap<>();
         for (FieldDef field : parentDef.fields()) {
-            if (!field.isRollup()
+            if (!field.hasRollup()
                     || !"relation".equals(field.rollup().sourceKind())
                     || !relationKey.equals(field.rollup().relationKey())) {
                 continue;
@@ -572,7 +572,7 @@ final class RollupEngine {
         for (DefinitionSnapshot def : store.definitions()
                 .allLatestPublished(conn, actor.tenantId())) {
             for (FieldDef field : def.fields()) {
-                if (field.isRollup() && sourceTypeKey.equals(
+                if (field.hasRollup() && sourceTypeKey.equals(
                         field.rollup().sourceTypeKey())) {
                     out.add(new RollupField(def, field));
                 }
@@ -642,7 +642,7 @@ final class RollupEngine {
                 parent);
         store.requireAllowedLatest(conn, actor, typeKey, parentDef);
         FieldDef field = parentDef.field(fieldKey);
-        if (field == null || !field.isRollup()) {
+        if (field == null || !field.hasRollup()) {
             throw new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
                     "Trường " + fieldKey + " không phải rollup của loại "
                             + typeKey);
@@ -700,7 +700,7 @@ final class RollupEngine {
         DefinitionSnapshot parentDef = store.requireDefinition(conn, actor,
                 typeKey);
         FieldDef field = parentDef.field(fieldKey);
-        if (field == null || !field.isRollup()) {
+        if (field == null || !field.hasRollup()) {
             throw new RecordStoreException(ErrorCodes.VALIDATION_FAILED,
                     "Trường " + fieldKey + " không phải rollup của loại "
                             + typeKey);

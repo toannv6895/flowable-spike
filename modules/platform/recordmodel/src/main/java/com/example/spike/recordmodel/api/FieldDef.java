@@ -5,8 +5,8 @@ import java.util.Map;
 import com.example.spike.expression.api.ExpressionSource;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 /**
  * Định nghĩa trường đầy đủ của loại bản ghi. {@code typeRef} trỏ vào
@@ -30,75 +30,46 @@ public record FieldDef(String name, String typeRef, FieldKind kind,
                        MovementDef movement, RollupDef rollup) {
 
     /**
-     * Creator tường minh: có constructor tương thích bên dưới nên
-     * Jackson không tự chọn canonical — thiếu creator này thì
-     * movement/rollup trong definition_json bị đọc thành null.
+     * Creator Jackson duy nhất (static factory để không mơ hồ với
+     * canonical constructor): JSON thưa thuộc tính boolean nhận
+     * mặc định false thay vì Jackson chọn constructor tương thích
+     * 20-arg và đánh rơi movement/rollup (blocker GĐ6).
      */
     @JsonCreator
-    public FieldDef(@JsonProperty("name") String name,
-                    @JsonProperty("typeRef") String typeRef,
-                    @JsonProperty("kind") FieldKind kind,
-                    @JsonProperty("required") boolean required,
-                    @JsonProperty("unique") boolean unique,
-                    @JsonProperty("indexed") boolean indexed,
-                    @JsonProperty("searchable") boolean searchable,
-                    @JsonProperty("aggregatable") boolean aggregatable,
-                    @JsonProperty("defaultExpression")
-                    ExpressionSource defaultExpression,
-                    @JsonProperty("computedExpression")
-                    ExpressionSource computedExpression,
-                    @JsonProperty("pattern") String pattern,
-                    @JsonProperty("minValue") String minValue,
-                    @JsonProperty("maxValue") String maxValue,
-                    @JsonProperty("requiredWhen")
-                    ExpressionSource requiredWhen,
-                    @JsonProperty("reference") ReferenceDef reference,
-                    @JsonProperty("child") ChildDef child,
-                    @JsonProperty("labels") Map<String, String> labels,
-                    @JsonProperty("order") Integer order,
-                    @JsonProperty("projectable") boolean projectable,
-                    @JsonProperty("sensitive") boolean sensitive,
-                    @JsonProperty("movement") MovementDef movement,
-                    @JsonProperty("rollup") RollupDef rollup) {
-        this.name = name;
-        this.typeRef = typeRef;
-        this.kind = kind;
-        this.required = required;
-        this.unique = unique;
-        this.indexed = indexed;
-        this.searchable = searchable;
-        this.aggregatable = aggregatable;
-        this.defaultExpression = defaultExpression;
-        this.computedExpression = computedExpression;
-        this.pattern = pattern;
-        this.minValue = minValue;
-        this.maxValue = maxValue;
-        this.requiredWhen = requiredWhen;
-        this.reference = reference;
-        this.child = child;
-        this.labels = labels;
-        this.order = order;
-        this.projectable = projectable;
-        this.sensitive = sensitive;
-        this.movement = movement;
-        this.rollup = rollup;
-    }
-
-    /** Tương thích GĐ1/GĐ2: trường thường/computed, chưa khai GĐ3. */
-    public FieldDef(String name, String typeRef, FieldKind kind,
-                    boolean required, boolean unique, boolean indexed,
-                    boolean searchable, boolean aggregatable,
-                    ExpressionSource defaultExpression,
-                    ExpressionSource computedExpression,
-                    String pattern, String minValue, String maxValue,
-                    ExpressionSource requiredWhen,
-                    ReferenceDef reference, ChildDef child,
-                    Map<String, String> labels, Integer order,
-                    boolean projectable, boolean sensitive) {
-        this(name, typeRef, kind, required, unique, indexed, searchable,
-                aggregatable, defaultExpression, computedExpression,
-                pattern, minValue, maxValue, requiredWhen, reference,
-                child, labels, order, projectable, sensitive, null, null);
+    public static FieldDef fromJson(
+            @JsonProperty("name") String name,
+            @JsonProperty("typeRef") String typeRef,
+            @JsonProperty("kind") FieldKind kind,
+            @JsonProperty("required") Boolean required,
+            @JsonProperty("unique") Boolean unique,
+            @JsonProperty("indexed") Boolean indexed,
+            @JsonProperty("searchable") Boolean searchable,
+            @JsonProperty("aggregatable") Boolean aggregatable,
+            @JsonProperty("defaultExpression")
+            ExpressionSource defaultExpression,
+            @JsonProperty("computedExpression")
+            ExpressionSource computedExpression,
+            @JsonProperty("pattern") String pattern,
+            @JsonProperty("minValue") String minValue,
+            @JsonProperty("maxValue") String maxValue,
+            @JsonProperty("requiredWhen") ExpressionSource requiredWhen,
+            @JsonProperty("reference") ReferenceDef reference,
+            @JsonProperty("child") ChildDef child,
+            @JsonProperty("labels") java.util.Map<String, String> labels,
+            @JsonProperty("order") Integer order,
+            @JsonProperty("projectable") Boolean projectable,
+            @JsonProperty("sensitive") Boolean sensitive,
+            @JsonProperty("movement") MovementDef movement,
+            @JsonProperty("rollup") RollupDef rollup) {
+        return new FieldDef(name, typeRef, kind,
+                Boolean.TRUE.equals(required),
+                Boolean.TRUE.equals(unique), Boolean.TRUE.equals(indexed),
+                Boolean.TRUE.equals(searchable),
+                Boolean.TRUE.equals(aggregatable), defaultExpression,
+                computedExpression, pattern, minValue, maxValue,
+                requiredWhen, reference, child, labels, order,
+                Boolean.TRUE.equals(projectable),
+                Boolean.TRUE.equals(sensitive), movement, rollup);
     }
 
     /**
@@ -161,20 +132,23 @@ public record FieldDef(String name, String typeRef, FieldKind kind,
         }
     }
 
+    // Không đặt tên isMovement/isRollup: Jackson suy property
+    // "movement"/"rollup" từ getter is* và @JsonIgnore ở đó làm
+    // mất cả trường movement/rollup khi đọc/ghi JSON (blocker GĐ6).
     @JsonIgnore
-    public boolean isMovement() {
+    public boolean hasMovement() {
         return movement != null;
     }
 
     @JsonIgnore
-    public boolean isRollup() {
+    public boolean hasRollup() {
         return rollup != null;
     }
 
     /** Trường do hệ thống duy trì: ghi thường không sửa trực tiếp. */
     @JsonIgnore
     public boolean systemMaintained() {
-        return computed() || isMovement() || isRollup();
+        return computed() || hasMovement() || hasRollup();
     }
 
     /** Hành vi khi bản ghi đích của reference bị xoá mềm. */
@@ -210,7 +184,7 @@ public record FieldDef(String name, String typeRef, FieldKind kind,
     public boolean promoted() {
         // Gương movement/rollup tự cấp slot số để lọc/sắp theo số dư
         // đi đường cột thật; tính vào trần slot của loại (D3-2).
-        return aggregatable || unique || isMovement() || isRollup();
+        return aggregatable || unique || hasMovement() || hasRollup();
     }
 
     @JsonIgnore

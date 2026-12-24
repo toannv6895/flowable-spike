@@ -16,6 +16,7 @@ import com.example.spike.recordstore.api.DataAccessPolicy;
 import com.example.spike.recordstore.api.DataGrant;
 import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.application.DataAccessPolicyRepository;
+import com.example.spike.recordstore.application.DataGrantJson;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
@@ -223,9 +224,9 @@ public class JdbcDataAccessPolicyRepository
 
     private List<DataGrant> grantsFromJson(String json) {
         try {
-            return objectMapper.readValue(json,
-                    new TypeReference<List<DataGrant>>() {
-                    });
+            // Đọc cả canonical lẫn hình dạng HTTP cũ đã lưu trước
+            // GĐ6 (hàng cũ tự lành, không cần migration dữ liệu).
+            return DataGrantJson.parseStored(json, objectMapper);
         } catch (RuntimeException e) {
             throw new RecordStoreException(
                     DataAccessErrorCodes.DATA_POLICY_INVALID,

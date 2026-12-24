@@ -18,7 +18,7 @@ import {
   ApartmentOutlined, AppstoreOutlined, CheckOutlined, DownOutlined,
   ExclamationCircleOutlined,
   InboxOutlined, PartitionOutlined,
-  BugOutlined, SafetyCertificateOutlined, ToolOutlined,
+  BugOutlined, DatabaseOutlined, SafetyCertificateOutlined, ToolOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { parseDesignHash } from './components/designHash';
@@ -320,6 +320,7 @@ export default function App() {
               <div className="design-menu" role="menu" aria-label={tr('app.menuDesign')}>
                 {([
                   ['models', tr('design.models'), <AppstoreOutlined key="m" aria-hidden />, undefined],
+                  ['records', tr('design.records'), <DatabaseOutlined key="r" aria-hidden />, undefined],
                   ['org', tr('common.organization'), <ApartmentOutlined key="o" aria-hidden />, undefined],
                   ['identity', tr('common.identity'), <SafetyCertificateOutlined key="i" aria-hidden />, undefined],
                   ['logs', tr('common.logs'), <UnorderedListOutlined key="l" aria-hidden />, undefined],

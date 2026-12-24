@@ -167,7 +167,7 @@ class TemplateInstallAdversarialTest {
                 List.of(new FieldDef("code", "string", FieldKind.SCALAR,
                         true, false, false, false, false, null, null,
                         null, null, null, null, null, null, Map.of(),
-                        null, true, false)),
+                        null, true, false, null, null)),
                 List.of(), "ACTIVE", "hash", Map.of(), List.of()));
         TemplateInstallPreview preview = executor.preview(admin, leave,
                 options(""));

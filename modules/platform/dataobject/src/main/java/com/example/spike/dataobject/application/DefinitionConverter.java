@@ -99,7 +99,7 @@ public class DefinitionConverter {
                     fields.add(new FieldDef(mapping.name(), "string", FieldKind.SCALAR,
                             false, false, false, false, false,
                             null, null, null, null, null, null, null, null,
-                            Map.of(), null, false, false));
+                            Map.of(), null, false, false, null, null));
                     warnings.add("FIELD_FROM_MAPPING_ONLY: '" + mapping.name()
                             + "' not in dictionary type; converted as optional string");
                 }
@@ -149,7 +149,7 @@ public class DefinitionConverter {
                 field.required(), false, false, false, false,
                 null, null, field.pattern(), null, null, null, null, null,
                 field.labels() == null ? Map.of() : field.labels(),
-                field.order(), false, false);
+                field.order(), false, false, null, null);
     }
 
     /** Nhóm actor phía record cho một definition đã chuyển đổi. */

@@ -159,7 +159,7 @@ class MovementRollupPgTest {
                                   FieldDef.ChildDef child) {
         return new FieldDef(name, typeRef, kind, required, false, false,
                 false, false, null, null, null, null, null, null,
-                reference, child, Map.of(), null, true, false);
+                reference, child, Map.of(), null, true, false, null, null);
     }
 
     private static FieldDef movementField(String name, int scale,

@@ -153,7 +153,7 @@ class DataActionForEachLockRetentionPgTest {
                                   FieldDef.ChildDef child) {
         return new FieldDef(name, typeRef, kind, required, false, false,
                 false, false, null, null, null, null, null, null,
-                null, child, Map.of(), null, true, false);
+                null, child, Map.of(), null, true, false, null, null);
     }
 
     private static void seedDefinitions() throws Exception {

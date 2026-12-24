@@ -251,32 +251,32 @@ class DataAccessGatePgTest {
                                   boolean aggregatable) {
         return new FieldDef(name, typeRef, FieldKind.SCALAR, required,
                 false, indexed, searchable, aggregatable, null, null, null,
-                null, null, null, null, null, Map.of(), null, true, false);
+                null, null, null, null, null, Map.of(), null, true, false, null, null);
     }
 
     private static void seedDefinitions() throws Exception {
         FieldDef salary = new FieldDef("salary", "decimal", FieldKind.SCALAR,
                 false, false, true, false, false, null, null, null, null,
-                null, null, null, null, Map.of(), null, false, true);
+                null, null, null, null, Map.of(), null, false, true, null, null);
         FieldDef salaryBand = new FieldDef("salaryBand", "decimal",
                 FieldKind.SCALAR, false, false, true, false, false, null,
                 ExpressionSource.of("salary / 1000", 2), null, null, null,
-                null, null, null, Map.of(), null, false, false);
+                null, null, null, Map.of(), null, false, false, null, null);
         FieldDef total = new FieldDef("total", "decimal", FieldKind.SCALAR,
                 false, false, false, false, false, null,
                 ExpressionSource.of("amount + amount", 2), null, null, null,
-                null, null, null, Map.of(), null, true, false);
+                null, null, null, Map.of(), null, true, false, null, null);
         FieldDef lines = new FieldDef("lines", "child",
                 FieldKind.CHILD_COLLECTION, false, false, false, false,
                 false, null, null, null, null, null, null, null,
                 new FieldDef.ChildDef("sales_line", null), Map.of(), null,
-                true, false);
+                true, false, null, null);
         FieldDef tags = new FieldDef("tags", "relation", FieldKind.RELATION,
                 false, false, false, false, false, null, null, null, null,
                 null, null,
                 new FieldDef.ReferenceDef("tag",
                         FieldDef.OnDeleteBehavior.BLOCK),
-                null, Map.of(), null, true, false);
+                null, Map.of(), null, true, false, null, null);
         FieldDef lineTotal = new FieldDef("lineTotal", "decimal",
                 FieldKind.SCALAR, false, false, false, false, false, null,
                 null, null, null, null, null, null, null, Map.of(), null,
@@ -360,7 +360,7 @@ class DataAccessGatePgTest {
         return new FieldDef(name, "reference", FieldKind.REFERENCE, false,
                 false, false, false, false, null, null, null, null, null,
                 null, new FieldDef.ReferenceDef("sales_order", behavior),
-                null, Map.of(), null, true, false);
+                null, Map.of(), null, true, false, null, null);
     }
 
     private static RecordTypeDefinition definition(
