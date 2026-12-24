@@ -95,6 +95,27 @@ public final class HubConstants {
     public static final String RES_DEFINITION = "hubDefinition";
     public static final String RES_CONTENT = "hubContentItem";
     public static final String RES_INDEX = "hubIndex";
+    public static final String RES_TENANT_VARIABLE =
+            "hubTenantVariable";
+
+    /** Unified read panels [docs]; unknown panel = 404. */
+    public static final String PANEL_DECISIONS = "decisions";
+    public static final String PANEL_MASTER_DATA = "master-data";
+    public static final String PANEL_FORM_INSTANCES =
+            "form-instances";
+    public static final String PANEL_ACTION_INSTANCES =
+            "action-instances";
+    public static final String PANEL_SEQUENCE_VALUES =
+            "sequence-values";
+    public static final String PANEL_SLA_AUDIT = "sla-audit";
+    public static final Set<String> PANELS = Set.of(PANEL_DECISIONS,
+            PANEL_MASTER_DATA, PANEL_FORM_INSTANCES,
+            PANEL_ACTION_INSTANCES, PANEL_SEQUENCE_VALUES,
+            PANEL_SLA_AUDIT);
+    /** New parity lists cap perPage at 100 [own-decision]. */
+    public static final int MAX_PANEL_PAGE_SIZE = 100;
+    public static final int MAX_TENANT_VARIABLE_VALUE_BYTES = 8192;
+    public static final String REDACTED = "[redacted]";
 
     public static final int DEFAULT_PAGE_SIZE = 20;
     public static final int MAX_PAGE_SIZE = 200;

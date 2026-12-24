@@ -38,6 +38,18 @@ public final class ApiPaths {
     public static final String INDEX_REBUILD = INDEXES + "/rebuild";
     public static final String INDEX_PURGE = INDEXES + "/purge";
     public static final String IDENTITY = BASE + "/identity";
+    // Inspect/Hub parity 2026-12-24 [docs + own-decision]: tenant
+    // variables, unified read panels, incidents/batches/system-info
+    // projections and permission-filtered global search.
+    public static final String TENANT_VARIABLES =
+            BASE + "/tenant-variables";
+    public static final String TENANT_VARIABLE =
+            TENANT_VARIABLES + "/{key}";
+    public static final String PANEL = BASE + "/panels/{panel}";
+    public static final String INCIDENTS = BASE + "/incidents";
+    public static final String BATCHES = BASE + "/batches";
+    public static final String SYSTEM_INFO = BASE + "/system-info";
+    public static final String SEARCH = BASE + "/search";
     public static final String AUDIT = BASE + "/audit";
 
     public static final String HOUSEKEEPING = "/api/hub/housekeeping";
