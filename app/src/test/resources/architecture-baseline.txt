@@ -1,3 +1,20 @@
+# Core generic GD3 merge checkpoint (2026-12-24, integrator,
+# branch core-gd3b-rollup-reverse-reconcile 617ff59 on main
+# 2962998): rollup + movement reversal + reconciliation +
+# multi-target appendMovement (V38), QA F1-F5 fixes. No new
+# module, no new edge, bidirectionalPairs stays 0; growth only
+# on existing recordstore->recordmodel edge 26 -> 29 (FieldDef
+# movement/rollup contracts in executor/engine),
+# crossModuleImports 949 -> 952, kernelImports 109 -> 110
+# (ApiHeaders in MovementController), apiSurfaceExpression
+# publicMembers 3 -> 4 ($target/$source/$item variables),
+# apiSurfaceRecordstore 12/34 -> 13/50 (MovementApi + movement/
+# rollup/reconciliation members on RecordStore incl.
+# lockBusinessKeys QA F1), apiSurfaceRecordmodel publicMembers
+# 41 -> 52 (MovementDef/RollupDef), frameworkApiRecordmodel
+# 5 -> 7 (Jackson on MovementDef/RollupDef). Measured exact by
+# ratchet on merged tree, no buffer. Architect review: surfaces
+# are the GD3 contract itself, no non-api/internal growth.
 # Integrator merge A+B checkpoint (2026-12-24, merge
 # core-gd2a-publish-http-dryrun 56a8e7f + slice-B merge 49aeacd
 # on main aedc0b3): baseline re-measured on the merged tree.
@@ -303,18 +320,19 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 # Hub OAuth lát 1 checkpoint (2026-12-24, frozen architect
-# contract design 2026-12-24-hub-oauth-gitpr): oauth_client
-# registry + BoundSecretPort live in secrets (no new module,
-# no new module edge). Existing edges only: eventregistry->
-# secrets 9->10, hub->secrets 1->2, hub->web 14->15,
-# serviceregistry->secrets 9->11; crossModuleImports
-# 949->954, kernelImports 109->110 (ApiHeaders in the new
-# Hub controller), apiSurfaceSecrets 5/24 -> 8/32 (three new
-# api ports). PORT_CONSUMERS locks BoundSecretPort/
-# OAuthClientAdmin/OAuthClientRuntime consumers. Measured
-# exact, no buffer; integrator re-measures at merge.
+# contract design 2026-12-24-hub-oauth-gitpr; merged onto
+# main 6d48088): oauth_client registry + BoundSecretPort
+# live in secrets (no new module, no new module edge).
+# Existing edges only: eventregistry->secrets +1,
+# hub->secrets +1, hub->web +1, serviceregistry->secrets
+# +2; crossModuleImports +5, kernelImports +1 (ApiHeaders
+# in the new Hub controller), apiSurfaceSecrets +3 classes
+# / +8 members (three new api ports). PORT_CONSUMERS locks
+# BoundSecretPort/OAuthClientAdmin/OAuthClientRuntime
+# consumers. Delta measured exact on base 2962998, applied
+# to merged main; arch-gate re-measures, no buffer.
 metric.modules=41
-metric.crossModuleImports=954
+metric.crossModuleImports=957
 metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -323,7 +341,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=110
+metric.kernelImports=111
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
@@ -414,13 +432,13 @@ metric.apiSurfaceEnginesharedClasses=42
 metric.apiSurfaceEnginesharedPublicMembers=342
 metric.frameworkApiEngineshared=26
 metric.apiSurfaceExpressionClasses=9
-metric.apiSurfaceExpressionPublicMembers=3
+metric.apiSurfaceExpressionPublicMembers=4
 metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=12
-metric.apiSurfaceRecordmodelPublicMembers=41
-metric.frameworkApiRecordmodel=5
-metric.apiSurfaceRecordstoreClasses=12
-metric.apiSurfaceRecordstorePublicMembers=34
+metric.apiSurfaceRecordmodelPublicMembers=52
+metric.frameworkApiRecordmodel=7
+metric.apiSurfaceRecordstoreClasses=13
+metric.apiSurfaceRecordstorePublicMembers=50
 metric.frameworkApiRecordstore=6
 edge.action->cmmn=2
 edge.action->engineshared=2
@@ -565,7 +583,7 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=12
-edge.recordstore->recordmodel=26
+edge.recordstore->recordmodel=29
 edge.search->assignment=1
 edge.search->content=1
 edge.search->engineshared=3

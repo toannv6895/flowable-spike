@@ -101,8 +101,13 @@ public final class DataNormalizer {
                 continue;
             }
             Object value;
-            if (field.computedExpression() != null) {
-                // Client gửi gì cũng bỏ; chỉ giá trị server tính mới vào.
+            if (field.computedExpression() != null
+                    || field.isMovement() || field.isRollup()) {
+                // Client gửi gì cũng không vào: computed do server
+                // tính, gương movement/rollup do engine GĐ3 duy trì
+                // (caller đưa giá trị hệ thống qua computedValues;
+                // việc từ chối 400 khi client gửi khác giá trị hiện
+                // tại nằm ở store, nơi biết giá trị hiện tại).
                 value = computedValues == null ? null
                         : computedValues.get(field.name());
             } else {

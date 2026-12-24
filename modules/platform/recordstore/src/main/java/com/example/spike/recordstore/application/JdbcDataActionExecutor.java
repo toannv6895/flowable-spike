@@ -42,6 +42,7 @@ import com.example.spike.recordstore.api.DataActionCommand;
 import com.example.spike.recordstore.api.DataActionExecutor;
 import com.example.spike.recordstore.api.DataActionResult;
 import com.example.spike.recordstore.api.ErrorCodes;
+import com.example.spike.recordstore.api.MovementApi;
 import com.example.spike.recordstore.api.RecordCommands;
 import com.example.spike.recordstore.api.RecordStore;
 import com.example.spike.recordstore.api.RecordStoreException;
@@ -409,6 +410,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         private RecordView target;
         private int expandedSteps;
         private int recordsWritten;
+        private int stepIndex = -1;
+        private int movementOrdinal;
 
         Run(ActorContext actor, DataActionCommand command, Instant now) {
             this.actor = actor;
@@ -429,6 +432,23 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
          * mặt/sai loại/lệch expectedRowVersion lỗi ngay.
          */
         void lockTarget() {
+            // Pha 0 (QA F1): tiền-khoá advisory mọi đích
+            // create-or-get theo khoá, thứ tự chuẩn hoá (loại,
+            // khoá), TRƯỚC mọi khoá hàng/state. Hai hành động trộn
+            // đích theo khoá với đích có sẵn theo thứ tự bước/phần
+            // tử ngược nhau vẫn giành khoá cùng thứ tự toàn cục.
+            // Chỉ khoá, không tạo bản ghi: bước bị when bỏ qua
+            // không sinh hiệu ứng. Khoá không phân giải được tại
+            // pha này (biểu thức cần $record/bước trước) hoãn tới
+            // lúc chạy, deadlock còn sót đi đường thử lại executor.
+            List<MovementApi.CreateOrGetCommand> keyLocks =
+                    new ArrayList<>();
+            for (DataActionCommand.Step step : command.safeSteps()) {
+                collectKeyLocks(step, keyLocks);
+            }
+            if (!keyLocks.isEmpty()) {
+                store.lockBusinessKeys(actor, keyLocks);
+            }
             Set<UUID> ids = new LinkedHashSet<>();
             if (command.targetId() != null) {
                 ids.add(command.targetId());
@@ -463,6 +483,69 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             }
         }
 
+        private void collectKeyLocks(DataActionCommand.Step step,
+                List<MovementApi.CreateOrGetCommand> out) {
+            switch (step) {
+                case DataActionCommand.Step.AppendMovementStep s ->
+                        collectAppendKeyLock(s, null, out);
+                case DataActionCommand.Step.ForEachStep s -> {
+                    if (s.inner() instanceof DataActionCommand.Step
+                            .AppendMovementStep append
+                            && "key".equals(append.targetKind())
+                            && "create".equals(append.onMissing())) {
+                        try {
+                            List<?> items = switch (s.source()) {
+                                case DataActionCommand.ForEachSource
+                                        .InputArray array ->
+                                        inputArray(array.inputName());
+                                case DataActionCommand.ForEachSource
+                                        .ChildCollection child -> {
+                                    UUID parentId = child.parentId() != null
+                                            ? child.parentId()
+                                            : command.targetId();
+                                    yield parentId == null ? List.of()
+                                            : childViews(parentId,
+                                                    child.childField());
+                                }
+                            };
+                            for (Object item : items) {
+                                collectAppendKeyLock(append, item, out);
+                            }
+                        } catch (RuntimeException deferred) {
+                            LOG.debug("forEach {} hoãn tiền-khoá đích "
+                                    + "theo khoá tới lúc chạy: {}",
+                                    s.stepId(), deferred.getMessage());
+                        }
+                    }
+                }
+                default -> {
+                }
+            }
+        }
+
+        private void collectAppendKeyLock(
+                DataActionCommand.Step.AppendMovementStep step,
+                Object item,
+                List<MovementApi.CreateOrGetCommand> out) {
+            if (!"key".equals(step.targetKind())
+                    || !"create".equals(step.onMissing())) {
+                return;
+            }
+            try {
+                String businessKey = resolveText(step.businessKey(),
+                        item);
+                if (businessKey != null && !businessKey.isBlank()
+                        && step.typeKey() != null) {
+                    out.add(new MovementApi.CreateOrGetCommand(
+                            step.typeKey(), businessKey, Map.of()));
+                }
+            } catch (RuntimeException deferred) {
+                LOG.debug("appendMovement {} hoãn tiền-khoá đích theo "
+                        + "khoá tới lúc chạy: {}", step.stepId(),
+                        deferred.getMessage());
+            }
+        }
+
         private void collectLockIds(DataActionCommand.Step step,
                                     Set<UUID> ids) {
             switch (step) {
@@ -490,6 +573,61 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 }
                 case DataActionCommand.Step.ForEachStep s ->
                         collectForEachLockIds(s, ids);
+                case DataActionCommand.Step.AppendMovementStep s ->
+                        collectAppendLockIds(s, ids);
+                case DataActionCommand.Step.ReverseMovementsStep s -> {
+                    // Đích đảo chỉ biết khi nạp biến động gốc; store
+                    // tiền-khoá chuẩn hoá trong applyAll, deadlock còn
+                    // sót đi đường thử lại của executor.
+                }
+            }
+        }
+
+        private void collectAppendLockIds(
+                DataActionCommand.Step.AppendMovementStep step,
+                Set<UUID> ids) {
+            String kind = step.targetKind() == null ? "self"
+                    : step.targetKind();
+            switch (kind) {
+                case "explicit" -> {
+                    if (step.targetId() != null) {
+                        ids.add(step.targetId());
+                    }
+                }
+                case "reference" -> {
+                    UUID resolved = resolveReferenceTarget(step);
+                    if (resolved != null) {
+                        ids.add(resolved);
+                    }
+                }
+                default -> {
+                    // self = đích chính đã khoá; key/item phân giải
+                    // lúc chạy và store tiền-khoá chuẩn hoá.
+                }
+            }
+        }
+
+        private UUID resolveReferenceTarget(
+                DataActionCommand.Step.AppendMovementStep step) {
+            if (command.targetId() == null
+                    || command.targetTypeKey() == null) {
+                return null;
+            }
+            try {
+                RecordView main = store.get(actor,
+                        command.targetTypeKey(), command.targetId())
+                        .orElse(null);
+                if (main == null) {
+                    return null;
+                }
+                Object value = main.data().get(step.referenceField());
+                return value == null ? null
+                        : UUID.fromString(value.toString().trim());
+            } catch (RuntimeException deferred) {
+                LOG.debug("appendMovement {} hoãn phân giải đích "
+                        + "reference tới lúc chạy: {}", step.stepId(),
+                        deferred.getMessage());
+                return null;
             }
         }
 
@@ -500,6 +638,24 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                     if (step.inner() instanceof
                             DataActionCommand.Step.CreateStep) {
                         collectLockIds(step.inner(), ids);
+                    } else if (step.inner() instanceof
+                            DataActionCommand.Step.AppendMovementStep append
+                            && "itemReference".equals(
+                                    append.targetKind())) {
+                        try {
+                            for (Object item : inputArray(
+                                    array.inputName())) {
+                                UUID id = tryItemReferenceId(item,
+                                        append.referenceField());
+                                if (id != null) {
+                                    ids.add(id);
+                                }
+                            }
+                        } catch (RecordStoreException deferred) {
+                            LOG.debug("forEach {} hoãn kiểm mảng đầu "
+                                    + "vào tới lúc chạy: {}",
+                                    step.stepId(), deferred.errorCode());
+                        }
                     } else {
                         try {
                             for (Object item : inputArray(
@@ -528,6 +684,17 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                             for (RecordView view : childViews(parentId,
                                     child.childField())) {
                                 ids.add(view.id());
+                                if (step.inner() instanceof
+                                        DataActionCommand.Step
+                                                .AppendMovementStep append
+                                        && "itemReference".equals(
+                                                append.targetKind())) {
+                                    UUID refId = tryItemReferenceId(view,
+                                            append.referenceField());
+                                    if (refId != null) {
+                                        ids.add(refId);
+                                    }
+                                }
                             }
                         } catch (RecordStoreException deferred) {
                             LOG.debug("forEach {} hoãn phân giải tập "
@@ -602,6 +769,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         }
 
         void step(DataActionCommand.Step step) {
+            stepIndex++;
+            movementOrdinal = 0;
             if (step.when() != null && !step.when().isBlank()
                     && !evaluateBoolean(step.when())) {
                 trace.add(new DataActionResult.StepTrace(step.stepId(),
@@ -623,6 +792,10 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                         deleteStep(s, null);
                 case DataActionCommand.Step.TransitionStep s ->
                         transitionStep(s, null);
+                case DataActionCommand.Step.AppendMovementStep s ->
+                        appendMovementStep(s, null);
+                case DataActionCommand.Step.ReverseMovementsStep s ->
+                        reverseMovementsStep(s);
                 case DataActionCommand.Step.ForEachStep s ->
                         throw new IllegalStateException("forEach lồng");
             }
@@ -680,6 +853,31 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                         "forEach", "APPLIED", childParentId));
                 return;
             }
+            if (step.inner() instanceof
+                    DataActionCommand.Step.AppendMovementStep append) {
+                // Đa đích nguyên tử: gom mọi phần tử rồi một lần gọi
+                // store tiền-khoá chuẩn hoá; một phần tử hỏng
+                // rollback toàn bộ hành động.
+                if (append.when() != null && !append.when().isBlank()
+                        && !evaluateBoolean(append.when())) {
+                    trace.add(new DataActionResult.StepTrace(
+                            step.stepId(), "appendMovement", "SKIPPED",
+                            childParentId));
+                    return;
+                }
+                List<MovementApi.AppendCommand> commands =
+                        new ArrayList<>();
+                for (Object item : items) {
+                    commands.addAll(movementCommands(append, item));
+                }
+                List<MovementApi.MovementResult> results =
+                        store.appendMovements(actor, commands);
+                for (Object item : items) {
+                    countWritten(step.stepId());
+                }
+                registerMovementResults(append, results);
+                return;
+            }
             for (int i = 0; i < items.size(); i++) {
                 Object item = items.get(i);
                 DataActionCommand.Step inner = step.inner();
@@ -705,6 +903,14 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                     case DataActionCommand.Step.AssertStep s ->
                             throw invalidStep(step,
                                     "assert không nằm trong forEach");
+                    case DataActionCommand.Step.AppendMovementStep s ->
+                            throw new IllegalStateException(
+                                    "appendMovement forEach đi đường "
+                                            + "đa đích nguyên tử");
+                    case DataActionCommand.Step.ReverseMovementsStep s ->
+                            throw invalidStep(step,
+                                    "reverseMovementsOf không nằm "
+                                            + "trong forEach");
                     case DataActionCommand.Step.ForEachStep s ->
                             throw invalidStep(step,
                                     "forEach không lồng nhau");
@@ -758,6 +964,10 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 case DataActionCommand.Step.DeleteStep s -> "delete";
                 case DataActionCommand.Step.TransitionStep s ->
                         "transition";
+                case DataActionCommand.Step.AppendMovementStep s ->
+                        "appendMovement";
+                case DataActionCommand.Step.ReverseMovementsStep s ->
+                        "reverseMovementsOf";
                 case DataActionCommand.Step.ForEachStep s -> "forEach";
             };
         }
@@ -846,6 +1056,243 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             refreshTarget(view);
             trace.add(new DataActionResult.StepTrace(step.stepId(),
                     "transition", "APPLIED", view.id()));
+        }
+
+
+        private void appendMovementStep(
+                DataActionCommand.Step.AppendMovementStep step,
+                Object item) {
+            List<MovementApi.AppendCommand> commands =
+                    movementCommands(step, item);
+            List<MovementApi.MovementResult> results =
+                    store.appendMovements(actor, commands);
+            countWritten(step.stepId());
+            registerMovementResults(step, results);
+        }
+
+        private void reverseMovementsStep(
+                DataActionCommand.Step.ReverseMovementsStep step) {
+            if (target == null) {
+                throw invalidStep(step,
+                        "reverseMovementsOf cần đích chính");
+            }
+            String reason = resolveText(step.reason(), null);
+            List<MovementApi.MovementResult> results =
+                    store.reverseMovementsOf(actor,
+                            new MovementApi.ReverseCommand(target.id(),
+                                    step.allowEmpty(), reason,
+                                    step.guardOverride(),
+                                    command.actionKey(),
+                                    command.actionVersion(), stepIndex));
+            countWritten(step.stepId());
+            Set<UUID> seen = new LinkedHashSet<>();
+            for (MovementApi.MovementResult result : results) {
+                if (seen.add(result.targetId())) {
+                    store.get(actor, result.targetTypeKey(),
+                            result.targetId()).ifPresent(view -> {
+                        updated.add(ref(view));
+                        refreshTarget(view);
+                    });
+                }
+                trace.add(new DataActionResult.StepTrace(step.stepId(),
+                        "reverseMovementsOf", "APPLIED",
+                        result.targetId()));
+            }
+            if (results.isEmpty()) {
+                trace.add(new DataActionResult.StepTrace(step.stepId(),
+                        "reverseMovementsOf", "APPLIED", target.id()));
+            }
+        }
+
+        private void registerMovementResults(
+                DataActionCommand.Step.AppendMovementStep step,
+                List<MovementApi.MovementResult> results) {
+            Set<UUID> seen = new LinkedHashSet<>();
+            for (MovementApi.MovementResult result : results) {
+                if (seen.add(result.targetId())) {
+                    store.get(actor, result.targetTypeKey(),
+                            result.targetId()).ifPresent(view -> {
+                        updated.add(ref(view));
+                        refreshTarget(view);
+                    });
+                }
+                trace.add(new DataActionResult.StepTrace(step.stepId(),
+                        "appendMovement", "APPLIED", result.targetId()));
+            }
+        }
+
+        /**
+         * Dựng lệnh biến động cho một đích (đa trường): phân giải
+         * đích self/explicit/reference/key/item/itemReference, delta
+         * decimal chính xác, chứng từ nguồn là đích chính.
+         */
+        private List<MovementApi.AppendCommand> movementCommands(
+                DataActionCommand.Step.AppendMovementStep step,
+                Object item) {
+            String targetKind = step.targetKind() == null ? "self"
+                    : step.targetKind();
+            String typeKey = step.typeKey();
+            UUID targetId;
+            switch (targetKind) {
+                case "self" -> {
+                    if (target == null) {
+                        throw invalidStep(step,
+                                "appendMovement self cần đích chính");
+                    }
+                    typeKey = target.typeKey();
+                    targetId = target.id();
+                }
+                case "explicit" -> targetId = step.targetId();
+                case "reference" -> {
+                    RecordView main = requireTarget(
+                            command.targetTypeKey(), command.targetId());
+                    Object value = main.data().get(step.referenceField());
+                    targetId = parseTargetId(step, value);
+                }
+                case "key" -> {
+                    String businessKey = resolveText(step.businessKey(),
+                            item);
+                    if (businessKey == null || businessKey.isBlank()) {
+                        throw invalidStep(step,
+                                "businessKey của đích theo khoá trống");
+                    }
+                    Map<String, Object> createFields = resolveValues(
+                            step.createFields(), item);
+                    RecordView resolved;
+                    if ("create".equals(step.onMissing())) {
+                        resolved = store.createOrGetByBusinessKey(actor,
+                                new MovementApi.CreateOrGetCommand(
+                                        typeKey, businessKey,
+                                        createFields));
+                    } else {
+                        resolved = findByBusinessKey(typeKey, businessKey);
+                        if (resolved == null) {
+                            throw new RecordStoreException(
+                                    ErrorCodes.MOVEMENT_TARGET_NOT_FOUND,
+                                    "Không tìm thấy bản ghi đích theo "
+                                            + "khoá " + businessKey);
+                        }
+                    }
+                    targetId = resolved.id();
+                }
+                case "item" -> targetId = requireItemId(step, item);
+                case "itemReference" -> {
+                    Object value = itemValue(
+                            new DataActionCommand.FieldValue.ItemRef(
+                                    step.referenceField()), item);
+                    targetId = parseTargetId(step, value);
+                }
+                default -> throw invalidStep(step,
+                        "targetKind không hỗ trợ: " + targetKind);
+            }
+            String reason = resolveText(step.reason(), item);
+            MovementApi.Kind kind = step.kind() == null
+                    ? MovementApi.Kind.NORMAL
+                    : MovementApi.Kind.valueOf(step.kind());
+            List<MovementApi.AppendCommand> commands = new ArrayList<>();
+            for (Map.Entry<String, DataActionCommand.FieldValue> entry
+                    : step.deltas().entrySet()) {
+                Object raw = resolveValue(entry.getValue(), item);
+                BigDecimal delta = toDelta(step, entry.getKey(), raw);
+                commands.add(new MovementApi.AppendCommand(typeKey,
+                        targetId, entry.getKey(), delta, kind,
+                        target == null ? null : target.id(),
+                        target == null ? null : target.typeKey(),
+                        command.actionKey(), command.actionVersion(),
+                        stepIndex, movementOrdinal++, reason,
+                        step.guardOverride(), null));
+            }
+            return commands;
+        }
+
+        private RecordView findByBusinessKey(String typeKey,
+                                             String businessKey) {
+            return store.findByBusinessKey(actor, typeKey, businessKey)
+                    .orElse(null);
+        }
+
+        private UUID parseTargetId(
+                DataActionCommand.Step.AppendMovementStep step,
+                Object value) {
+            if (value == null) {
+                throw new RecordStoreException(
+                        ErrorCodes.MOVEMENT_TARGET_NOT_FOUND,
+                        "Trường tham chiếu " + step.referenceField()
+                                + " trống, không có đích biến động");
+            }
+            try {
+                return UUID.fromString(value.toString().trim());
+            } catch (IllegalArgumentException e) {
+                throw invalidStep(step, "Đích biến động từ trường "
+                        + step.referenceField() + " không phải mã bản ghi");
+            }
+        }
+
+        private UUID tryItemReferenceId(Object item, String field) {
+            try {
+                Object value = switch (item) {
+                    case RecordView view -> view.data().get(field);
+                    case Map<?, ?> map -> map.get(field);
+                    case null, default -> null;
+                };
+                return value == null ? null
+                        : UUID.fromString(value.toString().trim());
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+
+        private BigDecimal toDelta(
+                DataActionCommand.Step.AppendMovementStep step,
+                String field, Object raw) {
+            if (raw instanceof BigDecimal decimal) {
+                return decimal;
+            }
+            if (raw instanceof String text) {
+                try {
+                    return new BigDecimal(text.trim());
+                } catch (NumberFormatException e) {
+                    throw invalidStep(step, "Delta trường " + field
+                            + " không phải số thập phân: " + text);
+                }
+            }
+            if (raw instanceof Byte || raw instanceof Short
+                    || raw instanceof Integer || raw instanceof Long) {
+                return BigDecimal.valueOf(((Number) raw).longValue());
+            }
+            throw invalidStep(step, "Delta trường " + field
+                    + " phải là số thập phân dạng chuỗi, không dùng số "
+                    + "thực dấu phẩy động");
+        }
+
+        private String resolveText(
+                DataActionCommand.FieldValue value, Object item) {
+            if (value == null) {
+                return null;
+            }
+            Object raw = resolveValue(value, item);
+            return raw == null ? null : raw.toString();
+        }
+
+        private Object resolveValue(
+                DataActionCommand.FieldValue value, Object item) {
+            return switch (value) {
+                case DataActionCommand.FieldValue.Literal v -> v.value();
+                case DataActionCommand.FieldValue.InputRef v -> {
+                    if (!command.safeInput().containsKey(v.inputName())) {
+                        throw new RecordStoreException(
+                                ErrorCodes.ACTION_INPUT_INVALID,
+                                "Thiếu đầu vào " + v.inputName());
+                    }
+                    yield command.safeInput().get(v.inputName());
+                }
+                case DataActionCommand.FieldValue.Expression v ->
+                        evaluate(v.expression(), item);
+                case DataActionCommand.FieldValue.StepRef v ->
+                        createdByStep.get(v.stepId()).id().toString();
+                case DataActionCommand.FieldValue.ItemRef v ->
+                        itemValue(v, item);
+            };
         }
 
         private RecordView requireTarget(String typeKey, UUID targetId) {
@@ -961,6 +1408,10 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         }
 
         private Object evaluate(String expression) {
+            return evaluate(expression, null);
+        }
+
+        private Object evaluate(String expression, Object item) {
             if (parser.getIfAvailable() == null
                     || evaluator.getIfAvailable() == null) {
                 throw new RecordStoreException(
@@ -968,13 +1419,52 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                         "Hành động có biểu thức nhưng bộ máy biểu thức "
                                 + "chưa sẵn sàng");
             }
+            Map<String, Object> variables = item == null ? Map.of()
+                    : Map.of("item", itemContext(item));
             EvalContext context = new EvalContext(recordContext(),
                     command.safeInput(), actor.userId(), now,
-                    ZoneId.of("Asia/Ho_Chi_Minh"), Map.of());
+                    ZoneId.of("Asia/Ho_Chi_Minh"), Map.of(), variables);
             return evaluator.getObject().evaluate(
                     parser.getObject().parse(expression,
                             CostLimits.DEFAULT),
                     context, CostLimits.DEFAULT);
+        }
+
+        /** $item: trường phần tử forEach, decimal chuỗi ép BigDecimal. */
+        private Map<String, Object> itemContext(Object item) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            Map<String, Object> raw = switch (item) {
+                case RecordView view -> {
+                    Map<String, Object> map =
+                            new LinkedHashMap<>(view.data());
+                    map.put("id", view.id().toString());
+                    map.put("status", view.status());
+                    map.put("parentId", view.parentId() == null ? null
+                            : view.parentId().toString());
+                    yield map;
+                }
+                case Map<?, ?> map -> {
+                    Map<String, Object> converted = new LinkedHashMap<>();
+                    map.forEach((k, v) ->
+                            converted.put(String.valueOf(k), v));
+                    yield converted;
+                }
+                case null, default -> Map.of();
+            };
+            for (Map.Entry<String, Object> entry : raw.entrySet()) {
+                Object value = entry.getValue();
+                if (value instanceof String text
+                        && !entry.getKey().equals("id")
+                        && !entry.getKey().endsWith("Ref")) {
+                    try {
+                        value = new BigDecimal(text.trim());
+                    } catch (NumberFormatException ignored) {
+                        value = text;
+                    }
+                }
+                out.put(entry.getKey(), value);
+            }
+            return out;
         }
 
         /** $record: dữ liệu đích chính (decimal đã ép kiểu) + hệ thống. */

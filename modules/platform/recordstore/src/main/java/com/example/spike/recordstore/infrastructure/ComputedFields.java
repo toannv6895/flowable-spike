@@ -51,7 +51,13 @@ class ComputedFields {
         return def.fields().stream().anyMatch(f ->
                 f.computedExpression() != null
                         || f.defaultExpression() != null
-                        || f.requiredWhen() != null);
+                        || f.requiredWhen() != null
+                        || (f.isMovement()
+                                && f.movement().guard() != null
+                                && !f.movement().guard().isBlank())
+                        || (f.isRollup()
+                                && f.rollup().filter() != null
+                                && !f.rollup().filter().isBlank()));
     }
 
     void requireEngineIfNeeded(DefinitionSnapshot def) {
@@ -73,6 +79,7 @@ class ComputedFields {
         for (FieldDef field : def.fields()) {
             if (field.defaultExpression() != null
                     && field.computedExpression() == null
+                    && !field.isMovement() && !field.isRollup()
                     && (input == null || input.get(field.name()) == null)) {
                 Object value = evaluate(field.defaultExpression(), def,
                         input == null ? Map.of() : input, Map.of(), actor);
@@ -156,6 +163,69 @@ class ComputedFields {
                     "Transition " + t.name()
                             + " bị guard chặn trên dữ liệu hiện tại");
         }
+    }
+
+    /**
+     * Guard số dư GĐ3: biểu thức boolean trên đích đã khoá, thấy
+     * {@code $balanceBefore/$balanceAfter/$delta/$target} qua biến
+     * ngữ cảnh và {@code $record} là chính đích. Máy biểu thức
+     * vắng mặt mà có guard = chặn fail-closed, không bỏ qua guard.
+     */
+    boolean evaluateBalanceGuard(String guard, DefinitionSnapshot def,
+                                 Map<String, Object> targetData,
+                                 java.math.BigDecimal balanceBefore,
+                                 java.math.BigDecimal delta,
+                                 ActorContext actor) {
+        if (parser.getIfAvailable() == null
+                || evaluator.getIfAvailable() == null) {
+            throw new RecordStoreException(ENGINE_UNAVAILABLE,
+                    "Trường biến động có guard nhưng bộ máy biểu thức "
+                            + "chưa sẵn sàng, chưa ghi được");
+        }
+        Map<String, Object> typed = typedValues(def, targetData);
+        Map<String, Object> variables = new LinkedHashMap<>();
+        variables.put("balanceBefore", balanceBefore);
+        variables.put("balanceAfter", balanceBefore.add(delta));
+        variables.put("delta", delta);
+        variables.put("target", typed);
+        EvalContext context = new EvalContext(typed, Map.of(),
+                actor.userId(), Instant.now(),
+                ZoneId.of("Asia/Ho_Chi_Minh"), Map.of(), variables);
+        Object value = evaluator.getObject().evaluate(
+                parser.getObject().parse(guard, CostLimits.DEFAULT),
+                context, CostLimits.DEFAULT);
+        return Boolean.TRUE.equals(value);
+    }
+
+    /**
+     * Filter rollup GĐ3 trên một bản ghi nguồn: {@code $source.*}
+     * và {@code $record} cùng là nguồn (kèm status hệ thống do
+     * caller đưa vào data). Không filter = đóng góp.
+     */
+    boolean evaluateRollupFilter(String filter, DefinitionSnapshot sourceDef,
+                                 Map<String, Object> sourceData,
+                                 ActorContext actor) {
+        if (filter == null || filter.isBlank()) {
+            return true;
+        }
+        if (parser.getIfAvailable() == null
+                || evaluator.getIfAvailable() == null) {
+            throw new RecordStoreException(ENGINE_UNAVAILABLE,
+                    "Rollup có filter nhưng bộ máy biểu thức chưa sẵn "
+                            + "sàng, chưa ghi được");
+        }
+        Map<String, Object> typed = typedValues(sourceDef, sourceData);
+        if (sourceData.containsKey("status")) {
+            typed.put("status", sourceData.get("status"));
+        }
+        EvalContext context = new EvalContext(typed, Map.of(),
+                actor.userId(), Instant.now(),
+                ZoneId.of("Asia/Ho_Chi_Minh"), Map.of(),
+                Map.of("source", typed));
+        Object value = evaluator.getObject().evaluate(
+                parser.getObject().parse(filter, CostLimits.DEFAULT),
+                context, CostLimits.DEFAULT);
+        return Boolean.TRUE.equals(value);
     }
 
     private Object evaluate(ExpressionSource source, DefinitionSnapshot def,
