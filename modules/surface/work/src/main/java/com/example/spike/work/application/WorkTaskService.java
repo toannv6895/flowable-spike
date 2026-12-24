@@ -73,6 +73,14 @@ public class WorkTaskService {
 
     /** Group that may act on any task (manager/admin bypass). */
     static final String ADMIN_GROUP = "admin";
+    /** Mask shown instead of a password/secret variable value. */
+    static final String PASSWORD_MASK = "********";
+    /** Secret-looking variable names, masked on every Work read. */
+    private static final java.util.regex.Pattern SENSITIVE_VARIABLE =
+            java.util.regex.Pattern.compile("(?i).*(password|passwd"
+                    + "|pwd|secret|token|api[-_]?key|private[-_]?key"
+                    + "|access[-_]?key|authorization|credential"
+                    + "|session|cookie|bearer|jwt).*");
     /** Engine NAME_ column limit; longer names are a clean 400. */
     static final int MAX_NAME_LENGTH = 255;
     static final int MAX_DESCRIPTION_LENGTH = 4000;
@@ -1748,7 +1756,8 @@ public class WorkTaskService {
                         : taskService.getVariablesLocal(taskId))
                 : new LinkedHashMap<>();
         localVariables.remove("draftSavedAt");
-        view.put("variables", localVariables);
+        view.put("variables", maskedVariables(tenantId, task,
+                localVariables));
         view.put("subtasks", subtasks);
         view.put("comments", restrictedItems(
                 () -> comments(tenantId, userId, userGroups, taskId)));
@@ -2039,6 +2048,19 @@ public class WorkTaskService {
                 // the form variables and, on complete, into process
                 // variables (wave1 runtime-2).
                 String draftSavedAt = Instant.now().toString();
+                // A password submitted as the read mask means
+                // "unchanged": keep the stored draft value instead
+                // of overwriting it with the mask (runtime-11).
+                Map<String, Object> currentLocal = resolved.cmmn()
+                        ? cmmnTaskService.getVariablesLocal(taskId)
+                        : svc.getVariablesLocal(taskId);
+                for (String name : formTaskService.passwordVariables(
+                        effectiveTenant(tenantId), task)) {
+                    if (PASSWORD_MASK.equals(vars.get(name))
+                            && currentLocal.get(name) != null) {
+                        vars.put(name, currentLocal.get(name));
+                    }
+                }
                 withAuthenticatedUser(userId,
                         () -> svc.setVariablesLocal(taskId, vars));
                 searchIndexing.scheduleRefresh(SearchConstants.TYPE_TASK,
@@ -2058,7 +2080,8 @@ public class WorkTaskService {
                                 ? cmmnTaskService.getVariablesLocal(taskId)
                                 : svc.getVariablesLocal(taskId));
                 readBack.remove("draftSavedAt");
-                view.put("variables", readBack);
+                view.put("variables", maskedVariables(tenantId, task,
+                        readBack));
                 return view;
             }
             case "complete" -> {
@@ -2429,6 +2452,55 @@ public class WorkTaskService {
             }
         }
         return failure;
+    }
+
+    /**
+     * Read view of task variables with password values masked
+     * (W2-FORMPAGE-RUNTIME11-PASSWORD): variables bound by password
+     * components of the attached form (whatever their name) plus
+     * secret-looking names, recursively. Stored values are
+     * untouched, so complete still sees the real password.
+     */
+    private Map<String, Object> maskedVariables(String tenantId,
+            Task task, Map<String, Object> variables) {
+        Set<String> passwords = formTaskService
+                .passwordVariables(effectiveTenant(tenantId), task);
+        Map<String, Object> masked = new LinkedHashMap<>();
+        variables.forEach((name, value) -> masked.put(name,
+                isMaskedVariable(name, passwords) && value != null
+                        && !(value instanceof String text
+                                && text.isEmpty())
+                        ? PASSWORD_MASK
+                        : maskNested(value, passwords)));
+        return masked;
+    }
+
+    private static boolean isMaskedVariable(String name,
+            Set<String> passwords) {
+        return passwords.contains(name)
+                || SENSITIVE_VARIABLE.matcher(name).matches();
+    }
+
+    private static Object maskNested(Object value,
+            Set<String> passwords) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            map.forEach((key, entryValue) -> {
+                String name = String.valueOf(key);
+                copy.put(name, isMaskedVariable(name, passwords)
+                        && entryValue != null
+                        && !(entryValue instanceof String text
+                                && text.isEmpty())
+                        ? PASSWORD_MASK
+                        : maskNested(entryValue, passwords));
+            });
+            return copy;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream()
+                    .map(entry -> maskNested(entry, passwords)).toList();
+        }
+        return value;
     }
 
     /**

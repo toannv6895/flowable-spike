@@ -1,11 +1,16 @@
 package com.example.spike.design.application;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.action.api.ActionDefinitions;
@@ -326,6 +331,29 @@ public class AppPackageService implements AppPackages {
             Map<String, Object> workspaceAppSnapshot = workspaceAppConfigs.snapshot(tenant, appKey);
             JsonNode workspaceApp = workspaceAppSnapshot == null ? null
                     : objectMapper.valueToTree(workspaceAppSnapshot);
+            // GF-6 idempotency [own-decision, ADR-0005]: deploying
+            // content identical to the latest DEPLOYED package is a
+            // replay, not a new version — parallel/retried deploys
+            // of the same content return that version with
+            // idempotent=true and store/audit nothing new. The
+            // check runs inside the per-app lock, so concurrent
+            // callers serialize onto the first deploy's version.
+            boolean snapshotFailed = prepared.stream()
+                    .anyMatch(p -> p.snapshot() == null);
+            if (!snapshotFailed) {
+                var latest = packages
+                        .findFirstByTenantIdAndWorkspaceKeyAndAppKeyOrderByVersionDesc(
+                                tenant, app.getWorkspaceKey(), appKey);
+                if (latest.isPresent()
+                        && STATUS_DEPLOYED.equals(latest.get().getStatus())
+                        && contentHash(preparedEntries(prepared),
+                                workspaceApp)
+                                .equals(contentHashOf(latest.get()))) {
+                    Map<String, Object> replay = view(latest.get());
+                    replay.put("idempotent", true);
+                    return replay;
+                }
+            }
             return execute(tenant, app, "DEPLOY", null, prepared, actor, workspaceApp);
         }
     }
@@ -1504,6 +1532,7 @@ public class AppPackageService implements AppPackages {
         }
         manifest.put("actor", actor);
         manifest.put("deployedAt", Instant.now().toString());
+        manifest.put("contentHash", contentHash(entries, workspaceApp));
         manifest.set("models", entries);
         for (JsonNode entry : entries) {
             if (ModelTypes.SEQUENCE.equals(
@@ -1570,6 +1599,11 @@ public class AppPackageService implements AppPackages {
         }
         view.put("actor", manifest.path("actor").asText(null));
         view.put("deployedAt", manifest.path("deployedAt").asText(null));
+        if (manifest.hasNonNull("contentHash")) {
+            view.put("contentHash",
+                    manifest.get("contentHash").asText());
+        }
+        view.put("idempotent", false);
         List<Map<String, Object>> modelViews = new ArrayList<>();
         for (JsonNode entry : manifest.path("models")) {
             Map<String, Object> model = new LinkedHashMap<>();
@@ -1620,6 +1654,99 @@ public class AppPackageService implements AppPackages {
                     manifest.get("workspaceApp"), Map.class));
         }
         return view;
+    }
+
+    /** Entry nodes of a prepared deploy, for content hashing. */
+    private ArrayNode preparedEntries(List<Prepared> prepared) {
+        ArrayNode entries = objectMapper.createArrayNode();
+        prepared.forEach(p -> entries.add(p.entry()));
+        return entries;
+    }
+
+    /** Content hash of a stored package, recomputed for old rows. */
+    private String contentHashOf(DesignPackageEntity entity) {
+        JsonNode manifest = readManifest(entity);
+        if (manifest.hasNonNull("contentHash")) {
+            return manifest.get("contentHash").asText();
+        }
+        JsonNode workspaceApp = manifest.hasNonNull("workspaceApp")
+                ? manifest.get("workspaceApp") : null;
+        return contentHash(manifest.path("models"), workspaceApp);
+    }
+
+    /**
+     * SHA-256 over the canonical package content: model identity
+     * (type/key/refKey) + snapshot + workspace-app mounting, keys
+     * sorted, volatile bookkeeping fields stripped (versions,
+     * deployment ids, timestamps) so redeploying unchanged models
+     * hashes identically even though deploy bumps their versions.
+     */
+    static String contentHash(JsonNode entries, JsonNode workspaceApp) {
+        StringBuilder canonical = new StringBuilder();
+        if (entries != null && entries.isArray()) {
+            List<JsonNode> sorted = new ArrayList<>();
+            entries.forEach(sorted::add);
+            sorted.sort(java.util.Comparator
+                    .comparing((JsonNode e) -> e.path("type").asText())
+                    .thenComparing(e -> e.path("refKey").asText()));
+            for (JsonNode entry : sorted) {
+                canonical.append(entry.path("type").asText()).append('/')
+                        .append(entry.path("key").asText()).append('/')
+                        .append(entry.path("refKey").asText()).append('=');
+                appendCanonical(entry.get("snapshot"), canonical);
+                canonical.append(';');
+            }
+        }
+        canonical.append("workspaceApp=");
+        appendCanonical(workspaceApp, canonical);
+        try {
+            return HexFormat.of().formatHex(MessageDigest
+                    .getInstance("SHA-256")
+                    .digest(canonical.toString()
+                            .getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    /** Bookkeeping that changes on deploy without content change. */
+    private static final Set<String> VOLATILE_KEYS = Set.of(
+            "version", "definitionVersion", "deployedVersion",
+            "registryVersion", "expectedVersion", "deploymentId",
+            "createdAt", "updatedAt", "deployedAt");
+
+    private static void appendCanonical(JsonNode node,
+                                        StringBuilder out) {
+        if (node == null || node.isNull()) {
+            out.append("null");
+            return;
+        }
+        if (node.isObject()) {
+            Map<String, JsonNode> fields = new TreeMap<>();
+            node.properties().forEach(entry -> {
+                if (!VOLATILE_KEYS.contains(entry.getKey())) {
+                    fields.put(entry.getKey(), entry.getValue());
+                }
+            });
+            out.append('{');
+            fields.forEach((key, value) -> {
+                out.append(key).append(':');
+                appendCanonical(value, out);
+                out.append(',');
+            });
+            out.append('}');
+            return;
+        }
+        if (node.isArray()) {
+            out.append('[');
+            node.forEach(child -> {
+                appendCanonical(child, out);
+                out.append(',');
+            });
+            out.append(']');
+            return;
+        }
+        out.append(node.toString());
     }
 
     private ObjectNode baseEntry(String type, String key, String refKey,
