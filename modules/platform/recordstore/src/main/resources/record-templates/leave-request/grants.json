@@ -31,7 +31,8 @@
     "subjectKey": "manager",
     "typeKey": "employee",
     "operations": [
-      "READ"
+      "READ",
+      "UPDATE"
     ],
     "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
     "fieldDefault": "READ",

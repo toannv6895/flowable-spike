@@ -128,7 +128,8 @@
     "operations": [
       "READ",
       "EXPORT",
-      "AGGREGATE"
+      "AGGREGATE",
+      "UPDATE"
     ],
     "rowPredicate": null,
     "fieldDefault": "READ",
