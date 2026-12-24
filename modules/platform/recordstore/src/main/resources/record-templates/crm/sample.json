@@ -8,7 +8,9 @@
       "name": "Công ty mẫu phía Nam",
       "industry": "Bán lẻ",
       "branch": "HCM",
-      "owner": "sales-hcm-1"
+      "owner": "sales-hcm-1",
+      "phone": "0901234567",
+      "email": "lienhe@congtymau.example"
     }
   },
   {
@@ -20,7 +22,9 @@
       "name": "Công ty mẫu phía Bắc",
       "industry": "Tài chính",
       "branch": "HN",
-      "owner": "sales-hn-1"
+      "owner": "sales-hn-1",
+      "phone": "02422200522",
+      "email": "it@congtybac.example"
     }
   },
   {
@@ -32,7 +36,9 @@
       "name": "Bệnh viện mẫu",
       "industry": "Y tế",
       "branch": "HCM",
-      "owner": "sales-hcm-2"
+      "owner": "sales-hcm-2",
+      "phone": "02838554137",
+      "email": "info@benhvienmau.example"
     }
   },
   {
@@ -44,7 +50,9 @@
       "fullName": "Nguyễn Văn Mẫu",
       "jobTitle": "Giám đốc CNTT",
       "branch": "HCM",
-      "owner": "sales-hcm-1"
+      "owner": "sales-hcm-1",
+      "phone": "0912345678",
+      "email": "mau.nguyen@congtymau.example"
     }
   },
   {
@@ -56,7 +64,9 @@
       "fullName": "Trần Thị Mẫu",
       "jobTitle": "Trưởng phòng Mua hàng",
       "branch": "HN",
-      "owner": "sales-hn-1"
+      "owner": "sales-hn-1",
+      "phone": "0987654321",
+      "email": "mau.tran@congtybac.example"
     }
   },
   {
