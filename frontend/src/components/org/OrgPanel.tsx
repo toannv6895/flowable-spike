@@ -20,6 +20,7 @@ import {
   RESOLVE_RULES,
 } from './types';
 import { AccessPanel } from '../AccessPanel';
+import { canWriteDesignGroups } from '../../api/rbacPermissions';
 import { friendlyErrorText } from '../errorText';
 import { Btn, SelectField, TextField } from '../../ui';
 // Organization: cây unit · bảng position/user/delegate · resolve/approval.
@@ -77,6 +78,7 @@ function describe(error: unknown): string {
 }
 
 export function OrgPanel({ identity }: { identity: Identity }) {
+  const canWrite = canWriteDesignGroups(identity.groups);
   const [data, setData] = useState<OrgData | null>(null);
   const [source, setSource] = useState<'api' | 'seed'>('api');
   const [loading, setLoading] = useState(false);
@@ -451,7 +453,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   <span className="org-count" style={{ alignSelf: 'center' }}><UserOutlined aria-hidden />{memberCount}</span>
                 )}
               </Btn>
-              {selectedUnitId === node.id && (
+              {canWrite && selectedUnitId === node.id && (
                 <span className="org-row-actions">
                   <IconBtn label={tr('org.addChildUnitOf', [node.name])}
                     onClick={() => newUnit(node.id)}><PlusOutlined /></IconBtn>
@@ -505,7 +507,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
   };
 
   const rowActions = (kind: OrgResource, id: string, label: string,
-    onEdit: () => void) => (
+    onEdit: () => void) => !canWrite ? null : (
     <span className="org-row-actions">
       <IconBtn label={tr('common.edit6d35', [label])} onClick={onEdit}><EditOutlined /></IconBtn>
       <IconBtn label={tr('common.delete0514', [label])} danger
@@ -513,7 +515,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
     </span>
   );
 
-  const addButton = view !== 'resolve' && view !== 'access' && (
+  const addButton = canWrite && view !== 'resolve' && view !== 'access' && (
     <Btn variant="primary" type="button" className="org-add" onClick={() => {
       if (view === 'units') newUnit(selectedUnitId);
       else if (view === 'positions') openForm('positions', null, {
@@ -576,7 +578,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
       <div className={`org-layout${form ? ' has-form' : ''}`}>
         <div className="org-main">
           {view === 'access' && (
-            <AccessPanel identity={identity} mode="org" />
+            <AccessPanel identity={identity} mode="org" readOnly={!canWrite} />
           )}
 
           {view === 'units' && (
@@ -602,11 +604,12 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                           verticalAlign: 'middle', flex: '0 0 auto',
                         }}>{selectedUnit.code}</code>
                       )}
+                      {canWrite && (
                       <span style={{ marginLeft: 'auto', flex: '0 0 auto' }}>
                         <IconBtn label={tr('common.edit6d35', [selectedUnit.name])}
                           onClick={() => editUnit(selectedUnit.id)}>
                           <EditOutlined /></IconBtn>
-                      </span>
+                      </span>)}
                     </h2>
                     <div className="props-grid">
                       <div><label>{tr('org.manager')}</label>
@@ -640,7 +643,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                         && (
                           <OrgEmpty icon={<IdcardOutlined aria-hidden />}
                             text={tr('common.noData')}
-                            actionLabel={tr('org.positionOne')}
+                            actionLabel={canWrite ? tr('org.positionOne') : undefined}
                             onAction={() => openForm('positions', null, {
                               code: '', name: '', unitId: selectedUnit.id,
                               level: '', authorityLimit: '',
@@ -671,7 +674,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                       && (
                         <OrgEmpty icon={<TeamOutlined aria-hidden />}
                           text={tr('common.noData')}
-                          actionLabel={tr('org.userOne')}
+                          actionLabel={canWrite ? tr('org.userOne') : undefined}
                           onAction={() => openForm('users', null, {
                             id: '', name: '', email: '',
                             unitId: selectedUnit.id, positionCode: '',
@@ -922,7 +925,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
           )}
         </div>
 
-        {form && (
+        {canWrite && form && (
           <section className="card org-form" aria-label={formTitle}>
             <div className="org-form-head">
               <h2>{formTitle}</h2>

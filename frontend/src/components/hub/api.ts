@@ -355,7 +355,9 @@ export interface RbacDecision {
 interface EnvView {
   envKey: string; displayName?: string; hostPrefix?: string;
   baseDomain?: string; host?: string; production?: boolean;
-  version?: number; oidcIssuer?: string | null;
+  version?: number; enabled?: boolean;
+  clientSecretConfigured?: boolean;
+  oidcIssuer?: string | null;
   oidcClientId?: string | null; oidcRedirectUri?: string | null;
   oidcScopes?: string | null; oidcAudience?: string | null;
   roleMapping?: Record<string, string[]>;
@@ -393,6 +395,11 @@ function envFromView(view?: EnvView): HubEnvironment {
   }
   return {
     subdomain: view.hostPrefix ?? view.envKey,
+    displayName: view.displayName ?? null,
+    production: view.production ?? false,
+    enabled: view.enabled ?? true,
+    accessGroups: view.accessGroups ?? [],
+    adminGroups: view.adminGroups ?? [],
     domain: view.baseDomain ?? null,
     version: view.version ?? 0,
     sso: {
@@ -400,6 +407,7 @@ function envFromView(view?: EnvView): HubEnvironment {
       issuerUri: view.oidcIssuer ?? null,
       clientId: view.oidcClientId ?? null,
       clientSecretRef: null,
+      secretConfigured: view.clientSecretConfigured ?? false,
       scopes: view.oidcScopes ?? 'openid profile email',
       emailDomains: null,
     },
@@ -871,11 +879,12 @@ export const hubApi = {
       `/api/identity/admin/environments/${enc(envKey)}`, {
         method: 'PUT',
         body: JSON.stringify({
-          displayName: existing?.displayName ?? envKey,
+          displayName: env.displayName?.trim()
+            || existing?.displayName || envKey,
           hostPrefix: env.subdomain.trim().toLowerCase(),
           baseDomain: env.domain ?? null,
-          production: existing?.production ?? false,
-          enabled: true,
+          production: env.production ?? existing?.production ?? false,
+          enabled: env.enabled ?? existing?.enabled ?? true,
           oidcIssuer: env.sso.mode === 'off'
             ? null : env.sso.issuerUri ?? null,
           oidcClientId: env.sso.mode === 'off'
@@ -885,8 +894,8 @@ export const hubApi = {
           oidcScopes: env.sso.scopes ?? 'openid profile email',
           oidcAudience: existing?.oidcAudience ?? null,
           roleMapping: existing?.roleMapping ?? {},
-          accessGroups: existing?.accessGroups ?? [],
-          adminGroups: existing?.adminGroups ?? [],
+          accessGroups: env.accessGroups ?? existing?.accessGroups ?? [],
+          adminGroups: env.adminGroups ?? existing?.adminGroups ?? [],
           expectedVersion: existing?.version ?? null,
         }),
       });

@@ -1,4 +1,4 @@
-import { t as tr } from '../../i18n';
+import { t as tr, useLocale } from '../../i18n';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Button, Checkbox, Input, Modal, Popconfirm, Segmented, Select,
@@ -22,7 +22,7 @@ import {
   RoleVersion, approvalDiff, approvalRemainingHours, approvalState,
   cycleGrant, diffVersions, featureChanges, grantEffect,
   groupCatalog, isSensitivePermission, menuVisibility,
-  nonMatrixGrants, removeGrant, roleNameError, slugRoleKey,
+  nonMatrixGrants, permLabel, removeGrant, roleNameError, slugRoleKey,
 } from './rbacLogic';
 import { RbacMatrixPanel } from './RbacMatrixPanel';
 import { HubEmpty, HubError } from './shared';
@@ -53,6 +53,7 @@ function statusTag(status?: string) {
 export function RolesPanel({ identity, canWrite }: {
   identity: Identity; canWrite: boolean;
 }) {
+  const locale = useLocale();
   const [roles, setRoles] = useState<HubRole[]>([]);
   const [catalog, setCatalog] = useState<PermissionDef[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1045,7 +1046,8 @@ export function RolesPanel({ identity, canWrite }: {
                     {tr('hub.roleVersion', [role.version])}
                   </span>
                 </button>
-                {statusTag(role.status)}
+                {role.status !== 'published'
+                  && statusTag(role.status)}
                 {role.draftVersion != null && (
                   <Tag color="gold">
                     {tr('hub.roleDraftPending', [role.draftVersion])}
@@ -1080,8 +1082,11 @@ export function RolesPanel({ identity, canWrite }: {
                   })} />
                 {statusTag(draft.status)}
                 <Tag>{tr('hub.rolePermCount', [
-                  (draft.grants ?? []).filter(
-                    (g) => g.effect === 'allow').length,
+                  catalog.length > 0
+                    ? catalog.filter((def) => grantEffect(
+                      draft.grants ?? [], def.key) === 'allow').length
+                    : (draft.grants ?? []).filter(
+                      (g) => g.effect === 'allow').length,
                 ])}</Tag>
                 {dirty && <Tag color="gold">{tr('hub.unsaved')}</Tag>}
                 <span className="hub-row-actions">
@@ -1190,9 +1195,13 @@ export function RolesPanel({ identity, canWrite }: {
                       <table className="hub-rbac-matrix hub-rbac-catalog">
                         <thead>
                           <tr>
-                            <th scope="col">{group.module}</th>
+                            <th scope="col">
+                              {permLabel(group.module, locale)}
+                            </th>
                             {group.actions.map((action) => (
-                              <th key={action} scope="col">{action}</th>
+                              <th key={action} scope="col">
+                                {permLabel(action, locale)}
+                              </th>
                             ))}
                           </tr>
                         </thead>
@@ -1201,7 +1210,7 @@ export function RolesPanel({ identity, canWrite }: {
                             <tr key={`${group.module}:${row.resource}`}>
                               <th scope="row"
                                 className="hub-rbac-screen">
-                                {row.resource}
+                                {permLabel(row.resource, locale)}
                               </th>
                               {group.actions.map((action) => {
                                 const def = row.permissions[action];

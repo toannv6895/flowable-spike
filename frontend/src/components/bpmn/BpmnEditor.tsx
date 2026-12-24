@@ -52,7 +52,7 @@ import {
 } from '../modelingShared';
 import {
   BPMN_ACTIVITY_TYPES, BPMN_CHOREOGRAPHY_TYPES, BPMN_CONVERSATION_TYPES,
-  BPMN_NODE_TYPES, BPMN_PALETTE_GROUPS, BpmnGraph,
+  BPMN_END_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnGraph,
   BpmnNode, BpmnNodeProps, BpmnNodeType, isBoundary, starterBpmnGraph,
   nodeSize, normalizeBpmnGraph,
 } from './model';
@@ -687,14 +687,20 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
       },
     });
     editorRef.current = editor;
+    // UI9B fit ban đầu desktop: sàn scale 0,75 để nhãn node >=9px
+    // đọc được (graph rộng cắt phải, minimap chỉ vị trí; nút
+    // Vừa khung vẫn fit trọn). Canvas hẹp giữ fit trọn.
+    const initialFit = () => editor.zoomFit({
+      minScale: (canvasRef.current?.clientWidth ?? 0) >= 760 ? 0.75 : undefined,
+    });
     // Canvas ẩn (mode XML/tab khác): zoomFit với width 0 cho scale NaN.
-    if (canvasRef.current.clientWidth > 0) editor.zoomFit();
+    if (canvasRef.current.clientWidth > 0) initialFit();
     // Refit once layout settles: on narrow screens the palette strip
     // and wrapped toolbar resize the canvas after first paint, which
     // otherwise leaves the diagram clipped at the right edge.
     const refit = window.requestAnimationFrame(() => {
       if (canvasRef.current && canvasRef.current.clientWidth > 0) {
-        editor.zoomFit();
+        initialFit();
         setViewport(editor.getViewport());
       }
     });
@@ -705,7 +711,7 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
       const width = canvasRef.current?.clientWidth ?? 0;
       const hidden = width === 0;
       if ((wasHidden && !hidden) || Math.abs(width - lastWidth) > 48) {
-        editor.zoomFit();
+        initialFit();
         setViewport(editor.getViewport());
       }
       wasHidden = hidden;
@@ -1260,15 +1266,35 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
           region="bpmn.palette"
           dragMime="application/x-bpmn-node"
           hint={tr('bpmn.connectFlowSelectANodeThenDrag')}
-          groups={BPMN_PALETTE_GROUPS.map((group) => ({
-            name: tr(`bpmn.palette${group}` as never),
-            items: (Object.keys(BPMN_NODE_TYPES) as BpmnNodeType[])
+          defaultOpen={[0]}
+          groups={(() => {
+            // UI9B: tách 31 sự kiện thành Bắt đầu / Kết thúc /
+            // Chờ-biên thu gọn; Công việc mở sẵn, mọi tiêu đề nhóm
+            // vừa palette desktop, tìm kiếm mở nhóm có kết quả.
+            const item = (type: BpmnNodeType) => ({
+              type, label: BPMN_NODE_TYPES[type].label,
+              glyph: PALETTE_GLYPH[type],
+            });
+            const byGroup = (group: string) => (Object.keys(BPMN_NODE_TYPES) as BpmnNodeType[])
               .filter((type) => BPMN_NODE_TYPES[type].group === group)
-              .map((type) => ({
-                type, label: BPMN_NODE_TYPES[type].label,
-                glyph: PALETTE_GLYPH[type],
-              })),
-          }))}
+              .map(item);
+            const events = (Object.keys(BPMN_NODE_TYPES) as BpmnNodeType[])
+              .filter((type) => BPMN_NODE_TYPES[type].group === 'Events');
+            return [
+              { name: tr('bpmn.paletteTasks'), items: byGroup('Tasks') },
+              { name: tr('bpmn.paletteStartEvents'),
+                items: events.filter((t) => BPMN_START_TYPES.includes(t)).map(item) },
+              { name: tr('bpmn.paletteEndEvents'),
+                items: events.filter((t) => BPMN_END_TYPES.includes(t)).map(item) },
+              { name: tr('bpmn.paletteWaitEvents'),
+                items: events.filter((t) => !BPMN_START_TYPES.includes(t)
+                  && !BPMN_END_TYPES.includes(t)).map(item) },
+              { name: tr('bpmn.paletteGateways'), items: byGroup('Gateways') },
+              { name: tr('bpmn.paletteContainers'), items: byGroup('Containers') },
+              { name: tr('bpmn.paletteArtifacts'), items: byGroup('Artifacts') },
+              { name: tr('bpmn.paletteChoreography'), items: byGroup('Choreography') },
+            ];
+          })()}
           onAdd={(type) => editorRef.current?.addShape(type as BpmnNodeType)} />
 
         <div className={`bpmn-canvas-wrap${showDiff

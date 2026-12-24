@@ -1016,13 +1016,32 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <small>{tr('design.tileOrgSub')}</small>
               </Btn>
               )}
-              {designViews.includes('identity') && (
+              {designViews.includes('identity') && (<>
+              <Btn variant="ghost" className="design-home-tile"
+                aria-label={tr('gov.title')}
+                disabled={apps.length === 0}
+                title={apps.length === 0
+                  ? tr('design.noApplicationsYet') : tr('gov.title')}
+                onClick={() => {
+                  const first = apps[0];
+                  if (!first) return;
+                  void selectApp(first.key, first.workspaceKey)
+                    .then(() => {
+                      setGovernanceModel(null);
+                      setGovernanceOpen(true);
+                    });
+                }}>
+                <SafetyCertificateOutlined aria-hidden />
+                <span>{tr('gov.title')}</span>
+                <small>{apps.length > 0
+                  ? apps[0].name : tr('design.noApplicationsYet')}</small>
+              </Btn>
               <Btn variant="ghost" className="design-home-tile"
                 onClick={() => setUtility('identity')}>
                 <SafetyCertificateOutlined aria-hidden /><span>{tr('common.identity')}</span>
                 <small>{tr('design.tileIdentitySub')}</small>
               </Btn>
-              )}
+              </>)}
               {designViews.includes('logs') && (
               <Btn variant="ghost" className="design-home-tile"
                 onClick={() => setUtility('logs')}>
@@ -1384,7 +1403,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 {tr('design.packageUndeployShort')}</Btn>
               {canGovernance && (
               <Btn variant="secondary" size="sm"
-                title={tr('gov.title')}
+                title={tr('gov.title')} aria-label={tr('gov.title')}
                 disabled={!appKey}
                 onClick={() => {
                   setGovernanceModel(null);

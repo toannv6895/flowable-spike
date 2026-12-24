@@ -253,9 +253,10 @@ export function OAuthClientsPanel({ identity, canWrite }: {
         {rows.map((client) => (
           <div key={client.clientKey} className="hub-row" style={{ flexWrap: 'wrap' }}>
             <div className="hub-row-main hub-row-static" style={{ flex: '1 1 150px' }}>
-              <strong>{client.clientKey}</strong>
+              <strong>{client.displayName || client.clientKey}</strong>
               <span className="muted">
-                {[client.displayName, tokenHost(client.tokenUrl)]
+                {[client.displayName ? client.clientKey : null,
+                  tokenHost(client.tokenUrl)]
                   .filter(Boolean).join(' · ')}
               </span>
             </div>
@@ -263,13 +264,13 @@ export function OAuthClientsPanel({ identity, canWrite }: {
               {client.status === 'ACTIVE'
                 ? tr('hub.oauthActive') : tr('hub.oauthDisabled')}
             </Tag>
-            <Tag>v{client.version}</Tag>
             <span className="hub-row-meta muted">
-              {formatDateTime(client.updatedAt)}
+              v{client.version} · {formatDateTime(client.updatedAt)}
             </span>
             {canWrite && (
               <span className="hub-row-actions">
-                <IconBtn label={tr('common.edit')}
+                <IconBtn label={`${tr('common.edit')} ${
+                    client.displayName || client.clientKey}`}
                   onClick={() => openEdit(client)}>
                   <EditOutlined aria-hidden />
                 </IconBtn>
@@ -281,14 +282,16 @@ export function OAuthClientsPanel({ identity, canWrite }: {
                       void setStatus(client, 'DISABLED');
                     }}>
                     <span>
-                      <IconBtn label={tr('hub.oauthDisable')}>
+                      <IconBtn label={`${tr('hub.oauthDisable')} ${
+                          client.displayName || client.clientKey}`}>
                         <PauseCircleOutlined aria-hidden />
                       </IconBtn>
                     </span>
                   </Popconfirm>
                 ) : (
                   <>
-                    <IconBtn label={tr('hub.oauthEnable')}
+                    <IconBtn label={`${tr('hub.oauthEnable')} ${
+                        client.displayName || client.clientKey}`}
                       onClick={() => {
                         void setStatus(client, 'ACTIVE');
                       }}>
@@ -300,7 +303,8 @@ export function OAuthClientsPanel({ identity, canWrite }: {
                       okButtonProps={{ danger: true }}
                       onConfirm={() => { void remove(client); }}>
                       <span>
-                        <IconBtn label={tr('common.delete')} danger>
+                        <IconBtn danger label={`${tr('common.delete')} ${
+                          client.displayName || client.clientKey}`}>
                           <DeleteOutlined aria-hidden />
                         </IconBtn>
                       </span>

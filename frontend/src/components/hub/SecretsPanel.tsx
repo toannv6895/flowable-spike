@@ -110,7 +110,8 @@ export function SecretsPanel({ identity, canWrite }: {
       {loading ? (
         <Skeleton active paragraph={{ rows: 3 }} />
       ) : unavailable ? (
-        <HubEmpty text={tr('hub.secretUnavailable')} />
+        <HubEmpty text={`${tr('hub.secretUnavailable')} ${
+          tr('hub.secretUnavailableHint')}`} />
       ) : (
         <div className="hub-list">
           {rows.map((secret) => (

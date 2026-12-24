@@ -22,7 +22,7 @@ import {
   INSTANCE_STATUS_OPTIONS, INSTANCE_TYPE_FILTERS, VariableType,
   activityLabel, bulkToastKind, formatBytes, formatDateTime,
   instanceActions,
-  instanceSubtitle, instanceTitle, isHubReadOnly,
+  instanceSubtitle, instanceTitle, isHubReadOnly, shortTechId,
   isSecretVariableName, parseVariableInput, statusLabel, typeLabel,
   variableText, variableTypeOf,
 } from './logic';
@@ -521,6 +521,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
               <Button icon={<PlusOutlined aria-hidden />}
                 loading={busy}
                 disabled={!varName.trim() || busy}
+                title={!varName.trim() ? tr('hub.variableName') : undefined}
                 onClick={() => { void saveVariable(varName, varValue); }}>
                 {tr('hub.variableAdd')}
               </Button>
@@ -580,8 +581,25 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
             )}
             <details className="hub-tech">
               <summary>{typeLabel(detail.type)} ID</summary>
-              <code>{detail.id}</code>
-              {detail.definitionId && <code>{detail.definitionId}</code>}
+              <span className="hub-tech-row">
+                <code>{shortTechId(detail.id)}</code>
+                <Button size="small" type="link"
+                  aria-label={`${tr('documents.copy')} ${typeLabel(detail.type)} ID`}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(detail.id);
+                  }}>{tr('documents.copy')}</Button>
+              </span>
+              {detail.definitionId && (
+                <span className="hub-tech-row">
+                  <code>{shortTechId(detail.definitionId)}</code>
+                  <Button size="small" type="link"
+                    aria-label={`${tr('documents.copy')} ${tr('common.definition')} ID`}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(
+                        detail.definitionId ?? '');
+                    }}>{tr('documents.copy')}</Button>
+                </span>
+              )}
             </details>
           </div>
         )}
