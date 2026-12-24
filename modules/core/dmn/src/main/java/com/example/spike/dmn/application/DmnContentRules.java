@@ -5,6 +5,7 @@ import com.example.spike.dmn.application.DmnValidationContext.Table;
 import com.example.spike.engineshared.api.JsonNodes;
 import com.example.spike.engineshared.api.ProblemIds;
 import com.example.spike.engineshared.api.ValidationProblem;
+import com.example.spike.engineshared.api.RecordFieldBinding;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -111,6 +112,32 @@ final class DmnContentRules {
         JsonNode inputNodes = JsonNodes.array(node, "inputs");
         if (inputNodes != null) {
             for (JsonNode input : inputNodes) {
+                // Lát B2 field-first: binding phải đủ loại bản
+                // ghi + biến recordId + field, hoặc không khai.
+                String recordType = JsonNodes.text(input,
+                        "recordType");
+                String recordIdVariable = JsonNodes.text(input,
+                        "recordIdVariable");
+                String recordField = JsonNodes.text(input,
+                        "recordField");
+                if (recordType != null || recordIdVariable != null
+                        || recordField != null) {
+                    var binding = new RecordFieldBinding.Binding(
+                            recordType, recordIdVariable,
+                            recordField);
+                    for (String problem : RecordFieldBinding
+                            .problems(binding)) {
+                        problems.add(ValidationProblem.error(
+                                ProblemIds
+                                        .DMN_RECORD_BINDING_INVALID,
+                                "DMN input '"
+                                        + JsonNodes.text(input,
+                                                "id")
+                                        + "' record field binding "
+                                        + "is invalid: "
+                                        + problem));
+                    }
+                }
                 inputs.add(new DmnXmlModel.Column(
                         JsonNodes.text(input, "id"),
                         JsonNodes.text(input, "label"),

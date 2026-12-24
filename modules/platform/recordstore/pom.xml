@@ -24,6 +24,10 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>spike-engineshared</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>spike-expression</artifactId>
         </dependency>
         <dependency>

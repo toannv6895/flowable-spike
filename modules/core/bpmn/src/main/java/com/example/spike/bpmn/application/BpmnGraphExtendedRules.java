@@ -10,6 +10,7 @@ import com.example.spike.engineshared.api.ProblemIds;
 import com.example.spike.engineshared.api.ValidationProblem;
 import com.example.spike.engineshared.api.ReferenceCatalogPort;
 import com.example.spike.engineshared.api.JsonNodes;
+import com.example.spike.engineshared.api.RecordActionExtension;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -25,6 +26,10 @@ import tools.jackson.databind.JsonNode;
 final class BpmnGraphExtendedRules {
 
     private BpmnGraphExtendedRules() {
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     /**
@@ -211,6 +216,58 @@ final class BpmnGraphExtendedRules {
                         "Service task '" + id + "' runs a service "
                                 + "reference but names no service; "
                                 + "deploy is blocked until one is set"));
+            }
+            // Lát B2 field-first: field record action trên service
+            // task phải đúng cú pháp và không tranh chấp
+            // implementation khác (compiler deploy chặn cùng lý do).
+            String recordActionKey = BpmnGraphRules.propsText(ctx,
+                    node, "recordActionKey");
+            if (recordActionKey != null) {
+                var config = RecordActionExtension.fromAttributes(
+                        java.util.Map.of(
+                                "actionKey", recordActionKey,
+                                "targetVariable", nullToEmpty(
+                                        BpmnGraphRules.propsText(ctx,
+                                                node,
+                                                "recordTargetVariable")),
+                                "resultVariable", nullToEmpty(
+                                        BpmnGraphRules.propsText(ctx,
+                                                node,
+                                                "recordResultVariable")),
+                                "inputVariables", nullToEmpty(
+                                        BpmnGraphRules.propsText(ctx,
+                                                node,
+                                                "recordInputVariables")),
+                                "idempotency", nullToEmpty(
+                                        BpmnGraphRules.propsText(ctx,
+                                                node,
+                                                "recordIdempotency"))));
+                for (String problem : RecordActionExtension
+                        .problems(config)) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.RECORD_ACTION_INVALID,
+                            "Service task '" + id
+                                    + "' record action field is "
+                                    + "invalid: " + problem));
+                }
+                if (!"servicetask".equals(type)
+                        || BpmnGraphRules.propsText(ctx, node,
+                                "serviceKey") != null
+                        || BpmnGraphRules.propsText(ctx, node,
+                                "notificationKey") != null
+                        || BpmnGraphRules.propsText(ctx, node,
+                                "decisionServiceKey") != null
+                        || BpmnGraphRules.propsText(ctx, node,
+                                "documentTemplateKey") != null) {
+                    problems.add(ValidationProblem.error(
+                            ProblemIds.RECORD_ACTION_INVALID,
+                            "Record action field on '" + id
+                                    + "' must be the only "
+                                    + "implementation of a service "
+                                    + "task; deploy is blocked "
+                                    + "until the conflict is "
+                                    + "removed"));
+                }
             }
             BpmnSrReferenceRules.validateGraphSrReference(ctx, tenantId, id, type, node,
                     xml, xmlSrById, problems);

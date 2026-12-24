@@ -77,6 +77,11 @@ final class XmlNormalizationPipeline {
         SrReferenceCompiler.rejectUnsupportedSrElements(document);
         changed |= BpmnTaskCompiler
                 .rewriteGoverningDecisionTasks(document);
+        // Lát B2 field-first (ADR-0009): sr:recordAction gắn
+        // delegate recordActionTask, tranh chấp implementation
+        // khác chặn deploy tại đây trước sr:reference loop.
+        changed |= RecordActionCompiler
+                .rewriteRecordActionTasks(document);
         changed |= SrReferenceCompiler
                 .rewriteSrReferenceTasks(document);
         // MRR-354 / IDREF78 after the governing rewrite

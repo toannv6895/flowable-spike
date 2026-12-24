@@ -726,6 +726,32 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                             hint: tr('dmn.jUELVariableExpressionEGSalaryMatching'),
                             onChange: (expression) => patchInput(input.id, { expression }),
                           },
+                          {
+                            label: tr('dmn.recordType'),
+                            value: input.recordType ?? '',
+                            hint: tr('dmn.recordBindingHint'),
+                            onChange: (recordType) => patchInput(
+                              input.id,
+                              { recordType: recordType || undefined }),
+                          },
+                          {
+                            label: tr('dmn.recordIdVariable'),
+                            value: input.recordIdVariable ?? '',
+                            hint: tr('dmn.recordIdVariableHint'),
+                            onChange: (recordIdVariable) => patchInput(
+                              input.id, {
+                                recordIdVariable:
+                                  recordIdVariable || undefined,
+                              }),
+                          },
+                          {
+                            label: tr('dmn.recordField'),
+                            value: input.recordField ?? '',
+                            hint: tr('dmn.recordFieldHint'),
+                            onChange: (recordField) => patchInput(
+                              input.id,
+                              { recordField: recordField || undefined }),
+                          },
                         ],
                         input.typeRef,
                         (typeRef) => patchInput(input.id, { typeRef }),

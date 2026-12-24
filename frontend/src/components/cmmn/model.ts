@@ -33,6 +33,13 @@ export interface CmmnNodeProps {
   serviceKey?: string;
   /** serviceTask: operation của Service Registry service. */
   operationKey?: string;
+  /** Lát B2 field-first: hành động khai báo core generic trên
+   *  serviceTask hiện có (sr:recordAction), không builder riêng. */
+  recordActionKey?: string;
+  recordTargetVariable?: string;
+  recordResultVariable?: string;
+  recordInputVariables?: string;
+  recordIdempotency?: string;
   eventKey?: string;
   dataObjectKey?: string;
   /** processTask: key của BPMN process đích (cmmn processRef). */
@@ -743,6 +750,15 @@ export const SR_CMMN_MODDLE = {
       { name: 'key', isAttr: true, type: 'String' },
       { name: 'operation', isAttr: true, type: 'String' },
       { name: 'version', isAttr: true, type: 'String' },
+    ],
+  }, {
+    name: 'RecordAction', superClass: ['Element'],
+    properties: [
+      { name: 'actionKey', isAttr: true, type: 'String' },
+      { name: 'targetVariable', isAttr: true, type: 'String' },
+      { name: 'resultVariable', isAttr: true, type: 'String' },
+      { name: 'inputVariables', isAttr: true, type: 'String' },
+      { name: 'idempotency', isAttr: true, type: 'String' },
     ],
   }, {
     name: 'InputMapping', superClass: ['Element'],
