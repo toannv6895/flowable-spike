@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutionException;
 import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.secrets.api.BoundSecretPort;
 import com.example.spike.secrets.api.OAuthClientRuntime;
+import com.example.spike.secrets.api.OAuthTokenRevocationPort;
 import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretResolver;
 import com.example.spike.serviceregistry.api.AuthTypes;
@@ -62,6 +63,19 @@ import org.springframework.stereotype.Component;
  * logged or returned to API callers; cache keys hash it.
  * Token-endpoint failures surface status and a generic code
  * only — the endpoint body/message is never echoed.
+ *
+ * <p>Revocation (2026-12-24): a registry-minted token is
+ * recorded in the minted-token ledger
+ * ({@link OAuthTokenRevocationPort}) before it may be cached
+ * or served; if disable/rotate/delete landed while the mint
+ * was in flight the token is discarded, its provider
+ * revocation is queued, and the call fails closed. A cached
+ * token is served only after a denylist check, and cache
+ * entries of superseded client versions are evicted on sight.
+ * Without the revocation port a registry profile fails
+ * closed — no ledger, no mint. Legacy inline profiles and
+ * PASSTHROUGH user tokens are not minted here and are not
+ * recorded.
  */
 @Component
 public class OAuth2TokenProvider {
@@ -77,10 +91,13 @@ public class OAuth2TokenProvider {
     private final CurrentUserContext userContext;
     private final SsrfGuard ssrfGuard;
     private final OAuthClientRuntime oauthClients;
+    private final OAuthTokenRevocationPort revocation;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private record CachedToken(String value,
-                               java.time.Instant expiresAt) {
+                               java.time.Instant expiresAt,
+                               String refreshToken,
+                               java.time.Instant providerExpiresAt) {
     }
 
     private final Map<String, CachedToken> tokenCache =
@@ -93,7 +110,8 @@ public class OAuth2TokenProvider {
             BoundSecretPort boundSecrets, UrlCodec urlCodec,
             ObjectProvider<CurrentUserContext> userContext,
             SsrfGuard ssrfGuard,
-            OAuthClientRuntime oauthClients) {
+            OAuthClientRuntime oauthClients,
+            OAuthTokenRevocationPort revocation) {
         this.transport = transport;
         this.boundSecrets = boundSecrets;
         this.urlCodec = urlCodec;
@@ -101,6 +119,18 @@ public class OAuth2TokenProvider {
                 : userContext.getIfAvailable();
         this.ssrfGuard = ssrfGuard;
         this.oauthClients = oauthClients;
+        this.revocation = revocation;
+    }
+
+    /** Without a revocation ledger registry profiles fail
+     * closed; legacy inline profiles keep working. */
+    public OAuth2TokenProvider(HttpTransport transport,
+            BoundSecretPort boundSecrets, UrlCodec urlCodec,
+            ObjectProvider<CurrentUserContext> userContext,
+            SsrfGuard ssrfGuard,
+            OAuthClientRuntime oauthClients) {
+        this(transport, boundSecrets, urlCodec, userContext,
+                ssrfGuard, oauthClients, null);
     }
 
     /** Test/legacy construction over a plain secret resolver. */
@@ -109,7 +139,7 @@ public class OAuth2TokenProvider {
             ObjectProvider<CurrentUserContext> userContext,
             SsrfGuard ssrfGuard) {
         this(transport, boundAdapter(secretResolver), urlCodec,
-                userContext, ssrfGuard, null);
+                userContext, ssrfGuard, null, null);
     }
 
     public OAuth2TokenProvider(HttpTransport transport,
@@ -304,10 +334,28 @@ public class OAuth2TokenProvider {
                         + (resolved == null ? "-"
                                 : resolved.fingerprint()) + ":"
                         + destination;
+        if (registry && revocation == null) {
+            throw tokenFailed(definition, 401);
+        }
         java.time.Instant now = java.time.Instant.now();
+        if (registry) {
+            evictSuperseded(definition.effectiveTenant(),
+                    client.clientKey(), client.version());
+        }
         CachedToken cached = tokenCache.get(cacheKey);
         if (cached != null && now.isBefore(cached.expiresAt())) {
-            return cached.value();
+            if (!registry || !revocation.isTokenRevoked(
+                    definition.effectiveTenant(),
+                    client.clientKey(), cached.value())) {
+                return cached.value();
+            }
+            // Denylisted after caching (disable/rotate):
+            // evict and fall through; the registry resolve
+            // above already decided whether a fresh mint is
+            // allowed at all, and recordMinted re-checks it.
+            evictClientTokens(definition.effectiveTenant(),
+                    client.clientKey());
+            cached = null;
         }
         if (cached != null) {
             tokenCache.remove(cacheKey, cached);
@@ -321,11 +369,63 @@ public class OAuth2TokenProvider {
                         mode, userToken, clientId, secret,
                         effectiveScope, effectiveAudience,
                         effectiveAuthMethod));
+        if (registry) {
+            boolean allowed;
+            try {
+                allowed = revocation.recordMinted(
+                        new OAuthTokenRevocationPort.Minted(
+                                definition.effectiveTenant(),
+                                client.clientKey(),
+                                client.registrationId(),
+                                client.version(),
+                                resolved == null ? null
+                                        : resolved.fingerprint(),
+                                fetched.value(),
+                                fetched.refreshToken(),
+                                fetched.providerExpiresAt(),
+                                client.revocationUrl(),
+                                client.clientId(),
+                                client.clientSecretRef(),
+                                client.authMethod()));
+            } catch (RuntimeException e) {
+                // Ledger unavailable: fail closed with the
+                // generic token failure, never serve an
+                // unrecorded (unrevocable) token.
+                throw tokenFailed(definition, 401);
+            }
+            if (!allowed) {
+                evictClientTokens(definition.effectiveTenant(),
+                        client.clientKey());
+                throw tokenFailed(definition, 401);
+            }
+        }
         if (fetched.expiresAt().isAfter(now)) {
             evictCache(now);
             tokenCache.put(cacheKey, fetched);
         }
         return fetched.value();
+    }
+
+    /**
+     * Drop every cached token of one registered client in
+     * this instance (all versions/modes/scopes). Other
+     * instances are covered by the versioned cache key, the
+     * per-call registry resolve and the denylist check.
+     */
+    public void evictClientTokens(String tenantId,
+                                  String clientKey) {
+        String prefix = tenantId + ":registry:" + clientKey + ":";
+        tokenCache.keySet().removeIf(
+                key -> key.startsWith(prefix));
+    }
+
+    private void evictSuperseded(String tenantId,
+                                 String clientKey, long version) {
+        String prefix = tenantId + ":registry:" + clientKey + ":";
+        String current = prefix + version + ":";
+        tokenCache.keySet().removeIf(key ->
+                key.startsWith(prefix)
+                        && !key.startsWith(current));
     }
 
     /**
@@ -518,9 +618,14 @@ public class OAuth2TokenProvider {
                     : DEFAULT_TOKEN_CACHE_SECONDS;
             long ttl = Math.max(0, Math.min(MAX_TOKEN_CACHE_SECONDS,
                     expiresIn) - 30);
+            java.time.Instant mintedAt = java.time.Instant.now();
             return new CachedToken(
                     node.get(ACCESS_TOKEN_FIELD).asText(),
-                    java.time.Instant.now().plusSeconds(ttl));
+                    mintedAt.plusSeconds(ttl),
+                    node.hasNonNull("refresh_token")
+                            ? node.get("refresh_token").asText()
+                            : null,
+                    mintedAt.plusSeconds(Math.max(0, expiresIn)));
         } catch (ServiceRegistryException e) {
             throw e;
         } catch (Exception e) {

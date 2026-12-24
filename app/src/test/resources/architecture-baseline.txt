@@ -419,8 +419,16 @@
 # BoundSecretPort/OAuthClientAdmin/OAuthClientRuntime
 # consumers. Delta measured exact on base 2962998, applied
 # to merged main; arch-gate re-measures, no buffer.
+# Hub/OAuth revoke slice (2026-12-24, architect review in
+# slice report): minted-token ledger + RFC 7009 revocation
+# live in secrets (no new module, no new module edge).
+# serviceregistry->secrets 11->12 (OAuthTokenRevocationPort
+# import in OAuth2TokenProvider), crossModuleImports
+# 986->987, apiSurfaceSecrets 8/32 -> 9/35 (one new api
+# port). PORT_CONSUMERS locks its consumer to
+# serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=986
+metric.crossModuleImports=987
 metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -447,8 +455,8 @@ metric.frameworkApiWork=0
 metric.apiSurfaceAuditClasses=5
 metric.apiSurfaceAuditPublicMembers=54
 metric.frameworkApiAudit=0
-metric.apiSurfaceSecretsClasses=8
-metric.apiSurfaceSecretsPublicMembers=32
+metric.apiSurfaceSecretsClasses=9
+metric.apiSurfaceSecretsPublicMembers=35
 metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=41
@@ -686,7 +694,7 @@ edge.security->engineshared=2
 edge.security->org=1
 edge.security->web=1
 edge.serviceregistry->engineshared=1
-edge.serviceregistry->secrets=11
+edge.serviceregistry->secrets=12
 edge.serviceregistry->security=1
 edge.serviceregistry->sla=1
 edge.serviceregistry->web=10

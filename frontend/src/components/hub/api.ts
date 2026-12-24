@@ -218,6 +218,10 @@ export interface HubOAuthClient {
   updatedBy?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
+  revocationUrl?: string | null;
+  tokenRevocation?: {
+    pending: number; revoked: number; unsupported: number;
+  };
 }
 
 export interface HubOAuthClientDraft {
@@ -232,6 +236,7 @@ export interface HubOAuthClientDraft {
   allowedPropagationModes: string[];
   status: string;
   expectedVersion?: number;
+  revocationUrl?: string;
 }
 
 export interface HubMigrationValidate {

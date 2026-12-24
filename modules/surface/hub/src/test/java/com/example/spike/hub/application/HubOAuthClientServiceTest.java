@@ -81,6 +81,8 @@ class HubOAuthClientServiceTest {
                 .when(clients).get(any(), any());
         when(clients.put(any(), any(), any(), any(), any()))
                 .thenReturn(CLIENT);
+        when(clients.revocationSummary(any(), any())).thenReturn(
+                new OAuthClientAdmin.RevocationSummary(1, 2, 0));
     }
 
     @Test
@@ -188,5 +190,35 @@ class HubOAuthClientServiceTest {
                 .isInstanceOf(HubException.class)
                 .extracting(e -> ((HubException) e).getErrorCode())
                 .isEqualTo("HUB_OAUTH_CLIENT_ACTIVE");
+    }
+
+    @Test
+    void revocationUrlAndCountsSurfacedAuditMarksCutover() {
+        Map<String, Object> body = new java.util.HashMap<>(BODY);
+        body.put("revocationUrl",
+                "https://idp.example.com/oauth/revoke");
+        body.put("status", "DISABLED");
+        Map<String, Object> saved = service.put(
+                identity("access-hub"), "erp-oauth", body);
+        assertThat(saved.get("tokenRevocation"))
+                .isEqualTo(Map.of("pending", 1L, "revoked", 2L,
+                        "unsupported", 0L));
+        ArgumentCaptor<OAuthClientAdmin.ClientDraft> draft =
+                ArgumentCaptor.forClass(
+                        OAuthClientAdmin.ClientDraft.class);
+        verify(clients).put(any(), any(), draft.capture(), any(),
+                any());
+        assertThat(draft.getValue().revocationUrl())
+                .isEqualTo("https://idp.example.com/oauth/revoke");
+        ArgumentCaptor<String> detail =
+                ArgumentCaptor.forClass(String.class);
+        verify(audit, org.mockito.Mockito.atLeastOnce()).record(
+                any(), any(), any(), any(), any(), any(), any(),
+                detail.capture());
+        assertThat(detail.getAllValues()).anySatisfy(value ->
+                assertThat(value)
+                        .contains("tokenRevoke=cutover")
+                        .doesNotContain("secret://")
+                        .doesNotContain(PLAIN));
     }
 }
