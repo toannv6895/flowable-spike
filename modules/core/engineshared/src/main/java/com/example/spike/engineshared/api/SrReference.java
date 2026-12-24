@@ -42,7 +42,7 @@ public record SrReference(Map<String, String> attributes) {
         Map<String, String> merged = null;
         for (org.flowable.bpmn.model.ExtensionElement element
                 : extensions.getOrDefault(SrReferenceKeys.REFERENCE, List.of())) {
-            if (!isSrElement(element.getNamespace(),
+            if (!SrReferenceKeys.isSrElement(element.getNamespace(),
                     element.getNamespacePrefix())) {
                 continue;
             }
@@ -70,7 +70,7 @@ public record SrReference(Map<String, String> attributes) {
         Map<String, String> merged = null;
         for (org.flowable.cmmn.model.ExtensionElement element
                 : extensions.getOrDefault(SrReferenceKeys.REFERENCE, List.of())) {
-            if (!isSrElement(element.getNamespace(),
+            if (!SrReferenceKeys.isSrElement(element.getNamespace(),
                     element.getNamespacePrefix())) {
                 continue;
             }
@@ -129,12 +129,4 @@ public record SrReference(Map<String, String> attributes) {
         }
     }
 
-    private static boolean isSrElement(String namespace, String prefix) {
-        if (SrReferenceKeys.PREFIX.equals(prefix)) {
-            return true;
-        }
-        return namespace != null && (namespace.equals(SrReferenceKeys.NAMESPACE)
-                || namespace.endsWith("/sr") || namespace.endsWith(":sr")
-                || namespace.endsWith("/service-registry"));
-    }
 }

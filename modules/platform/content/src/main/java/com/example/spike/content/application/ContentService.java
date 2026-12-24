@@ -28,6 +28,7 @@ import com.example.spike.content.infrastructure.persistence.ContentItemEntity;
 import com.example.spike.content.infrastructure.persistence.ContentItemRepository;
 import com.example.spike.content.infrastructure.storage.ContentFileStorage;
 import com.example.spike.content.api.ContentFileService;
+import com.example.spike.content.api.ContentIndexRefreshPort;
 import com.example.spike.content.api.LegacyFormFilePort;
 import com.example.spike.audit.api.AuditDefaults;
 import org.flowable.engine.TaskService;
@@ -76,6 +77,7 @@ public class ContentService {
     private final TaskService taskService;
     private final DocumentScopePolicy documentScopePolicy;
     private final RenditionService renditionService;
+    private final ContentIndexRefreshPort indexRefresh;
     private final long maxSizeBytes;
     private final Set<String> legacyAllowedExtensions;
 
@@ -91,6 +93,7 @@ public class ContentService {
                           TaskService taskService,
                           DocumentScopePolicy documentScopePolicy,
                           RenditionService renditionService,
+                          ContentIndexRefreshPort indexRefresh,
                           @Value("${" + ContentConstants.FILE_MAX_SIZE_PROPERTY + ":"
                                   + ContentConstants.DEFAULT_FILE_MAX_SIZE_BYTES + "}")
                           long maxSizeBytes,
@@ -109,6 +112,7 @@ public class ContentService {
         this.taskService = taskService;
         this.documentScopePolicy = documentScopePolicy;
         this.renditionService = renditionService;
+        this.indexRefresh = indexRefresh;
         this.maxSizeBytes = maxSizeBytes;
         this.legacyAllowedExtensions = parseExtensions(legacyAllowedExtensions);
     }
@@ -662,6 +666,31 @@ public class ContentService {
                         "File cannot be deleted: " + e.getMessage());
             }
         }
+        // W2-GEN-5 stale half: document names are part of the task
+        // search text, so every delete path that funnels through
+        // here (content API, Hub delete, form-file delete, folder
+        // subtree, version chain) must refresh the affected tasks.
+        // The port refreshes after commit; a rollback above never
+        // reaches this call with a committed delete.
+        Map<String, Set<String>> taskIdsByTenant = new HashMap<>();
+        for (ContentItemEntity row : rows) {
+            if (row.isFolder()) {
+                continue;
+            }
+            String taskId = row.getTaskId();
+            if ((taskId == null || taskId.isBlank())
+                    && ContentConstants.SCOPE_TASK.equals(
+                            row.getScopeType())) {
+                taskId = row.getScopeId();
+            }
+            if (taskId != null && !taskId.isBlank()) {
+                taskIdsByTenant
+                        .computeIfAbsent(row.getTenantId(),
+                                tenant -> new HashSet<>())
+                        .add(taskId);
+            }
+        }
+        taskIdsByTenant.forEach(indexRefresh::taskDocumentsDeleted);
     }
 
     // --- Download / ZIP ----------------------------------------------------

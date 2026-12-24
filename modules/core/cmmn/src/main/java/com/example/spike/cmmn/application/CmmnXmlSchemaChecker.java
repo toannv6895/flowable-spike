@@ -204,14 +204,19 @@ public class CmmnXmlSchemaChecker {
      */
     private static String position(String xml, String element,
             int elementIndex, String attribute) {
+        // INT-REV-QA2-1 (reopen): a fake start tag inside an XML
+        // comment/CDATA/processing instruction must not consume an
+        // occurrence index. Mask those spans (offsets and newlines
+        // preserved) before counting tags or searching attributes.
+        String masked = maskNonMarkup(xml);
         int index = -1;
         Matcher tags = Pattern.compile(
                 "<(?:[\\w.-]+:)?" + Pattern.quote(element)
-                        + "(?=[\\s/>])").matcher(xml);
+                        + "(?=[\\s/>])").matcher(masked);
         for (int i = 0; i <= elementIndex && tags.find(); i++) {
             if (i == elementIndex) {
-                int tagEnd = xml.indexOf('>', tags.start());
-                int attrIndex = xml.indexOf(attribute + "=",
+                int tagEnd = masked.indexOf('>', tags.start());
+                int attrIndex = masked.indexOf(attribute + "=",
                         tags.start());
                 if (attrIndex >= 0
                         && (tagEnd < 0 || attrIndex < tagEnd)) {
@@ -220,10 +225,10 @@ public class CmmnXmlSchemaChecker {
             }
         }
         if (index < 0) {
-            index = xml.indexOf(attribute + "=");
+            index = masked.indexOf(attribute + "=");
         }
         if (index < 0) {
-            index = xml.indexOf(attribute);
+            index = masked.indexOf(attribute);
         }
         if (index < 0) {
             return "";
@@ -238,6 +243,42 @@ public class CmmnXmlSchemaChecker {
         }
         return " at line " + line + ", column "
                 + (index - lineStart + 1);
+    }
+
+    /**
+     * Same-length copy of {@code xml} with comment, CDATA and
+     * processing-instruction spans blanked to spaces (newlines
+     * kept), so text searches see only real markup at the original
+     * offsets. An unterminated span masks to end of input, matching
+     * how a parser would reject the document anyway.
+     */
+    private static String maskNonMarkup(String xml) {
+        char[] masked = xml.toCharArray();
+        int i = 0;
+        while (i < masked.length) {
+            int end = -1;
+            if (xml.startsWith("<!--", i)) {
+                int close = xml.indexOf("-->", i + 4);
+                end = close < 0 ? masked.length : close + 3;
+            } else if (xml.startsWith("<![CDATA[", i)) {
+                int close = xml.indexOf("]]>", i + 9);
+                end = close < 0 ? masked.length : close + 3;
+            } else if (xml.startsWith("<?", i)) {
+                int close = xml.indexOf("?>", i + 2);
+                end = close < 0 ? masked.length : close + 2;
+            }
+            if (end < 0) {
+                i++;
+                continue;
+            }
+            for (int j = i; j < end; j++) {
+                if (masked[j] != '\n' && masked[j] != '\r') {
+                    masked[j] = ' ';
+                }
+            }
+            i = end;
+        }
+        return new String(masked);
     }
 
     private Optional<String> check(String xml) {
