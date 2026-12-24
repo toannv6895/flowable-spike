@@ -5,17 +5,17 @@ import {
   Select, Skeleton, Tag,
 } from 'antd';
 import {
-  DeleteOutlined, EditOutlined, PauseCircleOutlined,
+  DeleteOutlined, EditOutlined, LockOutlined, PauseCircleOutlined,
   PlayCircleOutlined, PlusOutlined, SearchOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import {
-  IconBtn, RefreshBtn, toastError, toastSuccess, toastWarning,
+  RefreshBtn, toastError, toastSuccess, toastWarning,
 } from '../ui';
 import { HubOAuthClient, HubOAuthClientDraft, hubApi } from './api';
 import { formatDateTime, hubApiPending } from './logic';
-import { HubEmpty, HubError } from './shared';
+import { HubEmpty, HubError, MetaRow } from './shared';
 
 // OAuth client registry (design §3.3/§5.2): bảng key|displayName|
 // token host|status|version|updatedAt, không clientId đầy đủ ở
@@ -78,6 +78,22 @@ function draftOf(form: FormState): HubOAuthClientDraft {
   };
 }
 
+function modeLabel(mode: string): string {
+  if (mode === 'ON_BEHALF_OF') return tr('hub.oauthModeObo');
+  if (mode === 'TOKEN_EXCHANGE') return tr('hub.oauthModeExchange');
+  return tr('hub.oauthModeNone');
+}
+function authLabel(method?: string | null): string {
+  return method === 'CLIENT_SECRET_BASIC'
+    ? tr('hub.oauthAuthBasic') : tr('hub.oauthAuthPost');
+}
+/** Tham chiếu bí mật hiện dạng tên bí mật, không như giá trị. */
+function secretRefName(ref?: string | null): string {
+  if (!ref) return '—';
+  const name = ref.replace(/^secret:\/\/[^/]+\//, '');
+  return tr('hub.secretRefName', [name]);
+}
+
 export function OAuthClientsPanel({ identity, canWrite }: {
   identity: Identity; canWrite: boolean;
 }) {
@@ -91,6 +107,7 @@ export function OAuthClientsPanel({ identity, canWrite }: {
   const [secretRefs, setSecretRefs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -128,6 +145,8 @@ export function OAuthClientsPanel({ identity, canWrite }: {
   const rows = items.filter((item) => !query.trim()
     || `${item.clientKey} ${item.displayName ?? ''}`
       .toLowerCase().includes(query.trim().toLowerCase()));
+  const selected = rows.find((c) => c.clientKey === selectedKey)
+    ?? rows[0] ?? null;
   const set = (patch: Partial<FormState>) =>
     setForm((current) => current && { ...current, ...patch });
 
@@ -233,8 +252,8 @@ export function OAuthClientsPanel({ identity, canWrite }: {
     <>
       <div className="hub-filters">
         <Input className="hub-search" value={query}
-          aria-label={tr('common.search')}
-          placeholder={tr('common.search')}
+          aria-label={tr('hub.oauthSearch')}
+          placeholder={tr('hub.oauthSearch')}
           prefix={<SearchOutlined aria-hidden />}
           onChange={(event) => setQuery(event.target.value)} />
         {canWrite && (
@@ -243,23 +262,35 @@ export function OAuthClientsPanel({ identity, canWrite }: {
             {tr('hub.oauthCreate')}
           </Button>
         )}
+        {!loading && items.length > 0 && (
+          <span className="muted hub-count-note">
+            {tr('hub.oauthCount', [items.length,
+              items.filter((c) => c.status === 'ACTIVE').length])}
+          </span>
+        )}
         <RefreshBtn label={tr('hub.reload')} onClick={reload} />
       </div>
       <HubError error={error} />
       {loading ? (
         <Skeleton active paragraph={{ rows: 3 }} />
       ) : (
+      <div className="hub-oauth-split">
       <div className="hub-list">
         {rows.map((client) => (
-          <div key={client.clientKey} className="hub-row" style={{ flexWrap: 'wrap' }}>
-            <div className="hub-row-main hub-row-static" style={{ flex: '1 1 150px' }}>
+          <div key={client.clientKey}
+            className={`hub-row${selected?.clientKey === client.clientKey
+              ? ' selected' : ''}`} style={{ flexWrap: 'wrap' }}>
+            <button type="button" className="hub-row-main"
+              style={{ flex: '1 1 150px' }}
+              aria-pressed={selected?.clientKey === client.clientKey}
+              onClick={() => setSelectedKey(client.clientKey)}>
               <strong>{client.displayName || client.clientKey}</strong>
               <span className="muted">
                 {[client.displayName ? client.clientKey : null,
                   tokenHost(client.tokenUrl)]
                   .filter(Boolean).join(' · ')}
               </span>
-            </div>
+            </button>
             <Tag color={client.status === 'ACTIVE' ? 'green' : 'default'}>
               {client.status === 'ACTIVE'
                 ? tr('hub.oauthActive') : tr('hub.oauthDisabled')}
@@ -267,58 +298,105 @@ export function OAuthClientsPanel({ identity, canWrite }: {
             <span className="hub-row-meta muted">
               v{client.version} · {formatDateTime(client.updatedAt)}
             </span>
-            {canWrite && (
-              <span className="hub-row-actions">
-                <IconBtn label={`${tr('common.edit')} ${
-                    client.displayName || client.clientKey}`}
-                  onClick={() => openEdit(client)}>
-                  <EditOutlined aria-hidden />
-                </IconBtn>
-                {client.status === 'ACTIVE' ? (
-                  <Popconfirm title={tr('hub.oauthDisableConfirm')}
-                    okText={tr('hub.oauthDisable')}
-                    cancelText={tr('common.cancel')}
-                    onConfirm={() => {
-                      void setStatus(client, 'DISABLED');
-                    }}>
-                    <span>
-                      <IconBtn label={`${tr('hub.oauthDisable')} ${
-                          client.displayName || client.clientKey}`}>
-                        <PauseCircleOutlined aria-hidden />
-                      </IconBtn>
-                    </span>
-                  </Popconfirm>
-                ) : (
-                  <>
-                    <IconBtn label={`${tr('hub.oauthEnable')} ${
-                        client.displayName || client.clientKey}`}
-                      onClick={() => {
-                        void setStatus(client, 'ACTIVE');
-                      }}>
-                      <PlayCircleOutlined aria-hidden />
-                    </IconBtn>
-                    <Popconfirm title={tr('hub.oauthDeleteConfirm')}
-                      okText={tr('common.delete')}
-                      cancelText={tr('common.cancel')}
-                      okButtonProps={{ danger: true }}
-                      onConfirm={() => { void remove(client); }}>
-                      <span>
-                        <IconBtn danger label={`${tr('common.delete')} ${
-                          client.displayName || client.clientKey}`}>
-                          <DeleteOutlined aria-hidden />
-                        </IconBtn>
-                      </span>
-                    </Popconfirm>
-                  </>
-                )}
-              </span>
-            )}
           </div>
         ))}
         {rows.length === 0 && !error && (
           <HubEmpty text={pending
             ? tr('hub.apiPending') : tr('hub.oauthEmpty')} />
         )}
+        {rows.length > 0 && (
+          <p className="muted hub-list-foot">
+            {tr('hub.oauthPickDetail')}
+          </p>
+        )}
+      </div>
+      {selected && (
+        <aside className="hub-detail-panel hub-oauth-detail"
+          aria-label={selected.displayName || selected.clientKey}>
+          <div className="hub-detail-head">
+            <strong>{selected.displayName || selected.clientKey}</strong>
+            <Tag color={selected.status === 'ACTIVE'
+              ? 'green' : 'default'}>
+              {selected.status === 'ACTIVE'
+                ? tr('hub.oauthActive') : tr('hub.oauthDisabled')}
+            </Tag>
+          </div>
+          <MetaRow label={tr('hub.oauthKey')}>
+            {selected.clientKey}
+          </MetaRow>
+          <MetaRow label={tr('hub.oauthTokenHost')}>
+            {tokenHost(selected.tokenUrl)}
+          </MetaRow>
+          <MetaRow label={tr('hub.oauthClientId')}>
+            {selected.clientId}
+          </MetaRow>
+          <MetaRow label={tr('hub.oauthSecretRef')}>
+            <span className="hub-secret-ref">
+              <LockOutlined aria-hidden />{' '}
+              {secretRefName(selected.clientSecretRef)}
+            </span>
+            <span className="muted hub-secret-ref-note">
+              {tr('hub.secretRefOnly')}
+            </span>
+          </MetaRow>
+          <MetaRow label={tr('hub.oauthScope')}>
+            {selected.scope || '—'}
+          </MetaRow>
+          <MetaRow label={tr('hub.oauthModes')}>
+            {(selected.allowedPropagationModes?.length
+              ? selected.allowedPropagationModes : ['NONE'])
+              .map(modeLabel).join(' · ')}
+          </MetaRow>
+          <MetaRow label={tr('hub.oauthAuthMethod')}>
+            {authLabel(selected.authMethod)}
+          </MetaRow>
+          <MetaRow label={tr('hub.oauthUpdated')}>
+            v{selected.version} · {formatDateTime(selected.updatedAt)}
+            {selected.updatedBy ? ` · ${selected.updatedBy}` : ''}
+          </MetaRow>
+          {canWrite && (
+            <div className="hub-detail-actions">
+              <Button size="small" icon={<EditOutlined aria-hidden />}
+                onClick={() => openEdit(selected)}>
+                {tr('common.edit')}
+              </Button>
+              {selected.status === 'ACTIVE' ? (
+                <Popconfirm title={tr('hub.oauthDisableConfirm')}
+                  okText={tr('hub.oauthDisable')}
+                  cancelText={tr('common.cancel')}
+                  onConfirm={() => {
+                    void setStatus(selected, 'DISABLED');
+                  }}>
+                  <Button size="small"
+                    icon={<PauseCircleOutlined aria-hidden />}>
+                    {tr('hub.oauthDisable')}
+                  </Button>
+                </Popconfirm>
+              ) : (
+                <>
+                  <Button size="small" type="primary"
+                    icon={<PlayCircleOutlined aria-hidden />}
+                    onClick={() => {
+                      void setStatus(selected, 'ACTIVE');
+                    }}>
+                    {tr('hub.oauthEnable')}
+                  </Button>
+                  <Popconfirm title={tr('hub.oauthDeleteConfirm')}
+                    okText={tr('common.delete')}
+                    cancelText={tr('common.cancel')}
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => { void remove(selected); }}>
+                    <Button size="small" danger
+                      icon={<DeleteOutlined aria-hidden />}>
+                      {tr('common.delete')}
+                    </Button>
+                  </Popconfirm>
+                </>
+              )}
+            </div>
+          )}
+        </aside>
+      )}
       </div>
       )}
       <Modal open={form != null} destroyOnHidden
@@ -366,7 +444,7 @@ export function OAuthClientsPanel({ identity, canWrite }: {
             <Select value={form.authMethod}
               aria-label={tr('hub.oauthAuthMethod')}
               options={AUTH_METHODS.map((value) => ({
-                value, label: value.toLowerCase(),
+                value, label: authLabel(value),
               }))}
               onChange={(value) => set({ authMethod: value })} />
             <Input value={form.scope} autoComplete="off"
@@ -379,7 +457,7 @@ export function OAuthClientsPanel({ identity, canWrite }: {
               onChange={(event) => set({ audience: event.target.value })} />
             <span className="muted">{tr('hub.oauthModes')}</span>
             <Checkbox.Group value={form.modes}
-              options={MODES.map((value) => ({ value, label: value }))}
+              options={MODES.map((value) => ({ value, label: modeLabel(value) }))}
               onChange={(values) => set({ modes: values as string[] })} />
             <Select value={form.status}
               aria-label={tr('hub.oauthStatus')}

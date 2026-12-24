@@ -27,6 +27,8 @@ const OUTCOME_KEYS: Record<string, MessageKey> = {
   SUCCESS: 'audit.outcomeSuccess',
   FAILURE: 'audit.outcomeFailure',
   DENIED: 'audit.outcomeDenied',
+  DENY: 'audit.outcomeDeny',
+  ALLOW: 'audit.outcomeAllow',
 };
 const CATEGORY_KEYS: Record<string, MessageKey> = {
   BUSINESS: 'audit.catBusiness',
@@ -37,6 +39,17 @@ const CATEGORY_KEYS: Record<string, MessageKey> = {
   LOGIN: 'audit.catLogin',
   SECURITY: 'audit.catSecurity',
   SYSTEM: 'audit.catSystem',
+  SECRET: 'audit.catSecret',
+  GOVERNANCE: 'audit.catGovernance',
+  VIEW: 'audit.catView',
+  LOGOUT: 'audit.catLogout',
+  DENIED: 'audit.catDenied',
+  SYNC: 'audit.catSync',
+  DEPROVISION: 'audit.catDeprovision',
+  RESOLVE: 'audit.catResolve',
+  AUTHORITY: 'audit.catAuthority',
+  ABAC: 'audit.catAbac',
+  SESSION: 'audit.catSession',
 };
 const outcomeLabel = (value?: string | null): string =>
   (value && OUTCOME_KEYS[value] ? tr(OUTCOME_KEYS[value]) : value ?? '—');
@@ -387,6 +400,9 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
                 <Tag color={outcomeColor(selected.outcome)}>
                   {outcomeLabel(selected.outcome)}
                 </Tag>
+              )}
+              {selected.sensitive && (
+                <Tag color="red">{tr('hub.permSensitive')}</Tag>
               )}
             </div>
             {([
