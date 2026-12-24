@@ -6200,3 +6200,80 @@ body .ant-picker .ant-picker-suffix{
 body .ant-input-affix-wrapper .ant-input-prefix,
 body .ant-input-affix-wrapper .ant-input-suffix{
   display:inline-flex;align-items:center;justify-content:center}
+
+/* ===== Element sweep control-part 2026-12-24 =====
+   Rà soát element desktop: vùng chạm phóng hộp ngoài nhưng ruột neo
+   top cố định làm lệch tâm (switch small -4px, segmented -2px);
+   affix/input-number/picker/select lệch thang 28/32/36 theo size.
+   Neo tâm bằng flex/translate, không sửa từng màn. */
+body .ant-switch .ant-switch-handle{
+  top:50%;transform:translateY(-50%)}
+body .ant-pagination{align-items:center}
+body .ant-pagination .ant-pagination-item,
+body .ant-pagination .ant-pagination-prev,
+body .ant-pagination .ant-pagination-next,
+body .ant-pagination .ant-pagination-jump-prev,
+body .ant-pagination .ant-pagination-jump-next{
+  height:var(--ds-control-h);min-width:var(--ds-control-h);
+  line-height:calc(var(--ds-control-h) - 2px);
+  display:inline-flex;align-items:center;justify-content:center}
+body .ant-pagination .ant-pagination-total-text,
+body .ant-pagination .ant-pagination-options{
+  height:var(--ds-control-h);display:inline-flex;align-items:center}
+body .ant-pagination .ant-pagination-total-text{
+  line-height:var(--ds-control-h)}
+body .ant-pagination .ant-pagination-options .ant-select{
+  height:var(--ds-control-h);min-height:var(--ds-control-h)}
+body .ant-pagination .ant-pagination-options-quick-jumper input{
+  height:var(--ds-control-h);min-height:var(--ds-control-h)}
+body .ant-pagination-small .ant-pagination-item,
+body .ant-pagination-small .ant-pagination-prev,
+body .ant-pagination-small .ant-pagination-next,
+body .ant-pagination-small .ant-pagination-jump-prev,
+body .ant-pagination-small .ant-pagination-jump-next{
+  height:var(--ds-control-h-sm);min-width:var(--ds-control-h-sm);
+  line-height:calc(var(--ds-control-h-sm) - 2px)}
+body .ant-pagination-small .ant-pagination-total-text,
+body .ant-pagination-small .ant-pagination-options{
+  height:var(--ds-control-h-sm)}
+body .ant-pagination-small .ant-pagination-total-text{
+  line-height:var(--ds-control-h-sm)}
+body .ant-pagination-small .ant-pagination-options .ant-select{
+  height:var(--ds-control-h-sm);min-height:var(--ds-control-h-sm)}
+body .ant-pagination-small .ant-pagination-options-quick-jumper input{
+  height:var(--ds-control-h-sm);min-height:var(--ds-control-h-sm)}
+body .ant-input-affix-wrapper{
+  min-height:var(--ds-control-h);align-items:center}
+body .ant-input-affix-wrapper-sm{min-height:var(--ds-control-h-sm)}
+body .ant-input-affix-wrapper-lg{min-height:var(--ds-control-h-lg)}
+body .ant-input-affix-wrapper-sm>.ant-input{
+  min-height:calc(var(--ds-control-h-sm) - 2px)}
+body .ant-input-affix-wrapper-lg>.ant-input{
+  min-height:calc(var(--ds-control-h-lg) - 2px)}
+body .ant-input-search>.ant-btn{height:var(--ds-control-h)}
+body .ant-input-search>.ant-btn-sm{height:var(--ds-control-h-sm)}
+body .ant-input-search>.ant-btn-lg{height:var(--ds-control-h-lg)}
+body .ant-input-number{
+  min-height:var(--ds-control-h);align-items:center}
+body .ant-input-number-sm{min-height:var(--ds-control-h-sm)}
+body .ant-input-number-lg{min-height:var(--ds-control-h-lg)}
+body .ant-input-number .ant-input-number-input{
+  min-height:calc(var(--ds-control-h) - 2px)!important}
+body .ant-input-number-sm .ant-input-number-input{
+  min-height:calc(var(--ds-control-h-sm) - 2px)!important}
+body .ant-input-number-lg .ant-input-number-input{
+  min-height:calc(var(--ds-control-h-lg) - 2px)!important}
+body .ant-input-number .ant-input-number-actions{
+  align-self:stretch;height:auto}
+body .ant-picker{min-height:var(--ds-control-h);align-items:center}
+body .ant-picker-small{min-height:var(--ds-control-h-sm)}
+body .ant-picker-large{min-height:var(--ds-control-h-lg)}
+body .ant-select{min-height:var(--ds-control-h)}
+body .ant-select-sm{min-height:var(--ds-control-h-sm)}
+body .ant-select-lg{min-height:var(--ds-control-h-lg)}
+body .ant-segmented{
+  display:inline-flex;align-items:center;flex-wrap:wrap;row-gap:4px}
+body .ant-segmented .ant-segmented-item{
+  display:inline-flex;align-items:center;margin-bottom:0}
+body .ant-segmented .ant-segmented-item-label{
+  display:inline-flex;align-items:center}
