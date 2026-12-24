@@ -85,10 +85,14 @@ public class FormStartService {
         ProcessInstance instance;
         Authentication.setAuthenticatedUserId(actor);
         try {
-            instance = runtimeService.createProcessInstanceBuilder()
+            var builder = runtimeService.createProcessInstanceBuilder()
                     .processDefinitionId(resolved.definition().getId())
-                    .variables(startVariables)
-                    .start();
+                    .variables(startVariables);
+            if (startVariables.get("businessKey") instanceof String text
+                    && !text.isBlank()) {
+                builder.businessKey(text.trim());
+            }
+            instance = builder.start();
         } finally {
             Authentication.setAuthenticatedUserId(null);
         }

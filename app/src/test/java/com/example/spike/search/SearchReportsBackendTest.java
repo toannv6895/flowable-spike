@@ -357,13 +357,30 @@ class SearchReportsBackendTest {
                 mapper.writeValueAsString(body));
         String url = "/api/search/query-case-instances/query/srQuery"
                 + suffix;
-        JsonNode active = ok(post(url), "olivia", WORK, tenant,
-                "{\"parameters\":{\"state\":\"active\"}}");
+        // Index refresh is eventual (after-commit executor): the
+        // terminated case can still read as active and the live
+        // case may not be indexed yet in the same instant, so poll
+        // until both query states settle. Assertions unchanged.
+        JsonNode active = null;
+        JsonNode completed = null;
+        long settleDeadline = System.currentTimeMillis() + 30000;
+        while (System.currentTimeMillis() < settleDeadline) {
+            active = ok(post(url), "olivia", WORK, tenant,
+                    "{\"parameters\":{\"state\":\"active\"}}");
+            completed = ok(post(url), "olivia", WORK, tenant,
+                    "{\"parameters\":{\"state\":\"completed\"}}");
+            if (active.path("total").asInt() == 1
+                    && "Grace Live".equals(active.path("data").get(0)
+                            .path("variables").path("customerName")
+                            .asText())
+                    && completed.path("total").asInt() == 1) {
+                break;
+            }
+            Thread.sleep(100);
+        }
         assertThat(active.path("total").asInt()).isEqualTo(1);
         assertThat(active.path("data").get(0).path("variables")
                 .path("customerName").asText()).isEqualTo("Grace Live");
-        JsonNode completed = ok(post(url), "olivia", WORK, tenant,
-                "{\"parameters\":{\"state\":\"completed\"}}");
         assertThat(completed.path("total").asInt()).isEqualTo(1);
         // Reads never backfill: an empty index yields no rows until
         // an explicit admin rebuild runs.

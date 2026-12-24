@@ -342,9 +342,22 @@ public class BpmnRuntimeService implements BpmnDeployment, BpmnExecution {
         }
         try {
             String engineTenant = EngineTenant.engineTenantId(tenantId);
-            ProcessInstance instance = engineTenant == null
-                    ? runtimeService.startProcessInstanceByKey(key, variables)
-                    : runtimeService.startProcessInstanceByKeyAndTenantId(key, variables, engineTenant);
+            // W2-GEN-2: variables.businessKey is the instance
+            // business key (same contract as CMMN), not a plain
+            // variable that leaves the stored key null.
+            String businessKey = variables != null
+                    && variables.get("businessKey") instanceof String text
+                    && !text.isBlank() ? text.trim() : null;
+            var builder = runtimeService.createProcessInstanceBuilder()
+                    .processDefinitionKey(key)
+                    .variables(variables);
+            if (businessKey != null) {
+                builder.businessKey(businessKey);
+            }
+            if (engineTenant != null) {
+                builder.tenantId(engineTenant);
+            }
+            ProcessInstance instance = builder.start();
             return new StartResult(instance.getId(),
                     instance.getProcessDefinitionKey(), warnings);
         } catch (RuntimeException e) {

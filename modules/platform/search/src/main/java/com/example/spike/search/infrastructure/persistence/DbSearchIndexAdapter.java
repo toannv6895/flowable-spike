@@ -18,7 +18,12 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -34,21 +39,80 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
     private final WorkIndexVariableRepository variables;
     private final WorkIndexParticipantRepository participants;
     private final EntityManager entityManager;
+    private final TransactionTemplate upsertTx;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public DbSearchIndexAdapter(WorkIndexItemRepository items,
                                 WorkIndexVariableRepository variables,
                                 WorkIndexParticipantRepository participants,
-                                EntityManager entityManager) {
+                                EntityManager entityManager,
+                                PlatformTransactionManager transactionManager) {
         this.items = items;
         this.variables = variables;
         this.participants = participants;
         this.entityManager = entityManager;
+        // Each upsert attempt runs in its own transaction so a
+        // concurrent-insert race can be retried cleanly: joining a
+        // caller transaction would leave it rollback-only after the
+        // unique-key violation, with no way to re-read the winner.
+        this.upsertTx = new TransactionTemplate(transactionManager);
+        this.upsertTx.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    /**
+     * Upsert with retry on the concurrent-insert race: live
+     * after-commit refresh and a rebuild (or two refreshes) can
+     * upsert the same item at once. Both find no row, both insert;
+     * the V9 unique keys let one win and the loser retries in a
+     * fresh transaction, where it finds the winner's row and
+     * updates it (or loses to the newer-row guard). Without the
+     * retry the loser failed the whole rebuild (Hub flake
+     * 2026-12-24: "Query did not return a unique result").
+     */
     @Override
-    @Transactional
     public boolean upsert(SearchIndexItem item) {
+        RuntimeException lastRace = null;
+        // Bounded retry with backoff: each attempt replaces the
+        // variable/participant rows, so many simultaneous writers
+        // of one item can collide several times before one wins;
+        // the bound keeps a genuinely broken write failing loudly.
+        for (int attempt = 0; attempt < 20; attempt++) {
+            try {
+                Boolean written = upsertTx.execute(
+                        status -> upsertOnce(item));
+                return Boolean.TRUE.equals(written);
+            } catch (RuntimeException e) {
+                if (!isConcurrentInsertRace(e)) {
+                    throw e;
+                }
+                lastRace = e;
+                try {
+                    Thread.sleep(Math.min(5L * (attempt + 1), 50L));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+        throw lastRace;
+    }
+
+    private static boolean isConcurrentInsertRace(RuntimeException e) {
+        for (Throwable cause = e; cause != null;
+                cause = cause.getCause()) {
+            if (cause instanceof DataIntegrityViolationException
+                    || cause instanceof
+                            IncorrectResultSizeDataAccessException
+                    || cause.getClass().getSimpleName()
+                            .equals("ConstraintViolationException")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean upsertOnce(SearchIndexItem item) {
         WorkIndexItemEntity entity = items
                 .findByTenantIdAndItemTypeAndItemId(item.tenantId(),
                         item.type(), item.id())
@@ -97,6 +161,10 @@ public class DbSearchIndexAdapter implements SearchIndexPort {
         items.save(entity);
         replaceVariables(item);
         replaceParticipants(item);
+        // Flush inside the attempt so a unique-key violation from a
+        // concurrent insert surfaces here (and is retried by the
+        // caller) instead of at commit, after the retry boundary.
+        entityManager.flush();
         return true;
     }
 

@@ -89,7 +89,7 @@ class SearchP0RegressionTest {
     private static SearchIndexingService indexing(String state) {
         return new SearchIndexingService(null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null,
-                null, null) {
+                null) {
             @Override public String indexState(String tenantId) {
                 return state;
             }

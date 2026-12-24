@@ -22,7 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Runtime form submission: validate against the latest (or pinned) definition
  * version in the caller's tenant, persist the cleaned variables as the audit
- * record, and list past submissions.
+ * record (password values masked before storage, runtime-11), and list past
+ * submissions. The in-memory {@link Submission} still carries the real
+ * values so completion is unaffected.
  */
 @Service
 public class FormSubmissionService {
@@ -135,8 +137,13 @@ public class FormSubmissionService {
         }
         String effectiveActor = actor == null || actor.isBlank() ? FormDefaults.SYSTEM_ACTOR : actor;
         Instant createdAt = Instant.now();
+        // The audit record never stores a password in plaintext
+        // (runtime-11): mask a copy for storage; the returned
+        // submission keeps the real values for completion.
+        ObjectNode stored = cleaned.deepCopy();
+        maskPasswords(definition.get(FormFields.COMPONENTS), stored);
         FormSubmissionEntity entity = submissionRepository.save(new FormSubmissionEntity(
-                tenant, formKey, version, outcome, toJson(cleaned), effectiveActor, taskId,
+                tenant, formKey, version, outcome, toJson(stored), effectiveActor, taskId,
                 scopeType, scopeId, createdAt));
         return new Submission(entity.getId(), formKey, version, outcome, cleaned,
                 effectiveActor, taskId, scopeType, scopeId, createdAt);
@@ -161,8 +168,8 @@ public class FormSubmissionService {
         // Password values are never read back in plaintext: mask every
         // password-typed variable (containers and subform rows included)
         // in the submissions view, using the definition version the
-        // submission was made against. The stored audit record and the
-        // process variables are unchanged.
+        // submission was made against. New audit rows are already
+        // stored masked; this also covers rows stored before that.
         if (variables.isObject()) {
             JsonNode pinned = definition;
             try {
