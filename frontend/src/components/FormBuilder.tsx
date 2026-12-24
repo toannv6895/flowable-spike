@@ -251,7 +251,12 @@ export function FormBuilder({
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
   const [paletteQuery, setPaletteQuery] = useState('');
-  const [collapsedPaletteGroups, setCollapsedPaletteGroups] = useState<Set<string>>(new Set());
+  // UI9B palette desktop: chỉ mở sẵn 2 nhóm dùng nhiều nhất để mọi
+  // tiêu đề nhóm vừa một màn hình (không pill cuộn che tile cuối);
+  // tìm kiếm vẫn mở mọi nhóm có kết quả.
+  const [collapsedPaletteGroups, setCollapsedPaletteGroups] = useState<Set<string>>(
+    () => new Set(PALETTE_GROUPS.map((g) => g.id).filter((id) => !(
+      isPage ? ['data'] : ['input', 'choice']).includes(id))));
   // FP-03: lưới 12 cột mặc định TẮT (canvas như form thật, khớp
   // preview/runtime); chỉ tự hiện khi kéo/thả/resize để canh, hoặc
   // khi người dùng bật tay bằng nút lưới. Số cột chỉ hiện khi hover/
@@ -842,7 +847,7 @@ export function FormBuilder({
             <BuilderPanelRail label={tr('formBuilder.openPaletteTree')}
               onExpand={() => setLeftCollapsed(false)} />
           ) : (
-          <ScrollCue className="builder-palette" label={tr('formBuilder.palette')}>
+          <ScrollCue chip={false} className="builder-palette" label={tr('formBuilder.palette')}>
             <div className="builder-left-tabs" role="tablist" aria-label={tr('formBuilder.paletteOrStructureTree')}>
               <Btn variant="ghost" role="tab" aria-selected={leftTab === 'palette'} className={`builder-left-tab${leftTab === 'palette' ? ' active' : ''}`} onClick={() => setLeftTab('palette')}>{tr('formBuilder.palette')}</Btn>
               <Btn variant="ghost" role="tab" aria-selected={leftTab === 'tree'} className={`builder-left-tab${leftTab === 'tree' ? ' active' : ''}`} onClick={() => setLeftTab('tree')}>{tr('formBuilder.tree')}</Btn>
@@ -903,7 +908,7 @@ export function FormBuilder({
                           </span>
                           <span className="builder-palette-tile-label"
                             title={resolveLabel(item.label, locale)}>
-                            {resolveLabel(item.label, locale)}
+                            {shortPaletteLabel(item, locale)}
                           </span>
                         </Btn>
                       ))}
@@ -1017,7 +1022,7 @@ export function FormBuilder({
             <BuilderPanelRail label={tr('formBuilder.openProperties')}
               onExpand={() => setRightCollapsed(false)} />
           ) : (
-          <ScrollCue className="builder-properties" label={tr('formBuilder.properties')}>
+          <ScrollCue chip={false} className="builder-properties" label={tr('formBuilder.properties')}>
             <h3 style={{ marginTop: 0 }}>{tr('formBuilder.properties')}</h3>
             {selected ? (<>
               <TextField aria-label={tr('formBuilder.searchProperties')} className="builder-palette-search"
