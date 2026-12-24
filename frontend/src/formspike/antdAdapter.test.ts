@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_COMPONENT_TYPES, collectPayload, createInstancePayload,
-  effectiveDatasource, fieldNames, formVariables, isDisabled, isRequired,
+  effectiveDatasource, fieldNames, isDatasourceComplete, formVariables, isDisabled, isRequired,
   isVisible, normalizeDatasource, pageSortsParam, parseFormDefinition,
   parseScriptAction, safeHref, serviceRequestBody, userEventPayload,
 } from './antdAdapter';
@@ -92,6 +92,13 @@ describe('antd adapter: misc', () => {
   it('normalizeDatasource legacy kind', () => {
     expect(normalizeDatasource({ kind: 'masterData', collectionKey: 'k' }))
       .toEqual({ type: 'masterData', collectionKey: 'k' });
+  });
+  it('isDatasourceComplete dictionary/record autocomplete', () => {
+    expect(isDatasourceComplete({ type: 'dictionary', dictionaryKey: 'erp', typeName: 'Unit' })).toBe(true);
+    expect(isDatasourceComplete({ type: 'dictionary', dictionaryKey: 'erp', typeName: '' })).toBe(false);
+    expect(isDatasourceComplete({ type: 'record', typeKey: 'product',
+      searchFields: ['code', 'name'], fill: { price: 'price' } })).toBe(true);
+    expect(isDatasourceComplete({ type: 'record', typeKey: ' ' })).toBe(false);
   });
   it('pageSortsParam drops bad fields', () => {
     expect(pageSortsParam([

@@ -58,6 +58,13 @@ public final class FormFields {
     public static final String PARAMETERS = "parameters";
     public static final String LABEL_FIELD = "labelField";
     public static final String VALUE_FIELD = "valueField";
+    public static final String DICTIONARY_KEY = "dictionaryKey";
+    public static final String TYPE_NAME = "typeName";
+    public static final String TYPE_KEY = "typeKey";
+    public static final String SEARCH_FIELDS = "searchFields";
+    public static final String FILL = "fill";
+    public static final String QUERY_TEXT = "query";
+    public static final String LIMIT = "limit";
     public static final String OUTCOME = "outcome";
     public static final String VARIABLES = "variables";
     public static final String SRC = "src";

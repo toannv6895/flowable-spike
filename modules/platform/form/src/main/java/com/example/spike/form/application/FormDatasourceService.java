@@ -1,12 +1,23 @@
 package com.example.spike.form.application;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import com.example.spike.dataobject.api.DataObjectInstanceService;
+import com.example.spike.datadictionary.api.DataDictionaryException;
+import com.example.spike.datadictionary.api.DataDictionaryService;
+import com.example.spike.form.api.DatasourceTypes;
+import com.example.spike.form.api.FormFields;
+import com.example.spike.recordstore.api.ActorContext;
+import com.example.spike.recordstore.api.RecordQuery;
+import com.example.spike.recordstore.api.RecordStore;
+import com.example.spike.recordstore.api.RecordStoreException;
+import com.example.spike.recordstore.api.RecordView;
 import com.example.spike.dataobject.api.DataObjectDefaults;
 import com.example.spike.dataobject.api.DataObjectException;
 import com.example.spike.dataobject.api.DataObjectInstance;
@@ -24,6 +35,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
@@ -40,18 +52,310 @@ public class FormDatasourceService implements FormDatasources {
     private final ServiceExecutionService serviceExecutionService;
     private final CurrentUserContext userContext;
     private final FormQueryTableService queryTableService;
+    private final ObjectProvider<DataDictionaryService> dictionaryService;
+    private final ObjectProvider<RecordStore> recordStore;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormDatasourceService(MasterDataService masterDataService,
                                  DataObjectInstanceService dataObjectInstanceService,
                                  ServiceExecutionService serviceExecutionService,
                                  CurrentUserContext userContext,
-                                 FormQueryTableService queryTableService) {
+                                 FormQueryTableService queryTableService,
+                                 ObjectProvider<DataDictionaryService> dictionaryService,
+                                 ObjectProvider<RecordStore> recordStore) {
         this.masterDataService = masterDataService;
         this.dataObjectInstanceService = dataObjectInstanceService;
         this.serviceExecutionService = serviceExecutionService;
         this.userContext = userContext;
         this.queryTableService = queryTableService;
+        this.dictionaryService = dictionaryService;
+        this.recordStore = recordStore;
+    }
+
+    /**
+     * Unified autocomplete (ERP catalog picker): server-side search over
+     * masterData / dataObject / serviceRegistry / dictionary enum / record
+     * type. Body {datasource, query?, parameters?, limit?}; parameters are
+     * dependent-field equality filters already resolved by the renderer,
+     * searchFields name the source fields the query matches (default
+     * label/value plus code/name), limit is clamped 1..1000 (default 20).
+     * Items keep raw source fields so the renderer can fill sibling
+     * variables (name/unit/price/stock) from the chosen row. Tenant and
+     * permission gates of each source apply unchanged; an unknown source
+     * in this tenant is 404, never another tenant's rows.
+     */
+    public Map<String, Object> autocomplete(String userId, String tenantId,
+                                            Set<String> groups, JsonNode body) {
+        JsonNode ds = body == null ? null : body.get(FormFields.DATASOURCE);
+        if (ds == null || !ds.isObject()) {
+            throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                    "datasource is required");
+        }
+        String type = firstText(ds, FormFields.TYPE, FormFields.KIND);
+        String query = body.hasNonNull(FormFields.QUERY_TEXT)
+                && body.get(FormFields.QUERY_TEXT).isString()
+                ? body.get(FormFields.QUERY_TEXT).asString() : "";
+        int limit = body.hasNonNull(FormFields.LIMIT)
+                && body.get(FormFields.LIMIT).isNumber()
+                ? Math.max(1, Math.min(1000, body.get(FormFields.LIMIT).asInt()))
+                : 20;
+        JsonNode parameters = body.get(FormFields.PARAMETERS);
+        if (parameters == null || parameters.isNull()) {
+            parameters = ds.get(FormFields.PARAMETERS);
+        }
+        String labelField = textOf(ds, FormFields.LABEL_FIELD);
+        String valueField = textOf(ds, FormFields.VALUE_FIELD);
+        List<String> searchFields = searchFields(ds, labelField, valueField);
+        Map<String, Object> result = switch (type == null ? "" : type) {
+            case DatasourceTypes.MASTER_DATA -> masterDataItems(tenantId,
+                    textOf(ds, FormFields.COLLECTION_KEY), labelField, valueField,
+                    parameters);
+            case DatasourceTypes.DATA_OBJECT -> dataObjectItems(userId, tenantId,
+                    groups, textOf(ds, FormFields.DEFINITION_KEY), labelField,
+                    valueField, parameters);
+            case DatasourceTypes.SERVICE_REGISTRY -> serviceAutocomplete(userId,
+                    tenantId, groups, ds, parameters, query, labelField, valueField);
+            case DatasourceTypes.DICTIONARY -> dictionaryItems(tenantId, ds);
+            case DatasourceTypes.RECORD -> recordItems(userId, tenantId, groups, ds,
+                    parameters, query, searchFields, labelField, valueField, limit);
+            default -> throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                    "unsupported datasource type");
+        };
+        // Record search already pushed query+limit into the store query.
+        if (DatasourceTypes.RECORD.equals(type)) {
+            return result;
+        }
+        return Map.of("items", filterItems(result.get("items"), query,
+                searchFields, limit));
+    }
+
+    private Map<String, Object> serviceAutocomplete(String userId, String tenantId,
+            Set<String> groups, JsonNode ds, JsonNode parameters, String query,
+            String labelField, String valueField) {
+        // The operation receives the typed query as q/query inputs (an API
+        // catalog can search server-side); returned rows are still filtered
+        // here so an operation ignoring q cannot flood the picker.
+        ObjectNode merged = objectMapper.createObjectNode();
+        if (parameters != null && parameters.isObject()) {
+            parameters.properties().forEach(e -> merged.set(e.getKey(), e.getValue()));
+        }
+        if (query != null && !query.isBlank()) {
+            if (!merged.has("q")) {
+                merged.put("q", query);
+            }
+            if (!merged.has("query")) {
+                merged.put("query", query);
+            }
+        }
+        return serviceRegistryItems(userId, tenantId, groups,
+                textOf(ds, FormFields.SERVICE_KEY),
+                textOf(ds, FormFields.OPERATION_KEY), merged, labelField, valueField);
+    }
+
+    /** Dictionary enum type values as options (labels from the type). */
+    public Map<String, Object> dictionaryItems(String tenantId, JsonNode ds) {
+        String dictionaryKey = textOf(ds, FormFields.DICTIONARY_KEY);
+        String typeName = textOf(ds, FormFields.TYPE_NAME);
+        if (isBlank(dictionaryKey) || isBlank(typeName)) {
+            throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                    "dictionaryKey and typeName are required");
+        }
+        DataDictionaryService service = dictionaryService.getIfAvailable();
+        if (service == null) {
+            throw new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
+                    "dictionary not found");
+        }
+        try {
+            var definition = service.getRequired(tenantId, dictionaryKey);
+            var type = definition.type(typeName);
+            if (type == null || type.enumValues() == null) {
+                throw new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
+                        "dictionary type not found");
+            }
+            ArrayNode items = objectMapper.createArrayNode();
+            for (String value : type.enumValues()) {
+                String label = type.labels() == null ? value
+                        : type.labels().getOrDefault(value, value);
+                ObjectNode item = itemNode(label, value);
+                item.put("code", value);
+                item.put("name", label);
+                items.add(item);
+            }
+            return Map.of("items", items);
+        } catch (DataDictionaryException e) {
+            throw new FormException(e.getStatus() == 404
+                    ? ErrorCodes.DATASOURCE_NOT_FOUND
+                    : ErrorCodes.DATASOURCE_INVALID, e.getStatus(), e.getMessage());
+        }
+    }
+
+    /**
+     * Record-type catalog (customer/product/...): query and dependent
+     * parameters push into the record store, whose single gate enforces
+     * tenant + type + row/field policy for this actor. Search fields are
+     * intersected with the published definition so a stale config cannot
+     * probe undeclared fields; sensitive fields never search or fill.
+     */
+    public Map<String, Object> recordItems(String userId, String tenantId,
+            Set<String> groups, JsonNode ds, JsonNode parameters, String query,
+            List<String> searchFields, String labelField, String valueField,
+            int limit) {
+        String typeKey = textOf(ds, FormFields.TYPE_KEY);
+        if (isBlank(typeKey) || isBlank(userId) || isBlank(tenantId)) {
+            throw new FormException(ErrorCodes.DATASOURCE_INVALID, 400,
+                    "typeKey and an authenticated user are required");
+        }
+        RecordStore store = recordStore.getIfAvailable();
+        if (store == null) {
+            throw new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
+                    "record type not found");
+        }
+        ActorContext actor = new ActorContext(tenantId, userId,
+                groups == null ? Set.of() : groups, ActorContext.Source.UI);
+        try {
+            var definition = store.definition(actor, typeKey).orElseThrow(() ->
+                    new FormException(ErrorCodes.DATASOURCE_NOT_FOUND, 404,
+                            "record type not found"));
+            Set<String> declared = new java.util.LinkedHashSet<>();
+            definition.safeFields().forEach(field -> {
+                if (!field.sensitive()) {
+                    declared.add(field.name());
+                }
+            });
+            List<RecordQuery.FilterNode> filters = new ArrayList<>();
+            parameterFilters(parameters).forEach((field, value) -> {
+                if (declared.contains(field)) {
+                    filters.add(new RecordQuery.FilterNode.Comparison(field,
+                            RecordQuery.FilterOp.EQ, value));
+                }
+            });
+            if (query != null && !query.isBlank()) {
+                List<RecordQuery.FilterNode> any = new ArrayList<>();
+                for (String field : searchFields) {
+                    if (declared.contains(field)) {
+                        any.add(new RecordQuery.FilterNode.Comparison(field,
+                                RecordQuery.FilterOp.CONTAINS, query.trim()));
+                    }
+                }
+                if (!any.isEmpty()) {
+                    filters.add(new RecordQuery.FilterNode.Or(any));
+                }
+            }
+            RecordQuery.FilterNode filter = filters.isEmpty() ? null
+                    : filters.size() == 1 ? filters.get(0)
+                            : new RecordQuery.FilterNode.And(filters);
+            var page = store.query(actor, typeKey,
+                    new RecordQuery(filter, List.of(), null, limit, null));
+            ArrayNode items = objectMapper.createArrayNode();
+            for (RecordView record : page.items()) {
+                ObjectNode item = (ObjectNode) objectMapper.valueToTree(
+                        record.data() == null ? Map.of() : record.data());
+                Object value = pick(record, valueField, "code", "id", "key");
+                Object label = pick(record, labelField, "name", "label", "title");
+                if (label == null) {
+                    label = value;
+                }
+                item.put("label", label == null ? "" : String.valueOf(label));
+                item.set("value", objectMapper.valueToTree(value));
+                item.put("recordId", record.id().toString());
+                items.add(item);
+            }
+            return Map.of("items", items);
+        } catch (RecordStoreException e) {
+            boolean notFound = e.errorCode() != null
+                    && e.errorCode().contains("NOT_FOUND");
+            throw new FormException(notFound ? ErrorCodes.DATASOURCE_NOT_FOUND
+                    : ErrorCodes.DATASOURCE_INVALID, notFound ? 404 : 400,
+                    e.getMessage());
+        }
+    }
+
+    private Object pick(RecordView record, String field, String... fallbacks) {
+        if (!isBlank(field) && record.data() != null
+                && record.data().get(field) != null) {
+            return record.data().get(field);
+        }
+        if (record.data() != null) {
+            for (String fallback : fallbacks) {
+                if (record.data().get(fallback) != null) {
+                    return record.data().get(fallback);
+                }
+            }
+        }
+        return record.businessKey() != null ? record.businessKey()
+                : record.id().toString();
+    }
+
+    private List<String> searchFields(JsonNode ds, String labelField,
+                                      String valueField) {
+        List<String> fields = new ArrayList<>();
+        JsonNode configured = ds.get(FormFields.SEARCH_FIELDS);
+        if (configured != null && configured.isArray()) {
+            configured.forEach(node -> {
+                if (node.isString() && !node.asString().isBlank()) {
+                    fields.add(node.asString().trim());
+                }
+            });
+        }
+        if (fields.isEmpty()) {
+            for (String field : new String[] {valueField, labelField,
+                    "code", "name", "label", "value"}) {
+                if (!isBlank(field) && !fields.contains(field)) {
+                    fields.add(field);
+                }
+            }
+        }
+        return fields;
+    }
+
+    /** Case-insensitive contains over searchFields (+label/value), capped. */
+    private ArrayNode filterItems(Object items, String query,
+                                  List<String> searchFields, int limit) {
+        ArrayNode out = objectMapper.createArrayNode();
+        if (!(items instanceof ArrayNode array)) {
+            return out;
+        }
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        for (JsonNode item : array) {
+            if (out.size() >= limit) {
+                break;
+            }
+            if (needle.isEmpty() || matchesQuery(item, needle, searchFields)) {
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
+    private boolean matchesQuery(JsonNode item, String needle,
+                                 List<String> searchFields) {
+        List<String> fields = new ArrayList<>(searchFields);
+        fields.add("label");
+        fields.add("value");
+        for (String field : fields) {
+            JsonNode value = path(item, field);
+            if (value != null && String.valueOf(ConditionEvaluator.toJava(value)).toLowerCase(Locale.ROOT)
+                    .contains(needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String textOf(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        return value != null && value.isString() && !value.asString().isBlank()
+                ? value.asString() : null;
+    }
+
+    private String firstText(JsonNode node, String... fields) {
+        for (String field : fields) {
+            String value = textOf(node, field);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
     }
 
     /** Query-table rows for page datatables (step 4 contract). */

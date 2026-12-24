@@ -1,3 +1,7 @@
+# Autocomplete datasource 2026-12-24: dictionary/record types +
+# searchFields/fill fields (form api +9 public members), canh moi
+# form->datadictionary=2, form->recordstore=5 (platform cung tang,
+# qua api, gate tenant/quyen cua nguon). So exact do ratchet.
 # Lat C DMN native record field (ADR-0010) 2026-12-24: executor
 # boc RuleEngineExecutor trong dmn.application, contract
 # RecordFieldRuleEngine o dmn.api (+1 lop), namespace binding
@@ -547,8 +551,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1128
-metric.moduleEdges=198
+metric.crossModuleImports=1135
+metric.moduleEdges=200
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -563,7 +567,7 @@ metric.apiSurfaceContentClasses=12
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
-metric.apiSurfaceFormPublicMembers=232
+metric.apiSurfaceFormPublicMembers=241
 metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
@@ -736,10 +740,12 @@ edge.form->assignment=2
 edge.form->audit=2
 edge.form->content=10
 edge.form->dataobject=7
+edge.form->datadictionary=2
 edge.form->engineshared=2
 edge.form->identity=1
 edge.form->masterdata=3
 edge.form->org=1
+edge.form->recordstore=5
 edge.form->security=2
 edge.form->serviceregistry=2
 edge.form->web=8

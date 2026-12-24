@@ -388,6 +388,10 @@ export function isDatasourceComplete(ds: Datasource | undefined): boolean {
   if (ds.type === 'static') return true;
   if (ds.type === 'masterData') return Boolean(ds.collectionKey?.trim());
   if (ds.type === 'dataObject') return Boolean(ds.definitionKey?.trim());
+  if (ds.type === 'dictionary') {
+    return Boolean(ds.dictionaryKey?.trim() && ds.typeName?.trim());
+  }
+  if (ds.type === 'record') return Boolean(ds.typeKey?.trim());
   return Boolean(ds.serviceKey?.trim() && ds.operationKey?.trim());
 }
 
