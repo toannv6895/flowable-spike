@@ -1801,6 +1801,41 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
             <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridDisplay')} checked={component.grid?.display === 'grid'} onChange={(event) => onPatch({ grid: { ...component.grid, display: event.target.checked ? 'grid' : undefined } })} />
             {component.grid?.display === 'grid' ? (<>
               <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridImportable')} checked={Boolean(component.grid?.importable)} onChange={(event) => onPatch({ grid: { ...component.grid, importable: event.target.checked || undefined } })} />
+              <label>{tr('formBuilder.gridToolbar')}</label>
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridToolbarImport')} checked={component.grid?.toolbar?.import ?? Boolean(component.grid?.importable)} onChange={(event) => onPatch({ grid: { ...component.grid, importable: event.target.checked || undefined, toolbar: { ...component.grid?.toolbar, import: event.target.checked } } })} />
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridToolbarAddRow')} checked={component.grid?.toolbar?.addRow?.enabled ?? true} onChange={(event) => onPatch({ grid: { ...component.grid, toolbar: { ...component.grid?.toolbar, addRow: { ...component.grid?.toolbar?.addRow, enabled: event.target.checked } } } })} />
+              <div className="grid-2">
+                <div className="field">
+                  <label>{tr('formBuilder.gridToolbarAddRow')} · {tr('formBuilder.gridButtonLabel')}</label>
+                  <TextField value={singleTextValue(component.grid?.toolbar?.addRow?.label)} onChange={(event) => onPatch({ grid: { ...component.grid, toolbar: { ...component.grid?.toolbar, addRow: { ...component.grid?.toolbar?.addRow, label: event.target.value ? withSingleText(event.target.value) : undefined } } } })} />
+                </div>
+                <div className="field">
+                  <label>{tr('formBuilder.gridToolbarImport')} · {tr('formBuilder.gridButtonLabel')}</label>
+                  <TextField value={singleTextValue(component.grid?.toolbar?.importLabel)} onChange={(event) => onPatch({ grid: { ...component.grid, toolbar: { ...component.grid?.toolbar, importLabel: event.target.value ? withSingleText(event.target.value) : undefined } } })} />
+                </div>
+              </div>
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridToolbarSave')} checked={Boolean(component.grid?.toolbar?.save?.enabled)} onChange={(event) => onPatch({ grid: { ...component.grid, toolbar: { ...component.grid?.toolbar, save: { ...component.grid?.toolbar?.save, enabled: event.target.checked } } } })} />
+              {component.grid?.toolbar?.save?.enabled ? (<>
+                <div className="field">
+                  <label>{tr('formBuilder.gridToolbarSave')} · {tr('formBuilder.gridButtonLabel')}</label>
+                  <TextField value={singleTextValue(component.grid?.toolbar?.save?.label)} onChange={(event) => onPatch({ grid: { ...component.grid, toolbar: { ...component.grid?.toolbar, save: { ...component.grid?.toolbar?.save, label: event.target.value ? withSingleText(event.target.value) : undefined } } } })} />
+                </div>
+                <ActionListEditor label={tr('formBuilder.gridSaveActions')} actions={component.grid?.toolbar?.save?.actions ?? []} componentIds={collectComponentIds(components)} onChange={(actions) => onPatch({ grid: { ...component.grid, toolbar: { ...component.grid?.toolbar, save: { ...component.grid?.toolbar?.save, actions: actions.length ? actions : undefined } } } })} />
+              </>) : null}
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridToolbarCancel')} checked={Boolean(component.grid?.toolbar?.cancel?.enabled)} onChange={(event) => onPatch({ grid: { ...component.grid, toolbar: { ...component.grid?.toolbar, cancel: { ...component.grid?.toolbar?.cancel, enabled: event.target.checked } } } })} />
+              {component.grid?.toolbar?.cancel?.enabled ? (<>
+                <div className="field">
+                  <label>{tr('formBuilder.gridToolbarCancel')} · {tr('formBuilder.gridButtonLabel')}</label>
+                  <TextField value={singleTextValue(component.grid?.toolbar?.cancel?.label)} onChange={(event) => onPatch({ grid: { ...component.grid, toolbar: { ...component.grid?.toolbar, cancel: { ...component.grid?.toolbar?.cancel, label: event.target.value ? withSingleText(event.target.value) : undefined } } } })} />
+                </div>
+                <ActionListEditor label={tr('formBuilder.gridCancelActions')} actions={component.grid?.toolbar?.cancel?.actions ?? []} componentIds={collectComponentIds(components)} onChange={(actions) => onPatch({ grid: { ...component.grid, toolbar: { ...component.grid?.toolbar, cancel: { ...component.grid?.toolbar?.cancel, actions: actions.length ? actions : undefined } } } })} />
+              </>) : null}
+              <label>{tr('formBuilder.gridKeyboard')}</label>
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridEnterNext')} checked={component.grid?.keyboard?.enterNext ?? true} onChange={(event) => onPatch({ grid: { ...component.grid, keyboard: { ...component.grid?.keyboard, enterNext: event.target.checked } } })} />
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridTabNext')} checked={component.grid?.keyboard?.tabNext ?? true} onChange={(event) => onPatch({ grid: { ...component.grid, keyboard: { ...component.grid?.keyboard, tabNext: event.target.checked } } })} />
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridAutoAddRow')} checked={component.grid?.keyboard?.autoAddRow ?? true} onChange={(event) => onPatch({ grid: { ...component.grid, keyboard: { ...component.grid?.keyboard, autoAddRow: event.target.checked } } })} />
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridRowDelete')} checked={component.grid?.rowActions?.delete ?? true} onChange={(event) => onPatch({ grid: { ...component.grid, rowActions: { ...component.grid?.rowActions, delete: event.target.checked } } })} />
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridRowDuplicate')} checked={Boolean(component.grid?.rowActions?.duplicate)} onChange={(event) => onPatch({ grid: { ...component.grid, rowActions: { ...component.grid?.rowActions, duplicate: event.target.checked } } })} />
               <div className="grid-2">
                 <div className="field">
                   <label>{tr('formBuilder.gridMinRows')}</label>

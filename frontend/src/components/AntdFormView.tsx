@@ -51,7 +51,13 @@ import {
   expressionSemanticsOf, layoutOffset, layoutSpan, Locale, resolveLabel,
 } from '../formspike/schema';
 import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
-import { gridRowCountError, gridTotals, parseGridImport, resolveGridColumns } from '../formspike/grid';
+import {
+  gridRowCountError, gridTotals, nextGridCellIndex, parseGridImport,
+  parseGridXlsx, resolveGridColumns, resolveGridToolbar,
+} from '../formspike/grid';
+import {
+  CopyOutlined, DeleteOutlined, PlusOutlined, UploadOutlined,
+} from '@ant-design/icons';
 import {
   AttachmentListView, ChartView, DisplayDescription, DocumentGalleryView,
   ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
@@ -122,6 +128,8 @@ interface Ctx {
   ) => void;
   /** Nối element bản ghi: chọn dòng/hành động xong/lưu xong. */
   recordCallbacks: RecordBindingCallbacks;
+  /** Nút Lưu template grid: nộp outcome chính của biểu mẫu. */
+  submitForm?: () => void;
 }
 
 function useOptions(
@@ -1465,6 +1473,9 @@ function renderComponent(
         ? (scope[c.variable] as unknown[]) : [];
       const totals = gridTotals(gridRows, gridColumns);
       const countError = gridRowCountError(c, gridRows.length);
+      const gridUi = resolveGridToolbar(c, ctx.locale);
+      const gridMaxed = c.grid?.maxRows !== undefined
+        && gridRows.length >= c.grid.maxRows;
       return (
         <Card size="small" title={title}
           className={componentClassName(c)} style={componentCssStyle(c.style)}>
@@ -1488,8 +1499,138 @@ function renderComponent(
                     ? tr('form.gridMinRows', [String(c.grid?.minRows ?? 0)])
                     : tr('form.gridMaxRows', [String(c.grid?.maxRows ?? 0)])} />
                 ) : null}
+                {isGrid && !disabledHere ? (
+                  <div data-grid-toolbar={c.variable}
+                    style={{ display: 'flex', gap: 8, flexWrap: 'wrap',
+                      alignItems: 'center' }}>
+                    {gridUi.addRow.enabled ? (
+                      <Button icon={<PlusOutlined />} disabled={gridMaxed}
+                        onClick={() => add(newSubformRow(
+                          c, scope, {}, ctx.exprOptions))}>
+                        {gridUi.addRow.label ?? tr('common.addRow')}
+                      </Button>
+                    ) : null}
+                    {gridUi.import ? (
+                      <label className="ant-btn ant-btn-default"
+                        style={{ cursor: 'pointer', display: 'inline-flex',
+                          alignItems: 'center', gap: 8, height: 32,
+                          padding: '0 15px',
+                          border: '1px solid var(--ds-border, #d9d9d9)',
+                          borderRadius: 6 }}>
+                        <UploadOutlined />
+                        {gridUi.importLabel ?? tr('form.gridImportFile')}
+                        <input type="file"
+                          accept={gridUi.importFormats.map((format) => (
+                            format === 'xlsx' ? '.xlsx'
+                              : format === 'tsv' ? '.tsv,.txt' : '.csv'
+                          )).join(',')}
+                          style={{ display: 'none' }}
+                          aria-label={gridUi.importLabel
+                            ?? tr('form.gridImportFile')}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.target.value = '';
+                            if (!file) return;
+                            const room = c.grid?.maxRows === undefined
+                              ? undefined
+                              : Math.max(0, c.grid.maxRows - fields.length);
+                            const applyRows = (
+                              rows: Record<string, unknown>[],
+                            ) => rows.slice(0, room).forEach((row) => add({
+                              ...newSubformRow(c, scope, {}, ctx.exprOptions),
+                              ...row,
+                            }));
+                            if (file.name.toLowerCase().endsWith('.xlsx')) {
+                              void file.arrayBuffer().then((buffer) => (
+                                parseGridXlsx(buffer, gridColumns)
+                              )).then(applyRows);
+                            } else {
+                              void file.text().then((text) => applyRows(
+                                parseGridImport(text, gridColumns)));
+                            }
+                          }} />
+                      </label>
+                    ) : null}
+                    <span style={{ flex: 1 }} />
+                    {gridUi.cancel.enabled ? (
+                      <Button onClick={() => {
+                        const actions = c.grid?.toolbar?.cancel?.actions;
+                        if (actions?.length) {
+                          void ctx.runActions(c, actions);
+                          return;
+                        }
+                        fields.map((field) => field.name)
+                          .reverse().forEach((name) => remove(name));
+                        const min = Math.max(0, c.grid?.minRows ?? 0);
+                        for (let i = 0; i < min; i += 1) {
+                          add(newSubformRow(c, scope, {}, ctx.exprOptions));
+                        }
+                      }}>
+                        {gridUi.cancel.label ?? tr('common.cancel')}
+                      </Button>
+                    ) : null}
+                    {gridUi.save.enabled ? (
+                      <Button type="primary" onClick={() => {
+                        const actions = c.grid?.toolbar?.save?.actions;
+                        if (actions?.length) {
+                          void ctx.runActions(c, actions);
+                        } else {
+                          ctx.submitForm?.();
+                        }
+                      }}>
+                        {gridUi.save.label ?? tr('common.save')}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
                 {isGrid ? (
-                  <div style={{ overflowX: 'auto' }}>
+                  <div style={{ overflowX: 'auto' }}
+                    onKeyDown={(event) => {
+                      if (disabledHere) return;
+                      const backwards = event.key === 'Tab' && event.shiftKey;
+                      const forward = (event.key === 'Enter'
+                        && gridUi.keyboard.enterNext)
+                        || (event.key === 'Tab' && !event.shiftKey
+                          && gridUi.keyboard.tabNext);
+                      if (!forward && !(backwards && gridUi.keyboard.tabNext)) {
+                        return;
+                      }
+                      const target = event.target as HTMLElement;
+                      if (target.tagName === 'TEXTAREA'
+                        || target.getAttribute('role') === 'combobox') return;
+                      const cell = target.closest('[data-grid-cell]');
+                      const table = target.closest('table[data-grid]');
+                      if (!cell || !table) return;
+                      const cells = [...table.querySelectorAll(
+                        '[data-grid-cell]')];
+                      const current = cells.indexOf(cell);
+                      const next = nextGridCellIndex(
+                        current, cells.length, backwards);
+                      const focusCell = (index: number) => {
+                        const el = cells[index]?.querySelector<HTMLElement>(
+                          'input:not([type="hidden"]), [role="combobox"]');
+                        el?.focus();
+                        if (el instanceof HTMLInputElement) el.select();
+                      };
+                      if (next >= 0) {
+                        event.preventDefault();
+                        focusCell(next);
+                        return;
+                      }
+                      if (!backwards && gridUi.keyboard.autoAddRow
+                        && !gridMaxed) {
+                        event.preventDefault();
+                        add(newSubformRow(c, scope, {}, ctx.exprOptions));
+                        window.setTimeout(() => {
+                          const fresh = [...table.querySelectorAll(
+                            '[data-grid-cell]')];
+                          const first = fresh[cells.length]
+                            ?.querySelector<HTMLElement>(
+                              'input:not([type="hidden"])');
+                          first?.focus();
+                        }, 80);
+                      }
+                    }}>
                     <table className="flw-grid" data-grid={c.variable}
                       style={{ width: '100%', borderCollapse: 'collapse' }}>
                       <thead>
@@ -1504,7 +1645,10 @@ function renderComponent(
                               {column.label}
                             </th>
                           ))}
-                          <th style={{ width: 44 }} aria-label={tr('form.removeRow')} />
+                          <th style={{ width: 88, textAlign: 'center',
+                            padding: '6px 8px' }}>
+                            {gridUi.rowActions.label ?? tr('form.gridActions')}
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1517,8 +1661,9 @@ function renderComponent(
                               <td style={{ textAlign: 'center', verticalAlign: 'top', paddingTop: 8 }}>
                                 {rowIndex + 1}
                               </td>
-                              {gridColumns.map((column) => (
+                              {gridColumns.map((column, colIndex) => (
                                 <td key={column.variable}
+                                  data-grid-cell={column.component.computed ? undefined : `${rowIndex}-${colIndex}`}
                                   style={{ verticalAlign: 'top', padding: '2px 4px' }}>
                                   {renderComponent(ctx,
                                     { ...column.component, label: '' },
@@ -1526,15 +1671,30 @@ function renderComponent(
                                     disabledHere)}
                                 </td>
                               ))}
-                              <td style={{ verticalAlign: 'top' }}>
-                                <Button size="small" danger type="link"
-                                  aria-label={tr('form.removeRow')}
-                                  disabled={disabledHere
-                                    || (c.grid?.minRows !== undefined
-                                      && fields.length <= c.grid.minRows)}
-                                  onClick={() => remove(field.name)}>
-                                  ×
-                                </Button>
+                              <td style={{ verticalAlign: 'top',
+                                textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                {gridUi.rowActions.duplicate ? (
+                                  <Button size="small" type="link"
+                                    icon={<CopyOutlined />}
+                                    aria-label={tr('form.gridDuplicateRow')}
+                                    title={tr('form.gridDuplicateRow')}
+                                    disabled={disabledHere || gridMaxed}
+                                    onClick={() => add({
+                                      ...newSubformRow(
+                                        c, scope, {}, ctx.exprOptions),
+                                      ...row,
+                                    })} />
+                                ) : null}
+                                {gridUi.rowActions.delete ? (
+                                  <Button size="small" danger type="link"
+                                    icon={<DeleteOutlined />}
+                                    aria-label={tr('form.removeRow')}
+                                    title={tr('form.removeRow')}
+                                    disabled={disabledHere
+                                      || (c.grid?.minRows !== undefined
+                                        && fields.length <= c.grid.minRows)}
+                                    onClick={() => remove(field.name)} />
+                                ) : null}
                               </td>
                             </tr>
                           );
@@ -1581,14 +1741,13 @@ function renderComponent(
                     </Card>
                   );
                 })}
+                {!isGrid ? (
                 <Space wrap>
-                  <Button type="dashed" disabled={disabledHere
-                    || (c.grid?.maxRows !== undefined
-                      && fields.length >= c.grid.maxRows)}
+                  <Button type="dashed" disabled={disabledHere}
                     onClick={() => add(newSubformRow(c, scope, {}, ctx.exprOptions))}>
                     {tr('common.addRow')}
                   </Button>
-                  {isGrid && c.grid?.importable && !disabledHere ? (
+                  {false ? (
                     <label className="ant-btn ant-btn-default"
                       style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', height: 32, padding: '0 15px', border: '1px solid var(--ds-border, #d9d9d9)', borderRadius: 6 }}>
                       {tr('form.gridImport')}
@@ -1610,6 +1769,7 @@ function renderComponent(
                     </label>
                   ) : null}
                 </Space>
+                ) : null}
               </Space>
             )}
           </Form.List>
@@ -2269,6 +2429,12 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     }
   }, [exprOptions, form, props.identity, props.locale, props.schema,
     props.submitUrl, values, currentValues]);
+
+  ctx.submitForm = () => {
+    const outcome = props.schema.outcomes.find((item) => item.primary)
+      ?? props.schema.outcomes[0];
+    if (outcome) void submit(outcome);
+  };
 
   return (
     <ConfigProvider

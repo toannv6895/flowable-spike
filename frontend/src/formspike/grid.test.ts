@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridRowCountError, gridTotals, parseGridImport, resolveGridColumns } from './grid';
+import { gridRowCountError, gridTotals, nextGridCellIndex, parseGridImport, resolveGridColumns, resolveGridToolbar } from './grid';
 import type { FormComponent } from './schema';
 
 const component: FormComponent = {
@@ -48,6 +48,40 @@ describe('grid master-detail', () => {
       { itemCode: 'HH-B', qty: 1, price: 70000 },
     ]);
     expect(parseGridImport('x\ty\n1\t2', columns)).toEqual([]);
+  });
+
+  it('toolbar template mặc định và cấu hình admin', () => {
+    expect(resolveGridToolbar(component, 'vi')).toMatchObject({
+      import: true, addRow: { enabled: true },
+      save: { enabled: false }, cancel: { enabled: false },
+      keyboard: { enterNext: true, tabNext: true, autoAddRow: true },
+      rowActions: { delete: true, duplicate: false },
+    });
+    const configured: FormComponent = { ...component, grid: {
+      ...component.grid,
+      toolbar: {
+        import: false,
+        addRow: { enabled: false },
+        save: { enabled: true, label: 'Lưu chứng từ' },
+        cancel: { enabled: true, label: 'Huỷ bỏ' },
+      },
+      keyboard: { autoAddRow: false },
+      rowActions: { duplicate: true, label: 'Thao tác' },
+    } };
+    expect(resolveGridToolbar(configured, 'vi')).toMatchObject({
+      import: false, addRow: { enabled: false },
+      save: { enabled: true, label: 'Lưu chứng từ' },
+      cancel: { enabled: true, label: 'Huỷ bỏ' },
+      keyboard: { autoAddRow: false },
+      rowActions: { duplicate: true, label: 'Thao tác' },
+    });
+  });
+
+  it('phím tắt ô kế tiếp', () => {
+    expect(nextGridCellIndex(0, 8, false)).toBe(1);
+    expect(nextGridCellIndex(7, 8, false)).toBe(-1);
+    expect(nextGridCellIndex(0, 8, true)).toBe(-1);
+    expect(nextGridCellIndex(3, 8, true)).toBe(2);
   });
 
   it('min/max dòng', () => {

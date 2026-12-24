@@ -418,12 +418,42 @@ export interface GridColumnConfig {
   total?: boolean;
 }
 
+export interface GridToolbarButtonConfig {
+  enabled?: boolean;
+  label?: LocalizedText;
+  /** Hành động khi bấm; trống = hành vi mặc định của template
+   *  (Lưu: nộp biểu mẫu, Huỷ: xoá thay đổi lưới, Thêm dòng: thêm). */
+  actions?: FormAction[];
+}
+export interface GridToolbarConfig {
+  /** Nút nhập file trên toolbar; kế thừa importable cũ khi trống. */
+  import?: boolean;
+  importLabel?: LocalizedText;
+  importFormats?: ('csv' | 'tsv' | 'xlsx')[];
+  addRow?: GridToolbarButtonConfig;
+  save?: GridToolbarButtonConfig;
+  cancel?: GridToolbarButtonConfig;
+}
+export interface GridKeyboardConfig {
+  enterNext?: boolean;
+  tabNext?: boolean;
+  autoAddRow?: boolean;
+}
+export interface GridRowActionsConfig {
+  label?: LocalizedText;
+  delete?: boolean;
+  duplicate?: boolean;
+}
+
 /** Grid master-detail trên subform repeat (chứng từ nhiều detail). */
 export interface SubformGridConfig {
   display?: 'cards' | 'grid';
   columns?: GridColumnConfig[];
-  /** Cho nhập dòng từ CSV/TSV (dán hoặc file). */
+  /** Cho nhập dòng từ CSV/TSV (dán hoặc file). Legacy của toolbar.import. */
   importable?: boolean;
+  toolbar?: GridToolbarConfig;
+  keyboard?: GridKeyboardConfig;
+  rowActions?: GridRowActionsConfig;
   minRows?: number;
   maxRows?: number;
   /** Binding child record: loại bản ghi detail + trường cha trên

@@ -126,3 +126,144 @@ export function gridRowCountError(
   if (max !== undefined && count > max) return 'max';
   return null;
 }
+
+export interface ResolvedGridToolbar {
+  import: boolean;
+  importLabel?: string;
+  importFormats: ('csv' | 'tsv' | 'xlsx')[];
+  addRow: { enabled: boolean; label?: string };
+  save: { enabled: boolean; label?: string };
+  cancel: { enabled: boolean; label?: string };
+  keyboard: { enterNext: boolean; tabNext: boolean; autoAddRow: boolean };
+  rowActions: { label?: string; delete: boolean; duplicate: boolean };
+}
+
+/** Template toolbar/keyboard/cột Thao tác: admin cấu hình trong
+ *  grid.toolbar/keyboard/rowActions; mặc định Thêm dòng + nhập theo
+ *  importable cũ, Lưu/Huỷ tắt (trang tự có nút nộp), phím tắt bật. */
+export function resolveGridToolbar(
+  component: FormComponent, locale: Locale,
+): ResolvedGridToolbar {
+  const grid = component.grid;
+  const toolbar = grid?.toolbar;
+  const label = (value: unknown) => value === undefined
+    ? undefined : resolveLabel(value as never, locale) || undefined;
+  return {
+    import: toolbar?.import ?? Boolean(grid?.importable),
+    importLabel: label(toolbar?.importLabel),
+    importFormats: toolbar?.importFormats?.length
+      ? toolbar.importFormats : ['csv', 'tsv', 'xlsx'],
+    addRow: {
+      enabled: toolbar?.addRow?.enabled ?? true,
+      label: label(toolbar?.addRow?.label),
+    },
+    save: {
+      enabled: Boolean(toolbar?.save?.enabled),
+      label: label(toolbar?.save?.label),
+    },
+    cancel: {
+      enabled: Boolean(toolbar?.cancel?.enabled),
+      label: label(toolbar?.cancel?.label),
+    },
+    keyboard: {
+      enterNext: grid?.keyboard?.enterNext ?? true,
+      tabNext: grid?.keyboard?.tabNext ?? true,
+      autoAddRow: grid?.keyboard?.autoAddRow ?? true,
+    },
+    rowActions: {
+      label: label(grid?.rowActions?.label),
+      delete: grid?.rowActions?.delete ?? true,
+      duplicate: Boolean(grid?.rowActions?.duplicate),
+    },
+  };
+}
+
+/** Ô kế tiếp theo thứ tự hàng-cột; -1 khi hết (caller tự thêm dòng). */
+export function nextGridCellIndex(
+  current: number, total: number, backwards: boolean,
+): number {
+  const next = backwards ? current - 1 : current + 1;
+  return next >= 0 && next < total ? next : -1;
+}
+
+async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([data as BlobPart]).stream()
+    .pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** Đọc .xlsx tối thiểu (sheet đầu) thành TSV rồi dùng chung
+ *  parseGridImport: zip central directory + sharedStrings + sheet XML.
+ *  Không thêm thư viện; file hỏng trả []. */
+export async function parseGridXlsx(
+  buffer: ArrayBuffer, columns: ResolvedGridColumn[],
+): Promise<Record<string, unknown>[]> {
+  try {
+    const bytes = new Uint8Array(buffer);
+    const view = new DataView(buffer);
+    let eocd = -1;
+    for (let i = bytes.length - 22; i >= 0; i -= 1) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) return [];
+    const count = view.getUint16(eocd + 10, true);
+    let offset = view.getUint32(eocd + 16, true);
+    const entries = new Map<string, { method: number; size: number; local: number }>();
+    const decoder = new TextDecoder();
+    for (let i = 0; i < count; i += 1) {
+      if (view.getUint32(offset, true) !== 0x02014b50) break;
+      const method = view.getUint16(offset + 10, true);
+      const size = view.getUint32(offset + 20, true);
+      const nameLen = view.getUint16(offset + 28, true);
+      const extraLen = view.getUint16(offset + 30, true);
+      const commentLen = view.getUint16(offset + 32, true);
+      const local = view.getUint32(offset + 42, true);
+      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLen));
+      entries.set(name, { method, size, local });
+      offset += 46 + nameLen + extraLen + commentLen;
+    }
+    const readEntry = async (name: string): Promise<string> => {
+      const entry = entries.get(name);
+      if (!entry) return '';
+      const nameLen = view.getUint16(entry.local + 26, true);
+      const extraLen = view.getUint16(entry.local + 28, true);
+      const start = entry.local + 30 + nameLen + extraLen;
+      const data = bytes.subarray(start, start + entry.size);
+      const raw = entry.method === 8 ? await inflateRaw(data) : data;
+      return decoder.decode(raw);
+    };
+    const sharedXml = await readEntry('xl/sharedStrings.xml');
+    const shared: string[] = [];
+    if (sharedXml) {
+      const doc = new DOMParser().parseFromString(sharedXml, 'text/xml');
+      doc.querySelectorAll('si').forEach((si) => {
+        shared.push([...si.querySelectorAll('t')]
+          .map((t) => t.textContent ?? '').join(''));
+      });
+    }
+    const sheetName = [...entries.keys()]
+      .find((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name));
+    if (!sheetName) return [];
+    const sheetXml = await readEntry(sheetName);
+    const doc = new DOMParser().parseFromString(sheetXml, 'text/xml');
+    const lines: string[] = [];
+    doc.querySelectorAll('row').forEach((row) => {
+      const cells: string[] = [];
+      row.querySelectorAll('c').forEach((cell) => {
+        const ref = cell.getAttribute('r') ?? '';
+        const colLetters = ref.replace(/[0-9]/g, '');
+        let col = 0;
+        for (const ch of colLetters) col = col * 26 + (ch.charCodeAt(0) - 64);
+        const type = cell.getAttribute('t');
+        const inline = cell.querySelector('is t')?.textContent;
+        const value = cell.querySelector('v')?.textContent ?? '';
+        cells[Math.max(0, col - 1)] = inline
+          ?? (type === 's' ? (shared[Number(value)] ?? '') : value);
+      });
+      lines.push(cells.map((cell) => (cell ?? '').replace(/\t/g, ' ')).join('\t'));
+    });
+    return parseGridImport(lines.join('\n'), columns);
+  } catch {
+    return [];
+  }
+}
