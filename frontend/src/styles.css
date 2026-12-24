@@ -6351,3 +6351,23 @@ body .ant-picker .ant-picker-suffix{
 body .ant-select .ant-select-clear,
 body .ant-picker .ant-picker-clear{
   inset-inline-end:30px}
+
+/* ===== Element convention MockControl 2026-12-24 =====
+   Mock canvas dùng part flex riêng + hook data-ds-* như runtime:
+   prefix neo đầu, clear/suffix/stepper neo cuối, handle trước label.
+   Icon svg/CSS, cấm glyph text trong mock. */
+.builder-mock .mock-input-prefix{display:inline-flex;align-items:center;flex:0 0 auto}
+.builder-mock .mock-input-suffix{display:inline-flex;align-items:center;margin-inline-start:auto;flex:0 0 auto}
+.builder-mock .mock-stepper{display:inline-flex;flex-direction:column;align-items:center;margin-inline-start:auto;flex:0 0 auto;line-height:0}
+.builder-mock .mock-stepper svg{width:10px;height:10px}
+.builder-mock.mock-dashed,.builder-mock.mock-link,.builder-mock.mock-alert{display:inline-flex;align-items:center;gap:8px}
+.builder-mock .mock-radio{display:inline-block;width:16px;height:16px;border:1.5px solid var(--muted);border-radius:50%;background:var(--surface);box-sizing:border-box;position:relative;flex:0 0 auto}
+.builder-mock .mock-radio.is-checked{border-color:var(--accent)}
+.builder-mock .mock-radio.is-checked::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--accent)}
+.builder-mock .mock-checkbox.is-checked{background:var(--accent);border-color:var(--accent);position:relative}
+.builder-mock .mock-checkbox.is-checked::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--ds-surface);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.builder-mock .mock-switch.is-on{background:var(--accent);justify-content:flex-end}
+.builder-mock.mock-slider{display:flex;align-items:center;width:100%;min-height:32px}
+.builder-mock .mock-slider-track{position:relative;flex:1;height:4px;border-radius:99px;background:var(--ds-border-mid)}
+.builder-mock .mock-slider-track i{position:absolute;left:0;top:50%;width:14px;height:14px;border-radius:50%;background:var(--ds-surface);border:2px solid var(--accent);transform:translateY(-50%)}
+.builder-mock.mock-link .mock-input-suffix{margin-inline-start:0}
