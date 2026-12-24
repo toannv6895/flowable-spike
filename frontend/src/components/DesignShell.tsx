@@ -2066,6 +2066,7 @@ async function createUnderlyingDefinition(
       await workApi.deployFormDefinition(identity, {
         key,
         name: { vi: name, en: name },
+        expressionSemanticsVersion: 2,
         components: [{
           id: 'title', type: 'text', variable: 'title',
           label: { vi: 'Tiêu đề', en: 'Title' },
@@ -2076,6 +2077,7 @@ async function createUnderlyingDefinition(
       await workApi.deployPageDefinition(identity, {
         key,
         name: { vi: name, en: name },
+        expressionSemanticsVersion: 2,
         datasource: { type: 'slaDefinitions', url: `/api/pages/${key}/data` },
         filterField: 'keyword',
         columns: [

@@ -28,8 +28,9 @@ import {
   safeNavigationUrl,
 } from '../formspike/actions';
 import {
-  applyResponseMapping, evaluateExpression,
-  isValidExpression, parseAssignments, resolveTemplateValue,
+  ExpressionOptions, applyResponseMapping, evaluateExpression,
+  expressionValueToFormValue, isValidExpression, parseAssignments,
+  resolveTemplateValue,
 } from '../formspike/expression';
 import {
   errorsTouchFields, FieldValidationError, modalReopenKey, numericBounds,
@@ -46,8 +47,8 @@ import {
   normalizeInitialVariables,
 } from '../formspike/normalize';
 import {
-  FormAction, FormComponent, FormOutcome, FormSchema, layoutOffset,
-  layoutSpan, Locale, resolveLabel,
+  FormAction, FormComponent, FormOutcome, FormSchema,
+  expressionSemanticsOf, layoutOffset, layoutSpan, Locale, resolveLabel,
 } from '../formspike/schema';
 import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
 import {
@@ -82,6 +83,8 @@ interface Ctx {
   identity: Identity;
   locale: Locale;
   schema: FormSchema;
+  /** Cờ ngữ nghĩa biểu thức của định nghĩa (thiếu cờ = v1 cũ). */
+  exprOptions: ExpressionOptions;
   values: Values;
   form: FormInstance;
   handlers?: FormHandlers;
@@ -441,6 +444,7 @@ function FileField(props: {
 /** Action thiếu cấu hình / script không hỗ trợ -> nút disabled. */
 function actionConfigProblem(
   component: FormComponent, actions: FormAction[],
+  options?: ExpressionOptions,
 ): 'unsupported' | 'missing' | null {
   if (component.type === 'expressionButton' && actions.length === 0) {
     return 'missing';
@@ -456,13 +460,13 @@ function actionConfigProblem(
     switch (action.kind) {
       case 'script':
         if (!action.script?.trim()) return 'missing';
-        if (!parseAssignments(action.script, {})) return 'unsupported';
+        if (!parseAssignments(action.script, {}, options)) return 'unsupported';
         break;
       case 'assign':
         if (!action.targetVariable?.trim() || !action.expression?.trim()) {
           return 'missing';
         }
-        if (!isValidExpression(action.expression)) return 'unsupported';
+        if (!isValidExpression(action.expression, options)) return 'unsupported';
         break;
       case 'service':
         if (!action.serviceKey?.trim() || !action.operationKey?.trim()) {
@@ -504,7 +508,7 @@ function ActionButtonView(props: {
   const [status, setStatus] = useState<
     { type: 'success' | 'error'; text: string } | null>(null);
   const actions = componentActions(c);
-  const problem = actionConfigProblem(c, actions);
+  const problem = actionConfigProblem(c, actions, ctx.exprOptions);
   const tooltip = problem === 'unsupported'
     ? tr('form.unsupportedScriptExpression')
     : problem === 'missing'
@@ -630,7 +634,7 @@ function ActionButtonView(props: {
         className={componentClassName(c, 'flw-action-btn')}
         style={componentCssStyle(c.style)}
         loading={busy} tabIndex={c.tabIndex}
-        disabled={problem !== null || isDisabled(c, scope)}
+        disabled={problem !== null || isDisabled(c, scope, ctx.exprOptions)}
         title={tooltip}
         onClick={onClick}
       >
@@ -681,7 +685,7 @@ function LinkView(props: { ctx: Ctx; component: FormComponent; scope: Values }) 
     { ...ctx.pageContext, temp: scope }, scope), scope);
   const label = resolveExpression(resolveLabel(c.label, ctx.locale),
     { ...ctx.pageContext, temp: scope }, scope);
-  const disabled = !href || isDisabled(c, scope);
+  const disabled = !href || isDisabled(c, scope, ctx.exprOptions);
   return (
     <div>
       {disabled ? (
@@ -721,11 +725,11 @@ function WizardView(props: {
   const [step, setStep] = useState(0);
   const [stepErrors, setStepErrors] = useState<string[]>([]);
   const steps = (c.steps ?? []).filter(
-    (s) => isSectionVisible(s, scope, ctx.identity.user));
+    (s) => isSectionVisible(s, scope, ctx.identity.user, ctx.exprOptions));
   if (steps.length === 0) return null;
   const current = Math.min(step, steps.length - 1);
   const stepDisabled = props.disabled
-    || isSectionDisabled(steps[current], scope);
+    || isSectionDisabled(steps[current], scope, ctx.exprOptions);
   return (
     <Card size="small" title={resolveLabel(c.label, ctx.locale)}
       className={componentClassName(c)} style={componentCssStyle(c.style)}>
@@ -748,14 +752,14 @@ function WizardView(props: {
             type="primary"
             onClick={async () => {
               const errors = stepDisabled ? [] : validateWizardStep(
-                steps[current].components, scope, ctx.locale);
+                steps[current].components, scope, ctx.locale, ctx.exprOptions);
               if (errors.length > 0) {
                 setStepErrors(errors.map((e) => e.message));
                 return;
               }
               try {
                 await ctx.form.validateFields(
-                  fieldNames(steps[current].components, scope).map(
+                  fieldNames(steps[current].components, scope, ctx.exprOptions).map(
                     (name) => (props.prefix ? [...props.prefix, name] : name)));
                 setStepErrors([]);
                 setStep(current + 1);
@@ -780,9 +784,9 @@ function ModalView(props: {
   const { ctx, component: c, scope } = props;
   const [open, setOpen] = useState(false);
   const [modalErrors, setModalErrors] = useState<string[]>([]);
-  const disabled = props.disabled || isDisabled(c, scope);
+  const disabled = props.disabled || isDisabled(c, scope, ctx.exprOptions);
   // Submit lỗi ở field trong modal: mở lại để người dùng sửa tại chỗ.
-  const innerNames = fieldNames(c.components ?? [], scope);
+  const innerNames = fieldNames(c.components ?? [], scope, ctx.exprOptions);
   const errorsKey = modalReopenKey(ctx.errors, ctx.submitAttempt);
   useEffect(() => {
     if (errorsTouchFields(ctx.errors, innerNames)) {
@@ -791,7 +795,7 @@ function ModalView(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errorsKey]);
   const save = async () => {
-    const errors = validateComponents(c.components ?? [], scope, ctx.locale);
+    const errors = validateComponents(c.components ?? [], scope, ctx.locale, ctx.exprOptions);
     let formInvalid = false;
     try {
       await ctx.form.validateFields(innerNames.map(
@@ -973,10 +977,10 @@ function renderComponent(
   namePath: (string | number)[] | null,
   inheritedDisabled = false,
 ): React.ReactNode {
-  if (!isVisible(c, scope, ctx.identity.user)) return null;
+  if (!isVisible(c, scope, ctx.identity.user, ctx.exprOptions)) return null;
   const label = resolveExpression(resolveLabel(c.label, ctx.locale),
     { ...ctx.pageContext, temp: scope }, scope);
-  const disabledHere = inheritedDisabled || isDisabled(c, scope);
+  const disabledHere = inheritedDisabled || isDisabled(c, scope, ctx.exprOptions);
   const renderList: RenderList = (
     list, childScope, prefix = namePath, disabled = disabledHere,
   ) => (
@@ -1016,7 +1020,7 @@ function renderComponent(
       return <div aria-hidden="true"
         style={{ height: clampHeight(c.height, 24) }} />;
     case 'image': {
-      const src = safeImageSrc(resolveDisplayText(c.src ?? '', scope));
+      const src = safeImageSrc(resolveDisplayText(c.src ?? '', scope, ctx.exprOptions));
       if (!src) {
         return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
           description={label || tr('form.noImages')} />;
@@ -1073,7 +1077,7 @@ function renderComponent(
       const value = c.variable && scope[c.variable] !== undefined
         ? formatDisplayValue(scope[c.variable])
         : c.text === undefined ? ''
-          : resolveDisplayText(resolveLabel(c.text, ctx.locale), scope);
+          : resolveDisplayText(resolveLabel(c.text, ctx.locale), scope, ctx.exprOptions);
       return (
         <div className={componentClassName(c, 'flw-styled')}
           style={componentCssStyle(c.style)}>
@@ -1089,13 +1093,13 @@ function renderComponent(
           <ul>
             {(c.items ?? []).map((item, index) => (
               <li key={index}>{resolveDisplayText(
-                resolveLabel(item, ctx.locale), scope)}</li>
+                resolveLabel(item, ctx.locale), scope, ctx.exprOptions)}</li>
             ))}
           </ul>
         </div>
       );
     case 'iframe': {
-      const src = safeIframeSrc(resolveDisplayText(c.src ?? '', scope));
+      const src = safeIframeSrc(resolveDisplayText(c.src ?? '', scope, ctx.exprOptions));
       return src ? (
         <iframe
           title={label} src={src} sandbox="allow-scripts"
@@ -1149,7 +1153,7 @@ function renderComponent(
     case 'validationPanel': {
       // Đúng trạng thái thật, kể cả lỗi required đang trống; form sạch
       // thì không banner thường trực.
-      const live = validateComponents(ctx.schema.components, scope, ctx.locale)
+      const live = validateComponents(ctx.schema.components, scope, ctx.locale, ctx.exprOptions)
         .map((error) => error.message);
       const messages = [...new Set([
         ...ctx.errors.flatMap((e) => e.errors), ...live,
@@ -1330,13 +1334,13 @@ function renderComponent(
           style={componentCssStyle(c.style)}>
         <Tabs
           items={(c.tabs ?? [])
-            .filter((tab) => isSectionVisible(tab, scope, ctx.identity.user))
+            .filter((tab) => isSectionVisible(tab, scope, ctx.identity.user, ctx.exprOptions))
             .map((tab, index) => ({
               key: String(index),
               label: resolveLabel(tab.label, ctx.locale),
               forceRender: true,
               children: renderList(tab.components, scope, namePath,
-                disabledHere || isSectionDisabled(tab, scope)),
+                disabledHere || isSectionDisabled(tab, scope, ctx.exprOptions)),
             }))}
         />
         </div>
@@ -1348,13 +1352,13 @@ function renderComponent(
         <Collapse
           items={(c.sections ?? [])
             .filter((section) => isSectionVisible(
-              section, scope, ctx.identity.user))
+              section, scope, ctx.identity.user, ctx.exprOptions))
             .map((section, index) => ({
               key: String(index),
               label: resolveLabel(section.label, ctx.locale),
               forceRender: true,
               children: renderList(section.components, scope, namePath,
-                disabledHere || isSectionDisabled(section, scope)),
+                disabledHere || isSectionDisabled(section, scope, ctx.exprOptions)),
             }))}
         />
         </div>
@@ -1368,7 +1372,7 @@ function renderComponent(
     case 'subform': {
       if (!c.variable) return null;
       const subPath = namePath ? [...namePath, c.variable] : [c.variable];
-      const subRequired = !disabledHere && isRequired(c, scope);
+      const subRequired = !disabledHere && isRequired(c, scope, ctx.exprOptions);
       const title = label ? (
         <span>
           {subRequired ? (
@@ -1435,7 +1439,7 @@ function renderComponent(
                   );
                 })}
                 <Button type="dashed" disabled={disabledHere}
-                  onClick={() => add(newSubformRow(c, scope))}>
+                  onClick={() => add(newSubformRow(c, scope, {}, ctx.exprOptions))}>
                   {tr('common.addRow')}
                 </Button>
               </Space>
@@ -1453,13 +1457,13 @@ function renderComponent(
       ) : null;
     default: {
       if (!c.variable) return null;
-      const required = !inheritedDisabled && isRequired(c, scope);
+      const required = !inheritedDisabled && isRequired(c, scope, ctx.exprOptions);
       const disabled = disabledHere || Boolean(c.computed);
       const rules = !inheritedDisabled
         && (required || c.validations?.length || c.type === 'file') ? [{
         validator: async (_rule: unknown, value: unknown) => {
           const errors = validateValue(c, value, scope, ctx.locale,
-            { required });
+            { required, expressionOptions: ctx.exprOptions });
           if (errors.length > 0) {
             throw new Error(errors[0]);
           }
@@ -1474,7 +1478,7 @@ function renderComponent(
       ) : (
         <FieldControl ctx={ctx} component={c} disabled={disabled} />
       );
-      const dependencies = validationDependencies(c).flatMap((dep) => (
+      const dependencies = validationDependencies(c, ctx.exprOptions).flatMap((dep) => (
         namePath ? [[...namePath, dep], dep] : [dep]));
       return (
         <Form.Item
@@ -1514,6 +1518,9 @@ export interface AntdFormViewProps {
 
 export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps) {
   const [form] = Form.useForm();
+  const exprOptions = useMemo<ExpressionOptions>(() => ({
+    semanticsVersion: expressionSemanticsOf(props.schema),
+  }), [props.schema]);
   const userGroups = useMemo(
     () => props.identity.groups.split(',').map((g) => g.trim()).filter(Boolean),
     [props.identity.groups],
@@ -1531,10 +1538,11 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       ? normalizeInitialVariables(props.schema, props.initialData) : {};
     // defaultValue chỉ điền chỗ chưa có giá trị; computed tính ngay.
     const withDefaults = applyDefaultValues(
-      props.schema.components, base, extraScope);
+      props.schema.components, base, extraScope, exprOptions);
     return {
       ...withDefaults,
-      ...computeComputedValues(props.schema.components, withDefaults, extraScope),
+      ...computeComputedValues(
+        props.schema.components, withDefaults, extraScope, exprOptions),
     };
     // extraScope suy từ identity/pageContext, không đưa vào deps để
     // tránh reset form khi object ngữ cảnh đổi identity.
@@ -1567,7 +1575,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   // thì dừng).
   useEffect(() => {
     const diff = computeComputedValues(
-      props.schema.components, values, extraScope);
+      props.schema.components, values, extraScope, exprOptions);
     if (Object.keys(diff).length > 0) {
       form.setFieldsValue(diff);
       setValues({ ...valuesRef.current, ...diff });
@@ -1634,13 +1642,13 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     const resolved = resolveTemplateValue(rawUrl, {
       ...scopeOf(vals),
       ...(response !== undefined ? { $response: response } : {}),
-    });
+    }, exprOptions);
     const target = safeNavigationUrl(
       typeof resolved === 'string' ? resolved : undefined);
     if (!target) return;
     if (target.startsWith('#/')) window.location.hash = target.slice(1);
     else window.location.assign(target);
-  }, [scopeOf]);
+  }, [scopeOf, exprOptions]);
 
   const executeAction = useCallback(async (
     component: FormComponent, action: FormAction, extraScope?: Values,
@@ -1654,13 +1662,14 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       parameters: Record<string, unknown> | undefined,
     ): Record<string, unknown> => Object.fromEntries(
       Object.entries(parameters ?? {}).map(([key, value]) => [
-        key, resolveTemplateValue(value, scope),
+        key, expressionValueToFormValue(
+          resolveTemplateValue(value, scope, exprOptions)),
       ]));
     const mappingOf = () => action.responseMapping
       ?? component.responseMapping;
     switch (action.kind) {
       case 'script': {
-        const assignments = parseAssignments(action.script, scope);
+        const assignments = parseAssignments(action.script, scope, exprOptions);
         if (!assignments) {
           throw new Error(tr('form.unsupportedScript'));
         }
@@ -1673,7 +1682,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
           || target.startsWith('$') || !action.expression) {
           throw new Error(tr('form.assignIsNotFullyConfigured'));
         }
-        const value = evaluateExpression(action.expression, scope);
+        const value = expressionValueToFormValue(
+          evaluateExpression(action.expression, scope, exprOptions));
         await applyAssignments({ [target]: value }, component.id);
         return value;
       }
@@ -1767,7 +1777,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       default:
         throw new Error(tr('form.unsupportedAction'));
     }
-  }, [applyAssignments, componentRefOf, currentValues, navigate,
+  }, [applyAssignments, componentRefOf, currentValues, exprOptions, navigate,
     props.identity, props.locale, props.schema, scopeOf]);
 
   const runActions = useCallback<Ctx['runActions']>(
@@ -1786,7 +1796,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     async (): Promise<FieldValidationError[]> => {
       const vals = currentValues();
       const fieldErrors = validateComponents(
-        props.schema.components, vals, props.locale);
+        props.schema.components, vals, props.locale, exprOptions);
       // Hiện lỗi dưới field qua rules antd + validationPanel.
       await form.validateFields().catch(() => undefined);
       if (fieldErrors.length > 0) {
@@ -1809,7 +1819,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         setErrors([]);
       }
       return fieldErrors;
-    }, [currentValues, form, props.locale, props.schema]);
+    }, [currentValues, exprOptions, form, props.locale, props.schema]);
 
   const pendingUploadersRef = useRef(new Map<string, PendingUploader>());
   const registerPendingUploader = useCallback((
@@ -1825,6 +1835,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     identity: props.identity,
     locale: props.locale,
     schema: props.schema,
+    exprOptions,
     values,
     form,
     handlers: props.handlers,
@@ -1856,7 +1867,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
       // Gate toàn form (subform required, section/container, validation
       // chéo) trước rules antd của field đang render.
       const fieldErrors = validateComponents(
-        props.schema.components, currentValues(), props.locale);
+        props.schema.components, currentValues(), props.locale, exprOptions);
       if (fieldErrors.length > 0) {
         const grouped = new Map<string, string[]>();
         for (const error of fieldErrors) {
@@ -1986,8 +1997,8 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     } finally {
       submittingRef.current = false;
     }
-  }, [form, props.identity, props.locale, props.schema, props.submitUrl,
-    values, currentValues]);
+  }, [exprOptions, form, props.identity, props.locale, props.schema,
+    props.submitUrl, values, currentValues]);
 
   return (
     <ConfigProvider
@@ -2008,7 +2019,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
             if (!component.variable || changedKeys.includes(component.variable)) {
               continue;
             }
-            const deps = validationDependencies(component);
+            const deps = validationDependencies(component, exprOptions);
             if (!deps.some((dep) => changedKeys.includes(dep))) continue;
             if (form.isFieldTouched(component.variable)
               || form.getFieldError(component.variable).length > 0) {
@@ -2035,7 +2046,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         {props.schema.modelType !== 'page' && props.schema.outcomes.length > 0 ? (
           <Space style={{ marginTop: 16 }} wrap>
             {props.schema.outcomes
-              .filter((outcome) => evaluateCondition(outcome.visibleWhen, values, true))
+              .filter((outcome) => evaluateCondition(outcome.visibleWhen, values, true, exprOptions))
               .map((outcome) => (
               <Button
                 key={outcome.value}
@@ -2043,7 +2054,7 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
                   .filter(Boolean).join(' ')}
                 type={outcome.primary ? 'primary' : 'default'}
                 danger={outcome.ignoreValidation}
-                disabled={!evaluateCondition(outcome.enabledWhen, values, true)}
+                disabled={!evaluateCondition(outcome.enabledWhen, values, true, exprOptions)}
                 data-optional-form={outcome.optionalOutcomeFormKey}
                 loading={submitting === outcome.value}
                 aria-label={resolveLabel(outcome.label, props.locale)}

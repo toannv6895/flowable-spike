@@ -1,8 +1,42 @@
 import { t as tr } from '../i18n';
 import { Condition, ConditionNode } from './schema';
+import {
+  ExpressionSemanticsVersion, SchemaViewV2, checkExpressionV2,
+  evaluateExpressionV2, expressionValueToFormValue,
+  expressionVariablesV2, isValidExpressionV2,
+} from './expressionV2';
+
+export {
+  Decimal, ExprDate, ExprTimestamp, ExpressionErrorV2,
+  checkExpressionV2, decimalFromFormValue, evaluateExpressionV2,
+  expressionValueToFormValue,
+} from './expressionV2';
+export type {
+  ExprTypeV2, ExpressionSemanticsVersion, SchemaViewV2,
+} from './expressionV2';
+
+/**
+ * Cờ phiên bản ngữ nghĩa biểu thức (core generic GĐ1): form/định
+ * nghĩa cũ không có cờ giữ evaluator v1 nguyên trạng; form mới mang
+ * expressionSemanticsVersion: 2 dùng evaluator decimal BigInt +
+ * null lan truyền + kiểu chặt + tổng hợp dòng con (expressionV2.ts,
+ * hợp đồng contracts/expression/corpus.json). Mặc định ở đây là v1
+ * để mọi caller cũ không đổi hành vi im lặng.
+ */
+export interface ExpressionOptions {
+  semanticsVersion?: ExpressionSemanticsVersion;
+  /** Đồng hồ tiêm cho $now ở v2. */
+  now?: Date | string;
+}
+
+function isV2(options?: ExpressionOptions): boolean {
+  return options?.semanticsVersion === 2;
+}
 
 // Biểu thức an toàn dùng chung (computed/defaultValue/assign/custom
 // validation/script nút): parser + evaluator tự viết, KHÔNG eval/Function.
+// File này là evaluator v1 (form cũ) + điểm dispatch theo cờ phiên
+// bản sang evaluator v2 (expressionV2.ts) cho form mới.
 // Chỉ: literal số/'chuỗi'/true/false/null, biến trần, $temp.x,
 // $currentUser.id, $route.x, + - * / % (nối chuỗi +), == != > >= < <=,
 // && || !, ternary ?:, ngoặc, hàm len/upper/lower/coalesce/round/abs/
@@ -408,23 +442,56 @@ function parseExpression(text: string): Node {
   return node;
 }
 
-/** Đánh giá biểu thức an toàn; ném ExpressionError khi không hợp lệ. */
-export function evaluateExpression(text: string, scope: ExprScope = {}): unknown {
+/**
+ * Đánh giá biểu thức an toàn; ném lỗi khi không hợp lệ. v1 trả
+ * number/string/boolean/null/undefined như cũ. v2 trả Decimal/
+ * ExprDate/ExprTimestamp cho số/ngày/thời điểm (chính xác, không
+ * float) — lớp form chuyển về giá trị form bằng
+ * expressionValueToFormValue trước khi ghi vào values/payload.
+ */
+export function evaluateExpression(
+  text: string, scope: ExprScope = {}, options?: ExpressionOptions,
+): unknown {
+  if (isV2(options)) {
+    return evaluateExpressionV2(text, scope, {
+      context: 'form', now: options?.now,
+    });
+  }
   return evalNode(parseExpression(text), scope);
 }
 
 /** Như evaluateExpression nhưng lỗi -> fallback (mặc định undefined). */
 export function tryEvaluateExpression(
   text: string, scope: ExprScope = {}, fallback: unknown = undefined,
+  options?: ExpressionOptions,
 ): unknown {
   try {
-    return evaluateExpression(text, scope);
+    return evaluateExpression(text, scope, options);
   } catch {
     return fallback;
   }
 }
 
-export function isValidExpression(text: string): boolean {
+export function isValidExpression(
+  text: string, options?: ExpressionOptions,
+): boolean {
+  if (isV2(options)) {
+    if (!isValidExpressionV2(text)) return false;
+    // Parse qua chưa đủ: hàm lạ/sai arity phải bị chặn khi soạn form.
+    // Schema dung thứ UNKNOWN (form chưa có schema kiểu đầy đủ ở
+    // đây) vẫn bắt được hàm lạ, arity, lồng tổng hợp, tham chiếu sâu.
+    const permissive: SchemaViewV2 = {
+      fieldType: () => 'UNKNOWN',
+      childFieldType: () => 'UNKNOWN',
+      referenceFieldType: () => 'UNKNOWN',
+    };
+    try {
+      checkExpressionV2(text, permissive, { context: 'form' });
+      return true;
+    } catch {
+      return false;
+    }
+  }
   try {
     parseExpression(text);
     return true;
@@ -434,7 +501,10 @@ export function isValidExpression(text: string): boolean {
 }
 
 /** Tên biến trần mà biểu thức đọc (để biết computed phụ thuộc gì). */
-export function expressionVariables(text: string): string[] {
+export function expressionVariables(
+  text: string, options?: ExpressionOptions,
+): string[] {
+  if (isV2(options)) return expressionVariablesV2(text);
   const found = new Set<string>();
   const visit = (node: Node): void => {
     switch (node.kind) {
@@ -459,14 +529,16 @@ export function expressionVariables(text: string): string[] {
  * kiểu kết quả (số/boolean/null); chuỗi trộn text thì nối chuỗi; giá trị
  * không phải chuỗi giữ nguyên.
  */
-export function resolveTemplateValue(value: unknown, scope: ExprScope): unknown {
+export function resolveTemplateValue(
+  value: unknown, scope: ExprScope, options?: ExpressionOptions,
+): unknown {
   if (typeof value !== 'string' || !value.includes('{{')) return value;
   const single = /^\s*\{\{([\s\S]+?)\}\}\s*$/.exec(value);
   if (single && !single[1].includes('{{') && !single[1].includes('}}')) {
-    return tryEvaluateExpression(single[1].trim(), scope, undefined);
+    return tryEvaluateExpression(single[1].trim(), scope, undefined, options);
   }
   return value.replace(/\{\{([\s\S]+?)\}\}/g, (_match, expr: string) => {
-    const resolved = tryEvaluateExpression(expr.trim(), scope, '');
+    const resolved = tryEvaluateExpression(expr.trim(), scope, '', options);
     return resolved === null || resolved === undefined ? '' : String(resolved);
   });
 }
@@ -479,6 +551,7 @@ export function resolveTemplateValue(value: unknown, scope: ExprScope): unknown 
 export function parseAssignments(
   script: string | undefined,
   scope: ExprScope,
+  options?: ExpressionOptions,
 ): Record<string, unknown> | null {
   if (!script || !script.trim()) return null;
   if (script.length > MAX_EXPRESSION_LENGTH * 4) return null;
@@ -493,7 +566,9 @@ export function parseAssignments(
     if (FORBIDDEN_SEGMENTS.has(variable) || variable.startsWith('$')) return null;
     let value: unknown;
     try {
-      value = evaluateExpression(match[3].trim(), working);
+      value = evaluateExpression(match[3].trim(), working, options);
+      // Gán vào biến form: Decimal/ngày v2 về giá trị form ngay.
+      if (isV2(options)) value = expressionValueToFormValue(value);
     } catch {
       return null;
     }
@@ -606,6 +681,7 @@ function evaluateConditionNode(
  *  revalidate chéo: sửa biến nguồn thì lỗi trường phụ thuộc cập nhật. */
 export function conditionVariables(
   condition: Condition | undefined,
+  options?: ExpressionOptions,
 ): string[] {
   if (condition === undefined || condition === null || condition === '') {
     return [];
@@ -630,13 +706,14 @@ export function conditionVariables(
   }
   const flw = /^flw\.(?:isEmpty|isNotEmpty)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(text);
   if (flw) return [flw[1]];
-  return expressionVariables(text);
+  return expressionVariables(text, options);
 }
 
 export function evaluateCondition(
   condition: Condition | undefined,
   values: Record<string, unknown>,
   fallback = true,
+  options?: ExpressionOptions,
 ): boolean {
   if (condition === undefined || condition === null || condition === '') {
     return fallback;
@@ -655,7 +732,15 @@ export function evaluateCondition(
     return flw[1] === 'isEmpty' ? empty : !empty;
   }
   try {
-    return truthy(evaluateExpression(text, values));
+    const result = evaluateExpression(text, values, options);
+    if (isV2(options)) {
+      // Điều kiện v2 phải boolean; null = không đúng (Kleene), kiểu
+      // khác là lỗi soạn thảo -> fallback thay vì đoán truthy.
+      if (typeof result === 'boolean') return result;
+      if (result === null) return false;
+      return fallback;
+    }
+    return truthy(result);
   } catch {
     return fallback;
   }

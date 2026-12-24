@@ -269,7 +269,9 @@ class ArchitectureRatchetTest {
                     // INBOUND_CLOSED_MODULES is gone: API_ONLY
                     // inbound rule subsumes it.
                     "decisionservice", "notification",
-                    "eventregistry", "assignment", "history");
+                    "eventregistry", "assignment", "history",
+                    // Core generic GĐ1 (ADR-0002): born api-only.
+                    "expression", "recordmodel", "recordstore");
     // Step 8a-4 (DL8-4): SHARED_AUTHORING_KIT — the only legal
     // non-api cross-module references left. The three versioned
     // model types inherit the shared authoring kit in design
@@ -320,7 +322,10 @@ class ArchitectureRatchetTest {
                     "assignment", "comments", "history",
                     "dashboard",
                     // Step 7d: the four core modules.
-                    "bpmn", "cmmn", "dmn", "engineshared");
+                    "bpmn", "cmmn", "dmn", "engineshared",
+                    // Core generic GĐ1 (ADR-0002): contract frozen
+                    // at S0, surface tripwire from birth.
+                    "expression", "recordmodel", "recordstore");
     // Edges cut in steps 4-5 stay absent absolutely, baseline cannot
     // reopen. Step 7d adds the core boundary: every core module to
     // every platform/surface module (tier rule made hard), bpmn and
@@ -362,7 +367,8 @@ class ArchitectureRatchetTest {
                     "eventregistry", "form", "history", "identity",
                     "masterdata", "notification", "org", "page",
                     "query", "search", "secrets", "security",
-                    "serviceregistry", "sla", "web")) {
+                    "serviceregistry", "sla", "web",
+                    "expression", "recordmodel", "recordstore")) {
                 edges.add(core + "->" + platform);
             }
             for (String surface : List.of("design", "work", "hub",
@@ -782,7 +788,9 @@ class ArchitectureRatchetTest {
                 "eventregistry", "form", "history", "identity",
                 "masterdata", "notification", "org", "page",
                 "query", "search", "secrets", "security", "serviceregistry",
-                "sla", "web")) {
+                "sla", "web",
+                // Core generic GĐ1 (ADR-0002): three platform modules.
+                "expression", "recordmodel", "recordstore")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",
@@ -1941,7 +1949,7 @@ class ArchitectureRatchetTest {
                 "class X { com.example.spike.work.api.ApiPaths p; }",
                 "form", "application");
         assertTrue(isTierViolation("form", "work"), "tier FQCN inline");
-        assertEquals(38, TIER.size(), "tier map covers every module");
+        assertEquals(41, TIER.size(), "tier map covers every module");
         assertEquals(2, TIER.get("content"));
         assertEquals(3, TIER.get("work"));
         // Forbidden edges stay absent in every spelling, including a

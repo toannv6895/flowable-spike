@@ -582,6 +582,9 @@ export function FormBuilder({
     const blank: FormSchema = {
       key,
       name: { vi: name, en: name },
+      // Định nghĩa mới mặc định ngữ nghĩa biểu thức v2 (GĐ1); mở/sửa
+      // định nghĩa cũ không tự nâng cờ (thiếu cờ = v1).
+      expressionSemanticsVersion: 2,
       components: [createComponent('text', [])],
       outcomes: isPage ? []
         : [{ value: 'submit', label: { vi: 'Gửi', en: 'Submit' }, primary: true }],

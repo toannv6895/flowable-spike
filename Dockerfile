@@ -21,6 +21,7 @@ COPY modules/platform/datadictionary/pom.xml modules/platform/datadictionary/pom
 COPY modules/platform/dataobject/pom.xml modules/platform/dataobject/pom.xml
 COPY modules/platform/decisionservice/pom.xml modules/platform/decisionservice/pom.xml
 COPY modules/platform/eventregistry/pom.xml modules/platform/eventregistry/pom.xml
+COPY modules/platform/expression/pom.xml modules/platform/expression/pom.xml
 COPY modules/platform/form/pom.xml modules/platform/form/pom.xml
 COPY modules/platform/history/pom.xml modules/platform/history/pom.xml
 COPY modules/platform/identity/pom.xml modules/platform/identity/pom.xml
@@ -29,6 +30,8 @@ COPY modules/platform/notification/pom.xml modules/platform/notification/pom.xml
 COPY modules/platform/org/pom.xml modules/platform/org/pom.xml
 COPY modules/platform/page/pom.xml modules/platform/page/pom.xml
 COPY modules/platform/query/pom.xml modules/platform/query/pom.xml
+COPY modules/platform/recordmodel/pom.xml modules/platform/recordmodel/pom.xml
+COPY modules/platform/recordstore/pom.xml modules/platform/recordstore/pom.xml
 COPY modules/platform/search/pom.xml modules/platform/search/pom.xml
 COPY modules/platform/secrets/pom.xml modules/platform/secrets/pom.xml
 COPY modules/platform/security/pom.xml modules/platform/security/pom.xml

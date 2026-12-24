@@ -1,10 +1,10 @@
 import { t as tr } from '../i18n';
 import {
-  Datasource, FormComponent, FormSchema, isDisplayComponent, LegacyDatasource,
-  Locale, PageSort, resolveLabel,
+  Datasource, FormComponent, FormSchema, expressionSemanticsOf,
+  isDisplayComponent, LegacyDatasource, Locale, PageSort, resolveLabel,
 } from './schema';
 import { evaluateCondition, isEmptyValue } from './wizard';
-import { tryEvaluateExpression } from './expression';
+import { ExpressionOptions, tryEvaluateExpression } from './expression';
 import { attachmentPayload } from './attachment';
 
 // Adapter thuần cho renderer antd: schema riêng vẫn là nguồn sự thật.
@@ -46,6 +46,10 @@ export function parseFormDefinition(
           ? { modelType: record.modelType } : {}),
         ...(typeof record.schemaVersion === 'number'
           ? { schemaVersion: record.schemaVersion } : {}),
+        ...(record.expressionSemanticsVersion === 1
+          || record.expressionSemanticsVersion === 2
+          ? { expressionSemanticsVersion: record.expressionSemanticsVersion }
+          : {}),
         ...(record.favorite === true ? { favorite: true } : {}),
         ...(['case', 'process', 'none'].includes(String(record.scopeType))
           ? { scopeType: record.scopeType as 'case' | 'process' | 'none' }
@@ -93,20 +97,29 @@ export function pageSortsParam(sorts: PageSort[] | undefined): string {
     .join(',');
 }
 
-export function isVisible(c: FormComponent, values: Values, currentUser = ''): boolean {
+export function isVisible(
+  c: FormComponent, values: Values, currentUser = '',
+  options?: ExpressionOptions,
+): boolean {
   const scoped = { ...values, __flwCurrentUser: currentUser };
-  return evaluateCondition(c.visibleWhen, scoped, true);
+  return evaluateCondition(c.visibleWhen, scoped, true, options);
 }
 
-export function isRequired(c: FormComponent, values: Values): boolean {
+export function isRequired(
+  c: FormComponent, values: Values, options?: ExpressionOptions,
+): boolean {
   if (c.ignored || c.disabled) return false;
   if (c.required) return true;
-  return c.requiredWhen ? evaluateCondition(c.requiredWhen, values, false) : false;
+  return c.requiredWhen
+    ? evaluateCondition(c.requiredWhen, values, false, options) : false;
 }
 
-export function isDisabled(c: FormComponent, values: Values): boolean {
+export function isDisabled(
+  c: FormComponent, values: Values, options?: ExpressionOptions,
+): boolean {
   if (c.disabled) return true;
-  return c.enabledWhen ? !evaluateCondition(c.enabledWhen, values, true) : false;
+  return c.enabledWhen
+    ? !evaluateCondition(c.enabledWhen, values, true, options) : false;
 }
 
 /** Section (tab/bước/mục): visibleWhen ẩn cả mục (khớp backend submit),
@@ -119,28 +132,31 @@ export interface FormSectionLike {
 
 export function isSectionVisible(
   section: FormSectionLike, values: Values, currentUser = '',
+  options?: ExpressionOptions,
 ): boolean {
   const scoped = { ...values, __flwCurrentUser: currentUser };
-  return evaluateCondition(section.visibleWhen, scoped, true);
+  return evaluateCondition(section.visibleWhen, scoped, true, options);
 }
 
 export function isSectionDisabled(
-  section: FormSectionLike, values: Values,
+  section: FormSectionLike, values: Values, options?: ExpressionOptions,
 ): boolean {
   if (section.disabled) return true;
   return section.enabledWhen
-    ? !evaluateCondition(section.enabledWhen, values, true) : false;
+    ? !evaluateCondition(section.enabledWhen, values, true, options) : false;
 }
 
 function collectFrom(
   components: FormComponent[], source: Values, out: Values,
   currentUser: string, conditionScope: Values = source,
+  options?: ExpressionOptions,
 ): void {
   for (const c of components) {
     if (c.ignored) continue;
-    if (!isVisible(c, conditionScope, currentUser)) continue;
+    if (!isVisible(c, conditionScope, currentUser, options)) continue;
     if (c.type === 'panel' || c.type === 'modal') {
-      collectFrom(c.components ?? [], source, out, currentUser, conditionScope);
+      collectFrom(
+        c.components ?? [], source, out, currentUser, conditionScope, options);
       continue;
     }
     const sections = c.type === 'tabs' ? c.tabs
@@ -149,8 +165,9 @@ function collectFrom(
     if (sections) {
       for (const s of sections) {
         // Section ẩn: backend loại biến con khi submit, payload khớp.
-        if (!isSectionVisible(s, conditionScope, currentUser)) continue;
-        collectFrom(s.components, source, out, currentUser, conditionScope);
+        if (!isSectionVisible(s, conditionScope, currentUser, options)) continue;
+        collectFrom(
+          s.components, source, out, currentUser, conditionScope, options);
       }
       continue;
     }
@@ -163,7 +180,7 @@ function collectFrom(
         // Con đọc giá trị từ chính dòng (kể cả container/subform lồng);
         // điều kiện thấy thêm biến ngoài qua conditionScope.
         collectFrom(c.components ?? [], rowSource, rowOut, currentUser,
-          { ...conditionScope, ...rowSource });
+          { ...conditionScope, ...rowSource }, options);
         return rowOut;
       };
       out[c.variable] = c.repeat
@@ -187,25 +204,29 @@ export function collectPayload(
   schema: FormSchema, values: Values, currentUser = '',
 ): Values {
   const out: Values = {};
-  collectFrom(schema.components, values, out, currentUser);
+  collectFrom(schema.components, values, out, currentUser, values, {
+    semanticsVersion: expressionSemanticsOf(schema),
+  });
   return out;
 }
 
 /** Mọi name path cần validate cho một nhóm component (wizard step). */
-export function fieldNames(components: FormComponent[], values: Values): string[] {
+export function fieldNames(
+  components: FormComponent[], values: Values, options?: ExpressionOptions,
+): string[] {
   const names: string[] = [];
   const walk = (list: FormComponent[]) => {
     for (const c of list) {
-      if (!isVisible(c, values)) continue;
+      if (!isVisible(c, values, '', options)) continue;
       if (c.type === 'panel' || c.type === 'modal') walk(c.components ?? []);
       else if (c.type === 'tabs') c.tabs?.forEach((t) => {
-        if (isSectionVisible(t, values)) walk(t.components);
+        if (isSectionVisible(t, values, '', options)) walk(t.components);
       });
       else if (c.type === 'accordion') c.sections?.forEach((s) => {
-        if (isSectionVisible(s, values)) walk(s.components);
+        if (isSectionVisible(s, values, '', options)) walk(s.components);
       });
       else if (c.type === 'wizard') c.steps?.forEach((s) => {
-        if (isSectionVisible(s, values)) walk(s.components);
+        if (isSectionVisible(s, values, '', options)) walk(s.components);
       });
       else if (c.variable && !isDisplayComponent(c.type) && c.type !== 'hidden') {
         names.push(c.variable);
@@ -434,9 +455,11 @@ export function formatDisplayValue(value: unknown): string {
 }
 
 /** Resolve {{expr}} trong text hiển thị; kết quả object format an toàn. */
-export function resolveDisplayText(text: string, scope: Values): string {
+export function resolveDisplayText(
+  text: string, scope: Values, options?: ExpressionOptions,
+): string {
   return text.replace(/\{\{([\s\S]+?)\}\}/g, (_match, expr: string) =>
-    formatDisplayValue(tryEvaluateExpression(expr.trim(), scope, '')));
+    formatDisplayValue(tryEvaluateExpression(expr.trim(), scope, '', options)));
 }
 
 /** Lỗi tải dữ liệu hiện cho người dùng: trung tính, không raw status/id. */

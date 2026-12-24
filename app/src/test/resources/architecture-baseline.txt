@@ -1,3 +1,35 @@
+# Core generic GĐ1 merge checkpoint (2026-12-24, integrator):
+# GĐ1 (3 module expression/recordmodel/recordstore, ADR-0002) merged
+# onto main d802e8f; metrics below re-measured on the merged tree
+# (arch-gate), no buffer. New edges only inside ADR-0002 DAG.
+# Core generic GĐ1 gate checkpoint (2026-12-23, integrator): slices
+# A-F merged on this tree. New edges inside ADR-0002 DAG only:
+# dataobject->recordmodel=7, dataobject->recordstore=12 (slice E
+# adapter/migration), recordstore->expression=6 (computed/default/
+# requiredWhen evaluation); grown edges dataobject->datadictionary
+# 1->7, recordmodel->datadictionary 1->11, recordmodel->expression
+# 1->12, recordstore->recordmodel 1->19. crossModuleImports
+# 819->889, moduleEdges 185->188, kernelImports 102->106 (ApiHeaders
+# in recordmodel/recordstore http). apiSurfaceRecordmodel 7/8 ->
+# 11/33 (DirtyDataAnalyzer/Report, InstanceCountPort,
+# LegacyInstanceSample + helpers), frameworkApiRecordmodel 0->4
+# (Jackson @JsonIgnore/@JsonIgnoreProperties on FieldDef +
+# RecordTypeDefinition records; same pattern as datadictionary api).
+# domainFrameworkImports stays 8: LegacyDirtyDataAnalyzer moved
+# domain->application so its @Component is not a domain framework
+# import. Measured exact on EC2 arch-gate, no buffer.
+# Gate-fix addendum (2026-12-23): crossModuleImports 889->890, one
+# recordstore->recordmodel import (FieldKind in ComputedFields,
+# empty child-collection computed fix). Existing edge only.
+# Core generic GĐ1 S0 checkpoint (2026-12-23, integrator, ADR-0002):
+# three new platform modules expression/recordmodel/recordstore, born
+# api-only with api-surface tripwire. Stub contracts only, no impl:
+# modules 38 -> 41, crossModuleImports 816 -> 819 (recordmodel->
+# expression, recordmodel->datadictionary, recordstore->recordmodel,
+# one import each), moduleEdges 182 -> 185. apiSurface expression
+# 9/3, recordmodel 7/8, recordstore 8/13, frameworkApi 0 each.
+# Measured exact, no buffer; slices add edges only inside the ADR-0002
+# DAG and re-measure in their own checkpoint.
 # SLA pending-signal checkpoint (2026-12-23, QA/integrator merge on
 # main b6b6c9f): S6 dedupeKey on AssignmentActionRequested with the
 # legacy 10-arg constructor kept as a compatibility shim (+1), and
@@ -211,9 +243,9 @@
 # apiSurfaceSecrets 4->5 classes / 21->24 members (TenantSecrets
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
-metric.modules=38
-metric.crossModuleImports=863
-metric.moduleEdges=183
+metric.modules=41
+metric.crossModuleImports=937
+metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -221,7 +253,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=104
+metric.kernelImports=108
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
@@ -311,6 +343,15 @@ metric.frameworkApiDmn=1
 metric.apiSurfaceEnginesharedClasses=42
 metric.apiSurfaceEnginesharedPublicMembers=342
 metric.frameworkApiEngineshared=26
+metric.apiSurfaceExpressionClasses=9
+metric.apiSurfaceExpressionPublicMembers=3
+metric.frameworkApiExpression=0
+metric.apiSurfaceRecordmodelClasses=11
+metric.apiSurfaceRecordmodelPublicMembers=33
+metric.frameworkApiRecordmodel=4
+metric.apiSurfaceRecordstoreClasses=8
+metric.apiSurfaceRecordstorePublicMembers=13
+metric.frameworkApiRecordstore=0
 edge.action->cmmn=2
 edge.action->engineshared=2
 edge.action->form=2
@@ -345,7 +386,9 @@ edge.dashboard->security=1
 edge.dashboard->web=2
 edge.datadictionary->security=1
 edge.dataobject->audit=3
-edge.dataobject->datadictionary=1
+edge.dataobject->datadictionary=7
+edge.dataobject->recordmodel=7
+edge.dataobject->recordstore=12
 edge.dataobject->security=1
 edge.dataobject->serviceregistry=3
 edge.decisionservice->dmn=3
@@ -449,6 +492,10 @@ edge.query->engineshared=2
 edge.query->form=1
 edge.query->search=2
 edge.query->web=1
+edge.recordmodel->datadictionary=11
+edge.recordmodel->expression=12
+edge.recordstore->expression=6
+edge.recordstore->recordmodel=20
 edge.search->assignment=1
 edge.search->content=1
 edge.search->engineshared=3

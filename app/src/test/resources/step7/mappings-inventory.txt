@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=573
+# total=593
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -41,6 +41,7 @@ DELETE /api/platform-api/sequence-models/{key}
 DELETE /api/platform-api/template-models/{key}
 DELETE /api/platform-api/test-models/{key}
 DELETE /api/platform-api/user-models/{key}
+DELETE /api/records/{typeKey}/instances/{id}
 DELETE /api/search/variable-extractors/{type}/{definitionKey}
 DELETE /api/service-registry/definitions/{key}
 DELETE /api/sla/definitions/{key}
@@ -250,6 +251,14 @@ GET /api/platform-api/test-models/{key}
 GET /api/platform-api/user-models
 GET /api/platform-api/user-models/{key}
 GET /api/platform-api/{kind}/{scopeId}/document-definitions
+GET /api/records/definitions
+GET /api/records/definitions/{key}
+GET /api/records/definitions/{key}/versions
+GET /api/records/{typeKey}/instances
+GET /api/records/{typeKey}/instances/{id}
+GET /api/records/{typeKey}/instances/{id}/children/{childField}
+GET /api/records/{typeKey}/instances/{id}/history
+GET /api/records/{typeKey}/instances/{id}/relations/{relationKey}
 GET /api/reports
 GET /api/reports/{key}
 GET /api/search/index/rebuild/{jobId}
@@ -468,6 +477,14 @@ POST /api/platform-api/template-models/{key}/editor/build
 POST /api/platform-api/template-models/{key}/editor/inspect
 POST /api/platform-api/test-models/{key}/run
 POST /api/platform-api/user-models/{key}/resolve
+POST /api/records/definitions
+POST /api/records/definitions/{key}/dirty-check
+POST /api/records/definitions/{key}/publish
+POST /api/records/definitions/{key}/validate
+POST /api/records/{typeKey}/aggregate
+POST /api/records/{typeKey}/instances
+POST /api/records/{typeKey}/instances/{id}/restore
+POST /api/records/{typeKey}/query
 POST /api/reports/{key}
 POST /api/search/index/purge
 POST /api/search/index/rebuild
@@ -563,6 +580,9 @@ PUT /api/platform-api/sequence-models/{key}
 PUT /api/platform-api/template-models/{key}
 PUT /api/platform-api/test-models/{key}
 PUT /api/platform-api/user-models/{key}
+PUT /api/records/definitions/{key}
+PUT /api/records/{typeKey}/instances/{id}
+PUT /api/records/{typeKey}/instances/{id}/relations/{relationKey}
 PUT /api/search/variable-extractors/{type}/{definitionKey}
 PUT /api/sla/definitions/{key}
 PUT /api/sla/holiday-calendars/{key}

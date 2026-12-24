@@ -2,7 +2,8 @@ import {
   FormAction, FormComponent, isDisplayComponent,
 } from './schema';
 import {
-  ExprScope, resolveTemplateValue, tryEvaluateExpression,
+  ExprDate, ExpressionOptions, ExprScope, decimalFromFormValue,
+  expressionValueToFormValue, resolveTemplateValue, tryEvaluateExpression,
 } from './expression';
 
 // Logic thuần cho chuỗi action / onChange / defaultValue / computed /
@@ -221,7 +222,10 @@ export function applyDefaultValues(
   components: FormComponent[],
   values: Record<string, unknown>,
   extraScope: ExprScope = {},
+  options?: ExpressionOptions,
 ): Record<string, unknown> {
+  const fieldTypes = options?.semanticsVersion === 2
+    ? collectV2FieldTypes(components) : null;
   const result = deepClone(values);
   const applyTo = (
     list: FormComponent[], target: Scope, outer: Scope,
@@ -236,10 +240,13 @@ export function applyDefaultValues(
       if (!component.variable || isDisplayComponent(component.type)) continue;
       if (target[component.variable] === undefined
         && component.defaultValue !== undefined) {
-        const scope: ExprScope = {
+        const scope = scopeForExpression({
           ...extraScope, ...outer, ...target, $temp: target,
-        };
-        const resolved = resolveTemplateValue(component.defaultValue, scope);
+        }, fieldTypes);
+        const rawResolved = resolveTemplateValue(
+          component.defaultValue, scope, options);
+        const resolved = fieldTypes
+          ? expressionValueToFormValue(rawResolved) : rawResolved;
         if (resolved !== undefined) {
           target[component.variable] = deepClone(resolved);
         }
@@ -263,19 +270,110 @@ export function applyDefaultValues(
   return result;
 }
 
+// --- Chuẩn hoá scope cho evaluator v2 theo kiểu trường của form ---
+// Evaluator v2 kiểu chặt: chuỗi số không tự thành số, ngày chuỗi
+// không tự thành date. Lớp form là nơi duy nhất chuyển đổi theo
+// khai báo trường (number/slider -> Decimal, date -> ExprDate),
+// subform repeat vắng mặt -> [] và trường dòng con thiếu -> null để
+// computed tổng hợp sum(lines.amount) cho 0 thay vì lỗi biến lạ.
+
+interface V2FieldTypes {
+  types: Map<string, string>;
+  subforms: Map<string, { repeat: boolean; children: FormComponent[] }>;
+}
+
+function collectV2FieldTypes(components: FormComponent[]): V2FieldTypes {
+  const types = new Map<string, string>();
+  const subforms = new Map<string, { repeat: boolean; children: FormComponent[] }>();
+  const walk = (list: FormComponent[]): void => {
+    for (const component of list) {
+      if (component.variable) types.set(component.variable, component.type);
+      if (component.type === 'subform' && component.variable) {
+        subforms.set(component.variable, {
+          repeat: Boolean(component.repeat),
+          children: component.components ?? [],
+        });
+      }
+      childListsOf(component).forEach(walk);
+      if (component.type === 'subform') walk(component.components ?? []);
+      if (component.detailComponents) walk(component.detailComponents);
+    }
+  };
+  walk(components);
+  return { types, subforms };
+}
+
+function convertV2Value(type: string | undefined, value: unknown): unknown {
+  if (value === undefined || value === null || value === '') {
+    return value === '' && (type === 'number' || type === 'slider')
+      ? null : value;
+  }
+  if (type === 'number' || type === 'slider') {
+    return decimalFromFormValue(value) ?? value;
+  }
+  if (type === 'date' && typeof value === 'string') {
+    try {
+      return ExprDate.parse(value.slice(0, 10));
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}
+
+function prepareV2Scope(
+  scope: ExprScope, fieldTypes: V2FieldTypes,
+): ExprScope {
+  const prepared: ExprScope = { ...scope };
+  for (const [variable, subform] of fieldTypes.subforms) {
+    if (!subform.repeat) continue;
+    const raw = prepared[variable];
+    if (raw === undefined || raw === null) {
+      prepared[variable] = [];
+    } else if (Array.isArray(raw)) {
+      prepared[variable] = raw.map((row) => {
+        if (!isPlainRecord(row)) return row;
+        const preparedRow: Scope = { ...row };
+        for (const child of subform.children) {
+          if (!child.variable) continue;
+          preparedRow[child.variable] = child.variable in row
+            ? convertV2Value(child.type, row[child.variable]) : null;
+        }
+        return preparedRow;
+      });
+    }
+  }
+  for (const [key, value] of Object.entries(prepared)) {
+    if (key === '$temp' && isPlainRecord(value)) {
+      prepared[key] = prepareV2Scope(value, fieldTypes);
+    } else if (!fieldTypes.subforms.has(key)) {
+      prepared[key] = convertV2Value(fieldTypes.types.get(key), value);
+    }
+  }
+  return prepared;
+}
+
+function scopeForExpression(
+  scope: ExprScope,
+  fieldTypes: V2FieldTypes | null,
+): ExprScope {
+  return fieldTypes ? prepareV2Scope(scope, fieldTypes) : scope;
+}
+
 /** Dòng subform mới: defaultValue + computed của field con áp ngay. */
 export function newSubformRow(
   component: FormComponent,
   outerValues: Record<string, unknown> = {},
   extraScope: ExprScope = {},
+  options?: ExpressionOptions,
 ): Record<string, unknown> {
   const wrapped = applyDefaultValues(
     [{ ...component, repeat: true, variable: '__row' }],
-    { ...outerValues, __row: [{}] }, extraScope);
+    { ...outerValues, __row: [{}] }, extraScope, options);
   const rows = wrapped.__row as Record<string, unknown>[];
   const withComputed = computeComputedValues(
     [{ ...component, repeat: true, variable: '__row' }],
-    { ...outerValues, __row: rows }, extraScope);
+    { ...outerValues, __row: rows }, extraScope, options);
   const finalRows = (withComputed.__row as Record<string, unknown>[]
     | undefined) ?? rows;
   return finalRows[0] ?? {};
@@ -292,7 +390,10 @@ export function computeComputedValues(
   components: FormComponent[],
   values: Record<string, unknown>,
   extraScope: ExprScope = {},
+  options?: ExpressionOptions,
 ): Record<string, unknown> {
+  const fieldTypes = options?.semanticsVersion === 2
+    ? collectV2FieldTypes(components) : null;
   let computedCount = 0;
   const countComputed = (list: FormComponent[]): void => {
     for (const component of list) {
@@ -326,10 +427,15 @@ export function computeComputedValues(
       if (!component.variable || isDisplayComponent(component.type)) continue;
       const top = topVariable ?? component.variable;
       if (component.computed) {
-        const scope: ExprScope = {
+        const scope = scopeForExpression({
           ...extraScope, ...outer, ...target, $temp: target,
-        };
-        const next = tryEvaluateExpression(component.computed, scope, undefined);
+        }, fieldTypes);
+        const rawNext = tryEvaluateExpression(
+          component.computed, scope, undefined, options);
+        // Decimal/ngày v2 về giá trị form: number khi chính xác được
+        // (payload cũ không đổi), chuỗi decimal khi vượt khoảng đó.
+        const next = fieldTypes
+          ? expressionValueToFormValue(rawNext) : rawNext;
         if (next !== undefined
           && !Object.is(target[component.variable], next)) {
           target[component.variable] = next;
