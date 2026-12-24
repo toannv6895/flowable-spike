@@ -1073,11 +1073,9 @@ export function RolesPanel({ identity, canWrite }: {
                   && isSensitivePermission(g.permission,
                     catalog.length > 0
                       ? catalogSensitive : undefined)) && (
-                  <Tag color="red" title={tr('hub.permSensitive')}>
+                  <Tag color="red" title={tr('hub.permSensitive')}
+                    aria-label={tr('hub.permSensitive')}>
                     <LockOutlined aria-hidden />
-                    <span className="hub-rbac-sr">
-                      {tr('hub.permSensitive')}
-                    </span>
                   </Tag>
                 )}
                 {role.system && <Tag>{tr('hub.roleSystem')}</Tag>}
@@ -1225,7 +1223,8 @@ export function RolesPanel({ identity, canWrite }: {
                     const columns = [...core, ...extra];
                     return (
                       <div key={group.module}
-                        className="hub-rbac-matrix-wrap hub-rbac-module-table">
+                        className={`hub-rbac-matrix-wrap hub-rbac-module-table${
+                          extra.length > 2 ? ' hub-rbac-wide' : ''}`}>
                         <table className="hub-rbac-matrix hub-rbac-catalog">
                           <colgroup>
                             <col className="hub-rbac-col-resource" />
