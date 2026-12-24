@@ -1,11 +1,12 @@
-import { t as tr } from '../i18n';
+import { formatDateTime, t as tr } from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button, Checkbox, Input, Modal, Segmented, Select, Switch, Tabs, Tag,
 } from 'antd';
 import {
   BranchesOutlined, CheckOutlined, CloseOutlined, CloudDownloadOutlined,
-  CommentOutlined, DiffOutlined, HistoryOutlined, PlusOutlined,
+  CloudUploadOutlined, CommentOutlined, DiffOutlined, GlobalOutlined,
+  HistoryOutlined, InboxOutlined, PlusOutlined,
   ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined,
   SendOutlined, TeamOutlined, UserOutlined, UsergroupAddOutlined,
 } from '@ant-design/icons';
@@ -14,7 +15,8 @@ import { MODEL_TYPES } from '../api/design';
 import type { DesignModel } from '../api/design';
 import {
   governanceApi, GovApproval, GovBranch, GovChange, GovCommit, GovDiff,
-  GovPolicy, GovPullRequest, GovRevision, GovRoles,
+  GovEnvironment, GovInboundPromotion, GovPolicy, GovPromotion,
+  GovPullRequest, GovRevision, GovRoles,
 } from '../api/governance';
 import {
   canDecide, changeMark, diffSummary, humanizeSegment, isInternalChange,
@@ -46,6 +48,23 @@ const STATUS_LABEL_KEYS: Record<string, string> = {
 
 export function approvalStatusLabel(status: string): string {
   const key = STATUS_LABEL_KEYS[status];
+  return key ? tr(key as never) : status;
+}
+
+const ENV_STATUS_LABEL_KEYS: Record<string, string> = {
+  PENDING_APPROVAL: 'gov.envStatusPendingApproval',
+  APPLIED: 'gov.envStatusApplied',
+  PARTIAL: 'gov.envStatusPartial',
+  ROLLED_BACK: 'gov.envStatusRolledBack',
+  ROLLBACK_PARTIAL: 'gov.envStatusRollbackPartial',
+  SUCCESS: 'gov.envStatusSuccess',
+  SENDING: 'gov.envStatusSending',
+  FAILED: 'gov.statusFailed',
+  REJECTED: 'gov.statusRejected',
+};
+
+export function envStatusLabel(status: string): string {
+  const key = ENV_STATUS_LABEL_KEYS[status];
   return key ? tr(key as never) : status;
 }
 
@@ -187,6 +206,12 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
   const [subject, setSubject] = useState('');
   const [assignRole, setAssignRole] = useState('');
   const [busy, setBusy] = useState(false);
+  const [envs, setEnvs] = useState<GovEnvironment[]>([]);
+  const [envKey, setEnvKey] = useState('');
+  const [envForm, setEnvForm] = useState<Partial<GovEnvironment>>({});
+  const [promotions, setPromotions] = useState<GovPromotion[]>([]);
+  const [inbound, setInbound] = useState<GovInboundPromotion[]>([]);
+  const [promoteReason, setPromoteReason] = useState('');
 
   const model = useMemo(() => models.find(
     (m) => `${m.type}/${m.key}` === modelId) ?? models[0],
@@ -221,14 +246,34 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
   }, [identity, appKey, workspaceKey]);
 
   const loadAll = useCallback(async (scopeOverride?: string) => {
-    const [pol, apps, history, roleData, branchData] = await Promise.all([
-      governanceApi.policy(identity, appKey, workspaceKey),
-      governanceApi.approvals(identity, appKey, workspaceKey,
-        scopeOverride ?? scope),
-      governanceApi.gitHistory(identity, appKey, workspaceKey),
-      governanceApi.roles(identity, appKey, workspaceKey),
-      governanceApi.gitBranches(identity, appKey, workspaceKey),
-    ]);
+    const [pol, apps, history, roleData, branchData, envData] =
+      await Promise.all([
+        governanceApi.policy(identity, appKey, workspaceKey),
+        governanceApi.approvals(identity, appKey, workspaceKey,
+          scopeOverride ?? scope),
+        governanceApi.gitHistory(identity, appKey, workspaceKey),
+        governanceApi.roles(identity, appKey, workspaceKey),
+        governanceApi.gitBranches(identity, appKey, workspaceKey),
+        governanceApi.environments(identity, appKey, workspaceKey),
+      ]);
+    setEnvs(envData);
+    const selected = envData.find((e) => e.envKey === envKey)
+      ?? envData[0];
+    if (selected) {
+      setEnvKey(selected.envKey);
+      setEnvForm(selected);
+      const [promoData, inboundData] = await Promise.all([
+        governanceApi.promotions(identity, appKey, workspaceKey,
+          selected.envKey),
+        governanceApi.inboundPromotions(identity, appKey,
+          workspaceKey, selected.envKey),
+      ]);
+      setPromotions(promoData);
+      setInbound(inboundData);
+    } else {
+      setPromotions([]);
+      setInbound([]);
+    }
     setPolicy(pol);
     setApproverUsersText((pol.approverUsers ?? []).join(', '));
     setApproverGroupsText((pol.approverGroups ?? []).join(', '));
@@ -249,7 +294,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
     } else {
       setSelectedApproval(null);
     }
-  }, [identity, appKey, workspaceKey, scope]);
+  }, [identity, appKey, workspaceKey, scope, envKey]);
 
   // Only reset to the diff tab when the panel (re)opens for a model;
   // parent re-renders must not yank the user back from other tabs.
@@ -808,6 +853,243 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                   </details>
                 </>
               )}
+            </div>
+          ),
+        },
+        {
+          key: 'environments',
+          label: <span><GlobalOutlined aria-hidden />{' '}
+            {tr('gov.environments')}</span>,
+          children: (
+            <div className="gov-tab">
+              <div className="row">
+                <Select aria-label={tr('gov.environments')}
+                  style={{ minWidth: 200 }}
+                  value={envKey || undefined}
+                  placeholder={tr('gov.envNoEnvironments')}
+                  options={envs.map((e) => ({
+                    value: e.envKey,
+                    label: e.displayName
+                      ? `${e.displayName} (${e.envKey})` : e.envKey,
+                  }))}
+                  onChange={(value) => {
+                    setEnvKey(value);
+                    const found = envs.find((e) => e.envKey === value);
+                    if (found) setEnvForm(found);
+                  }} />
+                <Button icon={<PlusOutlined />} loading={busy}
+                  disabled={!can('admin')}
+                  onClick={() => {
+                    setEnvKey('');
+                    setEnvForm({ inboundEnabled: false,
+                      production: false, approvalRequired: false });
+                  }}>
+                  {tr('gov.envNew')}
+                </Button>
+                {envForm.production && (
+                  <Tag color="red">{tr('gov.envProduction')}</Tag>)}
+              </div>
+              <div className="row">
+                <Input aria-label={tr('gov.envKey')}
+                  placeholder={tr('gov.envKey')}
+                  style={{ maxWidth: 160 }}
+                  value={envForm.envKey ?? envKey}
+                  disabled={envs.some((e) => e.envKey === envKey)
+                    && !!envKey}
+                  onChange={(e) => setEnvForm(
+                    { ...envForm, envKey: e.target.value })} />
+                <Input aria-label={tr('gov.envName')}
+                  placeholder={tr('gov.envName')}
+                  style={{ maxWidth: 200 }}
+                  value={envForm.displayName ?? ''}
+                  onChange={(e) => setEnvForm(
+                    { ...envForm, displayName: e.target.value })} />
+                <Switch aria-label={tr('gov.envProduction')}
+                  checked={envForm.production ?? false}
+                  disabled={busy || !can('admin')}
+                  onChange={(checked) => setEnvForm({ ...envForm,
+                    production: checked,
+                    approvalRequired: checked
+                      || envForm.approvalRequired })} />
+                <span>{tr('gov.envProduction')}</span>
+                <Switch aria-label={tr('gov.approvalRequired')}
+                  checked={envForm.approvalRequired ?? false}
+                  disabled={busy || !can('admin')
+                    || (envForm.production ?? false)}
+                  onChange={(checked) => setEnvForm(
+                    { ...envForm, approvalRequired: checked })} />
+                <span>{tr('gov.approvalRequired')}</span>
+              </div>
+              <div className="row">
+                <Input aria-label={tr('gov.envTargetUrl')}
+                  placeholder={tr('gov.envTargetUrl')}
+                  style={{ maxWidth: 300 }}
+                  value={envForm.targetBaseUrl ?? ''}
+                  onChange={(e) => setEnvForm(
+                    { ...envForm, targetBaseUrl: e.target.value })} />
+                <Input aria-label={tr('gov.envTargetSecret')}
+                  placeholder={tr('gov.envTargetSecret')}
+                  style={{ maxWidth: 240 }}
+                  value={envForm.targetSecretRef ?? ''}
+                  onChange={(e) => setEnvForm(
+                    { ...envForm, targetSecretRef: e.target.value })} />
+              </div>
+              <div className="row">
+                <Switch aria-label={tr('gov.envInbound')}
+                  checked={envForm.inboundEnabled ?? false}
+                  disabled={busy || !can('admin')}
+                  onChange={(checked) => setEnvForm(
+                    { ...envForm, inboundEnabled: checked })} />
+                <span>{tr('gov.envInbound')}</span>
+                <Input aria-label={tr('gov.envInboundSecret')}
+                  placeholder={tr('gov.envInboundSecret')}
+                  style={{ maxWidth: 240 }}
+                  value={envForm.inboundSecretRef ?? ''}
+                  onChange={(e) => setEnvForm(
+                    { ...envForm, inboundSecretRef: e.target.value })} />
+                <Button loading={busy}
+                  disabled={!can('admin')
+                    || !(envForm.envKey ?? envKey)}
+                  onClick={() => void run(async () => {
+                    const key = (envForm.envKey ?? envKey).trim();
+                    const saved = await governanceApi
+                      .saveEnvironment(identity, appKey, workspaceKey,
+                        key, {
+                          displayName: envForm.displayName || null,
+                          gitRemoteUrl: envForm.gitRemoteUrl || null,
+                          gitBranch: envForm.gitBranch || null,
+                          gitBaseBranch: envForm.gitBaseBranch || null,
+                          gitProvider: envForm.gitProvider || null,
+                          gitSecretRef: envForm.gitSecretRef || null,
+                          targetBaseUrl: envForm.targetBaseUrl || null,
+                          targetSecretRef:
+                            envForm.targetSecretRef || null,
+                          inboundEnabled:
+                            envForm.inboundEnabled ?? false,
+                          inboundSecretRef:
+                            envForm.inboundSecretRef || null,
+                          production: envForm.production ?? false,
+                          approvalRequired:
+                            envForm.approvalRequired ?? false,
+                          expectedVersion: envForm.version ?? 0,
+                        });
+                    setEnvKey(saved.envKey);
+                    setEnvForm(saved);
+                    toastSuccess(tr('gov.saved'));
+                    await loadAll();
+                  })}>
+                  {tr('gov.envSave')}
+                </Button>
+              </div>
+              <div className="row">
+                <Input aria-label={tr('gov.reason')}
+                  placeholder={tr('gov.reason')}
+                  style={{ maxWidth: 280 }} value={promoteReason}
+                  onChange={(e) => setPromoteReason(e.target.value)} />
+                <Button type="primary"
+                  icon={<CloudUploadOutlined />} loading={busy}
+                  disabled={!can('deploy') || !envKey
+                    || !envForm.targetBaseUrl}
+                  onClick={() => void run(async () => {
+                    const result = await governanceApi.promoteDirect(
+                      identity, appKey, workspaceKey, envKey,
+                      promoteReason || undefined);
+                    toastSuccess(tr('gov.envPromoted',
+                      [envStatusLabel(result.remoteStatus
+                        ?? result.status)]));
+                    setPromoteReason('');
+                    await loadAll();
+                  })}>
+                  {tr('gov.envPromoteDirect')}
+                </Button>
+                {envForm.production && (
+                  <span className="muted">
+                    {tr('gov.envPromoteWarn')}</span>)}
+              </div>
+              <div className="row">
+                <span className="muted">
+                  <HistoryOutlined aria-hidden />{' '}
+                  {tr('gov.envHistory')}
+                </span>
+              </div>
+              {promotions.map((promo) => (
+                <div key={promo.id} className="gov-commit-row">
+                  <Tag>{promo.channel ?? 'GIT'}</Tag>
+                  <Tag>{envStatusLabel(promo.status)}</Tag>
+                  {promo.remoteStatus && (
+                    <span className="muted">
+                      {envStatusLabel(promo.remoteStatus)}</span>)}
+                  {promo.packageHash && (
+                    <code>{promo.packageHash.slice(0, 12)}</code>)}
+                  <span className="muted">{promo.actor}</span>
+                  <span className="muted">{formatDateTime(promo.createdAt)}</span>
+                </div>
+              ))}
+              <div className="row">
+                <span className="muted">
+                  <InboxOutlined aria-hidden />{' '}
+                  {tr('gov.envInboundList')}
+                </span>
+                <IconBtn label={tr('gov.envInboundList')}
+                  disabled={busy}
+                  onClick={() => void run(loadAll)}>
+                  <ReloadOutlined />
+                </IconBtn>
+              </div>
+              {inbound.length === 0 && (
+                <p className="muted">{tr('gov.envNoInbound')}</p>)}
+              {inbound.map((pkg) => (
+                <div key={pkg.id} className="gov-commit-row">
+                  <Tag>{envStatusLabel(pkg.status)}</Tag>
+                  {pkg.packageHash && (
+                    <code>{pkg.packageHash.slice(0, 12)}</code>)}
+                  <span className="muted">
+                    {tr('gov.envFrom', [pkg.sourceActor ?? ''])}
+                  </span>
+                  <span className="muted">{formatDateTime(pkg.createdAt)}</span>
+                  {pkg.status === 'PENDING_APPROVAL' && (
+                    <>
+                      <Button size="small"
+                        icon={<CheckOutlined />} loading={busy}
+                        disabled={!can('approve')}
+                        onClick={() => void run(async () => {
+                          await governanceApi.decideInbound(identity,
+                            appKey, workspaceKey, envKey, pkg.id,
+                            'approve', promoteReason || undefined);
+                          await loadAll();
+                        })}>
+                        {tr('gov.approve')}
+                      </Button>
+                      <Button size="small" danger
+                        icon={<CloseOutlined />} loading={busy}
+                        disabled={!can('approve')}
+                        onClick={() => void run(async () => {
+                          await governanceApi.decideInbound(identity,
+                            appKey, workspaceKey, envKey, pkg.id,
+                            'reject', promoteReason || undefined);
+                          await loadAll();
+                        })}>
+                        {tr('gov.reject')}
+                      </Button>
+                    </>
+                  )}
+                  {['APPLIED', 'PARTIAL', 'FAILED']
+                    .includes(pkg.status) && (
+                    <Button size="small"
+                      icon={<RollbackOutlined />} loading={busy}
+                      disabled={!can('deploy') || !promoteReason}
+                      title={tr('gov.reason')}
+                      onClick={() => void run(async () => {
+                        await governanceApi.decideInbound(identity,
+                          appKey, workspaceKey, envKey, pkg.id,
+                          'rollback', promoteReason);
+                        await loadAll();
+                      })}>
+                      {tr('gov.envRollback')}
+                    </Button>
+                  )}
+                </div>
+              ))}
             </div>
           ),
         },

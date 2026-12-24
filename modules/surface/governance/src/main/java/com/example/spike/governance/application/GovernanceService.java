@@ -1077,12 +1077,17 @@ public class GovernanceService implements GovernanceAccess {
      * port under the allowlist conditions of design §4.2.
      */
     static String validateGitSecretRef(String ref) {
+        return validateSecretRef(ref, "gitSecretRef");
+    }
+
+    /** Same secret-reference grammar for every governance field. */
+    static String validateSecretRef(String ref, String field) {
         if (ref == null) {
             return null;
         }
         if (SecretRefs.tenantStoreName(ref) == null
                 && SecretRefs.tenantName(ref) == null) {
-            throw invalid("gitSecretRef must be "
+            throw invalid(field + " must be "
                     + "secret://tenant/<name> or "
                     + "secret://<name>; plaintext credentials "
                     + "and direct env/store paths are never "

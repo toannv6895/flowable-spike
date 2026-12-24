@@ -1,3 +1,9 @@
+# Hub integrator merge 4/4 (2026-12-24): hub-multienv
+# e453ca0 onto revoke+dns-pin+gitlab merges; migration
+# renumbered V48->V49. Baseline additive exact:
+# crossModuleImports 1010+23=1033, apiSurfaceSecrets
+# 9 classes / 35+2=37 members, governance edges as
+# measured on branch. Re-measured exact after merge.
 # Hub integrator merge 1/4 (2026-12-24): hub-oauth-revoke
 # d1d521a onto main cc18799; migration renumbered V46->V48
 # (V46 data access + V47 comment rich on main). Baseline
@@ -14,6 +20,16 @@
 # apiSurfaceEnginesharedPublicMembers 342->343.
 # crossModuleImports 1007->1009. No new module/edge/pair.
 # GD5 data authorization merged onto SLA main: apiSurfaceRecordstore 23/85->31/109, recordstore->recordmodel 35->56, cross 986->1007, kernel 115->118, domainFramework 8->11. Architect-reviewed stage contract, exact.
+# Hub multi-env cross-instance promotion checkpoint
+# (2026-12-24, branch hub-multienv-xinstance-20261224 on main
+# 827c344, architect design lát D): direct package channel
+# beside git PR, migration V48 on branch, renumbered V49 at integrator merge (V48 oauth revoke).
+# No new module/edge/pair; growth on existing governance
+# edges only (sender/inbound/policy classes): audit 8->12,
+# design 11->17, engineshared 7->9, secrets 3->7, web 5->12,
+# crossModuleImports 986->1009, apiSurfaceSecrets members
+# 32->34 (SecretContext inbound-purpose helpers). Measured
+# exact by ratchet, no buffer; integrator re-measures at merge.
 # SLA 4-slice integrator merge (2026-12-24, hardening c18c036 +
 # shadow 51f0230 + requeue-ui 592d2a2 + alo 1a54838, merged onto
 # main e6036af after GD4/production/hub landed): effect ledger
@@ -444,7 +460,7 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1010
+metric.crossModuleImports=1033
 metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -472,7 +488,7 @@ metric.apiSurfaceAuditClasses=5
 metric.apiSurfaceAuditPublicMembers=54
 metric.frameworkApiAudit=0
 metric.apiSurfaceSecretsClasses=9
-metric.apiSurfaceSecretsPublicMembers=35
+metric.apiSurfaceSecretsPublicMembers=37
 metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=41
@@ -639,11 +655,11 @@ edge.form->org=1
 edge.form->security=2
 edge.form->serviceregistry=2
 edge.form->web=8
-edge.governance->audit=8
-edge.governance->design=11
-edge.governance->engineshared=7
-edge.governance->secrets=3
-edge.governance->web=5
+edge.governance->audit=12
+edge.governance->design=17
+edge.governance->engineshared=9
+edge.governance->secrets=7
+edge.governance->web=12
 edge.history->audit=3
 edge.history->content=2
 edge.history->engineshared=2

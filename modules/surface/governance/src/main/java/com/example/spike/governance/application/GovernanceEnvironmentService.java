@@ -24,9 +24,13 @@ import tools.jackson.databind.JsonNode;
  * own git remote/branch/base/provider/secret reference and
  * approval rule; promotion restores a commit snapshot into
  * this deployment under the environment's approval gate and
- * records the outcome. Cross-instance promotion is git PR
- * merge + pull at the target instance — this service never
- * deploys into another database and never fakes it.
+ * records the outcome. Cross-instance promotion has two
+ * channels: git PR merge + pull at the target instance, and
+ * the direct package API (lát D, superseding D9 in part — the
+ * git channel stays). This service owns the registry rows
+ * both channels read; the direct send/receive lives in
+ * {@link PromotionSenderService} /
+ * {@link PromotionInboundService}.
  * {@code production=true} forces {@code approvalRequired} on
  * the server, whatever the caller sent.
  */
@@ -40,13 +44,16 @@ public class GovernanceEnvironmentService {
     private final GovAppEnvironmentRepository environments;
     private final GovPromotionRepository promotions;
     private final AuditTrail audit;
+    private final PromotionTargetPolicy promotionTargets;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public GovernanceEnvironmentService(
             GovernanceService governance,
             GitTargetResolver targets, GitAppService git,
             GitOperationClaim claim,
             GovAppEnvironmentRepository environments,
-            GovPromotionRepository promotions, AuditTrail audit) {
+            GovPromotionRepository promotions, AuditTrail audit,
+            PromotionTargetPolicy promotionTargets) {
         this.governance = governance;
         this.targets = targets;
         this.git = git;
@@ -54,6 +61,19 @@ public class GovernanceEnvironmentService {
         this.environments = environments;
         this.promotions = promotions;
         this.audit = audit;
+        this.promotionTargets = promotionTargets;
+    }
+
+    /** Fixture constructor: https-only promotion targets. */
+    public GovernanceEnvironmentService(
+            GovernanceService governance,
+            GitTargetResolver targets, GitAppService git,
+            GitOperationClaim claim,
+            GovAppEnvironmentRepository environments,
+            GovPromotionRepository promotions, AuditTrail audit) {
+        this(governance, targets, git, claim, environments,
+                promotions, audit,
+                new PromotionTargetPolicy("", false));
     }
 
     public List<Map<String, Object>> list(
@@ -99,6 +119,29 @@ public class GovernanceEnvironmentService {
         String secretRef = GovernanceService
                 .validateGitSecretRef(GovernanceService
                         .textOrNull(body, "gitSecretRef"));
+        String targetBaseUrl = GovernanceService
+                .textOrNull(body, "targetBaseUrl");
+        String canonicalTarget = targetBaseUrl == null ? null
+                : promotionTargets.validateBaseUrl(targetBaseUrl)
+                        .baseUrl();
+        String targetSecretRef = GovernanceService
+                .validateSecretRef(GovernanceService
+                        .textOrNull(body, "targetSecretRef"),
+                        "targetSecretRef");
+        if (canonicalTarget != null && targetSecretRef == null) {
+            throw invalid("targetSecretRef is required when"
+                    + " targetBaseUrl is set");
+        }
+        boolean inboundEnabled = body != null
+                && body.path("inboundEnabled").asBoolean(false);
+        String inboundSecretRef = GovernanceService
+                .validateSecretRef(GovernanceService
+                        .textOrNull(body, "inboundSecretRef"),
+                        "inboundSecretRef");
+        if (inboundEnabled && inboundSecretRef == null) {
+            throw invalid("inboundSecretRef is required when"
+                    + " inboundEnabled is true");
+        }
         boolean production = body != null
                 && body.path("production").asBoolean(false);
         boolean approvalRequired = production || (body != null
@@ -135,6 +178,10 @@ public class GovernanceEnvironmentService {
         row.setGitBaseBranch(baseBranch);
         row.setGitProvider(provider);
         row.setGitSecretRef(secretRef);
+        row.setTargetBaseUrl(canonicalTarget);
+        row.setTargetSecretRef(targetSecretRef);
+        row.setInboundEnabled(inboundEnabled);
+        row.setInboundSecretRef(inboundSecretRef);
         row.setApprovalRequired(approvalRequired);
         row.setProduction(production);
         row.setUpdatedBy(identity.effectiveUser());
@@ -146,7 +193,9 @@ public class GovernanceEnvironmentService {
                 "environment=" + envKey + " version="
                         + row.getVersion() + " production="
                         + production + " approvalRequired="
-                        + approvalRequired);
+                        + approvalRequired + " directTarget="
+                        + (canonicalTarget != null)
+                        + " inboundEnabled=" + inboundEnabled);
         return view(row);
     }
 
@@ -232,6 +281,7 @@ public class GovernanceEnvironmentService {
             row.setAppKey(appKey);
             row.setEnvKey(envKey);
             row.setCommitSha(commit);
+            row.setChannel("GIT");
             row.setSnapshotHash(snapshotHash);
             row.setStatus(status);
             row.setActor(identity.effectiveUser());
@@ -300,6 +350,11 @@ public class GovernanceEnvironmentService {
         view.put("gitBaseBranch", row.getGitBaseBranch());
         view.put("gitProvider", row.getGitProvider());
         view.put("gitSecretRef", row.getGitSecretRef());
+        view.put("targetBaseUrl", GovernanceService
+                .redactRemoteUrl(row.getTargetBaseUrl()));
+        view.put("targetSecretRef", row.getTargetSecretRef());
+        view.put("inboundEnabled", row.isInboundEnabled());
+        view.put("inboundSecretRef", row.getInboundSecretRef());
         view.put("approvalRequired", row.isApprovalRequired());
         view.put("production", row.isProduction());
         view.put("version", row.getVersion());
@@ -315,6 +370,12 @@ public class GovernanceEnvironmentService {
         view.put("commit", row.getCommitSha());
         view.put("snapshotHash", row.getSnapshotHash());
         view.put("status", row.getStatus());
+        view.put("channel", row.getChannel() == null
+                ? "GIT" : row.getChannel());
+        view.put("targetBaseUrl", GovernanceService
+                .redactRemoteUrl(row.getTargetBaseUrl()));
+        view.put("packageHash", row.getPackageHash());
+        view.put("remoteStatus", row.getRemoteStatus());
         view.put("actor", row.getActor());
         view.put("reason", row.getReason());
         view.put("createdAt", String.valueOf(row.getCreatedAt()));
