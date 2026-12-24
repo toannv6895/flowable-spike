@@ -5275,7 +5275,7 @@ body .ant-input-number .ant-input-number-input{
   .dashboard-widget-filters .ant-input-affix-wrapper,
   .dashboard-widget-filters .ant-input-search-btn,
   .dashboard-widget-filters .ant-select{min-height:40px}
-  .dashboard-widget-filters .ant-input-search-btn{height:40px}
+  .dashboard-widget-filters .ant-input-search>.ant-btn{height:40px}
   .scroll-cue-chip{min-height:40px}
   .work-form-pane .ds-btn,.work-detailcol .ds-btn{min-height:40px}
   body .work-tabs-more-btn{min-height:40px;height:40px}
@@ -5286,4 +5286,84 @@ body .ant-input-number .ant-input-number-input{
     min-height:40px;height:40px}
   .design-model-tab button .anticon{flex:0 0 auto}
   .design-model-tab button svg{min-width:12px}
+}
+
+/* ===== UI Gate filter-create fix 2026-12-24 =====
+   Finding ảnh tong-quan-many-mobile390 + dashboards-many-mobile390:
+   1) Cụm lọc datatable: Input.Search small cao 28 (desktop) / affix
+      42 + nút search 28x40 lệch đáy 2px (mobile), Select 32/40,
+      Select multiple "Cột" placeholder lệch tâm dọc -5px desktop /
+      -9px mobile (content 18px dính đỉnh, align flow-start), ô nhập
+      Lọc chỉ rộng 22px mobile. Sửa lớp chung + cụm lọc: select căn
+      giữa dọc mọi mode, Input.Search affix/nút cùng chiều cao
+      (stretch), cụm lọc một thang 32 desktop / 40 mobile, nút search
+      vuông bằng chiều cao, mobile ô Lọc trọn hàng trên, Sắp xếp/Cột
+      chia hàng dưới.
+   2) Nút Tạo mới mobile sticky left:0 z-index:2 trong strip cuộn
+      ngang đè tab khi strip tự cuộn tới tab active (scrollLeft 334,
+      đè Work 46,8x40 + Việc 44,4x40). Nút đã chuyển ra ngoài vùng
+      cuộn (.work-sidebar-wrap): cố định cột riêng, nav cuộn phần
+      còn lại, không còn chồng lấn ở mọi màn Work mobile. */
+
+/* Select antd: content/placeholder/tag căn giữa dọc khi ô cao hơn
+   content (min-height token, mobile 40) — trước multiple dính đỉnh. */
+body .ant-select{align-items:center}
+body .ant-select .ant-select-content{align-items:center;min-height:0}
+
+/* Input.Search antd: affix + nút search luôn cùng chiều cao. */
+body .ant-input-search{align-items:stretch}
+body .ant-input-search>.ant-btn{
+  height:auto;align-self:stretch}
+
+/* Cụm lọc widget Tổng quan: một thang chiều cao cho cả 3 control. */
+.dashboard-widget-filters{align-items:center}
+.dashboard-widget-filters>*{height:var(--ds-control-h);
+  min-height:var(--ds-control-h);box-sizing:border-box}
+.dashboard-widget-filters .ant-input-affix-wrapper{
+  height:100%;min-height:0;align-items:center}
+.dashboard-widget-filters .ant-input-affix-wrapper>.ant-input{
+  height:100%;min-height:0}
+.dashboard-widget-filters .ant-input-search>.ant-btn{
+  width:var(--ds-control-h);height:100%;min-height:0;padding:0;
+  flex:0 0 var(--ds-control-h)}
+.dashboard-widget-filters .ant-select{height:var(--ds-control-h)}
+@media (max-width:640px){
+  .dashboard-widget-filters{flex-wrap:wrap;row-gap:6px}
+  .dashboard-widget-filters>*{height:var(--ds-control-h-mobile);
+    min-height:var(--ds-control-h-mobile)}
+  .dashboard-widget-filters>*:first-child{flex:1 1 100%}
+  .dashboard-widget-filters>*:nth-child(2){flex:1 1 0}
+  .dashboard-widget-filters>*:nth-child(3){flex:1 1 0}
+  .dashboard-widget-filters .ant-input-search>.ant-btn{
+    width:var(--ds-control-h-mobile);
+    flex-basis:var(--ds-control-h-mobile)}
+  .dashboard-widget-filters .ant-select{
+    height:var(--ds-control-h-mobile)}
+}
+
+/* Work sidebar: khung + Tạo mới cố định ngoài vùng cuộn nav. */
+.work-sidebar-wrap{display:flex;flex-direction:column;gap:12px;
+  position:sticky;top:56px;height:calc(100vh - 72px);min-height:0;
+  background:var(--surface,#fff);
+  border:1px solid var(--border,#cbd5e1);border-radius:12px;
+  padding:12px;box-sizing:border-box}
+.work-sidebar-wrap .work-create{position:static;flex:0 0 auto;
+  width:calc(100% - 10px);height:var(--ds-control-h-lg);
+  min-height:var(--ds-control-h-lg);margin-bottom:0;
+  justify-content:center}
+.work-sidebar-wrap>.tab-scroll-cue{flex:1 1 auto;min-height:0;
+  display:flex;min-width:0}
+.work-sidebar-wrap .work-sidebar{flex:1 1 auto;min-height:0;
+  height:auto;max-height:none;overflow-y:auto;overflow-x:hidden;
+  background:transparent;border:none;border-radius:0;padding:0;
+  scrollbar-gutter:stable}
+@media (max-width:900px){
+  .work-sidebar-wrap{flex-direction:row;align-items:center;gap:8px;
+    position:static;height:auto;padding:8px}
+  .work-sidebar-wrap .work-create{width:auto;
+    height:var(--ds-control-h-mobile);
+    min-height:var(--ds-control-h-mobile);padding:0 12px}
+  .work-sidebar-wrap>.tab-scroll-cue{flex:1 1 auto;min-width:0}
+  .work-sidebar-wrap .work-sidebar{flex-direction:row;flex-wrap:nowrap;
+    align-items:center;overflow-x:auto;overflow-y:hidden;gap:6px}
 }
