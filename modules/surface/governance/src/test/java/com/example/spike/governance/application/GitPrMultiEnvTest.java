@@ -115,6 +115,14 @@ class GitPrMultiEnvTest {
 
     private GovernanceService makeGovernance(String allowlist)
             throws Exception {
+        return makeGovernance(allowlist,
+                host -> new InetAddress[] {
+                        InetAddress.getByName("93.184.216.34") });
+    }
+
+    private GovernanceService makeGovernance(String allowlist,
+            GovernanceService.GitHostResolver resolver)
+            throws Exception {
         Path allowed = tmp.resolve("remotes");
         Files.createDirectories(allowed);
         return new GovernanceService(packages,
@@ -168,9 +176,7 @@ class GitPrMultiEnvTest {
                             return a;
                         })),
                 audit, gitDir.toString(), allowed.toString(),
-                allowlist, false, false,
-                host -> new InetAddress[] {
-                        InetAddress.getByName("93.184.216.34") },
+                allowlist, false, false, resolver,
                 "group:admin");
     }
 
@@ -264,7 +270,19 @@ class GitPrMultiEnvTest {
                 "PASS:" + TOKEN, "OTHER:\n",
                 "credential.useHttpPath=true",
                 "http.followRedirects=false",
+                "http.sslVerify=true",
+                "http.curloptResolve=github.com:443:"
+                        + "93.184.216.34",
                 "protocol.ext.allow=never");
+        // Inherited resolve entries reset before the pin.
+        String argsLine = seen.lines()
+                .filter(l -> l.startsWith("ARGS:")
+                        && l.contains("push"))
+                .findFirst().orElseThrow();
+        assertThat(argsLine.indexOf("http.curloptResolve= "))
+                .isGreaterThanOrEqualTo(0)
+                .isLessThan(argsLine.indexOf(
+                        "http.curloptResolve=github.com"));
         assertThat(seen.lines()
                 .filter(l -> l.startsWith("ARGS:"))
                 .toList().toString()).doesNotContain(TOKEN);
@@ -289,6 +307,108 @@ class GitPrMultiEnvTest {
         assertThat(pushed.get("status")).isEqualTo("BLOCKED");
         assertThat(secrets.calls).isZero();
         assertThat(git.gitSpawnCount()).isEqualTo(spawns);
+    }
+
+    @Test
+    void rebindingPushPinsFirstAnswerOnly() throws Exception {
+        httpsPolicy("feature");
+        java.util.concurrent.atomic.AtomicInteger resolves =
+                new java.util.concurrent.atomic.AtomicInteger();
+        GovernanceService rebound = makeGovernance(
+                "github.com,api.github.com", host -> resolves
+                        .incrementAndGet() == 1
+                        ? new InetAddress[] { InetAddress
+                                .getByName("93.184.216.34") }
+                        : new InetAddress[] { InetAddress
+                                .getByName("169.254.169.254") });
+        GitTargetResolver reboundTargets =
+                new GitTargetResolver(rebound, envRepo());
+        Path bare = gitDir.resolve("tenant-a/ws/appOne.git");
+        Files.createDirectories(bare);
+        Path capture = tmp.resolve("rebind-capture.txt");
+        Path fake = tmp.resolve("fake-git-rebind.sh");
+        Files.writeString(fake, "#!/bin/sh\n"
+                + "echo \"ARGS:$*\" >> " + capture + "\n"
+                + "for a in \"$@\"; do if [ \"$a\" ="
+                + " \"rev-parse\" ]; then echo abc123;"
+                + " exit 0; fi; done\n"
+                + "echo ok\n");
+        fake.toFile().setExecutable(true);
+        GitAppService reboundGit = new GitAppService(packages,
+                rebound, audit,
+                new GitCredentialInjector(secrets), claim,
+                reboundTargets, gitDir.toString(),
+                fake.toString(), 5);
+        Map<String, Object> pushed = reboundGit.pushRemote(
+                ALICE, "ws", "appOne");
+        assertThat(pushed.get("status")).isEqualTo("PUSHED");
+        assertThat(resolves).hasValue(1);
+        String seen = Files.readString(capture);
+        assertThat(seen).contains(
+                "http.curloptResolve=github.com:443:"
+                        + "93.184.216.34");
+        assertThat(seen).doesNotContain("169.254.169.254",
+                TOKEN);
+    }
+
+    @Test
+    void mixedMetadataAnswerBlockedBeforeSecretOrSpawn()
+            throws Exception {
+        httpsPolicy("feature");
+        GovernanceService mixed = makeGovernance(
+                "github.com,api.github.com",
+                host -> new InetAddress[] {
+                        InetAddress.getByName("93.184.216.34"),
+                        InetAddress.getByName(
+                                "169.254.169.254") });
+        GitAppService mixedGit = new GitAppService(packages,
+                mixed, audit, new GitCredentialInjector(secrets),
+                claim, new GitTargetResolver(mixed, envRepo()),
+                gitDir.toString(), "git", 5);
+        int spawns = mixedGit.gitSpawnCount();
+        Map<String, Object> pushed = mixedGit.pushRemote(ALICE,
+                "ws", "appOne");
+        assertThat(pushed.get("status")).isEqualTo("BLOCKED");
+        assertThat(secrets.calls).isZero();
+        assertThat(mixedGit.gitSpawnCount()).isEqualTo(spawns);
+    }
+
+    @Test
+    void expiredPinBlocksPushBeforeGitConnects()
+            throws Exception {
+        httpsPolicy("feature");
+        java.time.Instant t0 = java.time.Instant.parse(
+                "2026-12-24T00:00:00Z");
+        java.util.concurrent.atomic.AtomicInteger clockCalls =
+                new java.util.concurrent.atomic.AtomicInteger();
+        governance.gitClock(() -> clockCalls.incrementAndGet()
+                == 1 ? t0 : t0.plusSeconds(121));
+        Path bare = gitDir.resolve("tenant-a/ws/appOne.git");
+        Files.createDirectories(bare);
+        Path capture = tmp.resolve("expired-capture.txt");
+        Path fake = tmp.resolve("fake-git-expired.sh");
+        Files.writeString(fake, "#!/bin/sh\n"
+                + "echo \"ARGS:$*\" >> " + capture + "\n"
+                + "for a in \"$@\"; do if [ \"$a\" ="
+                + " \"rev-parse\" ]; then echo abc123;"
+                + " exit 0; fi; done\n"
+                + "echo ok\n");
+        fake.toFile().setExecutable(true);
+        GitAppService fakeGit = new GitAppService(packages,
+                governance, audit,
+                new GitCredentialInjector(secrets), claim,
+                targets, gitDir.toString(), fake.toString(), 5);
+        Map<String, Object> pushed = fakeGit.pushRemote(ALICE,
+                "ws", "appOne");
+        assertThat(pushed.get("status")).isEqualTo("BLOCKED");
+        assertThat(String.valueOf(pushed.get("detail")))
+                .contains("DNS pin expired")
+                .doesNotContain(TOKEN);
+        // The push itself never spawned (only the local
+        // rev-parse probe ran); the resolved token was never
+        // handed to a connecting git child.
+        assertThat(Files.readString(capture))
+                .doesNotContain(" push ", TOKEN);
     }
 
     @Test

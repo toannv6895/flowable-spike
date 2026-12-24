@@ -59,6 +59,9 @@ provider thứ hai (GitLab), multi-env xuyên instance, channel
 OAuth mode. Tồn dư có tên: access token đã mint không thu hồi
 được khi rotate/disable (chỉ chặn mint mới + ngừng phục vụ
 cache); git subprocess tự resolve DNS nên rebinding trên host
-đã allowlist là tồn dư, allowlist là kiểm soát bù; Event
+đã allowlist là tồn dư, allowlist là kiểm soát bù (đã đóng ở
+lát B 2026-12-24: resolve một lần + AddressScope + pin
+`http.curloptResolve` single-use TTL, xem
+docs/governance-status.md); Event
 outbound HMAC dùng secret hệ khác làm khoá ký là chữ ký
 oracle không rò giá trị, carry-over purpose-binding metadata.
