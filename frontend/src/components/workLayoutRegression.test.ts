@@ -137,9 +137,14 @@ describe('no-form task detail không trống nửa panel (adversarial-8)', () =>
 });
 
 describe('wave1 dev round1 vote7 UI', () => {
-  it('ui-6/adversarial-1: một câu empty, một nút Tạo mới (sidebar)', () => {
+  it('ui-6/adversarial-1: một câu empty; Tạo mới sidebar + CTA empty', () => {
     expect(panel.match(/work\.noWorkHint/g)).toHaveLength(1);
-    expect(panel.match(/work\.createNew/g)).toHaveLength(1);
+    // UI Gate 2026-12-24: sidebar 1 + CTA empty detail 2 nhánh
+    // (Work/Tasks, loại trừ nhau theo section, chỉ khi không có
+    // app) — panel trống không còn khoảng trắng không CTA.
+    expect(panel.match(/work\.createNew/g)).toHaveLength(3);
+    expect(panel.match(/work-empty-cta/g)).toHaveLength(2);
+    expect(panel).toContain('apps.length === 0');
   });
   it('adversarial-2: refresh có nhãn ở cuối hàng lọc', () => {
     expect(panel).toContain('work-refresh');
@@ -306,8 +311,11 @@ describe('F6 Work chip/primary/thẻ many', () => {
       '<Btn variant="secondary" className="work-create"');
     expect(panel).toContain(
       '<Btn variant="secondary" className="work-get-next"');
-    expect(panel).not.toContain('variant="primary"');
-    // Primary còn lại nằm ở TaskDetailPanel (Hoàn thành/Nhận việc).
+    // Primary duy nhất trong panel là CTA empty (màn trống không
+    // có Hoàn thành/Nhận việc cạnh tranh); còn lại ở
+    // TaskDetailPanel (Hoàn thành/Nhận việc) khi có việc.
+    expect(panel.match(/variant="primary"/g)).toHaveLength(2);
+    expect(panel.match(/work-empty-cta/g)).toHaveLength(2);
     expect(detailPanel).toContain('<Btn variant="primary" loading={busy}');
     expect(styles).toContain(
       '.work-form-pane .flw-outcome-btn.ant-btn-primary'

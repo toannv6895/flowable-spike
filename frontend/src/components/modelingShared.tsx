@@ -176,11 +176,12 @@ export function useModelingLock(
 }
 
 /** Nút lock icon dùng chung mọi modeling editor — tooltip ít chữ. */
-export function ModelingLockButton({ lock, me, disabled, onToggle }: {
+export function ModelingLockButton({ lock, me, disabled, onToggle, className }: {
   lock: ModelingLock | null;
   me: string;
   disabled?: boolean;
   onToggle: () => void;
+  className?: string;
 }) {
   const heldByMe = Boolean(lock?.locked && lock.owner === me);
   // Icon + short tooltip only: owner/expiry detail is not toolbar
@@ -190,7 +191,7 @@ export function ModelingLockButton({ lock, me, disabled, onToggle }: {
       : tr('modeling.lockedBy', [lock.owner ?? '—'])
     : tr('modeling.holdLock');
   return (
-    <IconBtn label={label} active={heldByMe}
+    <IconBtn label={label} active={heldByMe} className={className}
       danger={Boolean(lock?.locked && !heldByMe)}
       disabled={disabled} onClick={onToggle}>
       {lock?.locked ? <LockOutlined /> : <UnlockOutlined />}
@@ -357,6 +358,8 @@ export interface ToolbarMenuItem {
   active?: boolean;
   danger?: boolean;
   disabled?: boolean;
+  /** Class phụ, vd mục chỉ hiện trong menu tràn ở mobile. */
+  className?: string;
   onClick: () => void;
 }
 
@@ -367,11 +370,14 @@ export interface ToolbarMenuItem {
  * dấu ✓ + aria-checked. `trigger` cho phép dùng lại làm menu Căn chỉnh
  * (icon + chữ) thay vì ⋯.
  */
-export function ToolbarOverflowMenu({ label, items, trigger, align = 'right' }: {
+export function ToolbarOverflowMenu({
+  label, items, trigger, align = 'right', className,
+}: {
   label: string;
   items: ToolbarMenuItem[];
   trigger?: ReactNode;
   align?: 'left' | 'right';
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
@@ -391,7 +397,8 @@ export function ToolbarOverflowMenu({ label, items, trigger, align = 'right' }: 
     };
   }, [open ]);
   return (
-    <span ref={wrapRef} className="toolbar-overflow-wrap">
+    <span ref={wrapRef}
+      className={`toolbar-overflow-wrap${className ? ` ${className}` : ''}`}>
       {trigger ? (
         <button type="button" className="btn secondary builder-mini"
           aria-haspopup="menu" aria-expanded={open} aria-label={label}
@@ -411,7 +418,8 @@ export function ToolbarOverflowMenu({ label, items, trigger, align = 'right' }: 
             <button key={item.key} type="button" role="menuitemcheckbox"
               aria-checked={Boolean(item.active)}
               disabled={item.disabled}
-              className={item.danger ? 'danger' : undefined}
+              className={[item.danger ? 'danger' : '', item.className ?? '']
+                .filter(Boolean).join(' ') || undefined}
               onClick={() => { setOpen(false); item.onClick(); }}>
               <span className="toolbar-overflow-check" aria-hidden>
                 {item.active ? <CheckOutlined /> : null}

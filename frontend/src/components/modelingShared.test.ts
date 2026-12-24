@@ -194,8 +194,16 @@ describe('UI-army round4 editor shell/discoverability/glyph/panel', () => {
         "<ToolbarOverflowMenu label={tr('work.moreActions')}");
       expect(runBtn).toBeGreaterThan(-1);
       expect(runBtn).toBeLessThan(overflow);
-      // Khong con item simulate/start trong menu tran.
-      expect(src).not.toMatch(/key: '(simulate|start)', label:/);
+      // Desktop: simulate/start ngoai menu tran. BPMN mobile
+      // (UI Gate 2026-12-24) co ban sao mobile-only trong menu
+      // khi nut goc an o <=640px; CMMN khong co ban sao.
+      if (src === bpmn) {
+        expect(src).toContain("key: 'simulate'");
+        expect(src).toContain('toolbar-mobile-only-item');
+        expect(src).toContain('toolbar-mobile-overflow');
+      } else {
+        expect(src).not.toMatch(/key: '(simulate|start)', label:/);
+      }
       expect(src).toContain('aria-pressed={showSim}');
       expect(src).toContain('aria-pressed={showStart}');
     }

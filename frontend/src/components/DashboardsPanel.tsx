@@ -205,15 +205,12 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
         || (widget.type === 'component'
           && (data?.type ?? widget.componentType) === 'table')) && (
         <>
-          <div className="row"
-            style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+          <div className="row dashboard-widget-filters">
             <Input.Search size="small" placeholder={tr('common.filter')}
               aria-label={tr('common.filter')}
-              style={{ flex: '1 1 130px', minWidth: 0, maxWidth: 220 }}
               onSearch={setKeyword} allowClear />
             <Select size="small" placeholder={tr('common.sort')}
-              aria-label={tr('common.sort')}
-              style={{ flex: '1 1 130px', minWidth: 0, maxWidth: 220 }} allowClear
+              aria-label={tr('common.sort')} allowClear
               options={allCols.flatMap((c) => [
                 { value: `${c.field}:asc`,
                   label: <>{c.label} <CanonicalIcon action="sortAsc"
@@ -225,11 +222,10 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
             {widget.type === 'datatable' && (
               <Select size="small" mode="multiple" placeholder={tr('form.columns')}
                 aria-label={tr('form.columns')}
-                style={{ flex: '1 1 130px', minWidth: 0, maxWidth: 220 }}
                 options={allCols.map((c) => ({ value: c.field, label: c.label }))}
                 onChange={(v) => setVisibleCols(v.length ? v : undefined)} />)}
           </div>
-          <div style={{ overflowX: 'auto' }}>
+          <div className="dashboard-table-wrap">
             {widget.type === 'list' ? items.map((row, i) => (
               <div key={i} style={{
                 padding: '5px 0', display: 'flex', gap: 12,
@@ -404,29 +400,18 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
     <>
     <section className="card" data-region="dashboard.overview"
       style={{ marginBottom: 16 }}>
-      <div className="row" style={{
-        justifyContent: 'space-between', flexWrap: 'wrap', gap: 8,
-      }}>
+      <div className="row dashboard-head">
         <h2 style={{
           margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8,
         }}><BarChartOutlined aria-hidden /> {tr('dashboards.myDashboards')}</h2>
-        {/* div flex trực tiếp (không antd Space: item wrapper không
-            co được): mobile selector + nút icon wrap trong bề ngang
-            card; nowrap + justify-end cũ đẩy selector tràn mép trái. */}
+        {/* UI Gate 2026-12-24: mobile selector một hàng trọn,
+            cụm icon một hàng riêng căn phải — không còn 2 icon
+            rơi xuống hàng lẻ (styles.css .dashboard-head-*). */}
         {dashboards.length > 0 && (
-        <div style={{
-          display: 'flex', gap: 8, alignItems: 'center',
-          minWidth: 0, maxWidth: '100%', boxSizing: 'border-box',
-          flexWrap: narrow ? 'wrap' : 'nowrap',
-          flex: narrow ? '1 1 100%' : '1 1 300px',
-          justifyContent: narrow ? 'flex-start' : 'flex-end',
-        }}>
+        <div className="dashboard-head-controls">
           <Select showSearch optionFilterProp="searchText"
+            className="dashboard-head-select"
             aria-label={tr('dashboards.selectADashboard')}
-            style={{
-              flex: '1 1 140px', minWidth: 0,
-              maxWidth: narrow ? '100%' : 260,
-            }}
             value={selectedKey} placeholder={tr('dashboards.selectADashboard')}
             options={dashboards.map((d) => ({
               value: d.key, searchText: d.name,
@@ -434,6 +419,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
                 ? <><CanonicalIcon action="star" context="inline" /> {d.name}</>
                 : d.name }))}
             onChange={setSelectedKey} />
+          <span className="dashboard-head-icons">
           <DsIconBtn label={tr('dashboards.newDashboard')}
             icon={<CanonicalIcon action="plus" />} dataIcon="plus"
             onClick={() => setCreateOpen(true)} />
@@ -465,6 +451,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
                 setEditing(false); await load();
               }} />}
           </>}
+          </span>
         </div>
         )}
       </div>

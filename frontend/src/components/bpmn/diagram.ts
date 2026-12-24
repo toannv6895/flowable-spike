@@ -121,13 +121,18 @@ function wrappedText(
   });
 }
 
-/** Nhãn canvas 12px; fit không xuống dưới sàn này (12×0,75=9px đọc
- * được) thay vì thu cả graph vào 390px còn nhãn 5-6px. Graph rộng
- * hơn viewport thì neo đầu graph, phần còn lại xem qua pan/minimap
- * (viewport rect trên minimap là cue), cờ fitClipped cho QA/linter. */
-export const BPMN_FIT_MIN_SCALE = 0.75;
-/** Sàn zoom nút +/-: 12×0,6=7,2px, không thu về nhãn 2-3px. */
-export const BPMN_MIN_ZOOM = 0.6;
+/** UI Gate mobile 2026-12-24: fit-to-view phải thấy trọn sơ đồ
+ * (finding: node cuối ngoài khung ở 390px). Sàn tuyệt đối 0,2 chỉ
+ * chặn graph cực rộng thu thành vệt; graph thường (bounds ~820px,
+ * canvas 320px -> scale ~0,37) fit trọn, nhãn nhỏ là chế độ tổng
+ * quan, phóng to để đọc. Ngưỡng nhãn đọc được giữ riêng cho class
+ * scene-labels-small. */
+export const BPMN_FIT_MIN_SCALE = 0.2;
+/** Nhãn canvas 12px: dưới 0,75 nhãn <9px (tổng quan, chưa đọc). */
+export const BPMN_LABEL_READABLE_SCALE = 0.75;
+/** Sàn zoom nút +/- thấp hơn scale fit mobile để zoom-out không
+ * nhảy ngược vào trong; vẫn chặn thu về nhãn 2-3px. */
+export const BPMN_MIN_ZOOM = 0.2;
 export const BPMN_LABEL_FONT = 12;
 
 /**
@@ -1200,7 +1205,7 @@ export function createBpmnEditor(
   eventBus.on('contextPad.open', placeContextPad);
   eventBus.on('canvas.viewbox.changed', () => {
     container.classList.toggle(
-      'scene-labels-small', canvas.zoom() < BPMN_FIT_MIN_SCALE);
+      'scene-labels-small', canvas.zoom() < BPMN_LABEL_READABLE_SCALE);
     placeContextPad();
   });
   // Double-click gần một bendpoint giữa -> xóa điểm đó (qua commandStack).
@@ -1395,16 +1400,15 @@ export function createBpmnEditor(
         canvas.zoom('fit-viewport');
         return;
       }
-      // Sàn scale 0,75: nhãn 12px còn 9px thay vì 5-6px khi thu cả
-      // graph vào mobile. Graph không vừa thì neo đầu graph +
-      // fitClipped, minimap viewport rect cho thấy phần còn lại.
+      // Fit trọn bounds (sàn tuyệt đối BPMN_FIT_MIN_SCALE);
+      // graph cực rộng mới clipped + neo đầu graph.
       const view = computeFitView({
         width, height, minX, minY, maxX, maxY,
       });
       container.dataset.fitScale = view.scale.toFixed(3);
       container.dataset.fitClipped = String(view.clipped);
       container.classList.toggle(
-        'scene-labels-small', view.scale < BPMN_FIT_MIN_SCALE);
+        'scene-labels-small', view.scale < BPMN_LABEL_READABLE_SCALE);
       canvas.viewbox({
         x: view.x, y: view.y, width: view.width, height: view.height,
       });

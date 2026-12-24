@@ -15,14 +15,15 @@ import {
   ExpandOutlined, ExportOutlined, FieldTimeOutlined, FileOutlined,
   FilterOutlined, ForkOutlined, FunnelPlotOutlined, GatewayOutlined,
   GroupOutlined, HighlightOutlined, HistoryOutlined, ImportOutlined,
-  InboxOutlined, LayoutOutlined, LinkOutlined, LoginOutlined,
+  InboxOutlined, LayoutOutlined, LinkOutlined, LockOutlined, LoginOutlined,
   LogoutOutlined, MailOutlined, MessageOutlined, MinusCircleOutlined,
   NodeIndexOutlined, NotificationOutlined, PartitionOutlined,
   PauseCircleOutlined, PhoneOutlined, PlayCircleOutlined,
   ProfileOutlined, RadarChartOutlined, RollbackOutlined,
   SendOutlined, SlidersOutlined, SolutionOutlined, StopOutlined,
   SubnodeOutlined, SwapOutlined, SyncOutlined, TableOutlined,
-  TeamOutlined, ThunderboltOutlined, UngroupOutlined, WarningOutlined,
+  TeamOutlined, ThunderboltOutlined, UngroupOutlined, UnlockOutlined,
+  WarningOutlined,
   UpCircleOutlined, UserOutlined, WifiOutlined,
   AlignCenterOutlined, AlignLeftOutlined, AlignRightOutlined,
   EditOutlined, MinusOutlined, PlusOutlined, RedoOutlined,
@@ -1013,6 +1014,7 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
           onClick={() => editorRef.current?.zoomBy(1 / 1.2)}><ZoomOutOutlined /></IconBtn>
         <ToolbarSeparator />
         <ToolbarOverflowMenu label={tr('bpmn.alignMenu')} align="left"
+          className="toolbar-mobile-overflow"
           trigger={<><AlignLeftOutlined aria-hidden /> {tr('bpmn.alignMenu')}</>}
           items={[
             { key: 'lasso', label: tr('bpmn.lassoMultiSelect'),
@@ -1071,11 +1073,13 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
           )}
         </span>
         <ToolbarSeparator />
-        <IconBtn label={tr('bpmn.deleteSelectedElement')} danger disabled={!selection}
+        <IconBtn label={tr('bpmn.deleteSelectedElement')} danger
+          className="toolbar-mobile-overflow" disabled={!selection}
           onClick={() => editorRef.current?.removeSelected()}><DeleteOutlined /></IconBtn>
         <span className="modeling-toolbar-spacer" />
         <StatusDot dirty={dirty} deployedVersion={deployedVersion} />
         <ModelingLockButton lock={lock} me={identity.user || 'anonymous'}
+          className="toolbar-mobile-overflow"
           disabled={busy || loading} onToggle={() => void toggleLock()} />
         <Btn variant="primary" size="sm" className="builder-mini editor-save-btn"
           icon={<SaveOutlined aria-hidden />} dataIcon="save"
@@ -1084,7 +1088,8 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
           onClick={() => void run(async () => {
             setNotice(tr('common.savedV', [model.name, await save()]));
           })}>{tr('common.save')}</Btn>
-        <Btn variant="secondary" size="sm" className="builder-mini"
+        <Btn variant="secondary" size="sm"
+          className="builder-mini toolbar-mobile-overflow"
           disabled={busy || loading || !active} aria-label={tr('common.validate')}
           onClick={() => void onValidate()}>
           {tr('common.validate')}
@@ -1093,7 +1098,8 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
               {problemCount}
             </span>
           )}</Btn>
-        <Btn variant="secondary" size="sm" className="builder-mini"
+        <Btn variant="secondary" size="sm"
+          className="builder-mini toolbar-mobile-overflow"
           disabled={busy || loading || !active} aria-label={tr('common.deploy')}
           onClick={() => void run(deploy)}>
           {tr('common.deploy')}</Btn>
@@ -1101,7 +1107,7 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
             ngoai menu tran (carry-over round3 #5), aria-pressed khi
             panel dang mo; handler giu nguyen. */}
         <Btn variant="secondary" size="sm"
-          className={`builder-mini toolbar-run-btn${showSim ? ' active' : ''}`}
+          className={`builder-mini toolbar-run-btn toolbar-mobile-overflow${showSim ? ' active' : ''}`}
           aria-label={tr('bpmn.simulate')} aria-pressed={showSim}
           onClick={() => {
             setShowSim((v) => !v);
@@ -1109,11 +1115,74 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
           }}>
           {tr('bpmn.simulate')}</Btn>
         <Btn variant="secondary" size="sm"
-          className={`builder-mini toolbar-run-btn${showStart ? ' active' : ''}`}
+          className={`builder-mini toolbar-run-btn toolbar-mobile-overflow${showStart ? ' active' : ''}`}
           aria-label={tr('bpmn.startTest')} aria-pressed={showStart}
           onClick={() => setShowStart((v) => !v)}>
           {tr('bpmn.startTest')}</Btn>
         <ToolbarOverflowMenu label={tr('work.moreActions')} items={[
+          // UI Gate mobile 2026-12-24: hành động phụ ẩn khỏi
+          // toolbar <=640px hiện lại ở đây (class mobile-only,
+          // desktop không thấy trùng). Handler dùng chung nút gốc.
+          { key: 'validate', label: tr('common.validate'),
+            className: 'toolbar-mobile-only-item',
+            disabled: busy || loading || !active,
+            icon: <CarryOutOutlined aria-hidden />,
+            onClick: () => void onValidate() },
+          { key: 'deploy', label: tr('common.deploy'),
+            className: 'toolbar-mobile-only-item',
+            disabled: busy || loading || !active,
+            icon: <DeploymentUnitOutlined aria-hidden />,
+            onClick: () => void run(deploy) },
+          { key: 'simulate', label: tr('bpmn.simulate'), active: showSim,
+            className: 'toolbar-mobile-only-item',
+            icon: <PlayCircleOutlined aria-hidden />,
+            onClick: () => {
+              setShowSim((v) => !v);
+              if (!showSim && !simRef.current) resetSim();
+            } },
+          { key: 'startTest', label: tr('bpmn.startTest'), active: showStart,
+            className: 'toolbar-mobile-only-item',
+            icon: <StepForwardOutlined aria-hidden />,
+            onClick: () => setShowStart((v) => !v) },
+          { key: 'lock',
+            label: lock?.locked
+              ? (lock.owner === (identity.user || 'anonymous')
+                ? tr('modeling.lockedByMe')
+                : tr('modeling.lockedBy', [lock.owner ?? '—']))
+              : tr('modeling.holdLock'),
+            className: 'toolbar-mobile-only-item',
+            active: Boolean(lock?.locked
+              && lock.owner === (identity.user || 'anonymous')),
+            disabled: busy || loading,
+            icon: lock?.locked
+              ? <LockOutlined aria-hidden />
+              : <UnlockOutlined aria-hidden />,
+            onClick: () => void toggleLock() },
+          { key: 'delete', label: tr('bpmn.deleteSelectedElement'),
+            className: 'toolbar-mobile-only-item', danger: true,
+            disabled: !selection,
+            icon: <DeleteOutlined aria-hidden />,
+            onClick: () => editorRef.current?.removeSelected() },
+          { key: 'lasso', label: tr('bpmn.lassoMultiSelect'),
+            className: 'toolbar-mobile-only-item',
+            icon: <SelectOutlined aria-hidden />,
+            onClick: () => editorRef.current?.startLasso() },
+          { key: 'alignLeft', label: tr('bpmn.alignLeftSelect2'),
+            className: 'toolbar-mobile-only-item',
+            icon: <AlignLeftOutlined aria-hidden />,
+            onClick: () => editorRef.current?.alignSelected('left') },
+          { key: 'alignCenter', label: tr('bpmn.alignMiddleVertically'),
+            className: 'toolbar-mobile-only-item',
+            icon: <AlignCenterOutlined aria-hidden />,
+            onClick: () => editorRef.current?.alignSelected('center') },
+          { key: 'alignRight', label: tr('common.alignRight'),
+            className: 'toolbar-mobile-only-item',
+            icon: <AlignRightOutlined aria-hidden />,
+            onClick: () => editorRef.current?.alignSelected('right') },
+          { key: 'autoLayout', label: tr('common.autoLayout'),
+            className: 'toolbar-mobile-only-item',
+            icon: <LayoutOutlined aria-hidden />,
+            onClick: () => editorRef.current?.autoLayout() },
           { key: 'minimap', label: tr('common.minimap'), active: showMinimap,
             icon: <CompassOutlined aria-hidden />,
             onClick: () => setShowMinimap((v) => !v) },

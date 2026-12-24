@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BPMN_FIT_MIN_SCALE, BPMN_LABEL_FONT, bpmnContextPadLabels,
+  BPMN_FIT_MIN_SCALE, bpmnContextPadLabels,
   computeFitView, contextPadPlacement, taskLabelBox, wrapLabelLines,
 } from './diagram';
 import { setLocale } from '../../i18n';
@@ -65,13 +65,26 @@ describe('marker/icon không đè nhãn task (baseline round2)', () => {
   });
 });
 
-describe('fit-to-view sàn scale (nhãn không còn 5-6px)', () => {
-  it('mobile graph rộng: scale sàn 0,75, neo đầu graph, clipped', () => {
+describe('fit-to-view trọn sơ đồ (UI Gate mobile 2026-12-24)', () => {
+  it('mobile graph many: fit trọn bounds, không clipped, căn giữa', () => {
     const view = computeFitView({
-      width: 358, height: 400, minX: 0, minY: 0, maxX: 820, maxY: 180,
+      width: 320, height: 524, minX: 80, minY: 160, maxX: 816, maxY: 276,
+    });
+    expect(view.clipped).toBe(false);
+    expect(view.scale).toBeLessThan(0.75);
+    expect(view.scale).toBeGreaterThan(BPMN_FIT_MIN_SCALE);
+    // Toàn bộ bounds nằm trong viewbox.
+    expect(view.x).toBeLessThanOrEqual(80);
+    expect(view.x + view.width).toBeGreaterThanOrEqual(816);
+    expect(view.y).toBeLessThanOrEqual(160);
+    expect(view.y + view.height).toBeGreaterThanOrEqual(276);
+  });
+
+  it('graph cực rộng: sàn tuyệt đối, clipped, neo đầu graph', () => {
+    const view = computeFitView({
+      width: 320, height: 400, minX: 0, minY: 0, maxX: 4000, maxY: 180,
     });
     expect(view.scale).toBe(BPMN_FIT_MIN_SCALE);
-    expect(BPMN_LABEL_FONT * view.scale).toBeGreaterThanOrEqual(9);
     expect(view.clipped).toBe(true);
     expect(view.x).toBeCloseTo(-24 / BPMN_FIT_MIN_SCALE);
   });
@@ -81,7 +94,7 @@ describe('fit-to-view sàn scale (nhãn không còn 5-6px)', () => {
       width: 900, height: 520, minX: 0, minY: 0, maxX: 820, maxY: 180,
     });
     expect(view.clipped).toBe(false);
-    expect(view.scale).toBeGreaterThan(BPMN_FIT_MIN_SCALE);
+    expect(view.scale).toBeGreaterThan(0.75);
     expect(view.x + view.width / 2).toBeCloseTo(410);
   });
 });

@@ -1292,9 +1292,22 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       <p><strong>{listEmpty
                         ? tr('work.noWorkHint')
                         : tr('work.selectWorkHint')}</strong></p>
-                      {/* Không lặp nút Tạo mới của sidebar
-                          (wave1 adversarial-1); lối tạo duy nhất
-                          ở sidebar, app là lối mở riêng. */}
+                      {/* UI Gate 2026-12-24: không có app để mở thì
+                          panel trống phải có CTA Tạo mới tại chỗ
+                          (sidebar mobile nằm ngoài khung cuộn);
+                          có app thì app là CTA, không lặp Tạo mới. */}
+                      {listEmpty && apps.length === 0 && (
+                        <>
+                          <p className="muted work-empty-hint">
+                            {tr('work.noWorkDetailHint')}</p>
+                          <Btn variant="primary"
+                            className="work-empty-cta"
+                            onClick={() => setCreateOpen(true)}>
+                            <PlusOutlined aria-hidden />
+                            {tr('work.createNew')}
+                          </Btn>
+                        </>
+                      )}
                       {listEmpty && apps.length > 0 && (
                         <div className="work-empty-apps">
                           {apps.slice(0, 6).map((app) => (
@@ -1354,15 +1367,29 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       <InboxOutlined aria-hidden
                         className="work-empty-icon" />
                       <p><strong>{listEmpty
-                        ? TASK_FILTERS.find(
-                            (f) => f.value === taskFilter)?.label
+                        ? tr('work.noTasksDetailTitle')
                         : tr('work.selectTaskHint')}</strong></p>
+                      {listEmpty
+                        && canCreateFromTaskEmpty(taskFilter) && (
+                        <p className="muted work-empty-hint">
+                          {tr('work.noTasksDetailHint')}</p>
+                      )}
                       {/* Completed/Chưa giao trống: Tạo mới/app
                           không tạo mục thuộc filter này và trùng
                           nút sidebar — hành động tiếp theo là xem
                           việc đang sống (wave1 ui-1). */}
-                      {/* Tạo mới duy nhất ở sidebar, không lặp
-                          trong empty detail (wave1 adversarial-1). */}
+                      {/* UI Gate 2026-12-24: filter tạo được mà
+                          không có app thì CTA Tạo mới tại chỗ;
+                          có app thì app là CTA (không lặp). */}
+                      {listEmpty && canCreateFromTaskEmpty(taskFilter)
+                        && apps.length === 0 && (
+                        <Btn variant="primary"
+                          className="work-empty-cta"
+                          onClick={() => setCreateOpen(true)}>
+                          <PlusOutlined aria-hidden />
+                          {tr('work.createNew')}
+                        </Btn>
+                      )}
                       {listEmpty && !listSearch
                         && !canCreateFromTaskEmpty(taskFilter) && (
                         <Btn variant="secondary"

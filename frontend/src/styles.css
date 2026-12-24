@@ -5134,3 +5134,114 @@ button.work-case-summary-item:hover{border-color:var(--accent,#0e7490)}
     max-width:calc(100vw - 220px)}
   .design-breadcrumb .design-crumb-seg{max-width:calc(50% - 28px)}
 }
+
+/* ===== UI Gate mobile fix 2026-12-24 (finding tồn đọng F6-fix) =====
+   1) Work mobile select sắp xếp/SLA cao 140px: select nằm trong
+      .ds-field flex dọc, flex-basis 140px của rule cũ thành chiều
+      cao. Khoá flex:none + chiều cao token, hàng 2 select bằng nhau.
+   2) Tổng quan mobile: selector một hàng trọn, cụm icon một hàng
+      căn phải; bảng có min-width + cuộn ngang có scrollbar + cột
+      đầu dính, không ép/cắt cột lặng.
+   3) BPMN mobile toolbar 184px/4 hàng -> 2 hàng: hàng xem/sửa
+      (mode, undo/redo, fit, zoom), hàng tìm + Lưu + menu tràn;
+      hành động phụ vào menu tràn có nhãn (mục mobile-only).
+   4) Pill Nơi sử dụng cắt chữ: bo góc token + căn trái thay oval
+      999px căn giữa tràn mép.
+   5) Work empty: khung gọn quanh nội dung + CTA tại chỗ. */
+
+/* --- 1) Work sort/SLA select --- */
+.work-list-sortrow{align-items:flex-start}
+.work-sort-field,.work-sla-field{min-width:0}
+.work-list-sortrow>.ds-field>.work-list-sort:first-child{
+  flex:none;width:100%;min-width:0;
+  height:var(--ds-control-h-lg);min-height:var(--ds-control-h-lg)}
+@media (max-width:640px){
+  .work-sort-field{order:1;flex:1 1 140px;min-width:0}
+  .work-sla-field{order:2;flex:1 1 140px;min-width:0}
+  .work-list-sortrow>.ds-field>.work-list-sort:first-child{
+    height:var(--ds-control-h-mobile);
+    min-height:var(--ds-control-h-mobile)}
+  .work-list-sortrow .work-get-next{order:3}
+  .work-list-sortrow .work-refresh{order:4}
+}
+
+/* --- 5) Work empty detail gọn + CTA --- */
+.work-empty-detail .work-empty-state{
+  min-height:0;padding:28px 24px;max-width:440px}
+.work-empty-detail .work-empty-hint{max-width:38ch}
+.work-empty-detail .work-empty-cta{
+  min-height:var(--ds-control-h-mobile);padding:0 18px}
+@media (max-width:640px){
+  .work-empty-detail .work-empty-state{padding:20px 16px}
+}
+
+/* --- 2) Tổng quan header + bảng --- */
+.dashboard-head{align-items:center;justify-content:space-between;
+  flex-wrap:wrap;gap:8px}
+.dashboard-head-controls{display:flex;gap:8px;align-items:center;
+  min-width:0;max-width:100%;box-sizing:border-box;
+  flex:1 1 300px;justify-content:flex-end}
+.dashboard-head-select{flex:1 1 140px;min-width:0;max-width:260px}
+.dashboard-head-icons{display:inline-flex;gap:4px;align-items:center;
+  flex:0 0 auto}
+.dashboard-widget-filters{gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.dashboard-widget-filters>*{flex:1 1 130px;min-width:0;max-width:220px}
+.dashboard-table-wrap{overflow-x:auto;max-width:100%;
+  scrollbar-width:thin;
+  scrollbar-color:var(--ds-scroll-thumb) transparent}
+.dashboard-table-wrap .ds-table{min-width:560px}
+.dashboard-table-wrap th:first-child,
+.dashboard-table-wrap td:first-child{
+  position:sticky;left:0;z-index:1;
+  background:var(--ds-surface);
+  box-shadow:1px 0 0 var(--ds-border-subtle)}
+.dashboard-table-wrap thead th:first-child{
+  background:var(--ds-surface-2);z-index:2}
+@media (max-width:640px){
+  .dashboard-head-controls{flex:1 1 100%;flex-wrap:wrap;
+    justify-content:flex-start}
+  .dashboard-head-select{flex:1 1 100%;max-width:none}
+  .dashboard-head-icons{margin-left:auto}
+  .dashboard-widget-filters{flex-wrap:nowrap}
+  .dashboard-widget-filters>*{flex:1 1 0;max-width:none}
+  .dashboard-widget-filters>*:first-child{flex-grow:1.4}
+  .dashboard-widget-filters>*:nth-child(2){flex-grow:1.2}
+  .dashboard-widget-filters>*:nth-child(3){flex-grow:.8}
+  .dashboard-table-wrap .ds-table{
+    width:max-content;min-width:100%;table-layout:fixed}
+  .dashboard-table-wrap th,.dashboard-table-wrap td{width:120px}
+  .dashboard-table-wrap th:first-child,
+  .dashboard-table-wrap td:first-child{width:200px}
+  .dashboard-table-wrap td{overflow-wrap:normal}
+}
+
+/* --- 4) Nơi sử dụng: thẻ bo góc, chữ căn trái không cắt --- */
+.modeling-editor .bpmn-where-used{display:grid;gap:6px}
+.modeling-editor .bpmn-where-used .ds-btn{
+  width:100%;max-width:100%;height:auto;
+  border-radius:var(--ds-radius);padding:8px 10px;
+  justify-content:flex-start;text-align:left;
+  white-space:normal;overflow:visible;overflow-wrap:anywhere;
+  line-height:1.35}
+
+/* --- 3) BPMN toolbar mobile 2 hàng --- */
+.toolbar-overflow-menu button.toolbar-mobile-only-item{display:none}
+@media (max-width:640px){
+  .bpmn-editor .modeling-toolbar{
+    flex-wrap:wrap;gap:6px;row-gap:6px;align-items:center}
+  .bpmn-editor .modeling-toolbar .toolbar-separator,
+  .bpmn-editor .modeling-toolbar .modeling-toolbar-spacer,
+  .bpmn-editor .modeling-toolbar .toolbar-mobile-overflow{
+    display:none!important}
+  .bpmn-editor .modeling-toolbar .bpmn-search{
+    order:10;flex:1 1 140px;min-width:0}
+  .bpmn-editor .modeling-toolbar .status-dot{order:11;flex:0 0 auto}
+  .bpmn-editor .modeling-toolbar .editor-save-btn{
+    order:12;min-height:var(--ds-control-h-mobile)}
+  .bpmn-editor .modeling-toolbar
+    .toolbar-overflow-wrap:not(.toolbar-mobile-overflow){order:13}
+  .toolbar-overflow-menu{
+    max-height:min(70dvh,520px);overflow-y:auto;
+    scrollbar-width:thin}
+  .toolbar-overflow-menu button.toolbar-mobile-only-item{display:flex}
+}
