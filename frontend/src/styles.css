@@ -4141,8 +4141,9 @@ body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
 .comments-rich-code{padding:0 4px;border-radius:4px;
   background:var(--ds-surface-2);font-size:.92em}
 @media (max-width:560px){
-  .comments-rich-toolbar{gap:0}
-  .comments-rich-toolbar .ds-icon-btn{width:40px;height:40px}
+  .comments-rich-toolbar{gap:0;flex-wrap:nowrap}
+  .comments-rich-toolbar>*{flex:1 1 0;min-width:0}
+  .comments-rich-toolbar .ds-icon-btn{width:100%;height:40px}
   .comments-rich-sep{display:none}
   .comments-rich-editor{min-height:48px}
 }
