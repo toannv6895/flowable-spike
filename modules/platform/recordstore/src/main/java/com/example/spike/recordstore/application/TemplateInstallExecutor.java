@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 
@@ -23,7 +24,9 @@ import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.DataAccessPolicy;
 import com.example.spike.recordstore.api.DataActionDefinition;
 import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.PrintTemplateDefinition;
 import com.example.spike.recordstore.api.RecordCommands;
+import com.example.spike.recordstore.api.ReportDefinition;
 import com.example.spike.recordstore.api.RecordStore;
 import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.api.RecordView;
@@ -51,8 +54,9 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <p>Báo cáo/mẫu in cài qua {@link RecordReportService}/
  * {@link RecordPrintService} của đội B (draft → publish đúng
- * validator); service vắng (profile không có kho báo cáo) thì
- * bước báo DEFERRED tường minh thay vì ghi vòng.
+ * validator) với cùng luật trùng mã/idempotent/nhân bản hậu tố
+ * như loại/hành động/màn hình; service vắng (profile không có
+ * kho báo cáo) thì bước báo DEFERRED tường minh thay vì ghi vòng.
  */
 @Component
 public class TemplateInstallExecutor {
@@ -157,26 +161,11 @@ public class TemplateInstallExecutor {
             items.add(policyItem(actor, pkg));
         }
         for (TemplatePackage.NamedDefinition report : pkg.reports()) {
-            items.add(new TemplateInstallPreview.Item(
-                    TemplateInstallPreview.ItemKind.REPORT, report.key(),
-                    reportService() == null
-                            ? TemplateInstallPreview.ItemAction.DEFERRED
-                            : TemplateInstallPreview.ItemAction.CREATE,
-                    reportService() == null
-                            ? "Chờ bề mặt báo cáo sẵn sàng"
-                            : "Tạo mới + publish"));
+            items.add(reportItem(actor, report));
         }
         for (TemplatePackage.NamedDefinition print
                 : pkg.printTemplates()) {
-            items.add(new TemplateInstallPreview.Item(
-                    TemplateInstallPreview.ItemKind.PRINT_TEMPLATE,
-                    print.key(),
-                    printService() == null
-                            ? TemplateInstallPreview.ItemAction.DEFERRED
-                            : TemplateInstallPreview.ItemAction.CREATE,
-                    printService() == null
-                            ? "Chờ bề mặt mẫu in sẵn sàng"
-                            : "Tạo mới + publish"));
+            items.add(printItem(actor, print));
         }
         for (TemplatePackage.ScreenDefinition screen : pkg.screens()) {
             items.add(screenItem(actor, screen));
@@ -375,7 +364,10 @@ public class TemplateInstallExecutor {
             changed |= s.outcome()
                     == TemplateInstallResult.StepOutcome.CREATED;
             if (s.outcome()
-                    == TemplateInstallResult.StepOutcome.FAILED) {
+                    == TemplateInstallResult.StepOutcome.FAILED
+                    || s.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .CONFLICT) {
                 return result(pkg, options,
                         TemplateInstallResult.Status.PARTIAL, steps,
                         actor);
@@ -388,7 +380,10 @@ public class TemplateInstallExecutor {
             changed |= s.outcome()
                     == TemplateInstallResult.StepOutcome.CREATED;
             if (s.outcome()
-                    == TemplateInstallResult.StepOutcome.FAILED) {
+                    == TemplateInstallResult.StepOutcome.FAILED
+                    || s.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .CONFLICT) {
                 return result(pkg, options,
                         TemplateInstallResult.Status.PARTIAL, steps,
                         actor);
@@ -414,12 +409,15 @@ public class TemplateInstallExecutor {
         if (options.includeSample()
                 && !effective.sampleRows().isEmpty()) {
             TemplateInstallResult.Step s =
-                    installSample(actor, effective);
+                    installSample(actor, effective, options.suffix());
             steps.add(s);
             changed |= s.outcome()
                     == TemplateInstallResult.StepOutcome.CREATED;
             if (s.outcome()
-                    == TemplateInstallResult.StepOutcome.FAILED) {
+                    == TemplateInstallResult.StepOutcome.FAILED
+                    || s.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .CONFLICT) {
                 return result(pkg, options,
                         TemplateInstallResult.Status.PARTIAL, steps,
                         actor);
@@ -513,6 +511,109 @@ public class TemplateInstallExecutor {
         }
     }
 
+    /**
+     * Trạng thái báo cáo của gói như loại/hành động/màn hình:
+     * published đúng nội dung = đã cài, published/draft trùng mã
+     * khác nội dung = xung đột chặn toàn bộ (không ghi đè, kể cả
+     * draft đang soạn dở), draft đúng nội dung = cài sẽ publish.
+     * Published đúng nội dung mà có draft khác (đang soạn bản
+     * mới) vẫn là đã cài và draft được giữ nguyên.
+     */
+    private TemplateInstallPreview.Item reportItem(
+            ActorContext actor,
+            TemplatePackage.NamedDefinition named) {
+        RecordReportService service = reportService();
+        if (service == null) {
+            return item(TemplateInstallPreview.ItemKind.REPORT,
+                    named.key(),
+                    TemplateInstallPreview.ItemAction.DEFERRED,
+                    "Chờ bề mặt báo cáo sẵn sàng");
+        }
+        if (named.key().length() > ReportLimits.MAX_KEY_LENGTH) {
+            return item(TemplateInstallPreview.ItemKind.REPORT,
+                    named.key(),
+                    TemplateInstallPreview.ItemAction.CONFLICT,
+                    "Mã báo cáo vượt trần "
+                            + ReportLimits.MAX_KEY_LENGTH
+                            + " ký tự, chọn hậu tố ngắn hơn");
+        }
+        String want = canonicalReport(desiredReport(actor, named));
+        var published = service.publishedOf(actor, named.key());
+        if (published.isPresent()) {
+            boolean same = canonicalReport(published.get())
+                    .equals(want);
+            return item(TemplateInstallPreview.ItemKind.REPORT,
+                    named.key(),
+                    same ? TemplateInstallPreview.ItemAction
+                                    .ALREADY_INSTALLED
+                            : TemplateInstallPreview.ItemAction.CONFLICT,
+                    same ? "Đã có đúng nội dung gói"
+                            : "Đã có báo cáo trùng mã khác nội dung, "
+                                    + "không ghi đè");
+        }
+        var draft = service.draftOf(actor, named.key());
+        if (draft.isPresent()) {
+            boolean same = canonicalReport(draft.get()).equals(want);
+            return item(TemplateInstallPreview.ItemKind.REPORT,
+                    named.key(),
+                    same ? TemplateInstallPreview.ItemAction.CREATE
+                            : TemplateInstallPreview.ItemAction.CONFLICT,
+                    same ? "Draft đúng nội dung gói, cài sẽ publish"
+                            : "Đang có draft báo cáo trùng mã khác "
+                                    + "nội dung, không ghi đè");
+        }
+        return item(TemplateInstallPreview.ItemKind.REPORT,
+                named.key(), TemplateInstallPreview.ItemAction.CREATE,
+                "Tạo mới + publish");
+    }
+
+    private TemplateInstallPreview.Item printItem(
+            ActorContext actor,
+            TemplatePackage.NamedDefinition named) {
+        RecordPrintService service = printService();
+        if (service == null) {
+            return item(TemplateInstallPreview.ItemKind.PRINT_TEMPLATE,
+                    named.key(),
+                    TemplateInstallPreview.ItemAction.DEFERRED,
+                    "Chờ bề mặt mẫu in sẵn sàng");
+        }
+        if (named.key().length() > ReportLimits.MAX_KEY_LENGTH) {
+            return item(TemplateInstallPreview.ItemKind.PRINT_TEMPLATE,
+                    named.key(),
+                    TemplateInstallPreview.ItemAction.CONFLICT,
+                    "Mã mẫu in vượt trần "
+                            + ReportLimits.MAX_KEY_LENGTH
+                            + " ký tự, chọn hậu tố ngắn hơn");
+        }
+        String want = canonicalPrint(desiredPrint(actor, named));
+        var published = service.publishedOf(actor, named.key());
+        if (published.isPresent()) {
+            boolean same = canonicalPrint(published.get()).equals(want);
+            return item(TemplateInstallPreview.ItemKind.PRINT_TEMPLATE,
+                    named.key(),
+                    same ? TemplateInstallPreview.ItemAction
+                                    .ALREADY_INSTALLED
+                            : TemplateInstallPreview.ItemAction.CONFLICT,
+                    same ? "Đã có đúng nội dung gói"
+                            : "Đã có mẫu in trùng mã khác nội dung, "
+                                    + "không ghi đè");
+        }
+        var draft = service.draftOf(actor, named.key());
+        if (draft.isPresent()) {
+            boolean same = canonicalPrint(draft.get()).equals(want);
+            return item(TemplateInstallPreview.ItemKind.PRINT_TEMPLATE,
+                    named.key(),
+                    same ? TemplateInstallPreview.ItemAction.CREATE
+                            : TemplateInstallPreview.ItemAction.CONFLICT,
+                    same ? "Draft đúng nội dung gói, cài sẽ publish"
+                            : "Đang có draft mẫu in trùng mã khác "
+                                    + "nội dung, không ghi đè");
+        }
+        return item(TemplateInstallPreview.ItemKind.PRINT_TEMPLATE,
+                named.key(), TemplateInstallPreview.ItemAction.CREATE,
+                "Tạo mới + publish");
+    }
+
     private TemplateInstallResult.Step installReport(
             ActorContext actor,
             TemplatePackage.NamedDefinition named) {
@@ -523,45 +624,31 @@ public class TemplateInstallExecutor {
                     "Chờ bề mặt báo cáo sẵn sàng");
         }
         try {
-            boolean exists = service.list(actor).stream().anyMatch(
-                    def -> def.reportKey().equals(named.key())
-                            && def.status()
-                                    == com.example.spike.recordstore
-                                            .api.ReportDefinition
-                                            .Status.PUBLISHED);
-            if (exists) {
+            String want = canonicalReport(desiredReport(actor, named));
+            var published = service.publishedOf(actor, named.key());
+            if (published.isPresent()) {
+                boolean same = canonicalReport(published.get())
+                        .equals(want);
                 return step("REPORT", named.key(),
-                        TemplateInstallResult.StepOutcome
-                                .ALREADY_INSTALLED,
-                        "Đã có báo cáo published cùng mã, không ghi đè");
+                        same ? TemplateInstallResult.StepOutcome
+                                        .ALREADY_INSTALLED
+                                : TemplateInstallResult.StepOutcome
+                                        .CONFLICT,
+                        same ? "Đã có đúng nội dung gói, không ghi đè"
+                                : "Đã có báo cáo trùng mã khác nội "
+                                        + "dung, không ghi đè");
             }
-            Map<String, Object> def = named.definition() == null
-                    ? Map.of() : named.definition();
-            List<com.example.spike.recordstore.api.ReportDefinition
-                    .Measure> measures = new ArrayList<>();
-            if (def.get("measures") instanceof List<?> rawMeasures) {
-                for (Object raw : rawMeasures) {
-                    if (raw instanceof Map<?, ?> measure) {
-                        measures.add(new com.example.spike.recordstore
-                                .api.ReportDefinition.Measure(
-                                text(measure.get("function")),
-                                text(measure.get("field")), Map.of()));
-                    }
-                }
+            var draft = service.draftOf(actor, named.key());
+            if (draft.isPresent()
+                    && !canonicalReport(draft.get()).equals(want)) {
+                return step("REPORT", named.key(),
+                        TemplateInstallResult.StepOutcome.CONFLICT,
+                        "Đang có draft báo cáo trùng mã khác nội "
+                                + "dung, không ghi đè");
             }
-            @SuppressWarnings("unchecked")
-            Map<String, Object> filter = def.get("filter")
-                    instanceof Map<?, ?> rawFilter
-                    ? (Map<String, Object>) rawFilter : null;
-            service.saveDraft(actor,
-                    new com.example.spike.recordstore.api
-                            .ReportDefinition(actor.tenantId(),
-                            named.key(), 0, null, named.labels(),
-                            text(def.get("sourceTypeKey")),
-                            text(def.get("groupByField")), measures,
-                            filter, text(def.get("timeField")),
-                            text(def.get("timeBucket")),
-                            text(def.get("chartType")), null));
+            if (draft.isEmpty()) {
+                service.saveDraft(actor, desiredReport(actor, named));
+            }
             service.publish(actor, named.key());
             return step("REPORT", named.key(),
                     TemplateInstallResult.StepOutcome.CREATED,
@@ -583,33 +670,31 @@ public class TemplateInstallExecutor {
                     "Chờ bề mặt mẫu in sẵn sàng");
         }
         try {
-            boolean exists = service.list(actor).stream().anyMatch(
-                    def -> def.templateKey().equals(named.key())
-                            && def.status()
-                                    == com.example.spike.recordstore
-                                            .api.PrintTemplateDefinition
-                                            .Status.PUBLISHED);
-            if (exists) {
+            String want = canonicalPrint(desiredPrint(actor, named));
+            var published = service.publishedOf(actor, named.key());
+            if (published.isPresent()) {
+                boolean same = canonicalPrint(published.get())
+                        .equals(want);
                 return step("PRINT_TEMPLATE", named.key(),
-                        TemplateInstallResult.StepOutcome
-                                .ALREADY_INSTALLED,
-                        "Đã có mẫu in published cùng mã, không ghi đè");
+                        same ? TemplateInstallResult.StepOutcome
+                                        .ALREADY_INSTALLED
+                                : TemplateInstallResult.StepOutcome
+                                        .CONFLICT,
+                        same ? "Đã có đúng nội dung gói, không ghi đè"
+                                : "Đã có mẫu in trùng mã khác nội "
+                                        + "dung, không ghi đè");
             }
-            Map<String, Object> def = named.definition() == null
-                    ? Map.of() : named.definition();
-            String title = text(def.get("title"));
-            if (title == null) {
-                title = text(def.get("titleField"));
+            var draft = service.draftOf(actor, named.key());
+            if (draft.isPresent()
+                    && !canonicalPrint(draft.get()).equals(want)) {
+                return step("PRINT_TEMPLATE", named.key(),
+                        TemplateInstallResult.StepOutcome.CONFLICT,
+                        "Đang có draft mẫu in trùng mã khác nội "
+                                + "dung, không ghi đè");
             }
-            service.saveDraft(actor,
-                    new com.example.spike.recordstore.api
-                            .PrintTemplateDefinition(actor.tenantId(),
-                            named.key(), 0, null, named.labels(),
-                            text(def.get("typeKey")), title,
-                            textList(def.get("fields")),
-                            text(def.get("childField")),
-                            textList(def.get("childFields")),
-                            textList(def.get("totalFields")), null));
+            if (draft.isEmpty()) {
+                service.saveDraft(actor, desiredPrint(actor, named));
+            }
             service.publish(actor, named.key());
             return step("PRINT_TEMPLATE", named.key(),
                     TemplateInstallResult.StepOutcome.CREATED,
@@ -619,6 +704,136 @@ public class TemplateInstallExecutor {
                     TemplateInstallResult.StepOutcome.FAILED,
                     safeMessage(e));
         }
+    }
+
+    /** Định nghĩa báo cáo gói muốn cài, dựng từ thân JSON của gói. */
+    private static ReportDefinition desiredReport(
+            ActorContext actor,
+            TemplatePackage.NamedDefinition named) {
+        Map<String, Object> def = named.definition() == null
+                ? Map.of() : named.definition();
+        List<ReportDefinition.Measure> measures = new ArrayList<>();
+        if (def.get("measures") instanceof List<?> rawMeasures) {
+            for (Object raw : rawMeasures) {
+                if (raw instanceof Map<?, ?> measure) {
+                    measures.add(new ReportDefinition.Measure(
+                            text(measure.get("function")),
+                            text(measure.get("field")),
+                            textMap(measure.get("labels"))));
+                }
+            }
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> filter = def.get("filter")
+                instanceof Map<?, ?> rawFilter
+                ? (Map<String, Object>) rawFilter : null;
+        return new ReportDefinition(actor.tenantId(), named.key(), 0,
+                null, named.labels(), text(def.get("sourceTypeKey")),
+                text(def.get("groupByField")), measures, filter,
+                text(def.get("timeField")), text(def.get("timeBucket")),
+                text(def.get("chartType")), null);
+    }
+
+    /** Định nghĩa mẫu in gói muốn cài, dựng từ thân JSON của gói. */
+    private static PrintTemplateDefinition desiredPrint(
+            ActorContext actor,
+            TemplatePackage.NamedDefinition named) {
+        Map<String, Object> def = named.definition() == null
+                ? Map.of() : named.definition();
+        String title = text(def.get("title"));
+        if (title == null) {
+            title = text(def.get("titleField"));
+        }
+        return new PrintTemplateDefinition(actor.tenantId(),
+                named.key(), 0, null, named.labels(),
+                text(def.get("typeKey")), title,
+                textList(def.get("fields")),
+                text(def.get("childField")),
+                textList(def.get("childFields")),
+                textList(def.get("totalFields")), null);
+    }
+
+    /**
+     * Chuẩn hoá so nội dung báo cáo: bỏ tenant/version/status/hash,
+     * nhãn sắp khoá, hàm chỉ tiêu viết thường, chuỗi cắt khoảng
+     * trắng và hạ thường ở trường service tự hạ (kỳ/biểu đồ) —
+     * cùng nội dung qua vòng draft→publish phải khớp gói.
+     */
+    private String canonicalReport(ReportDefinition def) {
+        ReportDefinition normalized = new ReportDefinition(null,
+                def.reportKey(), 0, ReportDefinition.Status.DRAFT,
+                new TreeMap<>(def.labels()),
+                trimText(def.sourceTypeKey()),
+                trimText(def.groupByField()),
+                def.measures().stream()
+                        .map(m -> new ReportDefinition.Measure(
+                                lowerText(m.function()),
+                                trimText(m.field()),
+                                new TreeMap<>(m.labels())))
+                        .toList(),
+                sortDeepMap(def.filter()), trimText(def.timeField()),
+                lowerText(def.timeBucket()), lowerText(def.chartType()),
+                null);
+        return mapper.writeValueAsString(normalized);
+    }
+
+    private String canonicalPrint(PrintTemplateDefinition def) {
+        PrintTemplateDefinition normalized =
+                new PrintTemplateDefinition(null, def.templateKey(), 0,
+                        PrintTemplateDefinition.Status.DRAFT,
+                        new TreeMap<>(def.labels()),
+                        trimText(def.typeKey()), trimText(def.title()),
+                        def.fields(), trimText(def.childField()),
+                        def.childFields(), def.totalFields(), null);
+        return mapper.writeValueAsString(normalized);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> sortDeepMap(
+            Map<String, Object> value) {
+        return value == null ? null
+                : (Map<String, Object>) sortDeep(value);
+    }
+
+    private static Object sortDeep(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> sorted = new TreeMap<>();
+            map.forEach((k, v) -> sorted.put(String.valueOf(k),
+                    sortDeep(v)));
+            return sorted;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream().map(
+                    TemplateInstallExecutor::sortDeep).toList();
+        }
+        return value;
+    }
+
+    private static Map<String, String> textMap(Object value) {
+        if (!(value instanceof Map<?, ?> map)) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        map.forEach((k, v) -> {
+            if (k != null && v != null) {
+                out.put(String.valueOf(k), String.valueOf(v));
+            }
+        });
+        return out;
+    }
+
+    private static String trimText(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String lowerText(String value) {
+        String trimmed = trimText(value);
+        return trimmed == null ? null
+                : trimmed.toLowerCase(java.util.Locale.ROOT);
     }
 
     private static String text(Object value) {
@@ -714,7 +929,8 @@ public class TemplateInstallExecutor {
     }
 
     private TemplateInstallResult.Step installSample(ActorContext actor,
-                                                     TemplatePackage pkg) {
+                                                     TemplatePackage pkg,
+                                                     String suffix) {
         Map<String, UUID> ids = new HashMap<>();
         int created = 0;
         int replayed = 0;
@@ -724,10 +940,17 @@ public class TemplateInstallExecutor {
                 Map<String, Object> data = new LinkedHashMap<>();
                 row.safeData().forEach((k, v) ->
                         data.put(k, resolveSample(v, ids)));
+                // Hậu tố nhân bản vào seed: bản clone là bản ghi
+                // riêng của loại clone, không replay bản ghi gốc
+                // (cùng clientId khác loại bị kho chối NOT_FOUND).
+                // Hậu tố rỗng giữ nguyên seed cũ để cài lại gói gốc
+                // vẫn idempotent với dữ liệu đã cài trước đây.
+                String cloneSeed = suffix == null || suffix.isEmpty()
+                        ? "" : "|clone:" + suffix;
                 UUID clientId = UUID.nameUUIDFromBytes(
                         (actor.tenantId() + "|" + pkg.templateKey()
                                 + "|" + pkg.version() + "|"
-                                + row.sampleKey())
+                                + row.sampleKey() + cloneSeed)
                                 .getBytes(StandardCharsets.UTF_8));
                 var outcome = store.createOutcome(actor,
                         new RecordCommands.CreateRecordCommand(
@@ -738,7 +961,9 @@ public class TemplateInstallExecutor {
                                 row.businessKey(),
                                 "template:" + pkg.templateKey() + ":"
                                         + pkg.version() + ":"
-                                        + row.sampleKey(),
+                                        + row.sampleKey()
+                                        + (cloneSeed.isEmpty() ? ""
+                                                : ":" + suffix),
                                 data));
                 ids.put(row.sampleKey(), outcome.view().id());
                 if (outcome.replayed()) {
@@ -825,9 +1050,14 @@ public class TemplateInstallExecutor {
         pkg.types().forEach(t -> typeKeys.add(t.typeKey()));
         Set<String> actionKeys = new TreeSet<>();
         pkg.actions().forEach(a -> actionKeys.add(a.actionKey()));
+        Set<String> reportKeys = new TreeSet<>();
+        pkg.reports().forEach(r -> reportKeys.add(r.key()));
+        Set<String> printKeys = new TreeSet<>();
+        pkg.printTemplates().forEach(p -> printKeys.add(p.key()));
         return new TemplatePackage(pkg.templateKey(), pkg.version(),
                 pkg.labels(), pkg.descriptions(), pkg.domainLabels(),
                 renameList(pkg.types(), suffix, typeKeys, actionKeys,
+                        reportKeys, printKeys,
                         new TypeReference<
                                 List<RecordTypeDefinition>>() {
                         }),
@@ -835,17 +1065,20 @@ public class TemplateInstallExecutor {
                         .map(a -> renameAction(a, suffix, typeKeys))
                         .toList(),
                 renameList(pkg.grants(), suffix, typeKeys, actionKeys,
+                        reportKeys, printKeys,
                         new TypeReference<List<DataGrant>>() {
                         }),
-                renameNamed(pkg.reports(), suffix, typeKeys, actionKeys),
+                renameNamed(pkg.reports(), suffix, typeKeys,
+                        actionKeys, reportKeys, printKeys),
                 renameNamed(pkg.printTemplates(), suffix, typeKeys,
-                        actionKeys),
+                        actionKeys, reportKeys, printKeys),
                 renameList(pkg.sampleRows(), suffix, typeKeys,
-                        actionKeys,
+                        actionKeys, reportKeys, printKeys,
                         new TypeReference<
                                 List<TemplatePackage.SampleRow>>() {
                         }),
-                renameScreens(pkg, suffix, typeKeys, actionKeys));
+                renameScreens(pkg, suffix, typeKeys, actionKeys,
+                        reportKeys, printKeys));
     }
 
     private DataActionDefinition renameAction(
@@ -938,37 +1171,58 @@ public class TemplateInstallExecutor {
     private <T> List<T> renameList(List<T> values, String suffix,
                                    Set<String> typeKeys,
                                    Set<String> actionKeys,
+                                   Set<String> reportKeys,
+                                   Set<String> printKeys,
                                    TypeReference<List<T>> type) {
         JsonNode tree = mapper.valueToTree(values);
-        renameNode(tree, suffix, typeKeys, actionKeys);
+        renameNode(tree, suffix, typeKeys, actionKeys, reportKeys,
+                printKeys);
         return mapper.convertValue(tree, type);
     }
 
+    /**
+     * Nhân bản báo cáo/mẫu in: chính mã của định nghĩa đổi theo
+     * hậu tố như loại/hành động/màn hình, thân định nghĩa đổi
+     * tham chiếu loại (sourceTypeKey/typeKey) qua renameNode.
+     * Trước đây mã giữ nguyên nên bản clone không tạo báo cáo/in
+     * riêng mà báo "đã cài" trên bản gốc trỏ loại gốc.
+     */
     private List<TemplatePackage.NamedDefinition> renameNamed(
-            List<TemplatePackage.NamedDefinition> values, String suffix,
-            Set<String> typeKeys, Set<String> actionKeys) {
+            List<TemplatePackage.NamedDefinition> values,
+            String suffix, Set<String> typeKeys,
+            Set<String> actionKeys, Set<String> reportKeys,
+            Set<String> printKeys) {
         return renameList(values, suffix, typeKeys, actionKeys,
-                new TypeReference<
-                        List<TemplatePackage.NamedDefinition>>() {
-                });
+                        reportKeys, printKeys,
+                        new TypeReference<
+                                List<TemplatePackage
+                                        .NamedDefinition>>() {
+                        })
+                .stream()
+                .map(named -> new TemplatePackage.NamedDefinition(
+                        named.key() + suffix, named.labels(),
+                        named.definition()))
+                .toList();
     }
 
     /**
-     * Nhân bản màn hình: mã màn hình + tham chiếu loại/hành động
-     * đổi theo hậu tố như phần còn lại của gói. Báo cáo/mẫu in
-     * không nhân bản theo hành vi cũ của executor (trùng mã đúng
-     * nội dung là đã cài), nên binding báo cáo/in giữ mã gốc.
+     * Nhân bản màn hình: mã màn hình + tham chiếu loại/hành động/
+     * báo cáo/mẫu in đổi theo hậu tố như phần còn lại của gói,
+     * để màn hình clone trỏ đúng báo cáo/in clone (không trỏ bản
+     * gốc trỏ loại gốc).
      */
     private List<TemplatePackage.ScreenDefinition> renameScreens(
             TemplatePackage pkg, String suffix, Set<String> typeKeys,
-            Set<String> actionKeys) {
+            Set<String> actionKeys, Set<String> reportKeys,
+            Set<String> printKeys) {
         List<TemplatePackage.ScreenDefinition> out = new ArrayList<>();
         for (TemplatePackage.ScreenDefinition screen : pkg.screens()) {
             JsonNode tree = mapper.valueToTree(screen.schema());
             if (tree instanceof ObjectNode object) {
                 object.put("key", screen.key() + suffix);
             }
-            renameScreenNode(tree, suffix, typeKeys, actionKeys);
+            renameScreenNode(tree, suffix, typeKeys, actionKeys,
+                    reportKeys, printKeys);
             @SuppressWarnings("unchecked")
             Map<String, Object> schema = mapper.convertValue(tree,
                     Map.class);
@@ -981,7 +1235,9 @@ public class TemplateInstallExecutor {
 
     private void renameScreenNode(JsonNode node, String suffix,
                                   Set<String> typeKeys,
-                                  Set<String> actionKeys) {
+                                  Set<String> actionKeys,
+                                  Set<String> reportKeys,
+                                  Set<String> printKeys) {
         if (node.isObject()) {
             ObjectNode object = (ObjectNode) node;
             List<String> names = new ArrayList<>();
@@ -995,20 +1251,30 @@ public class TemplateInstallExecutor {
                         && name.equals("actionKey")
                         && actionKeys.contains(value.asText())) {
                     object.put(name, value.asText() + suffix);
+                } else if (value.isTextual()
+                        && name.equals("reportKey")
+                        && reportKeys.contains(value.asText())) {
+                    object.put(name, value.asText() + suffix);
+                } else if (value.isTextual()
+                        && name.equals("printTemplateKey")
+                        && printKeys.contains(value.asText())) {
+                    object.put(name, value.asText() + suffix);
                 } else {
                     renameScreenNode(value, suffix, typeKeys,
-                            actionKeys);
+                            actionKeys, reportKeys, printKeys);
                 }
             }
         } else if (node.isArray()) {
             node.forEach(child -> renameScreenNode(child, suffix,
-                    typeKeys, actionKeys));
+                    typeKeys, actionKeys, reportKeys, printKeys));
         }
     }
 
     private void renameNode(JsonNode node, String suffix,
                             Set<String> typeKeys,
-                            Set<String> actionKeys) {
+                            Set<String> actionKeys,
+                            Set<String> reportKeys,
+                            Set<String> printKeys) {
         if (node.isObject()) {
             ObjectNode object = (ObjectNode) node;
             List<String> names = new ArrayList<>();
@@ -1025,6 +1291,14 @@ public class TemplateInstallExecutor {
                         && name.equals("actionKey")
                         && actionKeys.contains(value.asText())) {
                     object.put(name, value.asText() + suffix);
+                } else if (value.isTextual()
+                        && name.equals("reportKey")
+                        && reportKeys.contains(value.asText())) {
+                    object.put(name, value.asText() + suffix);
+                } else if (value.isTextual()
+                        && name.equals("printTemplateKey")
+                        && printKeys.contains(value.asText())) {
+                    object.put(name, value.asText() + suffix);
                 } else if (name.equals("actions") && value.isArray()) {
                     ArrayNode array = (ArrayNode) value;
                     for (int i = 0; i < array.size(); i++) {
@@ -1036,12 +1310,13 @@ public class TemplateInstallExecutor {
                         }
                     }
                 } else {
-                    renameNode(value, suffix, typeKeys, actionKeys);
+                    renameNode(value, suffix, typeKeys, actionKeys,
+                            reportKeys, printKeys);
                 }
             }
         } else if (node.isArray()) {
             node.forEach(child -> renameNode(child, suffix, typeKeys,
-                    actionKeys));
+                    actionKeys, reportKeys, printKeys));
         }
     }
 
