@@ -20,6 +20,16 @@ public interface TestModels {
     Map<String, Object> run(String tenant, String userId,
                             Set<String> groups, String key);
 
+    /**
+     * Save a test model materialised/imported by Inspect recording
+     * [docs record-test; own-decision contract]. Existing key with
+     * overwrite=false is a 409 conflict, never a silent overwrite;
+     * overwrite=true creates a new version (history retained).
+     * Content is validated exactly like Design authoring.
+     */
+    TestModelView save(String tenant, String key, JsonNode content,
+                       boolean overwrite);
+
     record TestModelView(String key, String name, int version,
                          JsonNode content) {
     }

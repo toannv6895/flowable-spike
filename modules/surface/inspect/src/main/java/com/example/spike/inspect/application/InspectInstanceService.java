@@ -85,6 +85,7 @@ public class InspectInstanceService {
     private final AuditTrail audit;
     private final AuditTrailReader auditReader;
     private final ProcessEngineConfigurationImpl engineConfiguration;
+    private final InspectRecordingRecorder recorder;
 
     /** Property access that must never be reachable from evaluate. */
     private static final java.util.regex.Pattern DANGEROUS_PROPERTY =
@@ -105,7 +106,8 @@ public class InspectInstanceService {
             InspectBreakpointRepository breakpoints,
             AuditTrail audit,
             AuditTrailReader auditReader,
-            ProcessEngineConfigurationImpl engineConfiguration) {
+            ProcessEngineConfigurationImpl engineConfiguration,
+            InspectRecordingRecorder recorder) {
         this.runtimeService = runtimeService;
         this.historyService = historyService;
         this.repositoryService = repositoryService;
@@ -118,6 +120,7 @@ public class InspectInstanceService {
         this.audit = audit;
         this.auditReader = auditReader;
         this.engineConfiguration = engineConfiguration;
+        this.recorder = recorder;
     }
 
     // --- list ------------------------------------------------------
@@ -499,6 +502,23 @@ public class InspectInstanceService {
                     "elementType", activity.getActivityType(),
                     "assignee", activity.getAssignee()));
         }
+        if (instance != null) {
+            // Async wait: the execution has no active activity id
+            // while its job waits; the job element is the current
+            // activity (skip/breakpoint truth).
+            jobs(id, false).forEach(job -> {
+                if (job.get("elementId") != null) {
+                    currentSet.add(String.valueOf(
+                            job.get("elementId")));
+                }
+            });
+            runtimeService.createExecutionQuery()
+                    .processInstanceId(id).list().forEach(e -> {
+                        if (e.getActivityId() != null) {
+                            currentSet.add(e.getActivityId());
+                        }
+                    });
+        }
         List<String> current = new ArrayList<>(currentSet);
         List<String> incident = incidentActivities(id, false, current);
         if (instance == null && tree.isEmpty()) {
@@ -529,7 +549,8 @@ public class InspectInstanceService {
         putDiagram(body, bpmnDiagram(definitionId, current, completed,
                 incident), current);
         putVariables(body, instance == null ? Map.of()
-                : runtimeService.getVariables(id), historicVariables(id));
+                : runtimeService.getVariablesLocal(id),
+                historicVariables(id));
         body.put("jobs", jobs(id, false));
         body.put("waitingEvents", instance == null ? List.of()
                 : waitingEvents(id, false));
@@ -1004,8 +1025,23 @@ public class InspectInstanceService {
     public Map<String, Object> setVariable(
             HeaderAccessService.Identity identity, String type, String id,
             String name, Object value) {
+        return setVariable(identity, type, id, name, value,
+                InspectConstants.SCOPE_INSTANCE, null);
+    }
+
+    /**
+     * Set a variable, optionally in one BPMN execution's local
+     * scope [own-decision]: local writes never leak to instance
+     * scope and vice versa; an execution of another instance (or
+     * tenant) is 404. CMMN local scope is 422, not faked.
+     */
+    public Map<String, Object> setVariable(
+            HeaderAccessService.Identity identity, String type, String id,
+            String name, Object value, String scope,
+            String executionId) {
         try {
-            return setVariableInternal(identity, type, id, name, value);
+            return setVariableInternal(identity, type, id, name, value,
+                    scope, executionId);
         } catch (InspectException e) {
             auditFailure(identity.effectiveTenant(), "variable.set",
                     identity, type, id, e);
@@ -1015,16 +1051,28 @@ public class InspectInstanceService {
 
     private Map<String, Object> setVariableInternal(
             HeaderAccessService.Identity identity, String type, String id,
-            String name, Object value) {
+            String name, Object value, String scope,
+            String executionId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
         requireVariableName(name);
+        String effectiveScope = requireScope(scope);
         requireRunning(tenant, type, id);
-        Object before = InspectConstants.TYPE_CASE.equals(type)
+        boolean local = InspectConstants.SCOPE_LOCAL
+                .equals(effectiveScope);
+        if (local) {
+            requireLocalExecution(type, id, executionId);
+        }
+        Object before = local
+                ? runtimeService.getVariableLocal(executionId, name)
+                : InspectConstants.TYPE_CASE.equals(type)
                 ? cmmnRuntimeService.getVariable(id, name)
                 : runtimeService.getVariable(id, name);
         try {
-            if (InspectConstants.TYPE_CASE.equals(type)) {
+            if (local) {
+                runtimeService.setVariableLocal(executionId, name,
+                        value);
+            } else if (InspectConstants.TYPE_CASE.equals(type)) {
                 cmmnRuntimeService.setVariable(id, name, value);
             } else {
                 runtimeService.setVariable(id, name, value);
@@ -1039,14 +1087,75 @@ public class InspectInstanceService {
                 AuditDefaults.INSPECT, "variable.set",
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS,
-                "type=" + type + " variable=" + name + " before="
+                "type=" + type + " variable=" + name + " scope="
+                        + effectiveScope + " before="
                         + auditValue(name, before) + " after="
                         + auditValue(name, value))
                 .withScope(InspectConstants.TYPE_CASE.equals(type)
                                 ? AuditDefaults.SCOPE_CMMN
                                 : AuditDefaults.SCOPE_BPMN,
                         id, null, "variable", "set"));
+        recorder.append(tenant, type, id, "variable.set",
+                map("name", name, "value", jsonSafe(value, false),
+                        "scope", effectiveScope),
+                identity.userId());
         return detail(identity, type, id);
+    }
+
+    static String requireScope(String scope) {
+        String effective = scope == null || scope.isBlank()
+                ? InspectConstants.SCOPE_INSTANCE : scope;
+        if (!InspectConstants.VARIABLE_SCOPES.contains(effective)) {
+            throw InspectException.invalid(
+                    "Unknown variable scope: " + scope);
+        }
+        return effective;
+    }
+
+    /** Local scope is BPMN-execution only; foreign execution 404. */
+    void requireLocalExecution(String type, String id,
+                               String executionId) {
+        if (InspectConstants.TYPE_CASE.equals(type)) {
+            throw InspectException.unsupported(
+                    "Local variables are only available on a process "
+                    + "execution, not on a case");
+        }
+        if (executionId == null || executionId.isBlank()
+                || runtimeService.createExecutionQuery()
+                        .executionId(executionId)
+                        .processInstanceId(id).count() == 0) {
+            throw InspectException.notFound("Execution");
+        }
+    }
+
+    /**
+     * Variables of one scope [own-decision]: instance scope is the
+     * detail list; local scope reads one execution's local
+     * variables only. Sensitive masked, system hidden, both scopes.
+     */
+    public Map<String, Object> variablesInScope(
+            HeaderAccessService.Identity identity, String type,
+            String id, String scope, String executionId) {
+        String tenant = identity.effectiveTenant();
+        requireType(type);
+        String effectiveScope = requireScope(scope);
+        // Existence + tenant (404 across tenants) via detail rules;
+        // a finished instance still answers with its historic list.
+        Map<String, Object> detail = detail(identity, type, id);
+        if (InspectConstants.SCOPE_INSTANCE.equals(effectiveScope)) {
+            return map("scope", effectiveScope, "executionId", null,
+                    "variables", detail.get("variables"),
+                    "total", detail.get("variablesTotal"));
+        }
+        requireLocalExecution(type, id, executionId);
+        Map<String, Object> local = runtimeService
+                .getVariablesLocal(executionId);
+        List<Map<String, Object>> views = variables(local, Map.of());
+        views.forEach(view -> view.put("scope",
+                InspectConstants.SCOPE_LOCAL));
+        return map("scope", effectiveScope,
+                "executionId", executionId,
+                "variables", views, "total", views.size());
     }
 
     public Map<String, Object> trigger(
@@ -1083,6 +1192,7 @@ public class InspectInstanceService {
         }
         requireRunning(tenant, type, id);
         Map<String, Object> vars = sanitizeVariables(variables);
+        Set<String> completedBefore = completedActivities(type, id);
         try {
             switch (kind) {
                 case InspectConstants.TRIGGER_TIMER -> triggerTimer(type, id, jobId);
@@ -1122,7 +1232,12 @@ public class InspectInstanceService {
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS,
                 "type=" + type + (name == null ? "" : " name=" + name));
-        enforceBreakpoints(identity, tenant, type, id);
+        recorder.append(tenant, type, id, "trigger." + kind,
+                map("kind", kind, "name", name,
+                        "variables", jsonSafeMap(vars)),
+                identity.userId());
+        enforceBreakpoints(identity, tenant, type, id,
+                completedBefore);
         return detail(identity, type, id);
     }
 
@@ -1454,6 +1569,8 @@ public class InspectInstanceService {
         }
         requireRunning(tenant, type, id);
         boolean isCase = InspectConstants.TYPE_CASE.equals(type);
+        Set<String> completedBefore = completedActivities(type, id);
+        Map<String, Object> fastForward = null;
         try {
             switch (action) {
                 case InspectConstants.STEP_PAUSE -> {
@@ -1485,6 +1602,9 @@ public class InspectInstanceService {
                     runtimeService.activateProcessInstanceById(id);
                 }
                 case InspectConstants.STEP_JOB -> stepJob(type, id);
+                case InspectConstants.STEP_FAST_FORWARD ->
+                        fastForward = fastForward(identity, tenant,
+                                type, id, completedBefore);
                 case InspectConstants.STEP_RETRY_DEADLETTER ->
                         retryDeadLetter(type, id, jobId);
                 default -> throw InspectException.invalid(action);
@@ -1497,13 +1617,269 @@ public class InspectInstanceService {
         }
         audit.record(tenant, AuditDefaults.INSPECT, "step." + action,
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
-                AuditDefaults.SUCCESS, "type=" + type);
+                AuditDefaults.SUCCESS, "type=" + type
+                        + (fastForward == null ? ""
+                                : " executed="
+                                        + fastForward.get("executed")
+                                        + " stoppedReason="
+                                        + fastForward.get(
+                                                "stoppedReason")));
+        recorder.append(tenant, type, id, "step." + action,
+                map("action", action), identity.userId());
         // Resume must continue past an armed breakpoint on the
         // current activity; only execution-moving steps re-check.
+        // Fast-forward already enforced breakpoints per job.
         if (InspectConstants.STEP_JOB.equals(action)) {
-            enforceBreakpoints(identity, tenant, type, id);
+            enforceBreakpoints(identity, tenant, type, id,
+                    completedBefore);
         }
-        return detail(identity, type, id);
+        Map<String, Object> detail = detail(identity, type, id);
+        if (fastForward != null) {
+            detail.putAll(fastForward);
+        }
+        return detail;
+    }
+
+    /**
+     * Fast-forward [own-decision]: execute executable async jobs
+     * one by one until a breakpoint hits, the instance ends, no
+     * executable job remains, or the 50-job ceiling is reached.
+     * Timer jobs are never fired here (explicit trigger only, as
+     * step-job). A process paused on entry is re-paused on exit
+     * unless it completed, so fast-forward is a debugger verb, not
+     * a silent resume. The async executor may run a job first;
+     * executed counts only jobs this call executed.
+     */
+    private Map<String, Object> fastForward(
+            HeaderAccessService.Identity identity, String tenant,
+            String type, String id, Set<String> completedBefore) {
+        boolean isCase = InspectConstants.TYPE_CASE.equals(type);
+        boolean wasSuspended = !isCase && runtimeService
+                .createProcessInstanceQuery().processInstanceId(id)
+                .singleResult().isSuspended();
+        // Do not activate a paused process up front: the async
+        // executor would race this loop for every job. Suspended
+        // jobs are moved to executable one at a time below and
+        // executed immediately; the process is re-paused at the end.
+        int executed = 0;
+        int attempts = 0;
+        String stoppedReason = "no-job";
+        Set<String> completed = new LinkedHashSet<>(completedBefore);
+        try {
+            while (executed < InspectConstants.FAST_FORWARD_CAP
+                    && attempts < InspectConstants.FAST_FORWARD_CAP * 2) {
+                if (!instanceRunning(type, id)) {
+                    stoppedReason = "completed";
+                    break;
+                }
+                attempts++;
+                String jobId = null;
+                try {
+                // Activate a paused process for this one job only;
+                // re-pause after executing it (below) so the async
+                // executor cannot race the whole chain.
+                if (wasSuspended && instanceRunning(type, id)
+                        && runtimeService
+                                .createProcessInstanceQuery()
+                                .processInstanceId(id)
+                                .singleResult().isSuspended()) {
+                    runtimeService.activateProcessInstanceById(id);
+                }
+                List<Job> executable = isCase
+                        ? cmmnManagementService.createJobQuery()
+                                .caseInstanceId(id).list()
+                        : managementService.createJobQuery()
+                                .processInstanceId(id).list();
+                if (!executable.isEmpty()) {
+                    jobId = executable.get(0).getId();
+                } else {
+                    List<Job> suspended = isCase
+                            ? cmmnManagementService
+                                    .createSuspendedJobQuery()
+                                    .caseInstanceId(id).list()
+                            : managementService
+                                    .createSuspendedJobQuery()
+                                    .processInstanceId(id).list();
+                    if (suspended.isEmpty()) {
+                        stoppedReason = instanceRunning(type, id)
+                                ? "no-job" : "completed";
+                        break;
+                    }
+                    jobId = suspended.get(0).getId();
+                    if (isCase) {
+                        cmmnManagementService
+                                .moveSuspendedJobToExecutableJob(jobId);
+                    } else {
+                        managementService
+                                .moveSuspendedJobToExecutableJob(jobId);
+                    }
+                }
+                    // Engine refuses to execute a job of a suspended
+                    // process: activate around this one job, then
+                    // re-pause before the next, so the async
+                    // executor cannot race the whole chain.
+                    if (wasSuspended && instanceRunning(type, id)
+                            && runtimeService
+                                    .createProcessInstanceQuery()
+                                    .processInstanceId(id)
+                                    .singleResult().isSuspended()) {
+                        runtimeService.activateProcessInstanceById(id);
+                    }
+                    if (isCase) {
+                        cmmnManagementService.executeJob(jobId);
+                    } else {
+                        managementService.executeJob(jobId);
+                    }
+                    executed++;
+                    if (wasSuspended && instanceRunning(type, id)) {
+                        suspendWithRetry(id);
+                    }
+                } catch (RuntimeException e) {
+                    // Executor took the job first, it failed into
+                    // retry/dead-letter, or re-pausing raced its
+                    // execution: re-read real state instead of
+                    // claiming execution or failing the whole verb.
+                    String message = String.valueOf(e.getMessage())
+                            .toLowerCase();
+                    if (jobId != null && jobStillExists(type, jobId)
+                            && !message.contains("suspended")
+                            && !message.contains("optimistic")
+                            && !message.contains("concurrently")) {
+                        throw e;
+                    }
+                    try {
+                        Thread.sleep(50);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw e;
+                    }
+                    continue;
+                }
+                if (!instanceRunning(type, id)) {
+                    stoppedReason = "completed";
+                    break;
+                }
+                if (breakpointHit(tenant, type, id, completed)) {
+                    stoppedReason = "breakpoint";
+                    break;
+                }
+                completed = completedActivities(type, id);
+            }
+            if (executed >= InspectConstants.FAST_FORWARD_CAP
+                    && instanceRunning(type, id)
+                    && !"breakpoint".equals(stoppedReason)) {
+                stoppedReason = "cap";
+            }
+        } finally {
+            if (instanceRunning(type, id)
+                    && ("breakpoint".equals(stoppedReason)
+                            || wasSuspended)
+                    && !isCase) {
+                suspendWithRetry(id);
+            }
+        }
+        if ("breakpoint".equals(stoppedReason)) {
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "breakpoint.hit", identity.userId(),
+                    InspectConstants.RES_INSTANCE, id,
+                    AuditDefaults.SUCCESS,
+                    "type=" + type + " via=fast-forward");
+        }
+        return map("executed", executed,
+                "stoppedReason", stoppedReason,
+                "cap", InspectConstants.FAST_FORWARD_CAP);
+    }
+
+    boolean instanceRunning(String type, String id) {
+        return InspectConstants.TYPE_CASE.equals(type)
+                ? cmmnRuntimeService.createCaseInstanceQuery()
+                        .caseInstanceId(id).count() > 0
+                : runtimeService.createProcessInstanceQuery()
+                        .processInstanceId(id).count() > 0;
+    }
+
+    /** Activities with an end time in history (BPMN/CMMN). */
+    Set<String> completedActivities(String type, String id) {
+        Set<String> completed = new LinkedHashSet<>();
+        try {
+            if (InspectConstants.TYPE_CASE.equals(type)) {
+                cmmnHistoryService
+                        .createHistoricPlanItemInstanceQuery()
+                        .planItemInstanceCaseInstanceId(id).list()
+                        .forEach(item -> {
+                            if (item.getEndedTime() != null) {
+                                completed.add(item
+                                        .getPlanItemDefinitionId());
+                            }
+                        });
+            } else {
+                historyService.createHistoricActivityInstanceQuery()
+                        .processInstanceId(id).list()
+                        .forEach(activity -> {
+                            if (activity.getEndTime() != null) {
+                                completed.add(activity
+                                        .getActivityId());
+                            }
+                        });
+            }
+        } catch (RuntimeException ignored) {
+            // History unavailable: after-breakpoints simply do not
+            // hit on this verb; detail reflects the real state.
+        }
+        return completed;
+    }
+
+    Set<String> currentActivities(String type, String id) {
+        Set<String> current = new LinkedHashSet<>();
+        if (InspectConstants.TYPE_CASE.equals(type)) {
+            cmmnRuntimeService.createPlanItemInstanceQuery()
+                    .caseInstanceId(id).list().forEach(item -> {
+                        if (item.getEndedTime() == null) {
+                            current.add(item
+                                    .getPlanItemDefinitionId());
+                        }
+                    });
+        } else if (instanceRunning(type, id)) {
+            runtimeService.createExecutionQuery()
+                    .processInstanceId(id).list()
+                    .forEach(e -> {
+                        current.addAll(runtimeService
+                                .getActiveActivityIds(e.getId()));
+                        if (e.getActivityId() != null) {
+                            current.add(e.getActivityId());
+                        }
+                    });
+            jobs(id, false).forEach(job -> {
+                if (job.get("elementId") != null) {
+                    current.add(String.valueOf(job.get("elementId")));
+                }
+            });
+        }
+        return current;
+    }
+
+    /**
+     * Breakpoint hit test [own-decision]: a before breakpoint hits
+     * when its activity is current; an after breakpoint hits when
+     * its activity newly completed since completedBefore (so resume
+     * does not re-hit an old completion, and a loop hits again on
+     * the next completion).
+     */
+    boolean breakpointHit(String tenant, String type, String id,
+                          Set<String> completedBefore) {
+        var armed = breakpoints
+                .findByTenantIdAndScopeTypeAndScopeId(tenant, type, id);
+        if (armed.isEmpty()) {
+            return false;
+        }
+        Set<String> current = currentActivities(type, id);
+        Set<String> newlyCompleted = completedActivities(type, id);
+        newlyCompleted.removeAll(completedBefore == null
+                ? Set.of() : completedBefore);
+        return armed.stream().anyMatch(b ->
+                InspectConstants.POSITION_AFTER.equals(b.getPosition())
+                        ? newlyCompleted.contains(b.getActivityId())
+                        : current.contains(b.getActivityId()));
     }
 
     /** Execute exactly one async/timer job, re-pausing a process. */
@@ -1611,9 +1987,36 @@ public class InspectInstanceService {
      * OSS engine has no synchronous breakpoint hook, so this covers
      * wait-state/async arrivals reached via trigger/step/timer.
      */
-    private void enforceBreakpoints(
+    /**
+     * Suspend, retrying briefly on optimistic-lock races with the
+     * async executor: a breakpoint hit that fails to pause because
+     * a job was mid-flight must not silently become no pause.
+     */
+    void suspendWithRetry(String id) {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            ProcessInstance instance = runtimeService
+                    .createProcessInstanceQuery()
+                    .processInstanceId(id).singleResult();
+            if (instance == null || instance.isSuspended()) {
+                return;
+            }
+            try {
+                runtimeService.suspendProcessInstanceById(id);
+                return;
+            } catch (RuntimeException e) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
+    }
+
+    void enforceBreakpoints(
             HeaderAccessService.Identity identity, String tenant,
-            String type, String id) {
+            String type, String id, Set<String> completedBefore) {
         if (!InspectConstants.TYPE_PROCESS.equals(type)) {
             return;
         }
@@ -1624,28 +2027,17 @@ public class InspectInstanceService {
             if (instance == null || instance.isSuspended()) {
                 return;
             }
-            Set<String> armed = new LinkedHashSet<>();
-            breakpoints.findByTenantIdAndScopeTypeAndScopeId(
-                    tenant, type, id).forEach(b -> armed.add(
-                            b.getActivityId()));
-            if (armed.isEmpty()) {
+            if (!breakpointHit(tenant, type, id, completedBefore)) {
                 return;
             }
-            Set<String> current = new LinkedHashSet<>();
-            runtimeService.createExecutionQuery().processInstanceId(id)
-                    .list().forEach(e -> current.addAll(runtimeService
-                            .getActiveActivityIds(e.getId())));
-            current.retainAll(armed);
-            if (current.isEmpty()) {
-                return;
-            }
-            runtimeService.suspendProcessInstanceById(id);
+            suspendWithRetry(id);
             audit.record(tenant, AuditDefaults.INSPECT,
                     "breakpoint.hit", identity.userId(),
                     InspectConstants.RES_INSTANCE, id,
                     AuditDefaults.SUCCESS,
                     "type=" + type + " activity="
-                            + String.join(",", current));
+                            + String.join(",",
+                                    currentActivities(type, id)));
         } catch (RuntimeException ignored) {
             // Instance finished concurrently; detail reflects truth.
         }
@@ -1655,10 +2047,33 @@ public class InspectInstanceService {
     public Map<String, Object> addBreakpoint(
             HeaderAccessService.Identity identity, String type, String id,
             String activityId) {
+        return addBreakpoint(identity, type, id, activityId,
+                InspectConstants.POSITION_BEFORE);
+    }
+
+    /**
+     * Add a before|after breakpoint [docs concept, own-decision
+     * semantics]. Before on a current process activity pauses now
+     * (legacy). After never pauses now: it pauses when the activity
+     * newly completes on a later execution-moving verb. Neither
+     * stops synchronous execution; the response says so.
+     */
+    @Transactional
+    public Map<String, Object> addBreakpoint(
+            HeaderAccessService.Identity identity, String type, String id,
+            String activityId, String position) {
         String tenant = identity.effectiveTenant();
         requireType(type);
         if (activityId == null || activityId.isBlank()) {
             throw InspectException.invalid("activityId is required");
+        }
+        String effectivePosition = position == null
+                || position.isBlank()
+                ? InspectConstants.POSITION_BEFORE : position;
+        if (!InspectConstants.BREAKPOINT_POSITIONS
+                .contains(effectivePosition)) {
+            throw InspectException.invalid(
+                    "Unknown breakpoint position: " + position);
         }
         requireRunning(tenant, type, id);
         Map<String, Object> before = detail(identity, type, id);
@@ -1675,12 +2090,14 @@ public class InspectInstanceService {
                     + "there would never be reached");
         }
         boolean exists = breakpoints
-                .findByTenantIdAndScopeTypeAndScopeIdAndActivityId(
-                        tenant, type, id, activityId).isPresent();
+                .findByTenantIdAndScopeTypeAndScopeIdAndActivityIdAndPosition(
+                        tenant, type, id, activityId, effectivePosition)
+                .isPresent();
         if (!exists) {
             breakpoints.save(new InspectBreakpointEntity(
                     UUID.randomUUID().toString(), tenant, type,
-                    id, activityId, identity.userId(), Instant.now()));
+                    id, activityId, effectivePosition,
+                    identity.userId(), Instant.now()));
         }
         // Pause at the activity when it is already current and the
         // engine can pause (process only); otherwise the definition
@@ -1690,7 +2107,8 @@ public class InspectInstanceService {
         List<String> current = (List<String>) detail
                 .get("currentActivities");
         boolean suspendedNow = false;
-        if (InspectConstants.TYPE_PROCESS.equals(type)
+        if (InspectConstants.POSITION_BEFORE.equals(effectivePosition)
+                && InspectConstants.TYPE_PROCESS.equals(type)
                 && current.contains(activityId)
                 && Boolean.TRUE.equals(detail.get("canPause"))) {
             runtimeService.suspendProcessInstanceById(id);
@@ -1712,9 +2130,12 @@ public class InspectInstanceService {
                     "breakpoint.add", identity.userId(),
                     InspectConstants.RES_INSTANCE, id,
                     AuditDefaults.SUCCESS,
-                    "type=" + type + " activity=" + activityId);
+                    "type=" + type + " activity=" + activityId
+                            + " position=" + effectivePosition);
             detail = detail(identity, type, id);
         }
+        detail.put("breakpointNote",
+                InspectConstants.BREAKPOINT_LIMITATION);
         return detail;
     }
 
@@ -1722,36 +2143,109 @@ public class InspectInstanceService {
     public Map<String, Object> removeBreakpoint(
             HeaderAccessService.Identity identity, String type, String id,
             String activityId) {
+        return removeBreakpoint(identity, type, id, activityId, null);
+    }
+
+    /** Remove one position, or both when position is omitted. */
+    @Transactional
+    public Map<String, Object> removeBreakpoint(
+            HeaderAccessService.Identity identity, String type, String id,
+            String activityId, String position) {
         String tenant = identity.effectiveTenant();
         requireType(type);
+        if (position != null && !position.isBlank()
+                && !InspectConstants.BREAKPOINT_POSITIONS
+                        .contains(position)) {
+            throw InspectException.invalid(
+                    "Unknown breakpoint position: " + position);
+        }
         // Instance must exist for this tenant before any delete, so a
         // stale breakpoint is never removed behind a 404 (adv-7).
         detail(identity, type, id);
-        if (breakpoints
-                .findByTenantIdAndScopeTypeAndScopeIdAndActivityId(
-                        tenant, type, id, activityId).isEmpty()) {
+        boolean exists = position == null || position.isBlank()
+                ? breakpoints
+                        .findByTenantIdAndScopeTypeAndScopeIdAndActivityId(
+                                tenant, type, id, activityId)
+                        .isPresent()
+                : breakpoints
+                        .findByTenantIdAndScopeTypeAndScopeIdAndActivityIdAndPosition(
+                                tenant, type, id, activityId, position)
+                        .isPresent();
+        if (!exists) {
             throw InspectException.notFound("Breakpoint");
         }
-        breakpoints.deleteByTenantIdAndScopeTypeAndScopeIdAndActivityId(
-                tenant, type, id, activityId);
+        if (position == null || position.isBlank()) {
+            breakpoints
+                    .deleteByTenantIdAndScopeTypeAndScopeIdAndActivityId(
+                            tenant, type, id, activityId);
+        } else {
+            breakpoints
+                    .deleteByTenantIdAndScopeTypeAndScopeIdAndActivityIdAndPosition(
+                            tenant, type, id, activityId, position);
+        }
         audit.record(tenant, AuditDefaults.INSPECT, "breakpoint.remove",
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS,
-                "type=" + type + " activity=" + activityId);
+                "type=" + type + " activity=" + activityId
+                        + (position == null ? ""
+                                : " position=" + position));
         return detail(identity, type, id);
     }
 
     private List<Map<String, Object>> breakpointViews(String tenant,
             String type, String id, List<String> current) {
         List<Map<String, Object>> views = new ArrayList<>();
+        Set<String> completed = null;
         for (InspectBreakpointEntity breakpoint : breakpoints
                 .findByTenantIdAndScopeTypeAndScopeId(tenant, type, id)) {
+            boolean after = InspectConstants.POSITION_AFTER
+                    .equals(breakpoint.getPosition());
+            if (after && completed == null) {
+                completed = completedActivities(type, id);
+            }
             views.add(map("activityId", breakpoint.getActivityId(),
-                    "hit", current.contains(breakpoint.getActivityId()),
+                    "position", breakpoint.getPosition(),
+                    "hit", after
+                            ? completed.contains(
+                                    breakpoint.getActivityId())
+                            : current.contains(
+                                    breakpoint.getActivityId()),
                     "createdBy", breakpoint.getCreatedBy(),
                     "createdAt", String.valueOf(breakpoint.getCreatedAt())));
         }
         return views;
+    }
+
+    /**
+     * Real event subscriptions of the instance [docs]: BPMN
+     * signal/message subscriptions and timer jobs, CMMN event
+     * listeners. A finished instance returns an empty list, never
+     * ghost subscriptions. Tenant mismatch is 404 via detail.
+     */
+    public Map<String, Object> eventSubscriptions(
+            HeaderAccessService.Identity identity, String type,
+            String id) {
+        requireType(type);
+        Map<String, Object> detail = detail(identity, type, id);
+        List<Map<String, Object>> items = new ArrayList<>();
+        if (instanceRunning(type, id)) {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> waiting =
+                    (List<Map<String, Object>>) detail
+                            .get("waitingEvents");
+            for (Map<String, Object> row : waiting) {
+                items.add(map("kind", row.get("kind"),
+                        "name", row.get("name"),
+                        "elementId", row.get("elementId"),
+                        "executionId", row.get("executionId"),
+                        "jobId", row.get("jobId"),
+                        "createdAt", row.get("created") != null
+                                ? row.get("created")
+                                : row.get("dueDate"),
+                        "state", row.get("state")));
+            }
+        }
+        return map("items", items, "total", items.size());
     }
 
     /**
@@ -2013,8 +2507,16 @@ public class InspectInstanceService {
     public Map<String, Object> deleteVariable(
             HeaderAccessService.Identity identity, String type, String id,
             String name) {
+        return deleteVariable(identity, type, id, name,
+                InspectConstants.SCOPE_INSTANCE, null);
+    }
+
+    public Map<String, Object> deleteVariable(
+            HeaderAccessService.Identity identity, String type, String id,
+            String name, String scope, String executionId) {
         try {
-            return deleteVariableInternal(identity, type, id, name);
+            return deleteVariableInternal(identity, type, id, name,
+                    scope, executionId);
         } catch (InspectException e) {
             auditFailure(identity.effectiveTenant(), "variable.delete",
                     identity, type, id, e);
@@ -2024,23 +2526,35 @@ public class InspectInstanceService {
 
     private Map<String, Object> deleteVariableInternal(
             HeaderAccessService.Identity identity, String type, String id,
-            String name) {
+            String name, String scope, String executionId) {
         String tenant = identity.effectiveTenant();
         requireType(type);
         requireVariableName(name);
+        String effectiveScope = requireScope(scope);
         requireRunning(tenant, type, id);
         boolean isCase = InspectConstants.TYPE_CASE.equals(type);
-        Object before = isCase
+        boolean local = InspectConstants.SCOPE_LOCAL
+                .equals(effectiveScope);
+        if (local) {
+            requireLocalExecution(type, id, executionId);
+        }
+        Object before = local
+                ? runtimeService.getVariableLocal(executionId, name)
+                : isCase
                 ? cmmnRuntimeService.getVariable(id, name)
                 : runtimeService.getVariable(id, name);
-        boolean exists = isCase
+        boolean exists = local
+                ? runtimeService.hasVariableLocal(executionId, name)
+                : isCase
                 ? cmmnRuntimeService.hasVariable(id, name)
                 : runtimeService.hasVariable(id, name);
         if (!exists) {
             throw InspectException.notFound("Variable " + name);
         }
         try {
-            if (isCase) {
+            if (local) {
+                runtimeService.removeVariableLocal(executionId, name);
+            } else if (isCase) {
                 cmmnRuntimeService.removeVariable(id, name);
             } else {
                 runtimeService.removeVariable(id, name);
@@ -2053,11 +2567,15 @@ public class InspectInstanceService {
                 AuditDefaults.INSPECT, "variable.delete",
                 identity.userId(), InspectConstants.RES_INSTANCE, id,
                 AuditDefaults.SUCCESS, "type=" + type + " variable="
-                        + name + " before=" + auditValue(name, before))
+                        + name + " scope=" + effectiveScope
+                        + " before=" + auditValue(name, before))
                 .withScope(InspectConstants.TYPE_CASE.equals(type)
                                 ? AuditDefaults.SCOPE_CMMN
                                 : AuditDefaults.SCOPE_BPMN,
                         id, null, "variable", "delete"));
+        recorder.append(tenant, type, id, "variable.delete",
+                map("name", name, "scope", effectiveScope),
+                identity.userId());
         return detail(identity, type, id);
     }
 
@@ -2074,6 +2592,19 @@ public class InspectInstanceService {
     public Map<String, Object> evaluateExpression(
             HeaderAccessService.Identity identity, String type, String id,
             String expression) {
+        return evaluateExpression(identity, type, id, expression,
+                Map.of());
+    }
+
+    /**
+     * Evaluate with caller payload overrides merged over instance
+     * variables, without persisting them (form debugger dry-run
+     * [own-decision]). Sensitive/system names stay out of scope
+     * even when supplied as overrides.
+     */
+    Map<String, Object> evaluateExpression(
+            HeaderAccessService.Identity identity, String type, String id,
+            String expression, Map<String, Object> overrides) {
         String tenant = identity.effectiveTenant();
         requireType(type);
         if (expression == null || expression.isBlank()
@@ -2086,10 +2617,13 @@ public class InspectInstanceService {
                 || text.startsWith("#{") && text.endsWith("}")
                 ? text.substring(2, text.length() - 1).trim() : text;
         requireRunning(tenant, type, id);
-        Map<String, Object> variables = InspectConstants.TYPE_CASE
-                .equals(type)
+        Map<String, Object> variables = new LinkedHashMap<>(
+                InspectConstants.TYPE_CASE.equals(type)
                 ? cmmnRuntimeService.getVariables(id)
-                : runtimeService.getVariables(id);
+                : runtimeService.getVariables(id));
+        if (overrides != null) {
+            variables.putAll(overrides);
+        }
         // Sensitive variables are out of scope entirely: evaluate
         // must not be the unmasking bypass around detail masking.
         Map<String, Object> safe = new LinkedHashMap<>();
@@ -2452,7 +2986,14 @@ public class InspectInstanceService {
         Map<String, Object> values = new LinkedHashMap<>();
         historyService.createHistoricVariableInstanceQuery()
                 .processInstanceId(processId).list()
-                .forEach(v -> values.put(v.getVariableName(), v.getValue()));
+                .forEach(v -> {
+                    // Instance scope only: local execution variables
+                    // belong to the local-scope read, not detail.
+                    if (v.getExecutionId() == null
+                            || processId.equals(v.getExecutionId())) {
+                        values.put(v.getVariableName(), v.getValue());
+                    }
+                });
         return values;
     }
 
@@ -2684,6 +3225,16 @@ public class InspectInstanceService {
             }
         }
         return null;
+    }
+
+    static Map<String, Object> jsonSafeMap(
+            Map<String, Object> values) {
+        Map<String, Object> safe = new LinkedHashMap<>();
+        if (values != null) {
+            values.forEach((key, value) -> safe.put(key,
+                    jsonSafe(value, false)));
+        }
+        return safe;
     }
 
     static Map<String, Object> map(Object... pairs) {

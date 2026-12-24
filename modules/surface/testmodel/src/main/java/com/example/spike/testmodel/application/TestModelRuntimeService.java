@@ -15,7 +15,20 @@ import com.example.spike.cmmn.api.CmmnExecution;
 import com.example.spike.dmn.api.DmnEvaluation;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.flowable.bpmn.model.BpmnModel;
+import org.flowable.bpmn.model.FlowElement;
+import org.flowable.bpmn.model.SequenceFlow;
+import org.flowable.bpmn.model.ServiceTask;
+import org.flowable.cmmn.api.CmmnHistoryService;
+import org.flowable.cmmn.api.CmmnManagementService;
+import org.flowable.cmmn.api.CmmnRuntimeService;
+import org.flowable.cmmn.api.runtime.PlanItemInstance;
+import org.flowable.engine.HistoryService;
+import org.flowable.engine.ManagementService;
+import org.flowable.engine.RepositoryService;
+import org.flowable.engine.RuntimeService;
 import org.flowable.engine.TaskService;
+import org.flowable.job.api.Job;
 import org.flowable.task.api.Task;
 import org.springframework.stereotype.Service;
 
@@ -41,6 +54,13 @@ public class TestModelRuntimeService {
     private final FormDefinitions formDefinitions;
     private final InstanceAccess instances;
     private final TaskService taskService;
+    private final RuntimeService runtimeService;
+    private final CmmnRuntimeService cmmnRuntimeService;
+    private final RepositoryService repositoryService;
+    private final ManagementService managementService;
+    private final CmmnManagementService cmmnManagementService;
+    private final HistoryService historyService;
+    private final CmmnHistoryService cmmnHistoryService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public TestModelRuntimeService(
@@ -50,7 +70,14 @@ public class TestModelRuntimeService {
             DmnEvaluation dmnRuntime,
             FormDefinitions formDefinitions,
             InstanceAccess instances,
-            TaskService taskService) {
+            TaskService taskService,
+            RuntimeService runtimeService,
+            CmmnRuntimeService cmmnRuntimeService,
+            RepositoryService repositoryService,
+            ManagementService managementService,
+            CmmnManagementService cmmnManagementService,
+            HistoryService historyService,
+            CmmnHistoryService cmmnHistoryService) {
         this.definitions = definitions;
         this.bpmnRuntime = bpmnRuntime;
         this.cmmnRuntime = cmmnRuntime;
@@ -58,6 +85,13 @@ public class TestModelRuntimeService {
         this.formDefinitions = formDefinitions;
         this.instances = instances;
         this.taskService = taskService;
+        this.runtimeService = runtimeService;
+        this.cmmnRuntimeService = cmmnRuntimeService;
+        this.repositoryService = repositoryService;
+        this.managementService = managementService;
+        this.cmmnManagementService = cmmnManagementService;
+        this.historyService = historyService;
+        this.cmmnHistoryService = cmmnHistoryService;
     }
 
     public Map<String, Object> run(String tenant, String userId,
@@ -229,12 +263,228 @@ public class TestModelRuntimeService {
                     log.add("completed task " + task.getId());
                 }
             }
+            case "deleteVariable" -> {
+                String variable = text(action, "variable");
+                if ("cmmn".equals(targetType)) {
+                    cmmnRuntimeService.removeVariable(instanceId,
+                            variable);
+                } else {
+                    runtimeService.removeVariable(instanceId, variable);
+                }
+                log.add("deleted " + variable);
+            }
+            case "manualActivation" -> manualActivation(targetType,
+                    instanceId, action, assertions, log);
+            case "skipActivity" -> skipActivity(instanceId, action,
+                    assertions, log);
+            case "trigger" -> triggerAction(targetType, instanceId,
+                    action, assertions, log);
             case "assertVariable", "assertOutput", "assertState",
                     "assertTaskExists" -> checkInstanceAssertion(
                             tenant, targetType, instanceId, action,
                             assertions);
             default -> log.add("ignored action " + type);
         }
+    }
+
+    /** Replay a recorded manual activation on the real engine. */
+    private void manualActivation(String targetType, String instanceId,
+            JsonNode action, List<Map<String, Object>> assertions,
+            List<String> log) {
+        String activityId = firstText(action, "activityId",
+                "planItemDefinitionId", "taskKey");
+        Map<String, Object> vars = variables(action);
+        try {
+            if ("cmmn".equals(targetType)) {
+                PlanItemInstance target = cmmnRuntimeService
+                        .createPlanItemInstanceQuery()
+                        .caseInstanceId(instanceId)
+                        .planItemInstanceStateEnabled().list().stream()
+                        .filter(pl -> activityId == null
+                                || activityId.equals(
+                                        pl.getPlanItemDefinitionId())
+                                || activityId.equals(pl.getId()))
+                        .findFirst().orElse(null);
+                if (target == null) {
+                    assertions.add(assertion(
+                            "manualActivation " + activityId,
+                            "exists", true, false, false));
+                    return;
+                }
+                if (!vars.isEmpty()) {
+                    cmmnRuntimeService.setVariables(instanceId, vars);
+                }
+                cmmnRuntimeService.triggerPlanItemInstance(
+                        target.getId());
+            } else {
+                String executionId = runtimeService
+                        .createExecutionQuery()
+                        .processInstanceId(instanceId).list().stream()
+                        .filter(e -> e.getParentId() != null)
+                        .filter(e -> activityId == null
+                                || activityId.equals(e.getActivityId())
+                                || runtimeService
+                                        .getActiveActivityIds(e.getId())
+                                        .contains(activityId))
+                        .map(e -> e.getId()).findFirst().orElse(null);
+                if (executionId == null) {
+                    assertions.add(assertion(
+                            "manualActivation " + activityId,
+                            "exists", true, false, false));
+                    return;
+                }
+                runtimeService.trigger(executionId, vars);
+            }
+            log.add("manual activation " + activityId);
+        } catch (RuntimeException e) {
+            assertions.add(assertion("manualActivation " + activityId,
+                    "equals", "activated", e.getMessage(), false));
+        }
+    }
+
+    /**
+     * Replay a recorded skip/mock of a BPMN service task: set the
+     * mock variables, then move the execution past the activity
+     * with the engine change-state API. Same guard as Inspect
+     * (single unconditional outgoing flow); anything else is a
+     * failed assertion, never a fake pass. Duplicated minimal
+     * engine move because testmodel -> inspect is not an allowed
+     * surface edge [own-decision].
+     */
+    private void skipActivity(String instanceId, JsonNode action,
+            List<Map<String, Object>> assertions, List<String> log) {
+        String activityId = text(action, "activityId");
+        try {
+            var instance = runtimeService.createProcessInstanceQuery()
+                    .processInstanceId(instanceId).singleResult();
+            if (instance == null) {
+                assertions.add(assertion("skip " + activityId,
+                        "exists", true, false, false));
+                return;
+            }
+            BpmnModel model = repositoryService.getBpmnModel(
+                    instance.getProcessDefinitionId());
+            FlowElement element = model.getFlowElement(activityId);
+            if (!(element instanceof ServiceTask serviceTask)
+                    || serviceTask.getOutgoingFlows().size() != 1) {
+                assertions.add(assertion("skip " + activityId,
+                        "equals", "skippable service task",
+                        "not skippable", false));
+                return;
+            }
+            SequenceFlow flow = serviceTask.getOutgoingFlows().get(0);
+            if (flow.getConditionExpression() != null
+                    && !flow.getConditionExpression().isBlank()) {
+                assertions.add(assertion("skip " + activityId,
+                        "equals", "unconditional outgoing flow",
+                        "conditional", false));
+                return;
+            }
+            Map<String, Object> mock = variables(action.get(
+                    "mockVariables") == null ? action
+                    : wrapVariables(action.get("mockVariables")));
+            if (!mock.isEmpty()) {
+                runtimeService.setVariables(instanceId, mock);
+            }
+            runtimeService.createChangeActivityStateBuilder()
+                    .processInstanceId(instanceId)
+                    .moveActivityIdTo(activityId, flow.getTargetRef())
+                    .changeState();
+            log.add("skipped " + activityId + " -> "
+                    + flow.getTargetRef());
+        } catch (RuntimeException e) {
+            assertions.add(assertion("skip " + activityId, "equals",
+                    "skipped", e.getMessage(), false));
+        }
+    }
+
+    private JsonNode wrapVariables(JsonNode variablesNode) {
+        var wrapper = objectMapper.createObjectNode();
+        wrapper.set("variables", variablesNode);
+        return wrapper;
+    }
+
+    /** Replay a recorded Inspect trigger (timer/signal/message/wait). */
+    private void triggerAction(String targetType, String instanceId,
+            JsonNode action, List<Map<String, Object>> assertions,
+            List<String> log) {
+        String kind = text(action, "kind");
+        String name = text(action, "name");
+        Map<String, Object> vars = variables(action);
+        try {
+            switch (kind == null ? "" : kind) {
+                case "timer" -> {
+                    List<Job> timers = "cmmn".equals(targetType)
+                            ? cmmnManagementService
+                                    .createTimerJobQuery()
+                                    .caseInstanceId(instanceId).list()
+                            : managementService.createTimerJobQuery()
+                                    .processInstanceId(instanceId)
+                                    .list();
+                    if (timers.isEmpty()) {
+                        assertions.add(assertion("trigger timer",
+                                "exists", true, false, false));
+                        return;
+                    }
+                    Job timer = timers.get(0);
+                    if ("cmmn".equals(targetType)) {
+                        cmmnManagementService
+                                .moveTimerToExecutableJob(timer.getId());
+                        cmmnManagementService.executeJob(timer.getId());
+                    } else {
+                        managementService.moveTimerToExecutableJob(
+                                timer.getId());
+                        managementService.executeJob(timer.getId());
+                    }
+                }
+                case "signal" -> {
+                    if ("cmmn".equals(targetType)) {
+                        var listener = cmmnRuntimeService
+                                .createSignalEventListenerInstanceQuery()
+                                .caseInstanceId(instanceId).list()
+                                .stream()
+                                .filter(l -> name != null
+                                        && name.equals(l.getName()))
+                                .findFirst().orElse(null);
+                        if (listener == null) {
+                            assertions.add(assertion(
+                                    "trigger signal " + name,
+                                    "exists", true, false, false));
+                            return;
+                        }
+                        cmmnRuntimeService.triggerPlanItemInstance(
+                                listener.getId());
+                    } else {
+                        runtimeService.signalEventReceived(name,
+                                eventExecution(instanceId, "signal",
+                                        name), vars);
+                    }
+                }
+                case "message" -> runtimeService.messageEventReceived(
+                        name, eventExecution(instanceId, "message",
+                                name), vars);
+                case "trigger" -> manualActivation(targetType,
+                        instanceId, action, assertions, log);
+                default -> assertions.add(assertion("trigger " + kind,
+                        "equals", "known kind", kind, false));
+            }
+            log.add("trigger " + kind + " " + name);
+        } catch (RuntimeException e) {
+            assertions.add(assertion("trigger " + kind, "equals",
+                    "triggered", e.getMessage(), false));
+        }
+    }
+
+    private String eventExecution(String instanceId, String kind,
+                                  String name) {
+        return runtimeService.createEventSubscriptionQuery()
+                .processInstanceId(instanceId).list().stream()
+                .filter(sub -> kind.equals(sub.getEventType())
+                        && name != null
+                        && name.equals(sub.getEventName()))
+                .map(sub -> sub.getExecutionId())
+                .findFirst().orElseThrow(() -> new IllegalStateException(
+                        "Nothing waiting for " + kind + " " + name));
     }
 
     private void setVariable(String targetType, String instanceId,
@@ -291,8 +541,29 @@ public class TestModelRuntimeService {
             return;
         }
         String name = firstText(assertion, "variable", "output");
-        Map<String, Object> variables = instances.variables(tenant,
-                targetType, instanceId);
+        Map<String, Object> variables = new LinkedHashMap<>(
+                instances.variables(tenant, targetType, instanceId));
+        if (!variables.containsKey(name)) {
+            // Completed instance: runtime variables are gone, the
+            // historic record is the truth for assertions.
+            try {
+                if ("cmmn".equals(targetType)) {
+                    cmmnHistoryService
+                            .createHistoricVariableInstanceQuery()
+                            .caseInstanceId(instanceId).list()
+                            .forEach(v -> variables.putIfAbsent(
+                                    v.getVariableName(), v.getValue()));
+                } else {
+                    historyService
+                            .createHistoricVariableInstanceQuery()
+                            .processInstanceId(instanceId).list()
+                            .forEach(v -> variables.putIfAbsent(
+                                    v.getVariableName(), v.getValue()));
+                }
+            } catch (RuntimeException ignored) {
+                // Assertion below reports the real (missing) value.
+            }
+        }
         check(assertions, name, assertion, variables.get(name));
     }
 
