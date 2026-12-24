@@ -109,3 +109,26 @@ Temp S3 bucket của `ec2-run.py` bị xoá cuối vòng; presigned URL không
 in ra log. App staging chạy nền phải đóng fd flock (`9>&-` trong
 `deploy-staging.sh`) — daemon thừa hưởng fd sẽ giữ heavy-lock vĩnh
 viễn và chặn mọi vòng pipeline sau (đo thật 2026-12-24).
+
+## Trạng thái cổng release 2026-12-24 — FAIL, carry-over (không che)
+
+Vòng `TEST_TIER=release` thật đầu tiên (nền `2962998`, commit CI
+`2df34e0`, EC2 chung load cao) **FAIL fail-closed** ở stage
+full-tests: 1.809 test, **1 failure, 2 error, 5 skipped**. Chưa có
+vòng release PASS; không tuyên bố cổng release đã đạt. Ba test đỏ:
+
+1. `Wave4RegressionTest.documentsReadableAfterCompleteAndSearchableByName`
+   — đỏ cả khi chạy đơn độc (search total=0 sau attach, nghi race
+   index async/test không chờ poll, chưa loại trừ regression search).
+2. `ModelingEngineLimitsTest.multipleCatchOrMessageAndTimerBothProceed`
+   — xanh khi chạy riêng (nghi timer/signal race dưới load).
+3. `HubBackendTest.contentAdminIndexRebuildAndIdentity`
+   — xanh khi chạy riêng (nghi ô nhiễm trạng thái trong full suite).
+
+Việc còn lại: xử lý/chứng minh ba test trên khi load thấp (poll index
+có timeout, cách ly trạng thái Hub, timer race), rồi chạy lại trọn
+vòng `TEST_TIER=release`. Tier `module` + rollback drill đã PASS
+13/13 ở `eca2c6e` (frontend 942/942, artifact-verify, deploy staging
+cô lập, rollback) — đó là bằng chứng stage sau cổng full, **không**
+thay cho vòng release PASS. Hai allowlist credential demo trong
+`ci/credential-allowlist.tsv` phải xoá trước phát hành thật.
