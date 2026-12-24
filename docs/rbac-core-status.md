@@ -263,3 +263,39 @@ published đã đổi thì tải lại thay vì ghi đè (backend
 `expectedVersion` vẫn carry-over). Phần backend của D-03
 (catalog permission Hub 4 segment) và D-09 (ghost assign,
 expectedVersion phía server) không thuộc lát UI này.
+
+## Lát 2 integrator (2026-12-24, merge A+B+C)
+
+Merge `hub-rbac2-a-20261224` (enforce/seed/F-01) +
+`hub-rbac2-b-20261224` (SoD/step-up/duyệt hai người/hạn gán/
+SubjectAttributes; migration V60 đánh lại **V59**, số trống kế
+tiếp sau V58) + `hub-rbac2-c-20261224` (UI vai trò) trên main
+`8e2c3c93`. Giải xung đột giữ cả hai phía: cổng quản trị hợp
+nhất (`hub:role:read`/`identity:role:view` đọc,
+`hub:role:write`/`access-hub`/`admin`/assignment ghi, shadow chỉ
+quản trị), khoá tenant giữ qua commit + khoá hàng DB, guard
+admin cuối xét membership thật và khi không có membership xét
+thêm mọi group mang deny admin, `expectedVersion` nhận cả tham
+số B lẫn trong định nghĩa A, insert assignment lấy generated
+key cột `id` trên PostgreSQL.
+
+Nối chéo sau merge: UI gọi API B thật — publish nhạy cảm 202
+hiện chờ duyệt + danh sách phê duyệt/từ chối, gán trực tiếp
+user bắt buộc lý do + hạn ở UI, `expectedVersion` khi lưu/
+rollback/tạo, cờ `sensitive` từ catalog thật; cổng enforce bề
+mặt gọi `decideSensitive` cho permission nhạy cảm (counterpart
+chưa biết ở cổng chung nên truyền null — luồng duyệt của từng
+module có người tạo/yêu cầu cần tự gọi kèm counterpart, ghi
+carry-over). Harness QA đội D chỉnh cho API B (duyệt hai người
+khi setup, reason/expiresAt, seed hồ sơ org + canonical
+group/member; oracle không nới) đạt 71/71.
+
+Carry-over còn lại: counterpart cho SoD động ở luồng duyệt
+từng module; gán group legacy (`access-hub`…) qua UI bị chặn
+khi canonical group chưa tồn tại trong directory (seed hệ
+thống đi đường store riêng nên không ảnh hưởng); rà soát gán
+trực tiếp legacy không hạn trước V59; seed SoD mặc định theo
+nghiệp vụ; endpoint ngoài các prefix enforce (identity admin,
+SLA, channel) và governance app-role riêng; menu runtime theo
+effective-permissions chưa nối HubShell; gán scope hẹp chưa
+sửa được ở UI.
