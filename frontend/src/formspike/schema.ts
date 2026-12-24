@@ -16,7 +16,7 @@ export type Condition = string | ConditionNode;
 export type ComponentType =
   | 'text' | 'number' | 'select' | 'textarea' | 'hidden'
   | 'date' | 'radio' | 'checkbox' | 'switch' | 'file'
-  | 'userPicker' | 'subform' | 'richText' | 'signature'
+  | 'userPicker' | 'subform' | 'richText' | 'signature' | 'queryBuilder'
   | 'slider' | 'password' | 'checkboxGroup' | 'multiSelect'
   // Display-only: chỉ hiển thị, không vào payload submit. progress có thể
   // đọc variable (0-100) nhưng không ghi; panel/tabs/wizard/accordion/modal
@@ -57,7 +57,29 @@ export type ComponentType =
   | 'dateRange'
   // P0 desktop lát B: gridData/propertyGrid bind variable;
   // splitter là container hai pane (sections), biến con phẳng.
-  | 'gridData' | 'propertyGrid' | 'splitter';
+  | 'gridData' | 'propertyGrid' | 'splitter'
+  // Element P1 cụm A workflow/data (own-decision, desktop): savedView/
+  // approvalChecklist/importWizard bind variable; activityTimeline/
+  // auditDiff/notificationCenter display-only (không vào payload).
+  | 'savedView' | 'activityTimeline' | 'approvalChecklist'
+  | 'importWizard' | 'auditDiff' | 'notificationCenter'
+  // Element P1 cụm B layout/input (own-decision): cardList thẻ chọn
+  // (giá trị chuỗi id thẻ, tắt selectable = chỉ hiển thị + ignored),
+  // smartInput chuỗi theo kind, barcode chuỗi mã quét/nhập,
+  // mapPicker {lat,lng,address}, unitDuration object theo mode,
+  // codeEditor chuỗi formula/json/markdown.
+  | 'cardList' | 'smartInput' | 'barcode' | 'mapPicker'
+  | 'unitDuration' | 'codeEditor'
+  // P1 cụm C viz/collab/a11y (own-decision): miniChart/orgChart/
+  // a11yToolbar display (variable tuỳ chọn chỉ đọc như progress),
+  // chatThread bind mảng tin nhắn (append ở runtime).
+  | 'miniChart' | 'orgChart' | 'chatThread' | 'a11yToolbar'
+  // P0 workflow desktop: kanban cột giai đoạn + lịch/lịch nguồn lực
+  // trên bản ghi; display-only, chuyển thẻ/sự kiện ghi qua API bản
+  // ghi (transition/update, rowVersion, phân quyền + lịch sử phía
+  // server), không vào payload submit.
+  | 'kanban' | 'calendar';
+
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
   'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
@@ -68,6 +90,9 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
   'datatable', 'kpi', 'scopeDetail', 'work-action', 'record', 'splitter',
+  'activityTimeline', 'auditDiff', 'notificationCenter',
+  'miniChart', 'orgChart', 'a11yToolbar',
+  'kanban', 'calendar',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -137,6 +162,7 @@ export interface FormTab {
   permissionGroups?: string[];
   /** Cho đóng tab lúc chạy (chỉ khi tabConfig.type editable-card). */
   closable?: boolean;
+  description?: LocalizedText;
   /** Điều kiện hiện tab (backend tôn trọng khi submit: ẩn = loại biến con). */
   visibleWhen?: Condition;
   /** Bật khi điều kiện đúng; sai thì con chỉ đọc, không bắt required. */
@@ -171,6 +197,73 @@ export interface FormStepSection {
   visibleWhen?: Condition;
   enabledWhen?: Condition;
   disabled?: boolean;
+  /** wizard: mô tả ngắn dưới tiêu đề bước (runtime + builder). */
+  description?: LocalizedText;
+}
+
+/** Công cụ thanh định dạng richText (allowlist, khớp sanitizer server). */
+export type RichTextTool =
+  | 'bold' | 'italic' | 'underline' | 'strike' | 'heading2' | 'heading3'
+  | 'bulletList' | 'orderedList' | 'blockquote' | 'codeBlock' | 'link'
+  | 'undo' | 'redo';
+
+/** Cấu hình richText: giá trị vẫn là chuỗi HTML đã sanitize phía server. */
+export interface RichTextConfig {
+  toolbar?: RichTextTool[];
+  /** Giới hạn ký tự text thuần; server kiểm lại lúc nộp. */
+  maxLength?: number;
+  minHeight?: number;
+  /** Che giá trị trong bản ghi kiểm toán như mật khẩu. */
+  sensitive?: boolean;
+}
+
+export type QueryFieldType = 'text' | 'number' | 'date' | 'boolean' | 'select';
+
+export type QueryOperator =
+  | '=' | '!=' | '<' | '<=' | '>' | '>=' | 'contains' | 'beginsWith'
+  | 'endsWith' | 'in' | 'notIn' | 'between' | 'null' | 'notNull';
+
+export interface QueryField {
+  name: string;
+  label: LocalizedText;
+  type: QueryFieldType;
+  /** Thu hẹp operator cho phép; vắng = mặc định theo type. */
+  operators?: QueryOperator[];
+  options?: { label: LocalizedText; value: string | number }[];
+}
+
+/** Cấu hình queryBuilder: trường/operator là allowlist phía server. */
+export interface QueryBuilderConfig {
+  fields: QueryField[];
+  maxDepth?: number;
+  maxRules?: number;
+  allowGroups?: boolean;
+  sensitive?: boolean;
+}
+
+export interface QueryRule {
+  field: string;
+  operator: QueryOperator;
+  value?: string | number | boolean | (string | number)[];
+}
+
+/** AST điều kiện canonical (giá trị biến queryBuilder). */
+export interface QueryGroup {
+  combinator: 'and' | 'or';
+  not?: boolean;
+  rules: (QueryRule | QueryGroup)[];
+}
+
+/** Cấu hình wizard (container các bước, biến con phẳng). */
+export interface WizardConfig {
+  orientation?: 'horizontal' | 'vertical';
+  /** Cho nhảy tới bước đã qua bằng cách bấm tiêu đề bước. */
+  allowJump?: boolean;
+  showProgress?: boolean;
+  /** Mặc định true: Next kiểm bước hiện tại trước khi qua. */
+  validateOnNext?: boolean;
+  nextLabel?: LocalizedText;
+  backLabel?: LocalizedText;
 }
 
 /** Một rule validation cấu hình trên component (ngoài required/type-check
@@ -592,6 +685,131 @@ export interface DateRangeConfig {
   toVariable?: string;
 }
 
+/** savedView: góc nhìn đã lưu + chip lọc. Giá trị nộp là object lọc
+ *  {viewId?, filters:[{field,operator,value}]}; field phải thuộc
+ *  fields[] khi có khai (backend fail-closed). */
+export type SavedViewOperator =
+  | 'eq' | 'ne' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte'
+  | 'empty' | 'notEmpty';
+export interface SavedViewFilter {
+  field: string;
+  operator: SavedViewOperator;
+  value?: string;
+}
+export interface SavedViewField {
+  name: string;
+  label: LocalizedText;
+  operators?: SavedViewOperator[];
+}
+export interface SavedViewDef {
+  id: string;
+  label: LocalizedText;
+  filters: SavedViewFilter[];
+}
+export interface SavedViewConfig {
+  views?: SavedViewDef[];
+  fields?: SavedViewField[];
+  allowSave?: boolean;
+  maxFilters?: number;
+}
+export interface SavedViewValue {
+  viewId?: string;
+  filters: SavedViewFilter[];
+}
+
+/** activityTimeline: dòng thời gian hoạt động, display-only. */
+export interface ActivityEvent {
+  id: string;
+  title: LocalizedText;
+  description?: LocalizedText;
+  actor?: string;
+  at?: string;
+  kind?: BadgeLevel;
+}
+export interface ActivityTimelineConfig {
+  events?: ActivityEvent[];
+  maxItems?: number;
+  showActor?: boolean;
+}
+
+/** approvalChecklist: bước phê duyệt + danh sách kiểm tra. Giá trị
+ *  nộp là mảng trạng thái [{stepId, checked, note?}]; bước required
+ *  chưa tích làm giá trị không hợp lệ khi nộp. */
+export interface ApprovalStep {
+  id: string;
+  label: LocalizedText;
+  description?: LocalizedText;
+  required?: boolean;
+  assignee?: string;
+}
+export interface ApprovalChecklistConfig {
+  steps?: ApprovalStep[];
+  requireNote?: boolean;
+}
+export interface ApprovalChecklistItem {
+  stepId: string;
+  checked: boolean;
+  note?: string;
+}
+
+/** importWizard: ánh xạ cột, xem trước, lỗi dòng và danh sách việc
+ *  nhập. Giá trị nộp là object kết quả (không chứa dữ liệu dòng thô). */
+export interface ImportField {
+  name: string;
+  label: LocalizedText;
+  required?: boolean;
+}
+export interface ImportWizardConfig {
+  fields?: ImportField[];
+  maxRows?: number;
+  allowErrors?: boolean;
+  showJobCenter?: boolean;
+}
+export interface ImportWizardValue {
+  fileName?: string;
+  totalRows: number;
+  validRows: number;
+  errorRows: number;
+  mapping: Record<string, string>;
+  status: 'ready' | 'partial' | 'invalid';
+}
+
+/** auditDiff: so sánh/đối chiếu, display-only. mode quyết định cách
+ *  đọc entries (trước/sau, quyền, chất lượng, trùng lặp). */
+export type AuditDiffMode =
+  | 'audit-diff' | 'version-compare' | 'permission-preview'
+  | 'data-quality' | 'duplicate';
+export interface AuditDiffEntry {
+  id: string;
+  label: LocalizedText;
+  before?: string;
+  after?: string;
+  detail?: LocalizedText;
+  level?: BadgeLevel;
+  score?: number;
+}
+export interface AuditDiffConfig {
+  mode?: AuditDiffMode;
+  entries?: AuditDiffEntry[];
+  showUnchanged?: boolean;
+}
+
+/** notificationCenter: hộp thông báo, display-only; đánh dấu đã đọc
+ *  là trạng thái phiên hiển thị, không ghi payload. */
+export interface NotificationItem {
+  id: string;
+  title: LocalizedText;
+  body?: LocalizedText;
+  at?: string;
+  level?: BadgeLevel;
+  read?: boolean;
+}
+export interface NotificationCenterConfig {
+  items?: NotificationItem[];
+  maxItems?: number;
+  allowMarkAll?: boolean;
+}
+
 /** Splitter hai pane: sizes/minSizes theo % (tổng 100), pane chứa
  *  component con ở sections[0]/sections[1], biến con phẳng cấp form. */
 export type SplitterOrientation = 'horizontal' | 'vertical';
@@ -658,6 +876,216 @@ export interface MasterDetailConfig {
   searchFields?: string[];
   rowKeyField?: string;
   pageSize?: number;}
+
+/** Một thẻ của cardList: avatar chữ tắt / ảnh, badge, trạng thái,
+ *  tiến độ 0-100. id là giá trị ghi vào variable khi chọn. */
+export interface CardListItem {
+  id: string;
+  title: LocalizedText;
+  subtitle?: LocalizedText;
+  description?: LocalizedText;
+  avatarText?: string;
+  imageSrc?: string;
+  badge?: LocalizedText;
+  status?: BadgeLevel;
+  progress?: number;
+  disabled?: boolean;
+}
+
+/** cardList: bố cục thẻ/thư viện/đoạn; selectable=false chỉ hiển thị
+ *  (builder đặt ignored để không vào payload, backend chặn giá trị). */
+export interface CardListConfig {
+  layout?: 'card' | 'gallery' | 'section';
+  columns?: 1 | 2 | 3 | 4;
+  selectable?: boolean;
+  items?: CardListItem[];
+}
+
+export type SmartInputKind =
+  | 'phone' | 'email' | 'address' | 'otp' | 'segmented' | 'color';
+
+/** smartInput: một trường chuỗi theo kind. phone chuẩn hoá VN
+ *  (+84/0 + 9 số, đầu 3/5/7/8/9); otp đúng otpLength chữ số;
+ *  segmented chọn trong options; color #rrggbb (swatches tuỳ chọn). */
+export interface SmartInputConfig {
+  kind: SmartInputKind;
+  otpLength?: number;
+  options?: { label: LocalizedText; value: string }[];
+  swatches?: string[];
+  maxLength?: number;
+}
+
+/** barcode: hiển thị QR svg (adapter antd QRCode) hoặc
+ *  mã vạch Code39-subset svg tự vẽ từ displayValue/biến; ô quét/nhập ghi
+ *  chuỗi vào variable. pattern tuỳ chọn kiểm mã quét (regex). */
+export interface BarcodeConfig {
+  format?: 'qr' | 'barcode';
+  displayValue?: string;
+  showScanInput?: boolean;
+  pattern?: string;
+  size?: number;
+}
+
+/** mapPicker: chọn toạ độ trên lưới toạ độ tự vẽ (không tile/CDN
+ *  ngoài) quanh tâm center với bán kính span độ; địa chỉ nhập tay. */
+export interface MapPickerConfig {
+  centerLat?: number;
+  centerLng?: number;
+  spanDegrees?: number;
+  requireAddress?: boolean;
+  height?: number;
+}
+
+export type UnitDurationMode = 'unit' | 'duration' | 'recurring';
+
+/** unitDuration: unit {quantity,unit} chọn trong units;
+ *  duration {amount,unit minute|hour|day|week};
+ *  recurring {frequency,interval,weekdays?,time?,endDate?}. */
+export interface UnitDurationConfig {
+  mode: UnitDurationMode;
+  units?: { label: LocalizedText; value: string }[];
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+export type CodeEditorKind = 'formula' | 'json' | 'markdown';
+
+/** codeEditor: chuỗi formula/json/markdown. formula chỉ tham chiếu
+ *  biến trong refs (khi khai) + hàm an toàn; json phải parse được;
+ *  markdown xem trước đã khử HTML. rows = chiều cao ô soạn. */
+export interface CodeEditorConfig {
+  kind: CodeEditorKind;
+  refs?: string[];
+  rows?: number;
+  maxLength?: number;
+  showPreview?: boolean;
+}
+
+/** miniChart: biểu đồ nhỏ tĩnh/biến tham chiếu, không vào payload.
+ *  points dùng chung ChartPoint; gauge lấy điểm đầu hoặc biến số. */
+export type MiniChartKind = 'gauge' | 'sparkline' | 'heatmap' | 'funnel';
+export const MINI_CHART_KINDS: readonly MiniChartKind[] = [
+  'gauge', 'sparkline', 'heatmap', 'funnel',
+];
+export interface MiniChartConfig {
+  kind?: MiniChartKind;
+  points?: ChartPoint[];
+  min?: number;
+  max?: number;
+  unit?: string;
+  showValues?: boolean;
+  height?: number;
+}
+
+export type PresenceState = 'online' | 'away' | 'offline';
+export const PRESENCE_STATES: readonly PresenceState[] = [
+  'online', 'away', 'offline',
+];
+
+/** Một người trong orgChart; parentId trống = gốc, id duy nhất. */
+export interface OrgChartNode {
+  id: string;
+  name: LocalizedText;
+  title?: LocalizedText;
+  parentId?: string;
+  presence?: PresenceState;
+}
+export interface OrgChartConfig {
+  nodes?: OrgChartNode[];
+  orientation?: 'vertical' | 'horizontal';
+  showPresence?: boolean;
+}
+
+export interface ChatParticipant {
+  id: string;
+  name: LocalizedText;
+  presence?: PresenceState;
+}
+/** chatThread: giá trị là mảng ChatMessage, runtime chỉ thêm cuối. */
+export interface ChatThreadConfig {
+  participants?: ChatParticipant[];
+  allowMention?: boolean;
+  maxMessages?: number;
+  maxLength?: number;
+}
+export interface ChatMessage {
+  id: string;
+  authorId: string;
+  authorName?: string;
+  text: string;
+  /** ISO date-time lúc gửi. */
+  at: string;
+  mentions?: string[];
+}
+
+/** a11yToolbar: bật/tắt từng công cụ; lựa chọn người dùng lưu cục bộ
+ *  (persist mặc định true), không vào payload. */
+export interface A11yToolbarConfig {
+  fontScale?: boolean;
+  contrast?: boolean;
+  reducedMotion?: boolean;
+  focusHighlight?: boolean;
+  shortcutHelp?: boolean;
+  persist?: boolean;
+}
+
+/** documentGallery nâng cấp: lưới/danh sách, lọc theo loại, tìm kiếm,
+ *  xem lớn (lightbox) có trước/sau. Vắng mặt = hành vi nâng cấp mặc
+ *  định (lọc + tìm + xem lớn bật, layout theo previewType). */
+export interface DocumentGalleryConfig {
+  layout?: 'grid' | 'list';
+  filterByType?: boolean;
+  search?: boolean;
+  lightbox?: boolean;
+  pageSize?: number;
+}
+
+/** Kanban element: cột theo trạng thái vòng đời của loại bản ghi,
+ *  chuyển cột chạy transition đã khai; wipLimits chặn nhận thêm thẻ
+ *  ở runtime (giới hạn vận hành, server vẫn là nơi quyết transition),
+ *  swimlaneField nhóm hàng theo giá trị trường. */
+export interface KanbanConfig {
+  typeKey: string;
+  statusOrder?: string[];
+  statusLabels?: Record<string, LocalizedText>;
+  titleField?: string;
+  cardFields?: string[];
+  sumField?: string;
+  swimlaneField?: string;
+  wipLimits?: Record<string, number>;
+  /** Mặc định true; false = chỉ xem (không kéo/nút chuyển). */
+  allowMove?: boolean;
+  /** Mặc định true: ô tìm thẻ theo tiêu đề/trường trên thẻ. */
+  search?: boolean;
+}
+
+export type CalendarView = 'month' | 'week' | 'day' | 'list' | 'resource';
+export const CALENDAR_VIEWS: readonly CalendarView[] = [
+  'month', 'week', 'day', 'list', 'resource',
+];
+
+/** Calendar/scheduler element: sự kiện là bản ghi, startField/
+ *  endField là trường ngày/giờ, resourceField là trường nguồn lực
+ *  (phòng/người/máy) cho view resource (hàng nguồn lực × ngày).
+ *  Kéo sự kiện ghi lại start/end (+resource) qua API bản ghi. */
+export interface CalendarConfig {
+  typeKey: string;
+  titleField?: string;
+  startField: string;
+  endField?: string;
+  resourceField?: string;
+  /** View mở đầu; mặc định month (resource khi có resourceField
+   *  và view khai resource). */
+  view?: CalendarView;
+  /** View cho phép chuyển; trống = month/week/day/list (+resource
+   *  khi có resourceField). */
+  views?: CalendarView[];
+  allowMove?: boolean;
+  allowResize?: boolean;
+  firstDay?: 0 | 1;
+  slotMinutes?: 15 | 30 | 60;
+}
 
 export interface FormComponent {
   id: string;
@@ -827,6 +1255,12 @@ export interface FormComponent {
   /** Datatable: click dòng mở detail scope (case/process/task) trong drawer. */
   rowClickScopeType?: 'case' | 'process' | 'task';
   rowClickIdField?: string;
+  /** richText: thanh công cụ/giới hạn ký tự/chiều cao/che kiểm toán. */
+  richText?: RichTextConfig;
+  /** queryBuilder: trường + operator allowlist, trần độ sâu/số rule. */
+  queryBuilder?: QueryBuilderConfig;
+  /** wizard: hướng/nhảy bước/tiến độ/nhãn nút/kiểm khi Next. */
+  wizard?: WizardConfig;
   /** work-action: key action model; actiondefinitionkey là shape
    *  observed {id,key} khi import. */
   actionKey?: string;
@@ -877,6 +1311,10 @@ export interface FormComponent {
   valueSource?: ValueSource;
   /** Binding bản ghi (element bảng/chi tiết/nút/link/record). */
   recordBinding?: RecordBinding;
+  /** Element kanban: cấu hình bảng giai đoạn trên bản ghi. */
+  kanban?: KanbanConfig;
+  /** Element calendar: cấu hình lịch/lịch nguồn lực trên bản ghi. */
+  calendar?: CalendarConfig;
   /** Excel trực tiếp trên bảng mang recordBinding list. */
   excelMode?: ExcelMode;
   /** Móc nối element bản ghi (chọn dòng/hành động xong/lưu xong). */
@@ -896,8 +1334,29 @@ export interface FormComponent {
   propertyGrid?: PropertyGridConfig;
   /** splitter: cấu hình hai pane; pane con ở sections. */
   splitter?: SplitterConfig;
+  /** Element P1 cụm A: cấu hình riêng theo type (xem interface trên). */
+  savedView?: SavedViewConfig;
+  activityTimeline?: ActivityTimelineConfig;
+  approvalChecklist?: ApprovalChecklistConfig;
+  importWizard?: ImportWizardConfig;
+  auditDiff?: AuditDiffConfig;
+  notificationCenter?: NotificationCenterConfig;
   /** masterDetail: layout splitter/truy vấn server (xem MasterDetailConfig). */
-  masterDetail?: MasterDetailConfig;  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
+  masterDetail?: MasterDetailConfig;
+  /** Element P1 cụm B: cấu hình riêng theo type (xem interface trên). */
+  cardList?: CardListConfig;
+  smartInput?: SmartInputConfig;
+  barcode?: BarcodeConfig;
+  mapPicker?: MapPickerConfig;
+  unitDuration?: UnitDurationConfig;
+  codeEditor?: CodeEditorConfig;
+  /** P1 cụm C: cấu hình riêng theo type (xem interface trên). */
+  miniChart?: MiniChartConfig;
+  orgChart?: OrgChartConfig;
+  chatThread?: ChatThreadConfig;
+  a11yToolbar?: A11yToolbarConfig;
+  documentGallery?: DocumentGalleryConfig;
+  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
    *  như cũ (mỗi component một hàng). span+offset không được vượt 12. */

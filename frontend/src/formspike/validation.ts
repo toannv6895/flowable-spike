@@ -13,6 +13,13 @@ import {
   validateCurrencyValue, validateDateRangeValue,
 } from './p0Elements';
 import { validatePropertyGrid } from './p0Grid';
+import {
+  isP1WorkflowEmpty, P1_WORKFLOW_TYPES, validateP1WorkflowValue,
+} from './p1Workflow';
+import { isP1bElementType, validateP1bValue } from './p1bElements';
+import { validateChatValue } from './p1Viz';
+import { richTextTooLong, validateQuery } from './p0eElements';
+
 // Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
 // Thuần hàm, không React/antd.
@@ -175,15 +182,24 @@ export function validateValue(
   const empty = isEmptyValue(value)
     || (component.type === 'tagbox'
       && normalizeTags(value, component.tagbox).length === 0)
+    || ((P1_WORKFLOW_TYPES as readonly string[]).includes(component.type)
+      && isP1WorkflowEmpty(component, value))
     || (component.type === 'dateRange'
       && (value === null || value === undefined
         || (typeof value === 'object' && !Array.isArray(value)
           && !(value as { from?: string }).from
           && !(value as { to?: string }).to)))
+    || ((component.type === 'mapPicker'
+      || component.type === 'unitDuration')
+      && (value === null || value === undefined
+        || (typeof value === 'object' && !Array.isArray(value)
+          && Object.keys(value as object).length === 0)))
     || ((component.type === 'checkbox' || component.type === 'switch')
       && value !== true)
     || (component.type === 'richText' && typeof value === 'string'
-      && value.replace(/<[^>]*>/g, '').trim() === '');
+      && value.replace(/<[^>]*>/g, '').trim() === '')
+    || (component.type === 'queryBuilder'
+      && validateQuery(component, value).includes('empty'));
   // DOC-06 file field: count/extension/size/content-model rules; the
   // min-files message covers required (effective min >= 1).
   if (component.type === 'file') {
@@ -217,10 +233,31 @@ export function validateValue(
     && validateDateRangeValue(value, component.dateRange) !== null) {
     errors.push(MESSAGES[locale].pattern(label));
   }
+  if (((P1_WORKFLOW_TYPES as readonly string[]).includes(component.type)
+      && validateP1WorkflowValue(component, value) !== null)
+    || (isP1bElementType(component.type)
+      && !validateP1bValue(component, value))
+    || (component.type === 'chatThread'
+      && validateChatValue(value, component.chatThread) !== null)) {
+    errors.push(MESSAGES[locale].pattern(label));
+  }
   if (component.type === 'tagbox'
     && component.tagbox?.maxTags
     && Array.isArray(value) && value.length > component.tagbox.maxTags) {
     errors.push(MESSAGES[locale].maxLength(label, component.tagbox.maxTags));
+  }
+  if (component.type === 'queryBuilder'
+    && validateQuery(component, value).length > 0) {
+    errors.push(locale === 'vi'
+      ? tr('element.queryInvalid', [label])
+      : `${label} has an invalid condition.`);
+  }
+  if (component.type === 'richText' && typeof value === 'string'
+    && richTextTooLong(component, value)) {
+    const max = component.richText?.maxLength ?? 0;
+    errors.push(locale === 'vi'
+      ? tr('element.richTooLong', [label, max])
+      : `${label} exceeds ${max} characters.`);
   }
   for (const rule of component.validations ?? []) {
     if (!checkValidationRule(rule, value, values, options.expressionOptions)) {
@@ -355,7 +392,8 @@ export function validateComponents(
         || evaluateCondition(component.requiredWhen, scope, false, options);
       if (!required && !hasValidations(component)
         && component.type !== 'file'
-        && component.type !== 'propertyGrid') continue;
+        && component.type !== 'propertyGrid'
+        && component.type !== 'chatThread') continue;
       for (const message of validateValue(
         component, value, scope, locale,
         { required, expressionOptions: options })) {

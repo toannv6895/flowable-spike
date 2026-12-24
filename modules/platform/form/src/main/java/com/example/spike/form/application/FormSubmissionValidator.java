@@ -116,6 +116,10 @@ public class FormSubmissionValidator {
     private final AttachmentSubmissionValidator attachmentValidator;
     private final PickerExistenceLookup existenceLookup;
     private final SafeExpressionEvaluator safeExpressions = new SafeExpressionEvaluator();
+    private final QueryBuilderValidator queryBuilderValidator =
+            new QueryBuilderValidator();
+    private final ElementConfigValidator elementConfigValidator =
+            new ElementConfigValidator();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -278,6 +282,22 @@ public class FormSubmissionValidator {
                                         && state.attachmentContext.system())) {
                     continue;
                 }
+                if (ComponentTypes.WIZARD.equals(type)
+                        && permissionDenied(component, state)) {
+                    // Hidden by permissionGroups: required is suppressed,
+                    // but a submitted child value is rejected fail-closed.
+                    for (String childVariable : descendantVariables(component)) {
+                        JsonNode childValue = submitted.get(childVariable);
+                        if (childValue != null && !isEmptyValue(childValue)) {
+                            problems.add(ValidationProblem.ofVariable(
+                                    ProblemIds.COMPONENT_PERMISSION_DENIED,
+                                    pathPrefix + childVariable,
+                                    "Variable " + pathPrefix + childVariable
+                                            + " is protected by permissionGroups"));
+                        }
+                    }
+                    continue;
+                }
                 if (isVisible(component, context, actor)) {
                     cleanContainer(component, type, submitted, context, cleaned, problems,
                             ignoreValidation, suppressRequired || !enabled, pathPrefix, actor,
@@ -291,11 +311,28 @@ public class FormSubmissionValidator {
             if (!isVisible(component, context, actor)) {
                 continue;
             }
+            if ((ComponentTypes.RICH_TEXT.equals(type)
+                    || ComponentTypes.QUERY_BUILDER.equals(type))
+                    && permissionDenied(component, state)) {
+                JsonNode deniedValue = submitted.get(variable);
+                if (deniedValue != null && !isEmptyValue(deniedValue)
+                        && !(ComponentTypes.QUERY_BUILDER.equals(type)
+                                && queryBuilderValidator.isEmptyAst(deniedValue))) {
+                    problems.add(ValidationProblem.ofVariable(
+                            ProblemIds.COMPONENT_PERMISSION_DENIED,
+                            pathPrefix + variable,
+                            "Variable " + pathPrefix + variable
+                                    + " is protected by permissionGroups"));
+                }
+                continue;
+            }
             JsonNode value = submitted.get(variable);
             boolean hiddenType = ComponentTypes.HIDDEN.equals(type);
             // Element P0 có permissionGroups: caller ngoài nhóm không
             // được nộp giá trị (fail-closed), required cũng không bắt.
-            boolean elementPermitted = !FormElementValidator.isElement(type)
+            boolean elementPermitted = (!FormElementValidator.isElement(type)
+                    && !FormP1WorkflowValidator.isInput(type)
+                    && !FormP1VizValidator.isChatThread(type))
                     || FormElementValidator.permissionAllowed(component,
                             caller(state).groups(), caller(state).system());
             if (!elementPermitted && !ignoreValidation
@@ -353,7 +390,8 @@ public class FormSubmissionValidator {
                 JsonNode coerced = ignoreValidation ? computedValue
                         : checkType(component, type, computedValue, path, problems);
                 if (coerced != null) {
-                    storeValue(cleaned, variable, type, coerced, required, path, problems);
+                    storeValue(component, cleaned, variable, type, coerced,
+                            required, path, problems);
                     if (!ignoreValidation) {
                         checkExistence(component, type, coerced, path, problems,
                                 context, state, enabled && !suppressRequired);
@@ -380,10 +418,18 @@ public class FormSubmissionValidator {
                 }
                 continue;
             }
-            if (isEmptyValue(value)) {
+            if (isEmptyValue(value)
+                    || (ComponentTypes.QUERY_BUILDER.equals(type)
+                            && queryBuilderValidator.isEmptyAst(value))) {
                 if (required) {
                     problems.add(ValidationProblem.ofVariable(ProblemIds.REQUIRED, path,
                             "Variable " + path + " is required"));
+                } else if (ComponentTypes.QUERY_BUILDER.equals(type)
+                        && value != null && value.isObject()) {
+                    // Store the canonical empty AST, never adapter internals.
+                    cleaned.set(variable, objectMapper.createObjectNode()
+                            .put("combinator", "and")
+                            .set("rules", objectMapper.createArrayNode()));
                 }
                 continue;
             }
@@ -393,7 +439,12 @@ public class FormSubmissionValidator {
                         "Variable " + path + " must be checked"));
                 continue;
             }
-            JsonNode coerced = ignoreValidation ? value
+            // queryBuilder kiem AST ca khi ignoreValidation (fail-closed);
+            // gridData/propertyGrid lam sach + quyen o FormP0GridValidator.
+            JsonNode coerced = ComponentTypes.QUERY_BUILDER.equals(type)
+                    ? queryBuilderValidator.validateValue(component, value, path,
+                            problems)
+                    : ignoreValidation ? value
                     : ComponentTypes.GRID_DATA.equals(type)
                             || ComponentTypes.PROPERTY_GRID.equals(type)
                             ? FormP0GridValidator.cleanSubmission(
@@ -409,7 +460,8 @@ public class FormSubmissionValidator {
                             : checkType(component, type, value, path,
                                     problems);
             if (coerced != null) {
-                storeValue(cleaned, variable, type, coerced, required, path, problems);
+                storeValue(component, cleaned, variable, type, coerced, required,
+                        path, problems);
                 if (!ignoreValidation) {
                     checkExistence(component, type, coerced, path, problems,
                             context, state, enabled && !suppressRequired);
@@ -417,6 +469,64 @@ public class FormSubmissionValidator {
                             problems, actor);
                 }
             }
+        }
+    }
+
+    /**
+     * permissionGroups gate for richText/queryBuilder/wizard: empty/absent
+     * allows, system actors bypass, otherwise the caller must belong to one
+     * declared group (groups plumbed through the submission context).
+     */
+    private boolean permissionDenied(JsonNode component, State state) {
+        JsonNode groups = component.get(FormFields.PERMISSION_GROUPS);
+        if (groups == null || !groups.isArray() || groups.isEmpty()) {
+            return false;
+        }
+        var context = state.attachmentContext;
+        if (context == null || context.system()) {
+            return false;
+        }
+        for (JsonNode group : groups) {
+            if (group != null && group.isString()
+                    && context.groups().contains(group.asString())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Every variable bound in a container subtree (flat binding). */
+    private List<String> descendantVariables(JsonNode component) {
+        List<String> out = new ArrayList<>();
+        collectVariables(component.get(FormFields.COMPONENTS), out);
+        for (String field : List.of(FormFields.TABS, FormFields.STEPS,
+                FormFields.SECTIONS)) {
+            JsonNode groups = component.get(field);
+            if (groups != null && groups.isArray()) {
+                for (JsonNode group : groups) {
+                    if (group != null && group.isObject()) {
+                        collectVariables(group.get(FormFields.COMPONENTS), out);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private void collectVariables(JsonNode components, List<String> out) {
+        if (components == null || !components.isArray()) {
+            return;
+        }
+        for (JsonNode child : components) {
+            if (child == null || !child.isObject()) {
+                continue;
+            }
+            String variable = text(child, FormFields.VARIABLE);
+            if (variable != null && !variable.isBlank()
+                    && !ComponentTypes.isDisplay(text(child, FormFields.TYPE))) {
+                out.add(variable);
+            }
+            out.addAll(descendantVariables(child));
         }
     }
 
@@ -429,11 +539,18 @@ public class FormSubmissionValidator {
      * text ("&lt;p&gt;&lt;/p&gt;", a stripped script) counts as empty:
      * required fails and the stored value is "".
      */
-    private void storeValue(ObjectNode cleaned, String variable, String type, JsonNode value,
-                            boolean required, String path,
-                            List<ValidationProblem> problems) {
+    private void storeValue(JsonNode component, ObjectNode cleaned, String variable,
+                            String type, JsonNode value, boolean required,
+                            String path, List<ValidationProblem> problems) {
         if (ComponentTypes.RICH_TEXT.equals(type) && value.isString()) {
             String sanitized = richTextSanitizer.sanitize(value.asString());
+            int maxLength = elementConfigValidator.richTextMaxLength(component);
+            if (maxLength > 0 && richTextPlainLength(sanitized) > maxLength) {
+                problems.add(ValidationProblem.ofVariable(ProblemIds.TOO_LONG,
+                        path, "Variable " + path + " exceeds " + maxLength
+                                + " characters"));
+                return;
+            }
             if (!richTextHasText(sanitized)) {
                 if (required) {
                     problems.add(ValidationProblem.ofVariable(ProblemIds.REQUIRED, path,
@@ -446,6 +563,15 @@ public class FormSubmissionValidator {
             return;
         }
         cleaned.set(variable, value.deepCopy());
+    }
+
+    /** Plain-text length of sanitized HTML (richText maxLength cap). */
+    private int richTextPlainLength(String html) {
+        return html.replaceAll("<[^>]*>", "")
+                .replace("&nbsp;", " ").replace("&#160;", " ")
+                .replace("&amp;", "&").replace("&lt;", "<")
+                .replace("&gt;", ">").replace("&quot;", "\"")
+                .trim().length();
     }
 
     /** True when sanitized HTML carries visible text, not just markup. */
@@ -915,6 +1041,14 @@ public class FormSubmissionValidator {
     /** Returns the (possibly coerced) value, or null after recording a problem. */
     private JsonNode checkType(JsonNode component, String type, JsonNode value, String path,
                                List<ValidationProblem> problems) {
+        if (FormP1WorkflowValidator.isInput(type)) {
+            return FormP1WorkflowValidator.checkValue(
+                    component, type, value, path, problems);
+        }
+        if (FormP1VizValidator.isChatThread(type)) {
+            return FormP1VizValidator.checkChatValue(
+                    component, value, path, problems);
+        }
         if (FormElementValidator.isElement(type)) {
             JsonNode elementValue = FormElementValidator.checkValue(
                     component, type, value, path, problems);
@@ -932,6 +1066,10 @@ public class FormSubmissionValidator {
         }
         if (ComponentTypes.SLIDER.equals(type)) {
             return checkSlider(component, value, path, problems);
+        }
+        if (ComponentTypes.QUERY_BUILDER.equals(type)) {
+            return queryBuilderValidator.validateValue(component, value, path,
+                    problems);
         }
         JsonNode result = switch (type) {
             case ComponentTypes.NUMBER -> coerceNumber(value);
@@ -1046,6 +1184,15 @@ public class FormSubmissionValidator {
                                     context, state);
             case ComponentTypes.GRID_DATA ->
                     gridDataVerdict(component, value, context, state);
+            case ComponentTypes.CARD_LIST ->
+                    staticOptionValues(component) != null
+                            || component.path("cardList").path("items")
+                                    .isArray()
+                            && !component.path("cardList").path("items")
+                                    .isEmpty()
+                            ? PickerExistenceLookup.Verdict.EXISTS
+                            : recordVerdict(component,
+                                    scalarValues(value), context, state);
             default -> PickerExistenceLookup.Verdict.EXISTS;
         };
         if (verdict == PickerExistenceLookup.Verdict.NOT_FOUND) {
@@ -1511,7 +1658,14 @@ public class FormSubmissionValidator {
                 || (value.isArray() && value.isEmpty())
                 || (value.isObject() && value.has(FormElementValidator.FROM)
                         && value.path(FormElementValidator.FROM).asString("").isBlank()
-                        && value.path(FormElementValidator.TO).asString("").isBlank());
+                        && value.path(FormElementValidator.TO).asString("").isBlank())
+                // P1 cụm A: savedView chưa lọc / import chưa có dòng = rỗng.
+                || (value.isObject() && value.has("filters")
+                        && value.path("filters").isArray()
+                        && value.path("filters").isEmpty()
+                        && value.path("viewId").asString("").isBlank())
+                || (value.isObject() && value.has("totalRows")
+                        && value.path("totalRows").asLong(-1) == 0);
     }
 
     private boolean isTrue(JsonNode value) {

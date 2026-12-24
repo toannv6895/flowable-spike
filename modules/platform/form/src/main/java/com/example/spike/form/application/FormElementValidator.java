@@ -35,7 +35,10 @@ final class FormElementValidator {
     static final Set<String> ELEMENT_TYPES = Set.of(
             ComponentTypes.LOOKUP, ComponentTypes.TAGBOX,
             ComponentTypes.TREE_SELECT, ComponentTypes.MASKED,
-            ComponentTypes.CURRENCY, ComponentTypes.DATE_RANGE);
+            ComponentTypes.CURRENCY, ComponentTypes.DATE_RANGE,
+            ComponentTypes.CARD_LIST, ComponentTypes.SMART_INPUT,
+            ComponentTypes.BARCODE, ComponentTypes.MAP_PICKER,
+            ComponentTypes.UNIT_DURATION, ComponentTypes.CODE_EDITOR);
 
     /** Element chọn từ datasource: existence kiểm như choice cũ. */
     static final Set<String> DATASOURCE_TYPES = Set.of(
@@ -91,7 +94,11 @@ final class FormElementValidator {
 
     static void validateDefinition(JsonNode component, String type,
                                    List<ValidationProblem> problems) {
-        if (!isElement(type)) {
+        // Cụm B tự kiểm cả config đặt sai type nên gọi cho mọi
+        // component, kể cả type ngoài ELEMENT_TYPES.
+        FormP1bElementValidator.validateDefinition(
+                component, type, problems);
+        if (!isElement(type) || FormP1bElementValidator.isElement(type)) {
             return;
         }
         switch (type) {
@@ -325,6 +332,10 @@ final class FormElementValidator {
     /** Giá trị đã chuẩn hoá, hoặc null kèm problem invalidType. */
     static JsonNode checkValue(JsonNode component, String type, JsonNode value,
                                String path, List<ValidationProblem> problems) {
+        if (FormP1bElementValidator.isElement(type)) {
+            return FormP1bElementValidator.checkValue(
+                    component, type, value, path, problems);
+        }
         JsonNode result = switch (type) {
             case ComponentTypes.LOOKUP -> value.isString()
                     && !value.asString().isBlank() ? value : null;

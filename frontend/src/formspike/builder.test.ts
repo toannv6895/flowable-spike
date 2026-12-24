@@ -30,7 +30,8 @@ describe('builder: createComponent', () => {
   it('palette covers the required types including display types', () => {
     expect(PALETTE.map((item) => item.type)).toEqual([
       'text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox',
-      'switch', 'file', 'userPicker', 'subform', 'richText', 'signature',
+      'switch', 'file', 'userPicker', 'subform', 'richText', 'queryBuilder',
+      'signature',
       'slider', 'password', 'checkboxGroup', 'multiSelect', 'groupOfPeople',
       'panel', 'tabs', 'wizard', 'accordion', 'modal', 'alert',
       'actionButton', 'chart', 'validationPanel',
@@ -45,9 +46,13 @@ describe('builder: createComponent', () => {
       'dataObjectTable', 'serviceModelTable', 'attachmentList',
       'imageGallery', 'datatable', 'kpi', 'scopeDetail', 'work-action',
       'record', 'lookup', 'tagbox', 'treeSelect', 'masked', 'currency',
-      'dateRange',
+      'dateRange', 'kanban', 'calendar', 'savedView', 'activityTimeline',
+      'approvalChecklist', 'importWizard', 'auditDiff',
+      'notificationCenter', 'cardList', 'smartInput', 'barcode',
+      'mapPicker', 'unitDuration', 'codeEditor', 'miniChart',
+      'orgChart', 'chatThread', 'a11yToolbar',
     ]);
-    expect(PALETTE).toHaveLength(72);  });
+    expect(PALETTE).toHaveLength(91);  });
 
   it('thuật ngữ VI: taskList là Danh sách việc (F6 terminology)', () => {
     const item = PALETTE.find((entry) => entry.type === 'taskList');
@@ -552,9 +557,9 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
   it('search không dấu theo vi/en/type', () => {
     expect(searchPalette('chu ky').map((i) => i.type)).toContain('signature');
     expect(searchPalette('bảng').length).toBeGreaterThan(2);
-    expect(searchPalette('wizard').map((i) => i.type)).toEqual(['wizard']);
-    expect(searchPalette('')).toHaveLength(69);
-    expect(searchPalette('', 'page')).toHaveLength(71);    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
+    expect(searchPalette('wizard').map((i) => i.type)).toEqual(['wizard', 'importWizard']);
+    expect(searchPalette('')).toHaveLength(88);
+    expect(searchPalette('', 'page')).toHaveLength(90);    expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
   });
   it('moveSibling lên/xuống, biên giữ nguyên, nested đúng scope', () => {
     const a = createComponent('text', []);

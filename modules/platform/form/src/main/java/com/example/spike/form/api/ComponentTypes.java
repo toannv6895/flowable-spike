@@ -18,6 +18,12 @@ public final class ComponentTypes {
     public static final String SUBFORM = "subform";
     /** Rich text editor; binds a variable holding an HTML string. */
     public static final String RICH_TEXT = "richText";
+    /**
+     * Condition builder; binds a variable holding the canonical AST
+     * {@code {combinator, not?, rules[]}} validated against the
+     * configured field/operator allowlist. Never raw SQL.
+     */
+    public static final String QUERY_BUILDER = "queryBuilder";
     /** Signature pad; binds a variable holding a PNG data URL string. */
     public static final String SIGNATURE = "signature";
     /** Display-only components: no variable, never required, nothing submitted. */
@@ -199,8 +205,61 @@ public final class ComponentTypes {
     public static final String PROPERTY_GRID = "propertyGrid";
     /** Two-pane splitter container (sections); child variables bind flat. */
     public static final String SPLITTER = "splitter";
+    // --- Element P1 cụm A workflow/data (schema/adapter riêng) --------
+    /** Saved views + filter chips; binds a filter object. */
+    public static final String SAVED_VIEW = "savedView";
+    /** Display-only activity timeline; never in the payload. */
+    public static final String ACTIVITY_TIMELINE = "activityTimeline";
+    /** Approval steps + checklist; binds an array of step state. */
+    public static final String APPROVAL_CHECKLIST = "approvalChecklist";
+    /** Import mapping/preview/errors; binds a result object. */
+    public static final String IMPORT_WIZARD = "importWizard";
+    /** Display-only audit/version/permission/quality/duplicate diff. */
+    public static final String AUDIT_DIFF = "auditDiff";
+    /** Display-only notification center (mark read is session state). */
+    public static final String NOTIFICATION_CENTER = "notificationCenter";
+    // --- Element P1 cụm B layout/input -----------------------------------
+    /** Card/gallery/section list; binds selected card id string. */
+    public static final String CARD_LIST = "cardList";
+    /** Smart string input by kind phone/email/address/otp/segmented/color. */
+    public static final String SMART_INPUT = "smartInput";
+    /** QR/barcode display plus scan entry; binds scanned code string. */
+    public static final String BARCODE = "barcode";
+    /** Coordinate-grid location picker; binds {lat,lng,address}. */
+    public static final String MAP_PICKER = "mapPicker";
+    /** Quantity+unit / duration / recurring schedule object. */
+    public static final String UNIT_DURATION = "unitDuration";
+    /** Formula/JSON/markdown editor; binds a string. */
+    public static final String CODE_EDITOR = "codeEditor";
+    // --- P1 cụm C viz/collab/a11y (own-decision) -----------------------
+    /** Display-only mini chart (gauge/sparkline/heatmap/funnel). */
+    public static final String MINI_CHART = "miniChart";
+    /** Display-only organisation chart (people tree). */
+    public static final String ORG_CHART = "orgChart";
+    /** Chat thread; binds an array of messages (append at runtime). */
+    public static final String CHAT_THREAD = "chatThread";
+    /** Display-only accessibility toolbar (applies document attrs). */
+    public static final String A11Y_TOOLBAR = "a11yToolbar";
+    /**
+     * Display-only kanban board over records of one type:
+     * {@code kanban:{typeKey, statusOrder?, statusLabels?, titleField?,
+     * cardFields?, sumField?, swimlaneField?, wipLimits?, allowMove?,
+     * search?}}; moving a card runs the declared lifecycle transition
+     * through the record API, never in the payload.
+     */
+    public static final String KANBAN = "kanban";
+    /**
+     * Display-only calendar/resource scheduler over records of one
+     * type: {@code calendar:{typeKey, titleField?, startField,
+     * endField?, resourceField?, view?, views?, allowMove?,
+     * allowResize?, firstDay?, slotMinutes?}}; dragging an event
+     * rewrites its date/resource fields through the record API,
+     * never in the payload.
+     */
+    public static final String CALENDAR = "calendar";
+
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
-            RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
+            RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, QUERY_BUILDER, SIGNATURE,
             HEADING, LABEL, DIVIDER, IMAGE, BADGE, PROGRESS, PANEL, TABS,
             WIZARD, ACCORDION, MODAL, SLIDER, PASSWORD, CHECKBOX_GROUP, MULTI_SELECT,
             ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
@@ -212,14 +271,22 @@ public final class ComponentTypes {
             DATA_OBJECT_SELECT, DATA_OBJECT_TABLE, SERVICE_MODEL_SELECT,
             SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION,
             RECORD, LOOKUP, TAGBOX, TREE_SELECT, MASKED, CURRENCY,
-            DATE_RANGE, GRID_DATA, PROPERTY_GRID, SPLITTER);
+            DATE_RANGE, GRID_DATA, PROPERTY_GRID, SPLITTER,
+            SAVED_VIEW, ACTIVITY_TIMELINE, APPROVAL_CHECKLIST,
+            IMPORT_WIZARD, AUDIT_DIFF, NOTIFICATION_CENTER,
+            CARD_LIST, SMART_INPUT, BARCODE, MAP_PICKER, UNIT_DURATION,
+            CODE_EDITOR,
+            MINI_CHART, ORG_CHART, CHAT_THREAD, A11Y_TOOLBAR,
+            KANBAN, CALENDAR);
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
             QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, IFRAME, MASTER_DETAIL,
             BUTTON, LINK, LIST, CREATE_INSTANCE_BUTTON, USER_EVENT_LISTENER_BUTTON,
             EXPRESSION_BUTTON, SERVICE_BUTTON, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE,
-            ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD);
+            ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD,
+            ACTIVITY_TIMELINE, AUDIT_DIFF, NOTIFICATION_CENTER,
+            MINI_CHART, ORG_CHART, A11Y_TOOLBAR, KANBAN, CALENDAR);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,

@@ -690,11 +690,29 @@ public class FormDefinitionValidator {
             if (ComponentTypes.SLIDER.equals(type)) {
                 validateSlider(component, problems);
             }
+            if (ComponentTypes.RICH_TEXT.equals(type)) {
+                new ElementConfigValidator().validateRichText(component, problems);
+            }
+            if (ComponentTypes.QUERY_BUILDER.equals(type)) {
+                new QueryBuilderValidator().validateDefinition(component, problems);
+            }
             // DOC-06 attachment config (multiple/min/max/extensions/
             // preview/autoupload/delete policy/content models).
             AttachmentSchemaValidator.validate(component, type, problems);
             // Element P0 lát A: cấu hình riêng từng element.
             FormElementValidator.validateDefinition(component, type, problems);
+        }
+        // Element P1 cụm A: config riêng + khóa lạ/sai type fail-closed
+        // (kể cả display type không qua nhánh input ở trên).
+        FormP1WorkflowValidator.validateDefinition(component, type, problems);
+        // P1 cụm C: cấu hình viz/collab/a11y + documentGallery nâng cấp
+        // (tự chặn config đặt sai type, nên gọi cho mọi component).
+        FormP1VizValidator.validateDefinition(component, type, problems);
+        // P1 cụm B: nhánh input đã kiểm qua FormElementValidator;
+        // display/container cũng phải chặn config đặt sai type.
+        if (display || container) {
+            FormP1bElementValidator.validateDefinition(
+                    component, type, problems);
         }
         if (FormP0GridValidator.isP0GridType(type)) {
             FormP0GridValidator.validateDefinition(component, type, problems);
@@ -2052,6 +2070,9 @@ public class FormDefinitionValidator {
             }
             return;
         }
+        if (ComponentTypes.WIZARD.equals(type)) {
+            new ElementConfigValidator().validateWizard(component, problems);
+        }
         String field = switch (type) {
             case ComponentTypes.WIZARD -> FormFields.STEPS;
             case ComponentTypes.ACCORDION, ComponentTypes.SPLITTER ->
@@ -2079,6 +2100,13 @@ public class FormDefinitionValidator {
             if (label != null && !label.isNull() && !isLocalizedText(label)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                         field + "[" + i + "] label must be a string or an i18n object"));
+            }
+            JsonNode description = group.get(FormFields.DESCRIPTION);
+            if (description != null && !description.isNull()
+                    && !isLocalizedText(description)) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        field + "[" + i
+                                + "] description must be a string or an i18n object"));
             }
             for (String conditionField : List.of(FormFields.VISIBLE_WHEN, FormFields.ENABLED_WHEN)) {
                 JsonNode condition = group.get(conditionField);
