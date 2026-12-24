@@ -6351,3 +6351,141 @@ body .ant-picker .ant-picker-suffix{
 body .ant-select .ant-select-clear,
 body .ant-picker .ant-picker-clear{
   inset-inline-end:30px}
+
+
+
+
+/* ===== Inspect UI Gate >9 desktop 2026-12-24 =====
+   Critic 4,0/6,0: list overlap (row la button cao co dinh, noi dung
+   2 dong tran), cot trai 4 chuc nang chong cap, canvas/panel thap
+   tren trang trong, tab tran cuon ngang, empty ngoai grid, form
+   them bien/ghi loi luon mo. Sua lop chung Inspect: cot trai mot
+   viec chinh (chon phien) + Kiem thu thu gon, canvas/inspector
+   keo het chieu cao, tab vua mot hang, empty trong grid can giua. */
+.inspect-shell{grid-template-columns:300px minmax(0,1fr);gap:12px;
+  padding:12px 16px;align-items:stretch;
+  min-height:calc(100dvh - 56px);box-sizing:border-box}
+.inspect-side{position:sticky;top:68px;height:calc(100dvh - 80px);
+  max-height:calc(100dvh - 80px);overflow:hidden;
+  display:flex;flex-direction:column;gap:8px;padding:12px}
+.inspect-side-head{margin-top:0;flex:0 0 auto}
+.inspect-side-head-actions{display:inline-flex;align-items:center;gap:2px}
+.inspect-side>.ds-field{flex:0 0 auto}
+.inspect-list-main{flex:1 1 auto;min-height:120px;max-height:none;
+  overflow-y:auto;overscroll-behavior:contain}
+.inspect-list{gap:6px}
+.inspect-row{flex:0 0 auto;height:auto;min-height:54px;
+  align-items:start;padding:8px 10px;box-sizing:border-box}
+.ds-btn.inspect-row{height:auto;min-height:54px}
+.inspect-row-name{line-height:1.3;overflow:hidden}
+.inspect-row-sub{color:#526173;line-height:1.35}
+.inspect-row .inspect-chip{margin-top:1px}
+.inspect-status-dot{width:8px;height:8px;border-radius:50%;
+  background:var(--ds-primary);margin-top:6px;justify-self:end}
+.inspect-pager{flex:0 0 auto;justify-content:space-between;
+  padding:2px 0 0}
+.inspect-side-tools{flex:0 0 auto;border-top:1px solid var(--ds-border-subtle);
+  padding-top:6px}
+.inspect-side-tools>summary,.inspect-var-tools>summary,
+.inspect-tools-details>summary{cursor:pointer;font-weight:600;
+  padding:6px 2px;list-style-position:outside}
+.inspect-side-tools-body{overflow-y:auto;max-height:44dvh;
+  display:flex;flex-direction:column;gap:8px;padding:2px 0 6px;
+  overscroll-behavior:contain}
+.inspect-side-tools-body .inspect-list-sub{max-height:none;overflow:visible}
+.inspect-main{display:flex;flex-direction:column;gap:10px;min-width:0;
+  min-height:0;height:calc(100dvh - 80px)}
+.inspect-main>.inspect-card{flex:0 0 auto}
+.inspect-detail-grid{display:grid;flex:1 1 auto;min-height:0;
+  grid-template-columns:minmax(0,1fr) 400px;gap:12px;
+  align-items:stretch}
+.inspect-diagram-card,.inspect-context{display:flex;flex-direction:column;
+  height:100%;min-height:0;box-sizing:border-box}
+.inspect-diagram-card>h3{flex:0 0 auto}
+.inspect-diagram-viewport{flex:1 1 auto;min-height:0;height:auto;
+  max-height:none;display:flex;align-items:center;justify-content:center;
+  overflow:auto;border:1px solid var(--ds-border-subtle);
+  border-radius:8px;background:var(--ds-surface-2)}
+.inspect-diagram{flex:1 1 auto;width:100%;height:100%;
+  max-height:100%;min-width:0}
+.inspect-legend{gap:4px 6px}
+.inspect-legend-stage,.inspect-legend-step,.inspect-legend-current{
+  margin-left:6px}
+.inspect-context-body{flex:1 1 auto;min-height:0;max-height:none;
+  overflow-y:auto;overscroll-behavior:contain}
+.inspect-context .inspect-view-tabs{display:flex;flex-wrap:nowrap;
+  overflow:visible;scrollbar-width:none;padding-bottom:0;flex:0 0 auto}
+.inspect-context .inspect-view-tabs::-webkit-scrollbar{display:none}
+.inspect-context .inspect-view-tabs button{flex:1 1 0;min-width:0;
+  height:32px;min-height:32px;padding:4px 4px;font-size:13px;
+  white-space:nowrap;justify-content:center;text-align:center}
+.inspect-var-grid{width:100%}
+.inspect-var-empty{text-align:center;vertical-align:middle;
+  padding:56px 12px;color:#526173}
+.inspect-var-tools{border-top:1px solid var(--ds-border-subtle);
+  margin-top:8px;padding-top:2px}
+.inspect-var-tools .inspect-evaluate{margin-top:6px}
+.inspect-tools-card{flex:0 1 auto;max-height:42%;overflow-y:auto;
+  overscroll-behavior:contain;padding:4px 12px}
+.inspect-tools-details>summary{padding:8px 2px}
+.inspect-danger-btn{margin-left:0;background:transparent;
+  border-color:transparent;color:var(--ds-danger)}
+.inspect-danger-btn:hover:not(:disabled){background:var(--ds-danger-bg);
+  border-color:var(--ds-danger-border)}
+.inspect-empty-main{flex:1 1 auto;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:8px}
+@media (max-width:1180px){
+  .inspect-detail-grid{grid-template-columns:minmax(0,1fr) 344px}
+}
+@media (max-width:900px){
+  .inspect-shell{grid-template-columns:minmax(0,1fr);min-height:0}
+  .inspect-side{position:static;height:auto;max-height:none}
+  .inspect-list-main{max-height:320px}
+  .inspect-main{height:auto}
+  .inspect-detail-grid{grid-template-columns:minmax(0,1fr)}
+  .inspect-diagram-viewport{min-height:320px}
+}
+/* vong 2: empty can giua that, node lon theo canvas, tab ro, marker khong cat */
+.inspect-table td.inspect-var-empty{text-align:center;vertical-align:middle;
+  padding:64px 12px}
+.inspect-context-body{display:flex;flex-direction:column}
+.inspect-var-grid{flex:1 1 auto}
+.inspect-context .inspect-view-tabs{gap:2px}
+.inspect-context .inspect-view-tabs button{flex:1 1 auto;padding:4px 6px;
+  border-radius:6px}
+.inspect-context .inspect-view-tabs button.active{
+  background:var(--ds-primary-tint-solid);color:var(--ds-primary-hover);
+  font-weight:600}
+.inspect-side-tools>summary,.inspect-var-tools>summary,
+.inspect-tools-details>summary{list-style:none;padding-left:18px;
+  position:relative}
+.inspect-side-tools>summary::-webkit-details-marker,
+.inspect-var-tools>summary::-webkit-details-marker,
+.inspect-tools-details>summary::-webkit-details-marker{display:none}
+.inspect-side-tools>summary::before,.inspect-var-tools>summary::before,
+.inspect-tools-details>summary::before{content:"›";position:absolute;
+  left:2px;top:50%;transform:translateY(-50%);font-size:16px;
+  color:#526173;transition:transform .15s}
+.inspect-side-tools[open]>summary::before,
+.inspect-var-tools[open]>summary::before,
+.inspect-tools-details[open]>summary::before{
+  transform:translateY(-50%) rotate(90deg)}
+.inspect-legend-step{background:#e8edf1;border-color:#9fb0bd}
+.inspect-diagram-viewport{background-image:radial-gradient(
+  circle,var(--ds-border-subtle) 1px,transparent 1px);
+  background-size:22px 22px}
+.inspect-danger-btn{font-size:13px;padding:4px 8px}
+/* vong 3: bot box-in-box, active ro, tab pill, node lon hon */
+.inspect-main>.inspect-card:first-child{border-color:transparent;
+  background:transparent;padding:2px 4px}
+.inspect-diagram-card,.inspect-context{border-color:transparent;
+  background:transparent;padding:2px}
+.inspect-context .inspect-view-tabs{background:var(--ds-surface-2);
+  border-radius:8px;padding:3px}
+.inspect-context .inspect-view-tabs button.active{
+  background:var(--ds-surface);box-shadow:0 1px 3px rgba(15,23,42,.14);
+  color:var(--ds-primary-hover)}
+.inspect-row.active{background:var(--ds-primary-tint-solid)}
+.inspect-row:hover:not(.active){background:var(--ds-surface-2)}
+.inspect-side-head strong,.inspect-diagram-card>h3{font-size:15px}
+.inspect-var-empty{font-size:13px}

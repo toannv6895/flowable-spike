@@ -389,7 +389,9 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
 
   return (
     <section className="inspect-card inspect-tools-card"
-      aria-label={tr('inspect.formDebugger')}>
+      aria-label={tr('inspect.debugTools')}>
+      <details className="inspect-tools-details">
+        <summary>{tr('inspect.debugTools')}</summary>
       <div className="inspect-actions" style={{ marginBottom: 8 }}>
         <Btn variant="secondary" size="sm" onClick={fastForward}>
           {tr('inspect.fastForward')}
@@ -438,7 +440,7 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
               <Btn variant="secondary"
                 disabled={!activityId || !reason.trim()}
                 onClick={skip}>
-                {tr('inspect.skipActivity')}
+                {tr('inspect.skipConfirm')}
               </Btn>
             </div>
           )
@@ -494,7 +496,6 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
 
       {tab === 'form' && (
         <div>
-          <p className="muted">{tr('inspect.formPayloadHint')}</p>
           <TextAreaField value={formPayload} rows={6}
             aria-label={tr('inspect.formDebugger')}
             onChange={(e) => setFormPayload(e.target.value)} />
@@ -550,6 +551,7 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
           )}
         </div>
       )}
+      </details>
     </section>
   );
 }
