@@ -63,7 +63,7 @@ function OrgEmpty({ icon, text, actionLabel, onAction }: {
       {icon}
       <span className="muted">{text}</span>
       {actionLabel && onAction && (
-        <Btn variant="primary" size="sm" type="button" onClick={onAction}>
+        <Btn variant="secondary" size="sm" type="button" onClick={onAction}>
           <PlusOutlined aria-hidden /> {actionLabel}
         </Btn>
       )}
@@ -436,7 +436,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                   {isCollapsed ? <CaretRightOutlined /> : <CaretDownOutlined />}
                 </Btn>
               ) : <span className="org-tree-toggle" aria-hidden />}
-              <Btn variant="ghost" type="button" className="org-tree-label" role="treeitem"
+              <Btn variant="ghost" type="button" className="org-tree-label" role="treeitem" title={node.name}
                 aria-selected={selectedUnitId === node.id}
                 onClick={() => setSelectedUnitId(node.id)}>
                 <ApartmentOutlined aria-hidden />

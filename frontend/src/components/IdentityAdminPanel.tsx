@@ -1,7 +1,7 @@
 import { formatDateTime, t as tr } from '../i18n';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
-  ApiOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined,
+  ApiOutlined, EyeOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined,
   KeyOutlined, LinkOutlined, LoadingOutlined, ReloadOutlined, RetweetOutlined,
   RocketOutlined, RollbackOutlined, SafetyCertificateOutlined, SaveOutlined,
   SyncOutlined, TeamOutlined, UserOutlined, WarningOutlined,
@@ -475,7 +475,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
                       sampleClaims: JSON.parse(dryClaims),
                     }),
                   }));
-              })}><ApiOutlined aria-hidden /> {tr('common.preview')}</Btn>
+              })}><EyeOutlined aria-hidden /> {tr('common.preview')}</Btn>
             {dryResult && (() => {
               const result = (dryResult.identity ?? dryResult) as
                 Record<string, unknown>;

@@ -1135,7 +1135,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                         )}
                       </span>
                       {t.sla && <span><SlaChip sla={t.sla} /></span>}
-                      {t.urgency?.score != null && (
+                      {t.urgency?.score != null && t.urgency.score > 0 && (
                         <span>
                           <span className={t.urgency.score >= 65
                             ? 'badge danger' : t.urgency.score >= 25

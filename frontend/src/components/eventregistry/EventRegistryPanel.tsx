@@ -708,7 +708,7 @@ function ChannelEditor(props: SharedProps & {
           <Hint text={tr('eventRegistry.pipelineSerializerEventTenantDetectionSecretAuth')} /></span>}>
           <Problems problems={problems} />
           <Row gutter={8}>
-            {textField('Key', draft.key, (v) => setDraft({ ...draft, key: v }), 'Channel key')}
+            {textField(tr('common.key'), draft.key, (v) => setDraft({ ...draft, key: v }), 'Channel key')}
             {textField(tr('common.name60f6'), draft.name,
               (v) => setDraft({ ...draft, name: v }), 'Channel name')}
             <Col span={8}>
@@ -729,7 +729,7 @@ function ChannelEditor(props: SharedProps & {
                 options={events.map((e) => ({ value: e.key, label: e.key }))}
                 onChange={(eventKey) => setDraft({ ...draft, eventKey })} />
             </Col>
-            {textField('Destination', draft.destination,
+            {textField('Đích đến', draft.destination,
               (v) => setDraft({ ...draft, destination: v }), undefined,
               'topic/queue/ARN/folder/dir')}
             <Col span={8}>
@@ -766,9 +766,9 @@ function ChannelEditor(props: SharedProps & {
                 options={['none', 'apiKey', 'hmac'].map((v) => ({ value: v, label: v }))}
                 onChange={(authMode) => setDraft({ ...draft, authMode })} />
             </Col>
-            {textField('Secret ref', draft.authSecretRef,
+            {textField(tr('common.secretRef'), draft.authSecretRef,
               (v) => setDraft({ ...draft, authSecretRef: v }), undefined, 'secret://…')}
-            {textField('Auth header', draft.authHeader,
+            {textField('Header xác thực', draft.authHeader,
               (v) => setDraft({ ...draft, authHeader: v }))}
           </Row>
           {brokerFields() && (

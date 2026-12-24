@@ -1552,7 +1552,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               HTMLButtonElement | null)?.click();
                           }
                         }} />
-                      <Btn variant="primary" type="button"
+                      <Btn variant="secondary" type="button"
                         disabled={!expression.trim()}
                         onClick={async () => {
                           try {

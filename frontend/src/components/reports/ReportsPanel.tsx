@@ -5,7 +5,7 @@ import {
 import { Input, Segmented, Select, Tooltip } from 'antd';
 import {
   BarChartOutlined, CheckSquareOutlined, FireOutlined, InboxOutlined,
-  ReloadOutlined, RocketOutlined, SyncOutlined,
+  DatabaseOutlined, ReloadOutlined, RocketOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
@@ -166,7 +166,7 @@ export function ReportsPanel({ identity, onOpenItem }: {
           {canRebuild(identity.groups) && (
             <IconBtn label={tr('reports.rebuildIndex')} disabled={rebuilding}
               onClick={() => void rebuild()}>
-              <SyncOutlined spin={rebuilding} />
+              <DatabaseOutlined spin={rebuilding} />
             </IconBtn>
           )}
           <IconBtn label={tr('common.refresh')} onClick={() => setNonce((n) => n + 1)}>
@@ -216,13 +216,15 @@ export function ReportsPanel({ identity, onOpenItem }: {
           </>
         )}
         <Input size="small" allowClear className="reports-filter"
-          placeholder={tr('common.definition')} aria-label={tr('common.definition')}
+          placeholder={tr('common.definitionKey')}
+          aria-label={tr('common.definitionKey')}
           value={definitionKey}
           onChange={(e) => setDefinitionKey(e.target.value)} />
         <Select size="small" className="reports-filter" aria-label={tr('common.status')}
           value={status} options={STATUS_OPTIONS.map((o) => ({ ...o }))} onChange={setStatus} />
         <Input size="small" allowClear className="reports-filter"
-          placeholder={tr('reports.state')} aria-label={tr('reports.state')}
+          placeholder={tr('reports.stateFilter')}
+          aria-label={tr('reports.stateFilter')}
           value={stateFilter}
           onChange={(e) => setStateFilter(e.target.value)} />
         <Input size="small" allowClear className="reports-filter"
@@ -271,7 +273,8 @@ export function ReportsPanel({ identity, onOpenItem }: {
                   </tr>
                 ))}
                 {groups.length === 0 && (
-                  <tr><td colSpan={6} className="muted">—</td></tr>
+                  <tr><td colSpan={6} className="muted">
+                    {tr('common.noData')}</td></tr>
                 )}
               </tbody>
             </table>
@@ -292,7 +295,8 @@ export function ReportsPanel({ identity, onOpenItem }: {
                     </span>
                   </Btn>
                 ))}
-                {items.length === 0 && <p className="muted">—</p>}
+                {items.length === 0 && (
+                  <p className="muted">{tr('common.noData')}</p>)}
               </div>
               {totalPages > 1 && (
                 <div className="reports-pager">

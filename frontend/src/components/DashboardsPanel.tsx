@@ -40,6 +40,17 @@ const STATUS_KEYS: Record<string, string> = {
   // Trạng thái việc từ API: trước đây 'assigned' hiện nguyên tiếng Anh.
   assigned: 'common.assigned', unassigned: 'common.unassigned',
 };
+// Trạng thái bảng Tổng quan: badge đúng họ màu (đang chạy/chờ =
+// hổ phách, xong = xanh lá, lỗi/hủy = đỏ), không chữ thường trơ.
+const statusTone = (value: unknown): string => {
+  const text = String(value ?? '').toLowerCase();
+  if (/hoàn thành|completed|done|xong/.test(text)) return 'success';
+  if (/vi phạm|breach|error|lỗi|hủy|cancel|từ chối|reject/.test(text)) {
+    return 'danger';
+  }
+  return 'warning';
+};
+
 const statusText = (value: unknown): string => {
   const raw = String(value ?? '');
   const key = STATUS_KEYS[raw.toLowerCase()];
@@ -241,16 +252,21 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
                   flex: '1 1 auto', minWidth: 0, overflow: 'hidden',
                   textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                 }}>{displayLabel(row.name ?? row.key ?? '') || '—'}</span>
-                <span className="muted" style={{
-                  flex: '0 0 auto', whiteSpace: 'nowrap', fontSize: 12.5,
-                }}>{row.status ? displayLabel(row.status) : ''}</span>
+                {row.status ? (
+                  <span className={`badge ${statusTone(row.status)}`}
+                    style={{ flex: '0 0 auto' }}>
+                    {displayLabel(row.status)}</span>
+                ) : null}
               </div>)) : (
               <table className="ds-table"><thead><tr>{cols.map((c) => <th key={c.field}>{c.label}</th>)}</tr></thead>
                 <tbody>{items.map((row, i) => (
                   <tr key={i}>{cols.map((c) => (
                     <td key={c.field}>{row[c.field] == null
-                      || row[c.field] === ''
-                      ? '—' : displayLabel(row[c.field])}</td>))}</tr>))}
+                      || row[c.field] === '' ? '—'
+                      : c.field === 'status' ? (
+                        <span className={`badge ${statusTone(row[c.field])}`}>
+                          {displayLabel(row[c.field])}</span>
+                      ) : displayLabel(row[c.field])}</td>))}</tr>))}
                 </tbody></table>)}
           </div>
           <div className="row" style={{ justifyContent: 'space-between' }}>

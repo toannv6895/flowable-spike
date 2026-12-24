@@ -1,8 +1,7 @@
 import { formatDateTime, t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  CalendarOutlined, DeleteOutlined, KeyOutlined, PlusOutlined,
-  ReloadOutlined, SafetyCertificateOutlined, SaveOutlined,
+  CalendarOutlined, DeleteOutlined, KeyOutlined,   ReloadOutlined, SafetyCertificateOutlined, SaveOutlined, UploadOutlined,
   SyncOutlined, TeamOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
@@ -204,7 +203,7 @@ export function AccessPanel({ identity, mode }:
                   permissions: csv(form.permissions ?? ''),
                 }),
               });
-            })}><PlusOutlined aria-hidden /> {tr('common.save')}</Btn>
+            })}><SaveOutlined aria-hidden /> {tr('common.save')}</Btn>
           </div>
         </div>
 
@@ -299,7 +298,7 @@ export function AccessPanel({ identity, mode }:
                   autoDelegate: true, active: true,
                 }),
               });
-            })}><PlusOutlined aria-hidden /> {tr('common.save')}</Btn>
+            })}><SaveOutlined aria-hidden /> {tr('common.save')}</Btn>
           </div>
         </div>
       </div>
@@ -464,7 +463,7 @@ export function AccessPanel({ identity, mode }:
               });
             toastSuccess(`${String(result.entityId ?? '')} · cert ×${
               String(result.certificateCount ?? 0)}`);
-          })}><SaveOutlined aria-hidden /> {tr('common.import')}</Btn>
+          })}><UploadOutlined aria-hidden /> {tr('common.import')}</Btn>
         </div>
       </div>
     </div>
