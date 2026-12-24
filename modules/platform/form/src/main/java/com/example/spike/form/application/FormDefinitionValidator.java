@@ -693,6 +693,8 @@ public class FormDefinitionValidator {
             // DOC-06 attachment config (multiple/min/max/extensions/
             // preview/autoupload/delete policy/content models).
             AttachmentSchemaValidator.validate(component, type, problems);
+            // Element P0 lát A: cấu hình riêng từng element.
+            FormElementValidator.validateDefinition(component, type, problems);
         }
         validateLayout(component, problems);
         validateBaseProps(component, problems);
@@ -729,7 +731,8 @@ public class FormDefinitionValidator {
         boolean choice = ComponentTypes.SELECT.equals(type)
                 || ComponentTypes.RADIO.equals(type)
                 || ComponentTypes.CHECKBOX_GROUP.equals(type)
-                || ComponentTypes.MULTI_SELECT.equals(type);
+                || ComponentTypes.MULTI_SELECT.equals(type)
+                || ComponentTypes.LOOKUP.equals(type);
         if (!choice) {
             return;
         }

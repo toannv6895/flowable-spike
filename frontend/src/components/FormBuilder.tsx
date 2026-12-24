@@ -1546,6 +1546,182 @@ function StyleEditor({ component, onPatch }: {
   );
 }
 
+/** Thuộc tính riêng element P0 lát A (lookup/tagbox/treeSelect/masked/
+ *  currency/dateRange); nguồn dữ liệu dùng tab Nguồn dữ liệu chung,
+ *  permissionGroups dùng tab Nâng cao chung. */
+function P0ElementPropertyEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const numField = (
+    id: string, label: string, value: number | undefined,
+    apply: (next: number | undefined) => void,
+  ) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <TextField id={id} type="number" min={0} value={value ?? ''}
+        onChange={(event) => apply(event.target.value
+          ? Number(event.target.value) : undefined)} />
+    </div>
+  );
+  const checkField = (
+    label: string, checked: boolean, apply: (next: boolean) => void,
+  ) => (
+    <CheckboxField className="builder-check builder-check-mb12"
+      label={label} checked={checked}
+      onChange={(event) => apply(event.target.checked)} />
+  );
+  switch (component.type) {
+    case 'lookup':
+      return (<>
+        {numField('prop-lookup-min-chars',
+          tr('formBuilder.elementLookupMinChars'),
+          component.lookup?.minChars,
+          (minChars) => onPatch({
+            lookup: { ...component.lookup, minChars },
+          }))}
+      </>);
+    case 'tagbox':
+      return (<>
+        {checkField(tr('formBuilder.elementAllowCustomTags'),
+          component.tagbox?.allowCustom === true,
+          (allowCustom) => onPatch({
+            tagbox: { ...component.tagbox, allowCustom },
+          }))}
+        {numField('prop-tagbox-max', tr('formBuilder.elementMaxTags'),
+          component.tagbox?.maxTags,
+          (maxTags) => onPatch({ tagbox: { ...component.tagbox, maxTags } }))}
+      </>);
+    case 'treeSelect':
+      return (<>
+        {checkField(tr('formBuilder.elementTreeMultiple'),
+          component.treeSelect?.multiple === true,
+          (multiple) => onPatch({
+            treeSelect: { ...component.treeSelect, multiple },
+          }))}
+        {checkField(tr('formBuilder.elementTreeCheckable'),
+          component.treeSelect?.checkable === true,
+          (checkable) => onPatch({
+            treeSelect: { ...component.treeSelect, checkable },
+          }))}
+        {checkField(tr('formBuilder.elementTreeOnlyLeaf'),
+          component.treeSelect?.onlyLeaf === true,
+          (onlyLeaf) => onPatch({
+            treeSelect: { ...component.treeSelect, onlyLeaf },
+          }))}
+        <div className="field">
+          <label htmlFor="prop-tree-parent">
+            {tr('formBuilder.elementTreeParentField')}</label>
+          <TextField id="prop-tree-parent"
+            value={component.treeSelect?.parentField ?? ''}
+            placeholder="parentId"
+            onChange={(event) => onPatch({
+              treeSelect: {
+                ...component.treeSelect,
+                parentField: event.target.value || undefined,
+              },
+            })} />
+        </div>
+      </>);
+    case 'masked':
+      return (<>
+        <div className="field">
+          <label htmlFor="prop-masked-mask">
+            {tr('formBuilder.elementMask')}</label>
+          <TextField id="prop-masked-mask"
+            value={component.masked?.mask ?? ''}
+            placeholder="0000 0000 0000"
+            onChange={(event) => onPatch({
+              masked: { ...component.masked, mask: event.target.value },
+            })} />
+        </div>
+        {checkField(tr('formBuilder.elementMaskSensitive'),
+          component.masked?.sensitive === true,
+          (sensitive) => onPatch({
+            masked: { mask: component.masked?.mask ?? '', ...component.masked, sensitive },
+          }))}
+      </>);
+    case 'currency':
+      return (<>
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="prop-currency-code">
+              {tr('formBuilder.elementCurrencyCode')}</label>
+            <TextField id="prop-currency-code"
+              value={component.currency?.code ?? 'VND'}
+              onChange={(event) => onPatch({
+                currency: {
+                  ...component.currency,
+                  code: event.target.value.toUpperCase() || undefined,
+                },
+              })} />
+          </div>
+          {numField('prop-currency-decimals',
+            tr('formBuilder.elementDecimals'),
+            component.currency?.decimals,
+            (decimals) => onPatch({
+              currency: { ...component.currency, decimals },
+            }))}
+        </div>
+        <div className="field">
+          <label htmlFor="prop-currency-codes">
+            {tr('formBuilder.elementCurrencyCodes')}</label>
+          <TextField id="prop-currency-codes"
+            value={(component.currency?.codes ?? []).join(', ')}
+            placeholder="VND, USD"
+            onChange={(event) => {
+              const codes = event.target.value.split(',')
+                .map((code) => code.trim().toUpperCase()).filter(Boolean);
+              onPatch({
+                currency: {
+                  ...component.currency,
+                  codes: codes.length ? codes : undefined,
+                },
+              });
+            }} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-currency-variable">
+            {tr('formBuilder.elementCurrencyVariable')}</label>
+          <TextField id="prop-currency-variable"
+            value={component.currency?.currencyVariable ?? ''}
+            onChange={(event) => onPatch({
+              currency: {
+                ...component.currency,
+                currencyVariable: event.target.value || undefined,
+              },
+            })} />
+        </div>
+        {checkField(tr('formBuilder.elementAllowNegative'),
+          component.currency?.allowNegative === true,
+          (allowNegative) => onPatch({
+            currency: { ...component.currency, allowNegative },
+          }))}
+      </>);
+    case 'dateRange':
+      return (<>
+        {checkField(tr('formBuilder.elementDateRangeShowTime'),
+          component.dateRange?.showTime === true,
+          (showTime) => onPatch({
+            dateRange: { ...component.dateRange, showTime },
+          }))}
+        {checkField(tr('formBuilder.elementDateRangeAllowEmptyEnd'),
+          component.dateRange?.allowEmptyEnd === true,
+          (allowEmptyEnd) => onPatch({
+            dateRange: { ...component.dateRange, allowEmptyEnd },
+          }))}
+        {numField('prop-daterange-max-days',
+          tr('formBuilder.elementDateRangeMaxDays'),
+          component.dateRange?.maxDays,
+          (maxDays) => onPatch({
+            dateRange: { ...component.dateRange, maxDays },
+          }))}
+      </>);
+    default:
+      return null;
+  }
+}
+
 function PropertyPanel({ identity, locale, component, components, variables, onPatch }: {
   identity: Identity;
   locale: Locale;
@@ -1557,11 +1733,13 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
   const display = isDisplayComponent(component.type);
   const hasPlaceholder = ['text', 'textarea', 'number', 'date', 'select',
     'richText', 'password', 'multiSelect', 'person', 'dataObjectSelect',
-    'serviceModelSelect'].includes(component.type);
+    'serviceModelSelect', 'lookup', 'tagbox', 'treeSelect', 'masked',
+    'currency'].includes(component.type);
   const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource' | 'style' | 'validation' | 'event'>('basic');
   const hasDatasource = ['select', 'radio', 'checkboxGroup', 'multiSelect',
     'masterDetail', 'dataObjectSelect', 'serviceModelSelect', 'serviceButton',
-    'serviceModelTable', 'list'].includes(component.type);
+    'serviceModelTable', 'list', 'lookup', 'tagbox', 'treeSelect']
+    .includes(component.type);
   const hasPageDatasource = ['datatable', 'kpi', 'chart', 'list']
     .includes(component.type);
   return (
@@ -1715,6 +1893,7 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
         <ChartEditor component={component} onPatch={onPatch} />
       )}
       <ParityPropertyEditor identity={identity} component={component} onPatch={onPatch} />
+      <P0ElementPropertyEditor component={component} onPatch={onPatch} />
       {component.type === 'validationPanel' && (
         <Hint text={tr('formBuilder.showsTheFormSCurrentValidationErrors')} />
       )}
@@ -4113,7 +4292,14 @@ function CanvasMock({ component, locale, currentUser }: {
       );
     case 'select': case 'multiSelect': case 'userPicker': case 'person':
     case 'groupOfPeople': case 'dataObjectSelect': case 'serviceModelSelect':
+    case 'lookup': case 'tagbox': case 'treeSelect':
       return <span data-mock className="builder-mock mock-input">{placeholder} ▾</span>;
+    case 'masked':
+      return <span data-mock className="builder-mock mock-input">{component.masked?.mask ?? placeholder}</span>;
+    case 'currency':
+      return <span data-mock className="builder-mock mock-input">{placeholder} {component.currency?.code ?? 'VND'}</span>;
+    case 'dateRange':
+      return <span data-mock className="builder-mock mock-input">{placeholder} ▦ ↔ ▦</span>;
     case 'textarea': case 'richText':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
     case 'date': return <span data-mock className="builder-mock mock-input">{placeholder} ▦</span>;

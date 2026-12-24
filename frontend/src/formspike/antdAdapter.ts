@@ -250,7 +250,8 @@ export const ALL_COMPONENT_TYPES = [
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectSelect', 'dataObjectTable', 'serviceModelSelect',
   'serviceModelTable', 'attachmentList', 'imageGallery',
-  'datatable', 'kpi', 'scopeDetail', 'work-action',
+  'datatable', 'kpi', 'scopeDetail', 'work-action', 'record',
+  'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
 ] as const;
 
 export function staticOptions(

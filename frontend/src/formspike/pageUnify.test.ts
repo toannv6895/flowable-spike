@@ -17,8 +17,8 @@ describe('page unify', () => {
   it('palette page = form palette - userEvent + pageOnly', () => {
     const form = paletteFor('form').map((i) => i.type);
     const page = paletteFor('page').map((i) => i.type);
-    expect(form).toHaveLength(60);
-    expect(page).toHaveLength(62);
+    expect(form).toHaveLength(66);
+    expect(page).toHaveLength(68);
     expect(page).not.toContain('userEventListenerButton');
     expect(page).toContain('datatable');
     expect(page).toContain('kpi');

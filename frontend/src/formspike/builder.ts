@@ -91,9 +91,15 @@ export const PALETTE: PaletteItem[] = [
   { type: 'scopeDetail', label: { vi: 'Chi tiết hồ sơ', en: 'Scope detail' }, pageOnly: true },
   { type: 'work-action', label: { vi: 'Thao tác Work', en: 'Work action' } },
   { type: 'record', label: { vi: 'Bản ghi', en: 'Record' } },
+  { type: 'lookup', label: { vi: 'Tra cứu', en: 'Lookup' }, variableBase: 'lookup' },
+  { type: 'tagbox', label: { vi: 'Thẻ chọn', en: 'Tag box' }, variableBase: 'tags' },
+  { type: 'treeSelect', label: { vi: 'Chọn cây', en: 'Tree select' }, variableBase: 'treeNode' },
+  { type: 'masked', label: { vi: 'Nhập theo mẫu', en: 'Masked input' }, variableBase: 'masked' },
+  { type: 'currency', label: { vi: 'Tiền tệ', en: 'Currency' }, variableBase: 'amount' },
+  { type: 'dateRange', label: { vi: 'Khoảng ngày', en: 'Date range' }, variableBase: 'dateRange' },
 ];
 
-/** Palette theo model type: Form 60, Page 62. Page trừ
+/** Palette theo model type: Form 66, Page 68. Page trừ
  *  userEventListenerButton (như Enterprise [observed-demo]), cộng
  *  pageOnly datatable/kpi/scopeDetail. work-action có ở cả hai:
  *  component [observed], đặt ở cả hai palette là [own-decision]
@@ -106,12 +112,12 @@ export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
 }
 
 
-/** Nhóm palette theo mục đích để editor thân thiện (60/62 type không còn một danh sách dài). */
+/** Nhóm palette theo mục đích để editor thân thiện (66/68 type không còn một danh sách dài). */
 export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
 export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
 export const PALETTE_GROUPS: PaletteGroup[] = [
-  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople'] },
-  { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect'] },
+  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange'] },
+  { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
   { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail'] },
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record'] },
@@ -159,6 +165,12 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   scopeDetail: { vi: 'Phạm vi', en: 'Scope' },
   'work-action': { vi: 'Thao tác', en: 'Work action' },
   record: { vi: 'Bản ghi', en: 'Record' },
+  lookup: { vi: 'Tra cứu', en: 'Lookup' },
+  tagbox: { vi: 'Thẻ chọn', en: 'Tag box' },
+  treeSelect: { vi: 'Chọn cây', en: 'Tree select' },
+  masked: { vi: 'Theo mẫu', en: 'Masked' },
+  currency: { vi: 'Tiền tệ', en: 'Currency' },
+  dateRange: { vi: 'Khoảng ngày', en: 'Date range' },
 };
 /**
  * Chữ hiển thị trên canvas: binding {{...}} được thay bằng giá trị mẫu
@@ -188,6 +200,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
   button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄', 'work-action':'⚡',
   dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧', record:'▤',
+  lookup:'⌕', tagbox:'◇◇', treeSelect:'⑂', masked:'▭', currency:'₫', dateRange:'▦↔',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -635,6 +648,8 @@ export function createComponent(
     case 'radio':
     case 'checkboxGroup':
     case 'multiSelect':
+    case 'lookup':
+    case 'tagbox':
       component.datasource = {
         type: 'static',
         options: [
@@ -642,6 +657,28 @@ export function createComponent(
           { label: { vi: 'Lựa chọn 2', en: 'Option 2' }, value: 'option2' },
         ],
       };
+      break;
+    case 'treeSelect':
+      component.treeSelect = {
+        treeOptions: [
+          { label: { vi: 'Nhóm 1', en: 'Group 1' }, value: 'group1', children: [
+            { label: { vi: 'Mục 1.1', en: 'Item 1.1' }, value: 'item11' },
+            { label: { vi: 'Mục 1.2', en: 'Item 1.2' }, value: 'item12' },
+          ] },
+          { label: { vi: 'Nhóm 2', en: 'Group 2' }, value: 'group2', children: [
+            { label: { vi: 'Mục 2.1', en: 'Item 2.1' }, value: 'item21' },
+          ] },
+        ],
+      };
+      break;
+    case 'masked':
+      component.masked = { mask: '0000 0000 0000' };
+      break;
+    case 'currency':
+      component.currency = { code: 'VND', decimals: 0 };
+      break;
+    case 'dateRange':
+      component.dateRange = {};
       break;
     case 'slider':
       component.min = 0;
@@ -678,6 +715,8 @@ export function createComponent(
     default:
       break;
   }
+  if (type === 'lookup') component.lookup = { allowClear: true };
+  if (type === 'tagbox') component.tagbox = { allowCustom: false, maxTags: 20 };
   return component;
 }
 

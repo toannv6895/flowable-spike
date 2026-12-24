@@ -203,7 +203,9 @@ public class FormSubmissionService {
             }
             String type = component.path(FormFields.TYPE).asString("");
             String variable = component.path(FormFields.VARIABLE).asString("");
-            if (ComponentTypes.PASSWORD.equals(type) && !variable.isBlank()
+            if ((ComponentTypes.PASSWORD.equals(type)
+                    || FormElementValidator.isSensitive(component, type))
+                    && !variable.isBlank()
                     && variables.hasNonNull(variable)) {
                 variables.put(variable, PASSWORD_MASK);
             } else if (ComponentTypes.isContainer(type)) {

@@ -180,6 +180,19 @@ public final class ComponentTypes {
      * existing record components. Never in the payload.
      */
     public static final String RECORD = "record";
+    // --- Element P0 đợt 1 lát A (schema/adapter riêng) -------------------
+    /** Server-searched lookup over a registered datasource; binds a string. */
+    public static final String LOOKUP = "lookup";
+    /** Tag box; binds an array of strings, datasource or custom tags. */
+    public static final String TAGBOX = "tagbox";
+    /** Tree select; binds a string or (multiple/checkable) string array. */
+    public static final String TREE_SELECT = "treeSelect";
+    /** Masked input (0 digit, A letter, * alphanumeric); binds a string. */
+    public static final String MASKED = "masked";
+    /** Currency amount; binds a decimal string, code in schema/sibling. */
+    public static final String CURRENCY = "currency";
+    /** Date range; binds {from,to} date strings. */
+    public static final String DATE_RANGE = "dateRange";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
@@ -193,7 +206,8 @@ public final class ComponentTypes {
             USER_EVENT_LISTENER_BUTTON, EXPRESSION_BUTTON, SERVICE_BUTTON,
             DATA_OBJECT_SELECT, DATA_OBJECT_TABLE, SERVICE_MODEL_SELECT,
             SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION,
-            RECORD);
+            RECORD, LOOKUP, TAGBOX, TREE_SELECT, MASKED, CURRENCY,
+            DATE_RANGE);
 
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,

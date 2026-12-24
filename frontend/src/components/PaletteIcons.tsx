@@ -1,14 +1,14 @@
 import type { ComponentType as ReactComponentType } from 'react';
 import {
-  AlignLeftOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined,
+  AlignLeftOutlined, ApartmentOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined,
   BarChartOutlined, BoldOutlined, BorderOutlined,
-  BarsOutlined, BlockOutlined, BorderInnerOutlined, CalendarOutlined,
+  BarcodeOutlined, BarsOutlined, BlockOutlined, BorderInnerOutlined, CalendarOutlined,
   CheckCircleOutlined, CheckSquareOutlined, CloudServerOutlined,
-  ClusterOutlined, ColumnWidthOutlined, ContainerOutlined,
+  ClusterOutlined, ColumnWidthOutlined, ContainerOutlined, DollarOutlined,
   DashboardOutlined, DatabaseOutlined, DownSquareOutlined, EditOutlined,
   EyeInvisibleOutlined, FileImageOutlined, FilePdfOutlined,
   FileTextOutlined, FilterOutlined,
-  FileSearchOutlined, FolderOutlined, FontSizeOutlined, FormOutlined,
+  FieldTimeOutlined, FileSearchOutlined, FolderOutlined, FontSizeOutlined, FormOutlined,
   FunctionOutlined,
   GlobalOutlined, GroupOutlined, IdcardOutlined,
   InsertRowBelowOutlined, LayoutOutlined, LinkOutlined, LockOutlined,
@@ -16,10 +16,10 @@ import {
   PaperClipOutlined, PartitionOutlined,
   PictureOutlined, PlayCircleOutlined, PlaySquareOutlined, PlusCircleOutlined,
   ProfileOutlined, PushpinOutlined, ReadOutlined, RiseOutlined,
-  ScheduleOutlined, SlidersOutlined,
+  ScheduleOutlined, SearchOutlined, SlidersOutlined,
   SnippetsOutlined,
   SolutionOutlined, SwapOutlined, TableOutlined, TagOutlined, TeamOutlined,
-  ThunderboltOutlined, UnorderedListOutlined, UploadOutlined, UserOutlined,
+  TagsOutlined, ThunderboltOutlined, UnorderedListOutlined, UploadOutlined, UserOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
 import type { ComponentType } from '../formspike/schema';
@@ -92,6 +92,12 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   scopeDetail: ProfileOutlined,
   'work-action': PlaySquareOutlined,
   record: FileSearchOutlined,
+  lookup: SearchOutlined,
+  tagbox: TagsOutlined,
+  treeSelect: ApartmentOutlined,
+  masked: BarcodeOutlined,
+  currency: DollarOutlined,
+  dateRange: FieldTimeOutlined,
   hidden: EyeInvisibleOutlined,
 };
 
