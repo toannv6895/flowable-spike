@@ -1,0 +1,684 @@
+{
+  "contractVersion": 1,
+  "definitions": [
+    {
+      "key": "miniDocumentPage",
+      "modelType": "page",
+      "name": {
+        "en": "Documents",
+        "vi": "Chứng từ"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "docHeading",
+            "label": {
+              "en": "Documents",
+              "vi": "Chứng từ"
+            },
+            "type": "heading"
+          },
+          {
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docHistory"
+                }
+              ]
+            },
+            "excelMode": "both",
+            "id": "docTable",
+            "label": {
+              "en": "Document list",
+              "vi": "Danh sách chứng từ"
+            },
+            "recordBinding": {
+              "columns": [
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Document number",
+                    "vi": "Số chứng từ"
+                  },
+                  "name": "code",
+                  "sortable": true
+                },
+                {
+                  "label": {
+                    "en": "Partner",
+                    "vi": "Đối tác"
+                  },
+                  "name": "partner"
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Region",
+                    "vi": "Vùng"
+                  },
+                  "name": "region",
+                  "sortable": true
+                },
+                {
+                  "cellType": "localDate",
+                  "label": {
+                    "en": "Issued on",
+                    "vi": "Ngày lập"
+                  },
+                  "name": "issuedOn",
+                  "sortable": true
+                },
+                {
+                  "cellType": "currency",
+                  "label": {
+                    "en": "Total",
+                    "vi": "Tổng tiền"
+                  },
+                  "name": "totalAmount",
+                  "sortable": true
+                },
+                {
+                  "cellType": "badge",
+                  "label": {
+                    "en": "Status",
+                    "vi": "Trạng thái"
+                  },
+                  "name": "status"
+                }
+              ],
+              "pageSize": 20,
+              "searchFields": [
+                "code",
+                "region"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedDocumentId",
+              "showTotal": true,
+              "typeKey": "document"
+            },
+            "type": "datatable"
+          },
+          {
+            "id": "docDetail",
+            "label": {
+              "en": "Document detail",
+              "vi": "Chi tiết chứng từ"
+            },
+            "recordBinding": {
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "partner"
+                },
+                {
+                  "name": "region"
+                },
+                {
+                  "name": "issuedOn"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalAmount",
+                  "readOnly": true
+                }
+              ],
+              "mode": "view",
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "document"
+            },
+            "span": 8,
+            "type": "scopeDetail"
+          },
+          {
+            "actionKey": "approve_document",
+            "confirm": {
+              "message": {
+                "en": "Approval issues stock for the document lines.",
+                "vi": "Duyệt sẽ xuất tồn theo các dòng chứng từ."
+              },
+              "title": {
+                "en": "Approve document",
+                "vi": "Duyệt chứng từ"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docHistory"
+                }
+              ]
+            },
+            "id": "docApprove",
+            "label": {
+              "en": "Approve document",
+              "vi": "Duyệt chứng từ"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "document"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "primary"
+          },
+          {
+            "id": "docPrint",
+            "label": {
+              "en": "Print document",
+              "vi": "In chứng từ"
+            },
+            "printTemplateKey": "document_print",
+            "recordBinding": {
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "document"
+            },
+            "span": 4,
+            "type": "button"
+          },
+          {
+            "id": "docHistory",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "selectedDocumentId",
+              "typeKey": "document"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "miniDocumentPage",
+        "modelType": "page",
+        "name": {
+          "en": "Documents",
+          "vi": "Chứng từ"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "miniCatalogPage",
+      "modelType": "page",
+      "name": {
+        "en": "Catalog",
+        "vi": "Danh mục hàng"
+      },
+      "schema": {
+        "components": [
+          {
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "itemBalance"
+                }
+              ]
+            },
+            "excelMode": "export",
+            "id": "itemTable",
+            "label": {
+              "en": "Catalog items",
+              "vi": "Danh mục hàng"
+            },
+            "recordBinding": {
+              "columns": [
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Code",
+                    "vi": "Mã"
+                  },
+                  "name": "code",
+                  "sortable": true
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Name",
+                    "vi": "Tên"
+                  },
+                  "name": "name",
+                  "sortable": true
+                },
+                {
+                  "label": {
+                    "en": "Unit",
+                    "vi": "Đơn vị"
+                  },
+                  "name": "unit"
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Region",
+                    "vi": "Vùng"
+                  },
+                  "name": "region"
+                },
+                {
+                  "cellType": "number",
+                  "label": {
+                    "en": "On hand",
+                    "vi": "Tồn"
+                  },
+                  "name": "onHand",
+                  "sortable": true
+                }
+              ],
+              "pageSize": 20,
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedItemId",
+              "showTotal": true,
+              "typeKey": "catalog_item"
+            },
+            "type": "datatable"
+          },
+          {
+            "id": "itemBalance",
+            "label": {
+              "en": "On hand",
+              "vi": "Tồn hiện tại"
+            },
+            "recordBinding": {
+              "field": "onHand",
+              "recordIdVariable": "selectedItemId",
+              "typeKey": "catalog_item"
+            },
+            "span": 6,
+            "type": "kpi",
+            "valueSource": {
+              "field": "onHand",
+              "kind": "recordField",
+              "recordIdVariable": "selectedItemId",
+              "refreshOn": [
+                "rowSelect",
+                "actionDone"
+              ],
+              "typeKey": "catalog_item"
+            }
+          },
+          {
+            "chartType": "bar",
+            "id": "regionReport",
+            "label": {
+              "en": "Document total by region",
+              "vi": "Tổng chứng từ theo vùng"
+            },
+            "recordBinding": {
+              "typeKey": "document"
+            },
+            "reportKey": "document_total_by_region",
+            "span": 6,
+            "type": "chart"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "miniCatalogPage",
+        "modelType": "page",
+        "name": {
+          "en": "Catalog",
+          "vi": "Danh mục hàng"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "miniDocumentForm",
+      "modelType": "form",
+      "name": {
+        "en": "Document",
+        "vi": "Chứng từ"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recordId",
+            "label": "",
+            "type": "hidden",
+            "variable": "recordId"
+          },
+          {
+            "id": "docCode",
+            "label": {
+              "en": "Document number",
+              "vi": "Số chứng từ"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "validations": [
+              {
+                "message": {
+                  "en": "Document number like CT-001",
+                  "vi": "Số chứng từ dạng CT-001"
+                },
+                "pattern": "^CT-[0-9]+$",
+                "type": "pattern"
+              }
+            ],
+            "valueSource": {
+              "field": "code",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "document"
+            },
+            "variable": "code"
+          },
+          {
+            "id": "docRegion",
+            "label": {
+              "en": "Region",
+              "vi": "Vùng"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "valueSource": {
+              "field": "region",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "document"
+            },
+            "variable": "region"
+          },
+          {
+            "disabled": true,
+            "id": "docTotal",
+            "label": {
+              "en": "Total",
+              "vi": "Tổng tiền"
+            },
+            "span": 6,
+            "type": "number",
+            "valueSource": {
+              "field": "totalAmount",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ],
+              "typeKey": "document"
+            },
+            "variable": "totalAmount"
+          },
+          {
+            "columns": [
+              {
+                "label": {
+                  "en": "Item",
+                  "vi": "Hàng"
+                },
+                "name": "item"
+              },
+              {
+                "cellType": "number",
+                "label": {
+                  "en": "Quantity",
+                  "vi": "Số lượng"
+                },
+                "name": "qty"
+              },
+              {
+                "cellType": "currency",
+                "label": {
+                  "en": "Unit price",
+                  "vi": "Đơn giá"
+                },
+                "name": "unitPrice"
+              },
+              {
+                "cellType": "currency",
+                "label": {
+                  "en": "Amount",
+                  "vi": "Thành tiền"
+                },
+                "name": "amount"
+              }
+            ],
+            "id": "docLines",
+            "label": {
+              "en": "Document lines",
+              "vi": "Dòng chứng từ"
+            },
+            "recordBinding": {
+              "fields": [
+                {
+                  "name": "lines"
+                }
+              ],
+              "mode": "edit",
+              "recordIdVariable": "recordId",
+              "typeKey": "document"
+            },
+            "type": "masterDetail"
+          },
+          {
+            "actionKey": "approve_document",
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "docTotal"
+                }
+              ]
+            },
+            "id": "docApproveForm",
+            "label": {
+              "en": "Approve document",
+              "vi": "Duyệt chứng từ"
+            },
+            "recordBinding": {
+              "recordIdVariable": "recordId",
+              "typeKey": "document"
+            },
+            "type": "work-action",
+            "variant": "primary"
+          },
+          {
+            "id": "docHistoryForm",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "recordId",
+              "typeKey": "document"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "miniDocumentForm",
+        "modelType": "form",
+        "name": {
+          "en": "Document",
+          "vi": "Chứng từ"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "miniCatalogItemForm",
+      "modelType": "form",
+      "name": {
+        "en": "Catalog item",
+        "vi": "Hàng hoá"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recordId",
+            "label": "",
+            "type": "hidden",
+            "variable": "recordId"
+          },
+          {
+            "id": "itemCode",
+            "label": {
+              "en": "Code",
+              "vi": "Mã"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "validations": [
+              {
+                "message": {
+                  "en": "Item code like HH-A",
+                  "vi": "Mã hàng dạng HH-A"
+                },
+                "pattern": "^HH-[A-Z0-9]+$",
+                "type": "pattern"
+              }
+            ],
+            "valueSource": {
+              "field": "code",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "catalog_item"
+            },
+            "variable": "code"
+          },
+          {
+            "id": "itemName",
+            "label": {
+              "en": "Name",
+              "vi": "Tên"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "valueSource": {
+              "field": "name",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "catalog_item"
+            },
+            "variable": "name"
+          },
+          {
+            "disabled": true,
+            "id": "itemOnHand",
+            "label": {
+              "en": "On hand",
+              "vi": "Tồn"
+            },
+            "span": 6,
+            "type": "number",
+            "valueSource": {
+              "field": "onHand",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "refreshOn": [
+                "actionDone"
+              ],
+              "typeKey": "catalog_item"
+            },
+            "variable": "onHand"
+          },
+          {
+            "actionKey": "receive_stock",
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "itemOnHand"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "itemHistory"
+                }
+              ]
+            },
+            "id": "itemReceive",
+            "label": {
+              "en": "Receive stock",
+              "vi": "Nhập tồn"
+            },
+            "recordBinding": {
+              "inputs": [
+                {
+                  "label": {
+                    "en": "Quantity received",
+                    "vi": "Số lượng nhập"
+                  },
+                  "name": "qty",
+                  "required": true,
+                  "validations": [
+                    {
+                      "message": {
+                        "en": "Quantity must not be negative",
+                        "vi": "Số lượng không được âm"
+                      },
+                      "type": "min",
+                      "value": 0
+                    }
+                  ]
+                }
+              ],
+              "recordIdVariable": "recordId",
+              "typeKey": "catalog_item"
+            },
+            "type": "actionButton",
+            "variant": "primary"
+          },
+          {
+            "id": "itemHistory",
+            "label": {
+              "en": "Movement history",
+              "vi": "Lịch sử biến động"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "recordId",
+              "typeKey": "catalog_item"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "miniCatalogItemForm",
+        "modelType": "form",
+        "name": {
+          "en": "Catalog item",
+          "vi": "Hàng hoá"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    }
+  ],
+  "note": "Biểu mẫu/Trang mẫu mẫu dựng bằng element hiện có + field binding bản ghi theo docs/core-generic/define-integration-plan.md §3. Schema/validator/renderer hiện tại chưa nhận recordBinding/valueSource/events/reportKey/printTemplateKey/excelMode (chờ lát A/B nối runtime); loader template hiện tại bỏ qua file này nên cài gói không đổi hành vi. Integrator publish các definition này qua Design sau khi lát A/B xong và đổi key theo hậu tố nhân bản.",
+  "status": "pending-runtime"
+}
