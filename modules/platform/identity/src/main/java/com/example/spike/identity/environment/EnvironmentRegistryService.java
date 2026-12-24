@@ -2,6 +2,7 @@ package com.example.spike.identity.environment;
 
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.audit.api.AuditTrail;
+import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.domain.ErrorCodes;
 import com.example.spike.identity.domain.IdentityException;
 import com.example.spike.secrets.api.TenantSecrets;
@@ -57,7 +58,17 @@ public class EnvironmentRegistryService {
             String displayName, String host, boolean production,
             boolean enabled, String oidcIssuer, String oidcAudience,
             Map<String, List<String>> roleMapping,
-            List<String> accessGroups, List<String> adminGroups) {
+            List<String> accessGroups, List<String> adminGroups,
+            String oidcClientId, String oidcRedirectUri,
+            String oidcScopes, String oidcClientSecretRef,
+            long version) {
+        /** True when this environment carries its own login client. */
+        public boolean hasLoginClient() {
+            return enabled && oidcIssuer != null
+                    && !oidcIssuer.isBlank()
+                    && oidcClientId != null
+                    && !oidcClientId.isBlank();
+        }
     }
 
     private final DeploymentEnvironmentRepository repository;
@@ -150,6 +161,104 @@ public class EnvironmentRegistryService {
     public static boolean isLoopback(String host) {
         return "localhost".equals(host) || "::1".equals(host)
                 || (host != null && host.startsWith("127."));
+    }
+
+    /** Snapshot for one tenant environment, if registered. */
+    public Optional<Snapshot> find(String tenantId, String envKey) {
+        if (tenantId == null || envKey == null) {
+            return Optional.empty();
+        }
+        return snapshots.stream()
+                .filter(s -> s.tenantId().equals(tenantId.trim())
+                        && s.envKey().equals(envKey.trim()))
+                .findFirst();
+    }
+
+    /**
+     * Login client for one environment: the tenant profile stays
+     * the base (claim mapping, preset, session settings); the
+     * environment binding overrides only issuer, client, redirect,
+     * scopes, audience and the write-only secret reference
+     * (connection per tenant, environment as binding override).
+     * Empty when the environment is missing, disabled or has no
+     * login client of its own — callers fail closed instead of
+     * exchanging a code at a different client.
+     */
+    public Optional<IdentityProperties.Oidc> loginOidc(
+            String tenantId, String envKey,
+            IdentityProperties.Oidc base) {
+        Optional<Snapshot> found = find(tenantId, envKey);
+        if (found.isEmpty() || !found.get().hasLoginClient()) {
+            return Optional.empty();
+        }
+        Snapshot env = found.get();
+        IdentityProperties.Oidc o = copyOidc(base);
+        o.setIssuerUri(env.oidcIssuer());
+        o.setDiscoveryUri(null);
+        o.setJwkSetUri(null);
+        o.setAuthorizationUri(null);
+        o.setTokenUri(null);
+        o.setUserInfoUri(null);
+        o.setEndSessionUri(null);
+        o.setIntrospectionUri(null);
+        o.setClientId(env.oidcClientId());
+        o.setClientSecretRef(env.oidcClientSecretRef());
+        o.setRedirectUri(env.oidcRedirectUri() != null
+                && !env.oidcRedirectUri().isBlank()
+                ? env.oidcRedirectUri()
+                : "https://" + env.host()
+                        + "/api/identity/callback");
+        if (env.oidcScopes() != null
+                && !env.oidcScopes().isBlank()) {
+            o.setScopes(env.oidcScopes());
+        }
+        o.setAudience(env.oidcAudience());
+        o.setDefaultTenant(env.tenantId());
+        return Optional.of(o);
+    }
+
+    private static IdentityProperties.Oidc copyOidc(
+            IdentityProperties.Oidc base) {
+        IdentityProperties.Oidc o = new IdentityProperties.Oidc();
+        if (base == null) {
+            return o;
+        }
+        o.setPreset(base.getPreset());
+        o.setIssuerUri(base.getIssuerUri());
+        o.setDiscoveryUri(base.getDiscoveryUri());
+        o.setJwkSetUri(base.getJwkSetUri());
+        o.setAuthorizationUri(base.getAuthorizationUri());
+        o.setTokenUri(base.getTokenUri());
+        o.setUserInfoUri(base.getUserInfoUri());
+        o.setEndSessionUri(base.getEndSessionUri());
+        o.setIntrospectionUri(base.getIntrospectionUri());
+        o.setAudience(base.getAudience());
+        o.setClientId(base.getClientId());
+        o.setClientSecretRef(base.getClientSecretRef());
+        o.setRedirectUri(base.getRedirectUri());
+        o.setPostLogoutRedirectUri(base.getPostLogoutRedirectUri());
+        o.setScopes(base.getScopes());
+        o.setUserClaim(base.getUserClaim());
+        o.setSubjectClaim(base.getSubjectClaim());
+        o.setGroupsClaim(base.getGroupsClaim());
+        o.setRolesClaim(base.getRolesClaim());
+        o.setTenantClaim(base.getTenantClaim());
+        o.setNameClaim(base.getNameClaim());
+        o.setEmailClaim(base.getEmailClaim());
+        o.setAllowedFeaturesClaim(base.getAllowedFeaturesClaim());
+        o.setUserDefinitionClaim(base.getUserDefinitionClaim());
+        o.setDefaultTenant(base.getDefaultTenant());
+        o.setGroupMappings(base.getGroupMappings());
+        o.setTenantMappings(base.getTenantMappings());
+        o.setOpaqueTokenIntrospection(
+                base.isOpaqueTokenIntrospection());
+        o.setSessionCookieName(base.getSessionCookieName());
+        o.setSessionCookieSecure(base.isSessionCookieSecure());
+        o.setSessionCookieSameSite(base.getSessionCookieSameSite());
+        o.setSessionTtlSeconds(base.getSessionTtlSeconds());
+        o.setRefreshSkewSeconds(base.getRefreshSkewSeconds());
+        o.setPublicPaths(base.getPublicPaths());
+        return o;
     }
 
     public List<Map<String, Object>> list(String tenantId) {
@@ -414,7 +523,10 @@ public class EnvironmentRegistryService {
                 row.getOidcIssuer(), row.getOidcAudience(),
                 parseRoleMapping(row.getRoleMappingJson()),
                 parseGroups(row.getAccessGroups()),
-                parseGroups(row.getAdminGroups()));
+                parseGroups(row.getAdminGroups()),
+                row.getOidcClientId(), row.getOidcRedirectUri(),
+                row.getOidcScopes(), row.getOidcClientSecretRef(),
+                row.getVersion());
     }
 
     private void requireEnvAdmin(DeploymentEnvironmentEntity row,

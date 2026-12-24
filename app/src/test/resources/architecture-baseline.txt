@@ -10,7 +10,7 @@
 # hub-rbac2-b-20261224): security->identity=2 (StepUpGuard,
 # CanonicalMembership), recordstore->org (SubjectAttributes
 # provider that; security->recordstore tao cycle nen khong dung),
-# security->audit=4 (audit quan tri RBAC D-07,
+# security->audit=6 (audit quan tri RBAC D-07,
 # PORT_CONSUMERS AuditTrail them security), security->org 1->5
 # (OrgDirectory/ProfileData/UnitData + ghost check). moduleEdges
 # 193->196. So cross/API surface exact do arch-gate xac nhan.
@@ -779,7 +779,7 @@ edge.search->identity=1
 edge.search->security=4
 edge.search->web=2
 edge.security->assignment=3
-edge.security->audit=4
+edge.security->audit=6
 edge.security->identity=2
 edge.security->engineshared=2
 edge.security->org=5

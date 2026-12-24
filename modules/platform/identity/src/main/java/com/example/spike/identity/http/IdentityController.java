@@ -66,6 +66,27 @@ public class IdentityController {
     private final com.example.spike.identity.access.AppAccessService access;
     private final org.springframework.beans.factory.ObjectProvider<
             com.example.spike.identity.saml.SamlProperties> samlProperties;
+    private com.example.spike.identity.environment
+            .EnvironmentRegistryService environmentRegistry;
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setEnvironmentRegistry(
+            com.example.spike.identity.environment
+                    .EnvironmentRegistryService registryService) {
+        this.environmentRegistry = registryService;
+    }
+
+    private java.util.Optional<com.example.spike.identity
+            .environment.EnvironmentRegistryService.Snapshot>
+            hostEnvironment(HttpServletRequest request) {
+        if (environmentRegistry == null || request == null) {
+            return java.util.Optional.empty();
+        }
+        return environmentRegistry.resolveHost(
+                request.getHeader("Host"))
+                .filter(env -> env.enabled());
+    }
 
     public IdentityController(IdentityService identityService,
                               HeaderAccessService accessControl,
@@ -181,7 +202,21 @@ public class IdentityController {
      */
     @GetMapping("/discovery")
     public ResponseEntity<Map<String, Object>> discovery(
-            @RequestParam(value = "hint", required = false) String hint) {
+            @RequestParam(value = "hint", required = false) String hint,
+            HttpServletRequest request) {
+        var hostEnv = hostEnvironment(request);
+        if (hostEnv.isPresent()) {
+            // Host binds the tenant: discovery on an environment
+            // host never points at another tenant's provider.
+            var env = hostEnv.get();
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("found", true);
+            body.put("tenantId", env.tenantId());
+            body.put("environment", env.envKey());
+            body.put("host", env.host());
+            body.put("loginUrl", ApiPaths.BASE + ApiPaths.LOGIN);
+            return ResponseEntity.ok(body);
+        }
         var provider = registry.discover(hint);
         if (provider.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
@@ -208,11 +243,45 @@ public class IdentityController {
             @RequestParam(value = "hint", required = false) String hint,
             @RequestParam(value = "tenant", required = false) String tenant,
             @RequestParam(value = "login_hint", required = false)
-            String loginHint) {
+            String loginHint,
+            HttpServletRequest request) {
         String effectiveHint = hint != null && !hint.isBlank() ? hint : tenant;
         var provider = registry.discover(effectiveHint);
         OidcClientService.LoginStart start;
-        if (provider.isPresent() && provider.get().isDb()) {
+        var hostEnv = hostEnvironment(request);
+        if (hostEnv.isPresent()) {
+            var env = hostEnv.get();
+            if (effectiveHint != null && !effectiveHint.isBlank()
+                    && provider.isPresent()
+                    && !env.tenantId().equals(
+                            provider.get().tenantId())) {
+                // Hint for another tenant on this host: fail
+                // closed instead of logging into the wrong tenant.
+                return ResponseEntity.status(HttpStatus.FOUND)
+                        .location(URI.create("/?identity_error="
+                                + "IDENTITY_ENV_TENANT_MISMATCH"))
+                        .build();
+            }
+            var base = registry.forTenant(env.tenantId())
+                    .map(p -> p.oidc())
+                    .orElse(properties.getOidc());
+            var envOidc = environmentRegistry.loginOidc(
+                    env.tenantId(), env.envKey(), base);
+            String forwardedHint = loginHint != null ? loginHint
+                    : effectiveHint != null
+                            && effectiveHint.contains("@")
+                            ? effectiveHint : null;
+            if (envOidc.isPresent()) {
+                start = oidcClient.startLogin(returnTo,
+                        env.tenantId(), envOidc.get(),
+                        forwardedHint, null, env.envKey());
+            } else {
+                // Environment without its own login client uses
+                // the tenant profile, still bound to this tenant.
+                start = oidcClient.startLogin(returnTo,
+                        env.tenantId(), base, forwardedHint);
+            }
+        } else if (provider.isPresent() && provider.get().isDb()) {
             var p = provider.get();
             String forwardedHint = loginHint != null ? loginHint
                     : effectiveHint != null && effectiveHint.contains("@")
@@ -241,7 +310,8 @@ public class IdentityController {
     public ResponseEntity<Void> callback(
             @RequestParam(value = "code", required = false) String code,
             @RequestParam(value = "state", required = false) String state,
-            @RequestParam(value = "error", required = false) String error) {
+            @RequestParam(value = "error", required = false) String error,
+            HttpServletRequest request) {
         try {
             if (error != null && !error.isBlank()) {
                 throw new IdentityException(
@@ -249,7 +319,10 @@ public class IdentityController {
                         "IdP returned error: " + error);
             }
             OidcClientService.CompletedLogin login =
-                    oidcClient.completeLogin(code, state);
+                    oidcClient.completeLogin(code, state,
+                            hostEnvironment(request)
+                                    .map(env -> env.envKey())
+                                    .orElse(null));
             IdentityClaimMapper.MappedIdentity identity =
                     claimMapper.map(login.claims(), login.oidc());
             if (login.tenantId() != null && !login.tenantId().isBlank()

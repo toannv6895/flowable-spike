@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=722
+# total=726
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -194,6 +194,7 @@ GET /api/identity/admin/environments
 GET /api/identity/admin/group-mappings
 GET /api/identity/admin/provider
 GET /api/identity/admin/provider/audit
+GET /api/identity/admin/provider/profile
 GET /api/identity/admin/sync
 GET /api/identity/admin/sync/runs
 GET /api/identity/callback
@@ -283,6 +284,7 @@ GET /api/platform-api/test-models/{key}
 GET /api/platform-api/user-models
 GET /api/platform-api/user-models/{key}
 GET /api/platform-api/{kind}/{scopeId}/document-definitions
+GET /api/rbac/me/permissions
 GET /api/rbac/permissions
 GET /api/rbac/publish-approvals
 GET /api/rbac/roles
@@ -566,6 +568,8 @@ POST /api/rbac/roles/{roleKey}/publish
 POST /api/rbac/roles/{roleKey}/retire
 POST /api/rbac/shadow/compare
 POST /api/rbac/simulate
+POST /api/rbac/system-roles/allowed-groups
+POST /api/rbac/system-roles/seed
 POST /api/record-actions/definitions
 POST /api/record-actions/definitions/{key}/publish
 POST /api/record-actions/definitions/{key}/retire
