@@ -1022,7 +1022,7 @@ public class JdbcRecordStore implements RecordStore {
                 && Objects.equals(existing.parentId(), command.parentId())
                 && Objects.equals(existing.businessKey(), command.businessKey())
                 && Objects.equals(existing.externalId(), command.externalId())
-                && dataEquals(parseData(existing.dataJson()), data)) {
+                && dataEquals(def, parseData(existing.dataJson()), data)) {
             return toView(actor, readAccess.get(),
                     shapeDefinition(conn, actor, existing), existing);
         }
@@ -2725,12 +2725,21 @@ public class JdbcRecordStore implements RecordStore {
         return false;
     }
 
-    private boolean dataEquals(Map<String, Object> stored,
+    private boolean dataEquals(DefinitionSnapshot def,
+                               Map<String, Object> stored,
                                Map<String, Object> incoming) {
         Set<String> keys = new HashSet<>();
         keys.addAll(stored.keySet());
         keys.addAll(incoming.keySet());
         for (String key : keys) {
+            // Trường hệ thống duy trì (computed/movement/rollup)
+            // được hệ thống ghi vào data sau khi tạo (vd rollup
+            // totalAmount của chứng từ mẫu template): payload tạo
+            // lại không mang chúng, vắng mặt không phải xung đột.
+            FieldDef field = def.field(key);
+            if (field != null && field.systemMaintained()) {
+                continue;
+            }
             if (!valuesEqual(stored.get(key), incoming.get(key))) {
                 return false;
             }
