@@ -371,8 +371,10 @@ export function hubSearchTypeVisible(
     case 'form-instances':
     case 'action-instances':
     case 'sequence-values':
-    case 'sla-audit':
       return sections.includes('panels');
+    case 'sla-audit':
+      return sections.includes('panels')
+        && hasPermission(permissions, 'sla:sla:view');
     case 'task':
       return hasPermission(permissions, 'work:task:view');
     case 'case':

@@ -1,3 +1,9 @@
+# Perm-hide integrator 2026-12-24: merge backend 0aec9adf +
+# frontend f7a2a45a len main 5933eded (rbac feature-centric
+# chua cap nhat baseline). Additive exact do ratchet:
+# security->audit 6->8, security->identity 2->3 (audit/
+# membership trong RbacFeatureAccessService cua main),
+# cross 1118->1122, khong module/canh moi, khong buffer.
 # Integrator merge main 5a18b9f4 2026-12-24: hop nhat baseline
 # core-define + RBAC/CP-narrow, so exact do lai bang
 # ArchitectureRatchetTest tren cay hop nhat (cross 1118,
@@ -534,7 +540,7 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1118
+metric.crossModuleImports=1122
 metric.moduleEdges=198
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -801,8 +807,8 @@ edge.search->identity=1
 edge.search->security=4
 edge.search->web=2
 edge.security->assignment=3
-edge.security->audit=6
-edge.security->identity=2
+edge.security->audit=8
+edge.security->identity=3
 edge.security->engineshared=2
 edge.security->org=5
 edge.security->web=3

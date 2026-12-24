@@ -146,7 +146,7 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
      * {@code /api/identity} đăng nhập/me/config,
      * webhook kênh + approval-link theo token (token là
      * credential), và API ACL theo đối tượng
-     * (comments/workspace-apps/table-preferences/business-api).
+     * (comments/table-preferences/business-api).
      */
     static Route route(String path, String method, String user,
                        Set<String> groups) {
@@ -248,10 +248,26 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         boolean identityAdmin = groups.contains("admin")
                 || groups.contains("access-identity-admin");
 
+        // Workspace App runtime là bề mặt Work: list lộ appKey/
+        // tên app/trang mẫu nên cần quyền xem việc; ACL từng app/
+        // trang vẫn áp sau cổng này (deep-link không thấy = 404).
+        // Favorite/homepage là tuỳ chọn cá nhân, cùng quyền xem.
+        if (under(path, "/api/workspace-apps")) {
+            return new Route(RbacSurface.WORK, "work:task:view",
+                    workLegacy, null);
+        }
         // Search + Reports (count/facet/heat-map): đọc Work,
         // POST là truy vấn. Index rebuild/purge + extractor là
-        // ghi Design; trạng thái index lộ count nên cũng qua cổng.
+        // ghi Design; trạng thái index lộ count toàn tenant nên
+        // là quyền vận hành Hub, không phải quyền xem việc.
         if (under(path, "/api/search") || under(path, "/api/reports")) {
+            if (path.contains("/index/status")
+                    || path.contains("/index/stats")) {
+                return new Route(RbacSurface.HUB, "hub:index:read",
+                        RbacSurfaceGate.legacyAllowed(
+                                RbacSurface.HUB, false, user, groups),
+                        "access-hub");
+            }
             if (path.contains("/index/rebuild")
                     && !"GET".equals(method)
                     || path.contains("/index/purge")) {

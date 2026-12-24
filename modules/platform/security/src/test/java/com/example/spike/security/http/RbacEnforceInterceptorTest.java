@@ -291,6 +291,54 @@ class RbacEnforceInterceptorTest {
     }
 
     @Test
+    void integratorGapsStayClosed() throws Exception {
+        // Workspace-apps list lộ appKey: ngoài Work là 403.
+        for (String groups : new String[] {"access-design",
+                "access-hub-readonly", "qa-hub-jobs", "users"}) {
+            assertThat(call("GET", "/api/workspace-apps", "u-x",
+                    groups).passed()).as(groups).isFalse();
+        }
+        assertThat(call("GET", "/api/workspace-apps", "u-wk",
+                "access-forms").passed()).isTrue();
+        assertThat(call("GET", "/api/workspace-apps", "u-adm",
+                "admin").passed()).isTrue();
+        // Dashboard ngoài Work: hub-readonly/inspect không xem.
+        assertThat(call("GET", "/api/dashboards", "u-ro",
+                "access-hub-readonly").passed()).isFalse();
+        assertThat(call("GET", "/api/dashboards", "u-ins",
+                "access-inspect").passed()).isFalse();
+        assertThat(call("GET", "/api/dashboards", "u-hub",
+                "access-hub").passed()).isFalse();
+        // Panel sla-audit cần quyền SLA, hub-readonly không qua.
+        assertThat(call("GET", "/api/hub/panels/sla-audit", "u-ro",
+                "access-hub-readonly").passed()).isFalse();
+        assertThat(call("GET", "/api/hub/panels/sla-audit", "u-sla",
+                "access-slas").passed()).isTrue();
+        assertThat(call("GET", "/api/hub/panels/decisions", "u-ro",
+                "access-hub-readonly").passed()).isTrue();
+        // Trạng thái index lộ count: work/hub-readonly đều chặn.
+        assertThat(call("GET", "/api/search/index/status", "u-wk",
+                "access-forms").passed()).isFalse();
+        assertThat(call("GET", "/api/search/index/status", "u-ro",
+                "access-hub-readonly").passed()).isFalse();
+        assertThat(call("GET", "/api/search/index/status", "u-adm",
+                "admin").passed()).isTrue();
+        // Danh bạ: design-readonly chặn, Work picker giữ.
+        assertThat(call("GET", "/api/identity/users", "u-d",
+                "access-design").passed()).isFalse();
+        assertThat(call("GET", "/api/identity/users", "u-wk",
+                "access-forms").passed()).isTrue();
+        // Org: rỗng quyền chặn, persona có group đọc được.
+        assertThat(call("GET", "/api/org/units", "u-none",
+                "users").passed()).isFalse();
+        assertThat(call("GET", "/api/org/units", "u-ro",
+                "access-hub-readonly").passed()).isTrue();
+        // Design-readonly không còn Inspect kèm theo.
+        assertThat(call("GET", "/api/inspect/instances", "u-d",
+                "access-design").passed()).isFalse();
+    }
+
+    @Test
     void auditDenyHasActorPermissionOutcomeNoSecret()
             throws Exception {
         java.util.List<Object> captured =

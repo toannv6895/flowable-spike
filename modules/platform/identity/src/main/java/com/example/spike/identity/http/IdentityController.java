@@ -532,8 +532,27 @@ public class IdentityController {
             @RequestParam(required = false) String group,
             @RequestParam(required = false) Boolean activeOnly) {
         var identity = requireAccess(user, tenant, groups);
-        return picker.users(identity.effectiveTenant(), q, page, size,
-                orgUnit, position, group, activeOnly);
+        var body = picker.users(identity.effectiveTenant(), q, page,
+                size, orgUnit, position, group, activeOnly);
+        boolean directoryAdmin = identity.groups().contains("admin")
+                || identity.groups()
+                        .contains("access-identity-admin");
+        if (!directoryAdmin
+                && body.get("items") instanceof java.util.List<?> items) {
+            // Picker chọn người trong biểu mẫu chỉ cần id/tên/đơn
+            // vị; email + group/role là dữ liệu quản trị danh bạ.
+            for (Object item : items) {
+                if (item instanceof Map<?, ?> map) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> mutable =
+                            (Map<String, Object>) map;
+                    mutable.remove("email");
+                    mutable.remove("groups");
+                    mutable.remove("roles");
+                }
+            }
+        }
+        return body;
     }
 
     @GetMapping(ApiPaths.GROUPS)

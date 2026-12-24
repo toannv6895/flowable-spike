@@ -111,6 +111,11 @@ public class RbacSurfaceGate {
         if (p.contains("/app-logs")) {
             return "hub:log:read";
         }
+        if (p.contains("/panels/sla-audit")) {
+            // Panel kiểm toán SLA lộ dữ liệu SLA: cần quyền SLA,
+            // hub-readonly không có thì không xem được.
+            return "sla:sla:view";
+        }
         if (p.endsWith("/search") || p.contains("/panels/")) {
             return "hub:access:read";
         }
@@ -216,7 +221,6 @@ public class RbacSurfaceGate {
                     ? caller.contains("access-inspect")
                             || caller.contains("admin")
                     : caller.contains("access-inspect")
-                            || caller.contains("access-design")
                             || caller.contains("admin");
         };
     }

@@ -236,8 +236,12 @@ export function DataPanelsPanel({ identity }: { identity: Identity }) {
     && hasPermission(permissions, 'hub:batch:read');
   const panels = (['decisions', 'master-data', 'form-instances',
     'action-instances', 'sequence-values', 'sla-audit'] as const)
-    .filter((panel) => proxyPanels
-      || groupPanels.includes(panel)) as HubPanelKind[];
+    .filter((panel) => (proxyPanels
+      || groupPanels.includes(panel))
+      // Panel kiểm toán SLA cần quyền SLA như cổng backend.
+      && (panel !== 'sla-audit'
+        || hasPermission(permissions, 'sla:sla:view'))
+    ) as HubPanelKind[];
   const [panel, setPanel] = useState<HubPanelKind>(
     panels[0] ?? 'decisions');
   const active = panels.includes(panel) ? panel : panels[0];
