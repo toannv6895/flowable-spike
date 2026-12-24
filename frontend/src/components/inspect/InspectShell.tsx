@@ -1431,7 +1431,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                             {variables.length === 0 && (
                               <tr>
                                 <td colSpan={3}
-                                  className="inspect-empty-cell inspect-var-empty">
+                                  className="inspect-empty-cell">
                                   <span className="empty-state"
                                     role="status">
                                     {tr('inspect.noVariables')}
