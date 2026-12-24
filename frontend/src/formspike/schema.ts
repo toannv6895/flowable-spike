@@ -335,7 +335,20 @@ export const VALUE_SOURCE_KINDS: readonly ValueSourceKind[] = [
 /** Mặt hiển thị của binding bản ghi trên element hiện có. */
 export type RecordBindingView =
   | 'list' | 'detail' | 'action' | 'excelExport' | 'excelImport'
-  | 'report' | 'print' | 'balances' | 'history';
+  | 'report' | 'print' | 'balances' | 'history' | 'kanban' | 'timeline';
+
+/** Một nguồn của timeline hợp nhất: bản ghi loại typeKey mà trường
+ *  tham chiếu referenceField trỏ tới bản ghi neo (vd khách hàng). */
+export interface RecordTimelineSource {
+  typeKey: string;
+  referenceField: string;
+  /** Trường tiêu đề mục; trống = name/subject/code đầu tiên có giá trị. */
+  titleField?: string;
+  /** Trường ngày xếp timeline; trống = updatedAt của bản ghi. */
+  dateField?: string;
+  /** Nhãn nguồn hiện trên chip; trống = nhãn loại bản ghi. */
+  label?: LocalizedText;
+}
 
 /** Binding bản ghi gắn field trên element bảng/chi tiết/nút/link
  *  hiện có hoặc element `record` tối thiểu. Mọi đích đều là model
@@ -397,6 +410,19 @@ export interface RecordBinding {
   limit?: number;
   /** view action: đầu vào nhập kèm khi chạy hành động. */
   inputs?: RecordBindingInput[];
+  /** view kanban: thứ tự cột trạng thái; trống = initialStatus +
+   *  toStatus của transitions theo thứ tự khai. */
+  statusOrder?: string[];
+  /** view kanban: nhãn cột theo trạng thái (vd NEW -> Mới). */
+  statusLabels?: Record<string, LocalizedText>;
+  /** view kanban: trường tiêu đề thẻ; trống = name/subject/code. */
+  titleField?: string;
+  /** view kanban: trường phụ hiện trên thẻ (tối đa 3 dòng). */
+  cardFields?: string[];
+  /** view kanban: trường số cộng tổng trên đầu cột (vd giá trị). */
+  sumField?: string;
+  /** view timeline: các nguồn hợp nhất quanh bản ghi neo. */
+  sources?: RecordTimelineSource[];
 }
 
 /** Móc nối element bản ghi: chuỗi FormAction như onChange (reload

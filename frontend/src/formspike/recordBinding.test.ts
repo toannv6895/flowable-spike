@@ -34,6 +34,21 @@ describe('recordBinding field-first', () => {
       view: 'balances', typeKey: 'stock',
       recordIdVariable: 'stockId',
     })).toBe(true);
+    expect(isRecordBindingComplete({
+      view: 'kanban', typeKey: 'crm_opportunity',
+    })).toBe(true);
+    expect(isRecordBindingComplete({
+      view: 'timeline', typeKey: 'crm_customer',
+      recordIdVariable: 'customerId',
+    })).toBe(false);
+    expect(isRecordBindingComplete({
+      view: 'timeline', typeKey: 'crm_customer',
+      recordIdVariable: 'customerId',
+      sources: [
+        { typeKey: 'crm_activity', referenceField: 'customer' },
+        { typeKey: 'crm_opportunity', referenceField: 'customer' },
+      ],
+    })).toBe(true);
   });
 
   it('resolveRecordId: biến thắng, template, tĩnh, rỗng', () => {

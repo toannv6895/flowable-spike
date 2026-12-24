@@ -38,6 +38,12 @@ const RecordActionButtons = lazy(() =>
 const ExcelExportPanel = lazy(() =>
   import('./recordexcel/ExcelExportPanel')
     .then((m) => ({ default: m.ExcelExportPanel })));
+const RecordKanbanView = lazy(() =>
+  import('./RecordBoardView')
+    .then((m) => ({ default: m.RecordKanbanView })));
+const RecordTimelineView = lazy(() =>
+  import('./RecordBoardView')
+    .then((m) => ({ default: m.RecordTimelineView })));
 const ExcelImportPanel = lazy(() =>
   import('./recordexcel/ExcelImportPanel')
     .then((m) => ({ default: m.ExcelImportPanel })));
@@ -228,7 +234,7 @@ export function RecordBindingView({ identity, component, values, locale,
     return <NeutralEmpty text={tr('formBuilder.recordNotConfigured')} />;
   }
   const recordId = resolveRecordId(binding, values);
-  const needsId = ['action', 'print', 'balances', 'history']
+  const needsId = ['action', 'print', 'balances', 'history', 'timeline']
     .includes(binding.view)
     || (binding.view === 'detail' && binding.mode !== 'create');
   const label = resolveLabel(component.label, locale);
@@ -363,6 +369,23 @@ export function RecordBindingView({ identity, component, values, locale,
         body = (
           <ReportRunPanel identity={identity}
             initialKey={binding.reportKey} />
+        );
+        break;
+      case 'kanban':
+        body = (
+          <RecordKanbanView identity={identity} binding={binding}
+            locale={locale} reloadKey={reloadKey} disabled={disabled}
+            onOpenRecord={(openType, openId) =>
+              setOpened({ typeKey: openType, recordId: openId })}
+            onMoved={() => callbacks?.onActionDone?.(component)} />
+        );
+        break;
+      case 'timeline':
+        body = (
+          <RecordTimelineView identity={identity} binding={binding}
+            recordId={recordId} locale={locale} reloadKey={reloadKey}
+            onOpenRecord={(openType, openId) =>
+              setOpened({ typeKey: openType, recordId: openId })} />
         );
         break;
       case 'print':
