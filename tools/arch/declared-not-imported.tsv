@@ -40,6 +40,8 @@ app	org.postgresql:postgresql	runtime	JDBC driver
 app	org.springframework.boot:spring-boot-starter-flyway	compile	Flyway autoconfigure; migrations on app classpath
 app	org.flywaydb:flyway-database-postgresql	compile	Flyway PostgreSQL support
 app	org.springframework.boot:spring-boot-starter-actuator	compile	actuator autoconfigure
+app	org.springframework.boot:spring-boot-starter-opentelemetry	compile	Micrometer Tracing + OTel OTLP autoconfigure; export off by default (observability)
+app	io.micrometer:micrometer-registry-prometheus	runtime	Prometheus scrape registry autoconfigure (observability)
 app	org.eclipse.angus:angus-mail	runtime	Jakarta Mail implementation
 app	software.amazon.awssdk:url-connection-client	compile	AWS SDK HTTP client assembly
 app	org.springframework.boot:spring-boot-starter-test	test	app test suite dependency (design section 5); app tests are white-box and not import-scanned

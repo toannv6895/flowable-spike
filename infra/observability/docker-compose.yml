@@ -1,0 +1,45 @@
+# Local/internal Prometheus + Alertmanager for the application.
+# Ports bind to loopback only: these UIs have no authentication of
+# their own and must never be published. The scrape token file is
+# created by the operator from the same secret given to the app as
+# PROMETHEUS_SCRAPE_TOKEN (see README.md); it is git-ignored.
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:19090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules.yml:/etc/prometheus/rules.yml:ro
+    secrets:
+      # Token file mounted readable only by the container's
+      # nobody user; a plain bind mount of a 0600 host file is
+      # unreadable inside the container.
+      - source: scrape_token
+        target: /etc/prometheus/scrape-token
+        uid: "65534"
+        gid: "65534"
+        mode: 0400
+    extra_hosts:
+      # App running on the host (dev): scrape it via the host
+      # gateway. In a real deployment replace the target in
+      # prometheus.yml with the internal service address.
+      - "app:host-gateway"
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+    ports:
+      - "127.0.0.1:19093:9093"
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+secrets:
+  scrape_token:
+    file: ./scrape-token
