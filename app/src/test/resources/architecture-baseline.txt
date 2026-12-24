@@ -1,3 +1,10 @@
+# Lat C DMN native record field (ADR-0010) 2026-12-24: executor
+# boc RuleEngineExecutor trong dmn.application, contract
+# RecordFieldRuleEngine o dmn.api (+1 lop), namespace binding
+# tren RecordFieldBinding (+1 public member engineshared).
+# Khong module/canh moi, khong consumer port moi:
+# dmn->engineshared 45->51, cross 1122->1128 exact do
+# ArchitectureRatchetTest sau merge main 6402d056, khong buffer.
 # Perm-hide integrator 2026-12-24: merge backend 0aec9adf +
 # frontend f7a2a45a len main 5933eded (rbac feature-centric
 # chua cap nhat baseline). Additive exact do ratchet:
@@ -540,7 +547,7 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1122
+metric.crossModuleImports=1128
 metric.moduleEdges=198
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -633,11 +640,11 @@ metric.frameworkApiBpmn=1
 metric.apiSurfaceCmmnClasses=5
 metric.apiSurfaceCmmnPublicMembers=0
 metric.frameworkApiCmmn=1
-metric.apiSurfaceDmnClasses=4
+metric.apiSurfaceDmnClasses=5
 metric.apiSurfaceDmnPublicMembers=0
 metric.frameworkApiDmn=1
 metric.apiSurfaceEnginesharedClasses=47
-metric.apiSurfaceEnginesharedPublicMembers=362
+metric.apiSurfaceEnginesharedPublicMembers=363
 metric.frameworkApiEngineshared=26
 metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=4
@@ -719,7 +726,7 @@ edge.design->security=6
 edge.design->serviceregistry=3
 edge.design->sla=2
 edge.design->web=2
-edge.dmn->engineshared=45
+edge.dmn->engineshared=51
 edge.eventregistry->audit=3
 edge.eventregistry->cmmn=1
 edge.eventregistry->form=1

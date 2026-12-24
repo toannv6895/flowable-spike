@@ -54,7 +54,8 @@ riêng, không element riêng.
     type=dmn và CMMN decisionTask không qua DmnEvaluation nên
     binding chưa nạp ở hai đường đó; cần lát compiler rewrite sang
     delegate evaluate (element vẫn giữ nguyên, implementation đổi)
-    mới khép được.
+    mới khép được. Đã khép 2026-12-24 bằng ADR-0010 (bọc rule
+    executor thay rewrite, lý do trong ADR đó).
   - Hành động cần vòng lặp tự do, gọi ngoài (HTTP/ERP), start
     process/signal từ trong hành động: executor khai báo cố ý
     không có các bước đó (outbox lát sau); field không mở thêm.

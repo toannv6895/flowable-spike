@@ -129,7 +129,85 @@ final class DmnRecordFieldBinder {
                             + "' record field binding failed ("
                             + e.code() + "): " + e.getMessage());
         }
-        variables.put(variable, value);
+        // Decimal của bản ghi lưu dạng chuỗi: ép theo typeRef
+        // của inputExpression như coercedVariables của đường
+        // DmnEvaluation, nếu không engine so chuỗi với số và
+        // rule lặng lẽ không khớp ở đường native.
+        variables.put(variable, coerceValue(
+                expression.getAttribute("typeRef"), value));
+    }
+
+    /**
+     * Ép giá trị trường bản ghi theo typeRef khai trên input:
+     * chuỗi số/boolean thành kiểu thật, còn lại giữ nguyên.
+     * Dùng chung cho đường DmnEvaluation và executor native
+     * (ADR-0010) để hai đường cho cùng một giá trị vào engine.
+     */
+    static Object coerceValue(String typeRef, Object value) {
+        if (typeRef == null || !(value instanceof String text)) {
+            return value;
+        }
+        return switch (typeRef.trim()) {
+            case "number", "double" -> text.matches(
+                    "-?\\d+(\\.\\d+)?")
+                    ? Double.parseDouble(text) : value;
+            case "integer", "long" -> text.matches(
+                    "-?\\d+(\\.\\d+)?")
+                    ? (long) Double.parseDouble(text) : value;
+            case "boolean" -> "true".equals(text)
+                    || "false".equals(text)
+                    ? Boolean.parseBoolean(text) : value;
+            default -> value;
+        };
+    }
+
+    /**
+     * Giá trị trường đã nạp có dùng được làm đầu vào không:
+     * null, chuỗi rỗng/đệm khoảng trắng vô hình, hoặc sai kiểu
+     * so với typeRef đều là thiếu đầu vào — đường native chặn
+     * fail-closed thay vì để rule catch-all duyệt trên dữ liệu
+     * không có thật. Null khi dùng được.
+     */
+    static String valueProblem(String typeRef, Object value) {
+        if (value == null) {
+            return "value is missing";
+        }
+        if (value instanceof String text
+                && isBlankOrPadded(text)) {
+            return "value is blank";
+        }
+        if (typeRef == null) {
+            return null;
+        }
+        boolean matches = switch (typeRef.trim()) {
+            case "number", "integer", "long", "double" ->
+                    value instanceof Number
+                            || (value instanceof String text
+                                    && text.matches(
+                                            "-?\\d+(\\.\\d+)?"));
+            case "boolean" -> value instanceof Boolean
+                    || "true".equals(value)
+                    || "false".equals(value);
+            case "string" -> value instanceof String;
+            default -> true;
+        };
+        return matches ? null
+                : "value does not match input type " + typeRef;
+    }
+
+    private static boolean isBlankOrPadded(String text) {
+        return text.isEmpty()
+                || isInvisiblePadding(text.charAt(0))
+                || isInvisiblePadding(
+                        text.charAt(text.length() - 1));
+    }
+
+    private static boolean isInvisiblePadding(char c) {
+        return c <= 32 || c == 0x85 || c == 0xa0
+                || c == 0x1680 || (c >= 0x2000 && c <= 0x200b)
+                || c == 0x2028 || c == 0x2029 || c == 0x202f
+                || c == 0x205f || c == 0x3000 || c == 0x2060
+                || c == 0xfeff;
     }
 
     private static String variableName(String expression) {
