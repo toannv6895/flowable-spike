@@ -56,7 +56,9 @@ public class RecordDefinitionValidator implements DefinitionValidator {
 
     public static final int MAX_FIELDS = 100;
     public static final int MAX_INDEXED_NON_PROMOTED = 8;
-    public static final int MAX_SEARCHABLE = 2;
+    // 3 = tên + phone + email của loại khách hàng/liên hệ (CRM
+    // lát B); trigram đắt khi ghi nên vẫn trần cứng theo loại.
+    public static final int MAX_SEARCHABLE = 3;
 
     private static final Pattern TYPE_KEY_PATTERN =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,99}$");

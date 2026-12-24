@@ -69,7 +69,8 @@
         },
         "sensitive": true,
         "order": 5,
-        "projectable": false
+        "projectable": false,
+        "searchable": true
       },
       {
         "name": "industry",
@@ -173,7 +174,8 @@
         },
         "sensitive": true,
         "order": 4,
-        "projectable": false
+        "projectable": false,
+        "searchable": true
       },
       {
         "name": "phone",
