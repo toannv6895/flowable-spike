@@ -43,12 +43,17 @@ describe('hub/audit tag AA (ui-7 round3)', () => {
         + '.ant-tag-filled:not(.ant-tag-disabled)';
       const rule = new RegExp(
         `${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
-        + '\\{color:(#[0-9a-f]{6})[;}]');
+        + '\\{color:(#[0-9a-f]{6}|var\\(--ds-[a-z-]+\\))[;}]');
       const match = styles.match(rule);
       expect(match, selector).not.toBeNull();
       // 5 classes > antd preset's 4, order-independent.
       expect(selector.match(/\./g)).toHaveLength(5);
-      expect(contrast(match![1], background))
+      // UI9: màu tag qua token var(--ds-*), giải về hex token để đo AA.
+      const tokenHex: Record<string, string> = {
+        'var(--ds-success)': '#157347', 'var(--ds-primary)': '#0e7490',
+        'var(--ds-warning)': '#92400e',
+      };
+      expect(contrast(tokenHex[match![1]] ?? match![1], background))
         .toBeGreaterThanOrEqual(4.5);
     });
 
