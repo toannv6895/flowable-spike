@@ -37,6 +37,7 @@ public final class RbacSystemRoles {
     public static final String READER_DESIGN = "reader-design";
     public static final String READER_WORK = "reader-work";
     public static final String INSPECTOR = "inspector";
+    public static final String SLA_MANAGER = "sla-manager";
 
     /** Một role hệ thống: khoá + định nghĩa published khi seed. */
     public record SystemRole(String roleKey,
@@ -57,7 +58,7 @@ public final class RbacSystemRoles {
                         "Toàn quyền mọi bề mặt của tenant",
                         "hub:*:*", "hub:*:*:*", "identity:*:*", "design:*:*",
                         "work:*:*", "inspect:*:*", "governance:*:*",
-                        "audit:*:*", "data:*:*", "dashboard:*:*")),
+                        "audit:*:*", "data:*:*", "dashboard:*:*", "sla:*:*")),
                 new SystemRole(MODELER, definition("Người thiết kế",
                         "Thiết kế và phát hành mô hình, ứng dụng",
                         "design:*:*")),
@@ -124,6 +125,10 @@ public final class RbacSystemRoles {
                                 "work:task:delete",
                                 "work:document:view",
                                 "work:document:create")),
+                new SystemRole(SLA_MANAGER,
+                        definition("Quản trị SLA",
+                                "Xem và quản trị SLA (access-slas)",
+                                "sla:*:*")),
                 new SystemRole(INSPECTOR,
                         definition("Người kiểm tra",
                                 "Inspect đọc/ghi (access-inspect)",
@@ -154,6 +159,10 @@ public final class RbacSystemRoles {
                 mapping(READER_WORK, "access-forms",
                         Scope.tenant()),
                 mapping(INSPECTOR, "access-inspect",
+                        Scope.tenant()),
+                mapping(SLA_MANAGER, "access-slas",
+                        Scope.tenant()),
+                mapping(SLA_MANAGER, SLA_MANAGER,
                         Scope.tenant()));
     }
 

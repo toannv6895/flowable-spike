@@ -228,4 +228,30 @@ class RbacControllerTest {
                 "admin")).extracting(p -> p.key())
                 .contains("hub:oauth:write", "identity:role:admin");
     }
+
+    @Test
+    void myPermissionsReflectsRoleAndLegacyGroups() {
+        var definition = new RoleDefinition("Xem SLA", "",
+                List.of(new Grant("sla:sla:view", "allow",
+                        Scope.tenant())));
+        controller.saveDraft("admin-1", "tenant-a", "admin",
+                "sla-viewer", definition);
+        controller.publish("admin-1", "tenant-a", "admin",
+                "sla-viewer");
+        controller.assign("admin-1", "tenant-a", "admin",
+                "sla-viewer",
+                new AssignRequest("user", "u-sla", null));
+        assertThat((List<String>) controller.myPermissions("u-sla",
+                "tenant-a", "access-forms").get("permissions"))
+                .contains("sla:sla:view");
+        assertThat((List<String>) controller.myPermissions("u-nosla",
+                "tenant-a", "access-forms").get("permissions"))
+                .doesNotContain("sla:sla:view");
+        assertThat((List<String>) controller.myPermissions("u-legacy",
+                "tenant-a", "access-slas").get("permissions"))
+                .contains("sla:sla:view");
+        assertThatThrownBy(() -> controller.myPermissions("",
+                "tenant-a", "access-slas"))
+                .isInstanceOf(RbacException.class);
+    }
 }

@@ -14,6 +14,7 @@ import { CanonicalIcon } from '../icons';
 import { SlaOverviewPanel } from './sla-phase1/SlaOverviewPanel';
 import { SlaMultilevelPanel } from './sla-multilevel/SlaMultilevelPanel';
 import { SlaFailedSignalsPanel } from './sla/SlaFailedSignalsPanel';
+import { useSlaAllowed } from '../api/rbacPermissions';
 
 export interface DashboardWidget {
   id: string;
@@ -374,6 +375,7 @@ function LinePoints({ points }: {
 }
 
 export function DashboardsPanel({ identity }: { identity: Identity }) {
+  const slaAllowed = useSlaAllowed(identity);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [selectedKey, setSelectedKey] = useState<string>();
   const [editing, setEditing] = useState(false);
@@ -612,7 +614,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
         </Space>
       </Drawer>
     </section>
-    <section aria-label="SLA">
+    {slaAllowed && (<section aria-label="SLA">
       <h2 style={{
         margin: '0 0 12px', display: 'flex', alignItems: 'center',
         gap: 8, fontSize: 16,
@@ -628,7 +630,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
       <div style={{ marginTop: 16 }}>
         <SlaFailedSignalsPanel identity={identity} />
       </div>
-    </section>
+    )</section>)}
     </>
   );
 }
