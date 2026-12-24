@@ -97,7 +97,8 @@ public class DataActionDefinitionService {
                 actor.tenantId(), draft.actionKey(), version,
                 DataActionDefinition.Status.DRAFT, draft.safeLabels(),
                 draft.safeCallerGroups(), draft.targetTypeKey(),
-                draft.safeInputs(), draft.safeSteps(), null);
+                draft.safeInputs(), draft.safeSteps(), null,
+                draft.sod());
         return repository.upsertDraft(normalized, actor.userId(),
                 Instant.now());
     }
@@ -175,7 +176,7 @@ public class DataActionDefinitionService {
                 DataActionDefinition.Status.PUBLISHED, draft.safeLabels(),
                 draft.safeCallerGroups(), draft.targetTypeKey(),
                 draft.safeInputs(), draft.safeSteps(),
-                contentHash(draft));
+                contentHash(draft), draft.sod());
         if (!repository.markPublished(published, actor.userId(),
                 Instant.now())) {
             throw new RecordStoreException(
@@ -456,6 +457,11 @@ public class DataActionDefinitionService {
         root.put("labels", new LinkedHashMap<>(definition.safeLabels()));
         root.put("callerGroups", definition.safeCallerGroups());
         root.put("targetTypeKey", definition.targetTypeKey());
+        // SoD là nội dung thi hành: đổi khai báo phải đổi hash.
+        root.put("sod", definition.sod() == null ? null
+                : Map.of("notCreator", definition.sod().notCreator(),
+                        "notLastModifier",
+                        definition.sod().notLastModifier()));
         root.put("inputs", definition.safeInputs().stream()
                 .map(input -> Map.of("name", input.name(),
                         "required", input.required()))

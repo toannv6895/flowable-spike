@@ -232,7 +232,7 @@ public class JdbcDataActionDefinitionRepository
                 stored.targetTypeKey(),
                 stored.safeInputs(),
                 stored.safeSteps(),
-                rs.getString("content_hash"));
+                rs.getString("content_hash"), stored.sod());
     }
 
     private String toJson(Object value) {

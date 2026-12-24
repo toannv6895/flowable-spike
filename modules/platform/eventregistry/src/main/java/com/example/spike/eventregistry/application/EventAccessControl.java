@@ -9,12 +9,13 @@ import org.springframework.stereotype.Component;
 import com.example.spike.web.api.HeaderIdentity;
 
 /**
- * Permission checks for the Channel/Event API. Identity comes from the same
- * X-User/X-Tenant/X-Groups headers the other modules use (OIDC stand-in).
- * Event/mapping/runtime endpoints require access-events, channel endpoints
- * require access-channels. An empty identity is never internal/system
- * (P0 DL-P0-03): it gets exactly the 403 a declared caller without the
- * permission gets, matching SlaAccessControl semantics.
+ * Permission checks for the Channel/Event API. Identity must be an
+ * authenticated principal bridged by the security layer (F-G5-01,
+ * gd5-design.md §6); raw X-User/X-Tenant/X-Groups headers are a
+ * dev-profile stand-in only. Event/mapping/runtime endpoints require
+ * access-events, channel endpoints require access-channels. An empty
+ * identity or missing tenant is never internal/system and never
+ * falls back to a default tenant (P0 DL-P0-03): it gets 403.
  */
 @Component
 public class EventAccessControl {
@@ -25,15 +26,25 @@ public class EventAccessControl {
             return false;
         }
 
+        /** No default-tenant fallback: missing tenant is rejected. */
         public String effectiveTenant() {
-            return tenantId == null || tenantId.isBlank()
-                    ? EventDefaults.DEFAULT_TENANT : tenantId;
+            if (tenantId == null || tenantId.isBlank()) {
+                throw new EventRegistryException(ErrorCodes.FORBIDDEN, 403,
+                        "Authenticated tenant is required");
+            }
+            return tenantId;
         }
     }
 
     public Identity identity(String user, String tenant, String groupsHeader) {
         HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
                 groupsHeader, HeaderIdentity.Policy.LEGACY_SET_OF);
+        if (parsed.userId() == null || parsed.userId().isBlank()
+                || parsed.tenantId() == null
+                || parsed.tenantId().isBlank()) {
+            throw new EventRegistryException(ErrorCodes.FORBIDDEN, 403,
+                    "Authenticated user and tenant are required");
+        }
         return new Identity(parsed.userId(), parsed.tenantId(),
                 parsed.groups());
     }
