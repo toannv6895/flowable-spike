@@ -1032,16 +1032,17 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     /**
-     * Pull-request provider: null/NONE (not configured) or
-     * GITHUB. Anything else — GITLAB included — is a 400
-     * unsupported, never a fake success (design §4.3).
+     * Pull/merge-request provider: null/NONE (not configured),
+     * GITHUB or GITLAB. Anything else is a 400 unsupported,
+     * never a fake success (design §4.3).
      */
     static String validateGitProvider(String provider) {
         if (provider == null) {
             return null;
         }
         String value = provider.trim().toUpperCase(Locale.ROOT);
-        if (!value.equals("NONE") && !value.equals("GITHUB")) {
+        if (!value.equals("NONE") && !value.equals("GITHUB")
+                && !value.equals("GITLAB")) {
             throw invalid("git provider '" + provider
                     + "' is not supported");
         }
