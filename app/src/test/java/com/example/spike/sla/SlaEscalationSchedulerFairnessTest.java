@@ -117,7 +117,8 @@ class SlaEscalationSchedulerFairnessTest {
         String tenant = "s4-round-robin";
         insertDueClocks(tenant, 7);
         MlEscalationScheduler small = new MlEscalationScheduler(
-                clocks, clockService, true, 2, 3, 120, 60_000);
+                clocks, clockService,
+                java.time.Clock.systemUTC(), true, 2, 3, 120, 60_000);
 
         assertThat(small.scanAt(tenant, SCAN)).isEqualTo(3);
         Instant second = SCAN.plusSeconds(60);
@@ -179,7 +180,8 @@ class SlaEscalationSchedulerFairnessTest {
         doThrow(new RuntimeException("boom")).when(failing).evaluate(
                 eq(tenant), eq("system"), eq(rows.get(0).getId()), any());
         MlEscalationScheduler withFailure = new MlEscalationScheduler(
-                clocks, failing, true, 2, 3, 120, 60_000);
+                clocks, failing,
+                java.time.Clock.systemUTC(), true, 2, 3, 120, 60_000);
 
         assertThat(withFailure.scanAt(tenant, SCAN)).isEqualTo(2);
         assertThat(reload(tenant)).allSatisfy(clock -> {

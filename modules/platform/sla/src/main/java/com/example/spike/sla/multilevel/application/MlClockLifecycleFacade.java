@@ -47,17 +47,23 @@ public class MlClockLifecycleFacade {
 
     private final MlClockService clockService;
     private final ObjectProvider<MlClockLifecycleFacade> self;
+    private final ObjectProvider<com.example.spike.sla.application
+            .SlaRuntimeService> runtimeProvider;
 
     @Autowired
     public MlClockLifecycleFacade(MlClockService clockService,
-                                  ObjectProvider<MlClockLifecycleFacade> self) {
+                                  ObjectProvider<MlClockLifecycleFacade> self,
+                                  ObjectProvider<com.example.spike.sla
+                                          .application.SlaRuntimeService>
+                                          runtimeProvider) {
         this.clockService = clockService;
         this.self = self;
+        this.runtimeProvider = runtimeProvider;
     }
 
     /** Unit-test constructor: no proxy, exits run inline. */
     public MlClockLifecycleFacade(MlClockService clockService) {
-        this(clockService, null);
+        this(clockService, null, null);
     }
 
     private MlClockLifecycleFacade self() {
@@ -190,5 +196,192 @@ public class MlClockLifecycleFacade {
         return clockService.close(tenantId, actor, active.id(),
                 new MlRequests.Lifecycle(occurredAt, null, outcome,
                         "scope ended"));
+    }
+
+    // ------------------------------------------------------------------
+    // Suspend/resume/extension sync between the paired classic
+    // instance and multilevel clock (hardening slice A, shared rules
+    // in MlConstants). pauseScope/resumeScope join the caller's
+    // transaction so a classic suspend/resume and the multilevel
+    // pause/resume commit or roll back together; the clock-driven
+    // entry points (pauseClock/resumeClock/decideOverride) own the
+    // transaction and drive the classic half through
+    // SlaRuntimeService, resolved lazily via ObjectProvider because
+    // the runtime already depends on this facade (constructor cycle).
+    // ------------------------------------------------------------------
+
+    /**
+     * Pause the active clock of a scope (classic suspend sync).
+     * Returns a stable result token for the caller's audit:
+     * PAUSED / ALREADY_PAUSED / NO_CLOCK / SKIPPED_AMBIGUOUS_STAGE.
+     * Validation failures (long pause without approver, monotonic
+     * instant) propagate so the classic suspend rolls back.
+     */
+    public String pauseScope(String tenantId, String actor, String level,
+                             String subjectId, String scopeKey,
+                             MlRequests.Pause request) {
+        MlViews.ClockView active = findActive(tenantId, level, subjectId,
+                scopeKey);
+        if (active == null) {
+            return ambiguousStage(tenantId, level, subjectId)
+                    ? "SKIPPED_AMBIGUOUS_STAGE" : "NO_CLOCK";
+        }
+        if (MlConstants.STATE_PAUSED.equals(active.state())) {
+            return "ALREADY_PAUSED";
+        }
+        clockService.pauseFromClassicSuspend(tenantId, actor, active.id(),
+                request);
+        return "PAUSED";
+    }
+
+    /** Resume the paused clock of a scope, joining the caller tx. */
+    public String resumeScope(String tenantId, String actor, String level,
+                              String subjectId, String scopeKey,
+                              String approverId, String note,
+                              Instant occurredAt) {
+        MlViews.ClockView active = findActive(tenantId, level, subjectId,
+                scopeKey);
+        if (active == null) {
+            return ambiguousStage(tenantId, level, subjectId)
+                    ? "SKIPPED_AMBIGUOUS_STAGE" : "NO_CLOCK";
+        }
+        if (!MlConstants.STATE_PAUSED.equals(active.state())) {
+            return "ALREADY_RUNNING";
+        }
+        boolean propagated = clockService.pauses(tenantId, active.id())
+                .stream().anyMatch(pause -> pause.endedAt() == null
+                        && pause.propagatedFromClockId() != null);
+        if (propagated) {
+            // The pause belongs to the parent CASE clock; resuming
+            // this scope alone would break the propagation rule.
+            return "SKIPPED_PROPAGATED_PAUSE";
+        }
+        clockService.resume(tenantId, actor, active.id(),
+                new MlRequests.Resume(occurredAt, null, approverId, note));
+        return "RESUMED";
+    }
+
+    /**
+     * Resume in its own transaction (classic auto-resume): failure
+     * must not roll back the classic half or loop the timer.
+     */
+    public String resumeScopeSeparate(String tenantId, String actor,
+                                      String level, String subjectId,
+                                      String scopeKey, String approverId,
+                                      String note, Instant occurredAt) {
+        return self().resumeScopeTx(tenantId, actor, level, subjectId,
+                scopeKey, approverId, note, occurredAt);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public String resumeScopeTx(String tenantId, String actor, String level,
+                                String subjectId, String scopeKey,
+                                String approverId, String note,
+                                Instant occurredAt) {
+        return resumeScope(tenantId, actor, level, subjectId, scopeKey,
+                approverId, note, occurredAt);
+    }
+
+    /**
+     * Multilevel pause driving the paired classic suspend in the
+     * same transaction. A classic gate that forbids suspend is
+     * audited on the instance and does not fail the pause.
+     */
+    @Transactional
+    public MlViews.ClockView pauseClock(String tenantId, String actor,
+                                        java.util.Set<String> actorGroups,
+                                        Long clockId,
+                                        MlRequests.Pause request) {
+        MlViews.ClockView view = clockService.pause(tenantId, actor,
+                clockId, request);
+        var runtime = runtimeOrNull();
+        if (runtime != null) {
+            runtime.suspendPairedClock(tenantId, actor, actorGroups,
+                    view.level(), view.subjectId(), view.scopeKey(),
+                    view.taskId(), request);
+        }
+        return view;
+    }
+
+    /** Multilevel resume driving the paired classic resume. */
+    @Transactional
+    public MlViews.ClockView resumeClock(String tenantId, String actor,
+                                         Long clockId,
+                                         MlRequests.Resume request) {
+        MlViews.ClockView view = clockService.resume(tenantId, actor,
+                clockId, request);
+        var runtime = runtimeOrNull();
+        if (runtime != null) {
+            runtime.resumePairedClock(tenantId, actor, view.level(),
+                    view.subjectId(), view.scopeKey(), view.taskId(),
+                    request == null ? null : request.approverId());
+        }
+        return view;
+    }
+
+    /**
+     * Override decision driving the paired classic extension: an
+     * approved extension moves both deadlines by the same business
+     * amount in one transaction.
+     */
+    @Transactional
+    public MlViews.OverrideView decideOverride(String tenantId,
+                                               String actor,
+                                               Long overrideId,
+                                               boolean approve,
+                                               MlRequests.Decide request) {
+        MlViews.OverrideView decided = clockService.decideOverride(
+                tenantId, actor, overrideId, approve, request);
+        if (approve) {
+            MlViews.ClockView clock = clockService.get(tenantId,
+                    decided.clockId(), null);
+            var runtime = runtimeOrNull();
+            if (runtime != null) {
+                runtime.extendPairedClock(tenantId, actor, clock.level(),
+                        clock.subjectId(), clock.scopeKey(),
+                        clock.taskId(),
+                        decided.extensionBusinessMinutes());
+            }
+        }
+        return decided;
+    }
+
+    private com.example.spike.sla.application.SlaRuntimeService
+            runtimeOrNull() {
+        return runtimeProvider == null ? null
+                : runtimeProvider.getIfAvailable();
+    }
+
+    private MlViews.ClockView findActive(String tenantId, String level,
+                                         String subjectId,
+                                         String scopeKey) {
+        List<MlViews.ClockView> active = clockService
+                .list(tenantId, subjectId, null).stream()
+                .filter(c -> c.level().equals(level)
+                        && MlConstants.ACTIVE_STATES.contains(c.state()))
+                .toList();
+        MlViews.ClockView exact = active.stream()
+                .filter(c -> c.scopeKey().equals(scopeKey))
+                .findFirst().orElse(null);
+        if (exact != null) {
+            return exact;
+        }
+        // STAGE clocks carry the stage definition id as scopeKey,
+        // the classic instance only knows the stage instance id:
+        // pair with the single active stage clock of the case.
+        if (MlConstants.LEVEL_STAGE.equals(level)
+                && active.size() == 1) {
+            return active.get(0);
+        }
+        return null;
+    }
+
+    private boolean ambiguousStage(String tenantId, String level,
+                                   String subjectId) {
+        return MlConstants.LEVEL_STAGE.equals(level) && clockService
+                .list(tenantId, subjectId, null).stream()
+                .filter(c -> c.level().equals(level)
+                        && MlConstants.ACTIVE_STATES.contains(c.state()))
+                .count() > 1;
     }
 }

@@ -36,6 +36,9 @@ public final class UrgencyScorer {
     public static final String CODE_DUE_PROXIMITY = "DUE_PROXIMITY";
     public static final String CODE_ESCALATIONS_FIRED =
             "ESCALATIONS_FIRED";
+    /** Paired multilevel clock urgency floor (slice A unify). */
+    public static final String CODE_ML_CLOCK_URGENCY =
+            "ML_CLOCK_URGENCY";
 
     /** Immutable scoring input; decoupled from the JPA entity. */
     public record Snapshot(String state, Instant reactionDue,
@@ -58,6 +61,17 @@ public final class UrgencyScorer {
 
     public static Score score(Snapshot snapshot, Instant now,
                               Duration atRiskWindow) {
+        return score(snapshot, now, atRiskWindow, 0);
+    }
+
+    /**
+     * Score floored at the paired multilevel clock's stored urgency
+     * (milestone boosts): one ranking number for both systems. The
+     * floor only ever raises the score and is explained as its own
+     * breakdown component; the derived components stay visible.
+     */
+    public static Score score(Snapshot snapshot, Instant now,
+                              Duration atRiskWindow, int mlUrgency) {
         List<Component> breakdown = new ArrayList<>();
         boolean completionOverdue = snapshot.completionBreached()
                 || (snapshot.completionDue() != null
@@ -107,8 +121,13 @@ public final class UrgencyScorer {
                     firedPoints));
         }
 
-        int total = Math.min(Phase1Constants.URGENCY_CAP,
+        int derived = Math.min(Phase1Constants.URGENCY_CAP,
                 breakdown.stream().mapToInt(Component::points).sum());
+        int floor = com.example.spike.sla.api.MlConstants.clampUrgency(mlUrgency);
+        int total = Math.max(derived, floor);
+        if (floor > derived) {
+            breakdown.add(new Component(CODE_ML_CLOCK_URGENCY, floor));
+        }
         return new Score(total, List.copyOf(breakdown), nearestDue,
                 minutesRemaining, completionOverdue || reactionOverdue);
     }

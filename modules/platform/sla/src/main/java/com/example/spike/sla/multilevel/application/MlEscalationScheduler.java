@@ -7,11 +7,13 @@ import java.util.List;
 import java.util.Set;
 
 import com.example.spike.sla.api.MlConstants;
+import com.example.spike.sla.application.SlaClockConfig;
 import com.example.spike.sla.multilevel.api.MlRequests;
 import com.example.spike.sla.multilevel.persistence.MlClockEntity;
 import com.example.spike.sla.multilevel.persistence.MlClockRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -51,6 +53,7 @@ public class MlEscalationScheduler {
 
     private final MlClockRepository clocks;
     private final MlClockService clockService;
+    private final java.time.Clock wallClock;
     private final boolean enabled;
     private final int batchSize;
     private final int maxPerScan;
@@ -59,6 +62,7 @@ public class MlEscalationScheduler {
 
     public MlEscalationScheduler(
             MlClockRepository clocks, MlClockService clockService,
+            @Qualifier(SlaClockConfig.BEAN_NAME) java.time.Clock wallClock,
             @Value("${sla.multilevel.scheduler-enabled:true}") boolean enabled,
             @Value("${sla.multilevel.batch-size:200}") int batchSize,
             @Value("${sla.multilevel.max-per-scan:2000}") int maxPerScan,
@@ -67,6 +71,7 @@ public class MlEscalationScheduler {
             @Value("${sla.multilevel.max-scan-ms:50000}") long maxScanMillis) {
         this.clocks = clocks;
         this.clockService = clockService;
+        this.wallClock = wallClock;
         this.enabled = enabled;
         this.batchSize = Math.max(1, batchSize);
         this.maxPerScan = Math.max(1, maxPerScan);
@@ -80,7 +85,7 @@ public class MlEscalationScheduler {
         if (!enabled) {
             return;
         }
-        scanAt(Instant.now());
+        scanAt(wallClock.instant());
     }
 
     /** One scan at an explicit instant (also the test entry point). */

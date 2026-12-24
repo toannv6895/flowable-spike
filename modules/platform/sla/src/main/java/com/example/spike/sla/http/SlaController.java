@@ -242,17 +242,28 @@ public class SlaController {
                                    @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                    @RequestBody(required = false) SuspendRequest request) {
         var identity = accessControl.identity(user, tenant, groups);
-        return SlaInstanceViews.of(runtimeService.suspend(id, identity.effectiveTenant(), identity.userId(), identity.groups(),
-                request == null ? null : request.reason()));
+        return SlaInstanceViews.of(runtimeService.suspend(id,
+                identity.effectiveTenant(), identity.userId(),
+                identity.groups(),
+                new SlaRuntimeService.SuspendCommand(
+                        request == null ? null : request.reason(),
+                        request == null ? null : request.reasonCode(),
+                        request == null ? null : request.note(),
+                        request == null ? null : request.approverId(),
+                        request == null ? null
+                                : request.plannedBusinessMinutes())));
     }
 
     @PostMapping(ApiPaths.INSTANCE_RESUME)
     public SlaInstanceView resume(@PathVariable Long id,
                                   @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                   @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-                                  @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+                                  @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                  @RequestBody(required = false) SuspendRequest request) {
         var identity = accessControl.identity(user, tenant, groups);
-        return SlaInstanceViews.of(runtimeService.resume(id, identity.effectiveTenant(), user));
+        return SlaInstanceViews.of(runtimeService.resume(id,
+                identity.effectiveTenant(), identity.userId(),
+                request == null ? null : request.approverId()));
     }
 
     @GetMapping(ApiPaths.AUDIT_INSTANCES)
