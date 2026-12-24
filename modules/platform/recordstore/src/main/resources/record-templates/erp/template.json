@@ -1,0 +1,30 @@
+{
+  "templateKey": "erp",
+  "version": 1,
+  "labels": {
+    "vi": "ERP",
+    "en": "ERP"
+  },
+  "descriptions": {
+    "vi": "Đối tác khách hàng/nhà cung cấp, hàng hoá/dịch vụ, mua–nhập kho–hoá đơn mua–phải trả–chi, báo giá–bán–xuất kho–hoá đơn bán–phải thu–thu, tồn theo kho, chuyển/kiểm kê kho, quỹ/ngân hàng, báo cáo tồn/công nợ/quỹ/mua-bán. Không thay thế kế toán thuế hay kê khai/phát hành hoá đơn điện tử; hoá đơn điện tử chỉ lưu mã/tham chiếu.",
+    "en": "Customers/suppliers, items/services, purchase–receipt–payable–payment, quotation–sales–issue–receivable–collection, stock by warehouse, transfers/counts, cash/bank, stock/debt/cash/trading reports. Not tax accounting or e-invoice issuance; e-invoices are references only."
+  },
+  "domainLabels": {
+    "vi": "Quản lý vận hành",
+    "en": "Operations"
+  },
+  "workspace": {
+    "key": "erp",
+    "labels": {
+      "vi": "ERP",
+      "en": "ERP"
+    }
+  },
+  "app": {
+    "key": "erpApp",
+    "labels": {
+      "vi": "ERP",
+      "en": "ERP"
+    }
+  }
+}

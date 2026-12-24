@@ -1,0 +1,307 @@
+[
+  {
+    "key": "erp_sales_invoice_print",
+    "labels": {
+      "vi": "In hoá đơn bán",
+      "en": "Print sales invoice"
+    },
+    "definition": {
+      "typeKey": "erp_sales_invoice",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "eInvoiceCode",
+        "issueDate",
+        "dueDate",
+        "subtotal",
+        "vatTotal",
+        "totalAmount",
+        "paidAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "itemKind",
+        "qty",
+        "unitPrice",
+        "discountRate",
+        "vatRate",
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ],
+      "totalFields": [
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ]
+    }
+  },
+  {
+    "key": "erp_purchase_invoice_print",
+    "labels": {
+      "vi": "In hoá đơn mua",
+      "en": "Print purchase invoice"
+    },
+    "definition": {
+      "typeKey": "erp_purchase_invoice",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "supplierInvoiceNo",
+        "eInvoiceRef",
+        "issueDate",
+        "dueDate",
+        "subtotal",
+        "vatTotal",
+        "totalAmount",
+        "paidAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "itemKind",
+        "qty",
+        "unitPrice",
+        "discountRate",
+        "vatRate",
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ],
+      "totalFields": [
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ]
+    }
+  },
+  {
+    "key": "erp_receipt_voucher_print",
+    "labels": {
+      "vi": "In phiếu thu",
+      "en": "Print receipt voucher"
+    },
+    "definition": {
+      "typeKey": "erp_receipt_voucher",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "salesInvoice",
+        "cashAccount",
+        "voucherDate",
+        "amount",
+        "method",
+        "referenceNo",
+        "note"
+      ]
+    }
+  },
+  {
+    "key": "erp_payment_voucher_print",
+    "labels": {
+      "vi": "In phiếu chi",
+      "en": "Print payment voucher"
+    },
+    "definition": {
+      "typeKey": "erp_payment_voucher",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "purchaseInvoice",
+        "cashAccount",
+        "voucherDate",
+        "amount",
+        "method",
+        "referenceNo",
+        "note"
+      ]
+    }
+  },
+  {
+    "key": "erp_goods_receipt_print",
+    "labels": {
+      "vi": "In phiếu nhập kho",
+      "en": "Print goods receipt"
+    },
+    "definition": {
+      "typeKey": "erp_goods_receipt",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "purchaseOrder",
+        "warehouse",
+        "receiptDate",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "itemKind",
+        "qty",
+        "unitPrice",
+        "discountRate",
+        "vatRate",
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ],
+      "totalFields": [
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ]
+    }
+  },
+  {
+    "key": "erp_goods_issue_print",
+    "labels": {
+      "vi": "In phiếu xuất kho",
+      "en": "Print goods issue"
+    },
+    "definition": {
+      "typeKey": "erp_goods_issue",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "salesOrder",
+        "warehouse",
+        "issueDate",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "itemKind",
+        "qty",
+        "unitPrice",
+        "discountRate",
+        "vatRate",
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ],
+      "totalFields": [
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ]
+    }
+  },
+  {
+    "key": "erp_quotation_print",
+    "labels": {
+      "vi": "In báo giá",
+      "en": "Print quotation"
+    },
+    "definition": {
+      "typeKey": "erp_quotation",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "quoteDate",
+        "validUntil",
+        "subtotal",
+        "vatTotal",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "itemKind",
+        "qty",
+        "unitPrice",
+        "discountRate",
+        "vatRate",
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ],
+      "totalFields": [
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ]
+    }
+  },
+  {
+    "key": "erp_sales_order_print",
+    "labels": {
+      "vi": "In đơn bán hàng",
+      "en": "Print sales order"
+    },
+    "definition": {
+      "typeKey": "erp_sales_order",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "quotation",
+        "warehouse",
+        "orderDate",
+        "deliveryDate",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "itemKind",
+        "qty",
+        "unitPrice",
+        "discountRate",
+        "vatRate",
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ],
+      "totalFields": [
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ]
+    }
+  },
+  {
+    "key": "erp_purchase_order_print",
+    "labels": {
+      "vi": "In đơn mua hàng",
+      "en": "Print purchase order"
+    },
+    "definition": {
+      "typeKey": "erp_purchase_order",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "warehouse",
+        "orderDate",
+        "expectedDate",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "itemKind",
+        "qty",
+        "unitPrice",
+        "discountRate",
+        "vatRate",
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ],
+      "totalFields": [
+        "amount",
+        "vatAmount",
+        "totalWithVat"
+      ]
+    }
+  }
+]

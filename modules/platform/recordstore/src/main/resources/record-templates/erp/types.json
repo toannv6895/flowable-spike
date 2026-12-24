@@ -1,0 +1,5054 @@
+[
+  {
+    "typeKey": "erp_payment_term",
+    "labels": {
+      "vi": "Điều khoản thanh toán",
+      "en": "Payment term"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "dueDays",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Số ngày đến hạn",
+          "en": "Due days"
+        },
+        "required": true,
+        "minValue": "0",
+        "defaultExpression": "30",
+        "order": 3
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 4
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_vat_rate",
+    "labels": {
+      "vi": "Thuế suất VAT",
+      "en": "VAT rate"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "rate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thuế suất %",
+          "en": "Rate %"
+        },
+        "required": true,
+        "minValue": "0",
+        "maxValue": "100",
+        "aggregatable": true,
+        "order": 3
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_partner",
+    "labels": {
+      "vi": "Đối tác",
+      "en": "Partner"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "deactivate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "INACTIVE",
+        "labels": {
+          "vi": "Ngừng hoạt động",
+          "en": "Deactivate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "INACTIVE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt lại",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên đối tác",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "isCustomer",
+        "typeRef": "boolean",
+        "labels": {
+          "vi": "Là khách hàng",
+          "en": "Is customer"
+        },
+        "defaultExpression": "false",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "isSupplier",
+        "typeRef": "boolean",
+        "labels": {
+          "vi": "Là nhà cung cấp",
+          "en": "Is supplier"
+        },
+        "defaultExpression": "false",
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "taxCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã số thuế",
+          "en": "Tax code"
+        },
+        "indexed": true,
+        "sensitive": true,
+        "projectable": false,
+        "order": 5
+      },
+      {
+        "name": "address",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Địa chỉ",
+          "en": "Address"
+        },
+        "projectable": false,
+        "order": 6
+      },
+      {
+        "name": "phone",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điện thoại",
+          "en": "Phone"
+        },
+        "sensitive": true,
+        "projectable": false,
+        "order": 7
+      },
+      {
+        "name": "email",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Email",
+          "en": "Email"
+        },
+        "sensitive": true,
+        "projectable": false,
+        "order": 8
+      },
+      {
+        "name": "paymentTerm",
+        "typeRef": null,
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment term"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_payment_term",
+          "onDelete": "BLOCK"
+        },
+        "order": 9
+      },
+      {
+        "name": "creditLimit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Hạn mức tín dụng",
+          "en": "Credit limit"
+        },
+        "minValue": "0",
+        "defaultExpression": "0",
+        "aggregatable": true,
+        "order": 10
+      },
+      {
+        "name": "receivable",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Phải thu",
+          "en": "Receivable"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce"
+        },
+        "order": 11
+      },
+      {
+        "name": "payable",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Phải trả",
+          "en": "Payable"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce"
+        },
+        "order": 12
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "sensitive": true,
+        "projectable": false,
+        "order": 13
+      }
+    ],
+    "constraints": [
+      {
+        "name": "partnerRole",
+        "kind": "expression",
+        "expression": "isCustomer == true || isSupplier == true",
+        "messages": {
+          "vi": "Đối tác phải là khách hàng, nhà cung cấp hoặc cả hai",
+          "en": "Partner must be a customer, a supplier, or both"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_contact",
+    "labels": {
+      "vi": "Liên hệ",
+      "en": "Contact"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Đối tác",
+          "en": "Partner"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "fullName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Họ tên",
+          "en": "Full name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "jobTitle",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chức danh",
+          "en": "Job title"
+        },
+        "order": 3
+      },
+      {
+        "name": "email",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Email",
+          "en": "Email"
+        },
+        "sensitive": true,
+        "searchable": true,
+        "projectable": false,
+        "order": 4
+      },
+      {
+        "name": "phone",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điện thoại",
+          "en": "Phone"
+        },
+        "sensitive": true,
+        "searchable": true,
+        "projectable": false,
+        "order": 5
+      },
+      {
+        "name": "isPrimary",
+        "typeRef": "boolean",
+        "labels": {
+          "vi": "Liên hệ chính",
+          "en": "Primary"
+        },
+        "defaultExpression": "false",
+        "order": 6
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_item_group",
+    "labels": {
+      "vi": "Nhóm hàng",
+      "en": "Item group"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên nhóm",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 3
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_unit",
+    "labels": {
+      "vi": "Đơn vị tính",
+      "en": "Unit of measure"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên đơn vị",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_warehouse",
+    "labels": {
+      "vi": "Kho",
+      "en": "Warehouse"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "deactivate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "INACTIVE",
+        "labels": {
+          "vi": "Ngừng hoạt động",
+          "en": "Deactivate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "INACTIVE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt lại",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên kho",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "address",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Địa chỉ",
+          "en": "Address"
+        },
+        "projectable": false,
+        "order": 3
+      },
+      {
+        "name": "managerName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Thủ kho",
+          "en": "Storekeeper"
+        },
+        "order": 4
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_item",
+    "labels": {
+      "vi": "Hàng hoá / dịch vụ",
+      "en": "Item / service"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "deactivate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "INACTIVE",
+        "labels": {
+          "vi": "Ngừng kinh doanh",
+          "en": "Deactivate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "INACTIVE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt lại",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên hàng",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "kind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "indexed": true,
+        "defaultExpression": "'PRODUCT'",
+        "order": 3
+      },
+      {
+        "name": "itemGroup",
+        "typeRef": null,
+        "labels": {
+          "vi": "Nhóm hàng",
+          "en": "Item group"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item_group",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "unit",
+        "typeRef": null,
+        "labels": {
+          "vi": "Đơn vị tính",
+          "en": "Unit"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_unit",
+          "onDelete": "BLOCK"
+        },
+        "order": 5
+      },
+      {
+        "name": "salePrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá bán",
+          "en": "Sale price"
+        },
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 6
+      },
+      {
+        "name": "purchasePrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá mua",
+          "en": "Purchase price"
+        },
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 7
+      },
+      {
+        "name": "costPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá vốn",
+          "en": "Cost price"
+        },
+        "minValue": "0",
+        "sensitive": true,
+        "projectable": false,
+        "order": 8
+      },
+      {
+        "name": "defaultVatRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "VAT mặc định %",
+          "en": "Default VAT %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "10",
+        "order": 9
+      },
+      {
+        "name": "trackStock",
+        "typeRef": "boolean",
+        "labels": {
+          "vi": "Theo dõi tồn kho",
+          "en": "Track stock"
+        },
+        "defaultExpression": "true",
+        "order": 10
+      },
+      {
+        "name": "onHand",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tồn toàn hệ thống",
+          "en": "On hand (all warehouses)"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 3,
+          "reversalGuard": "enforce",
+          "minBalance": "0",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Tồn kho không được âm"
+        },
+        "order": 11
+      },
+      {
+        "name": "barcode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã vạch",
+          "en": "Barcode"
+        },
+        "indexed": true,
+        "searchable": true,
+        "order": 12
+      }
+    ],
+    "constraints": [
+      {
+        "name": "itemKind",
+        "kind": "expression",
+        "expression": "kind == 'PRODUCT' || kind == 'MATERIAL' || kind == 'FINISHED' || kind == 'SERVICE'",
+        "messages": {
+          "vi": "Loại hàng phải là PRODUCT, MATERIAL, FINISHED hoặc SERVICE",
+          "en": "Item kind must be PRODUCT, MATERIAL, FINISHED or SERVICE"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_stock_balance",
+    "labels": {
+      "vi": "Tồn theo kho",
+      "en": "Stock by warehouse"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã tồn (hàng@kho)",
+          "en": "Balance code (item@warehouse)"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "warehouse",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kho",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng tồn",
+          "en": "Quantity on hand"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 3,
+          "reversalGuard": "enforce",
+          "minBalance": "0",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Tồn kho không được âm"
+        },
+        "order": 4
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_cash_account",
+    "labels": {
+      "vi": "Quỹ / tài khoản ngân hàng",
+      "en": "Cash / bank account"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "deactivate",
+        "fromStatuses": [
+          "ACTIVE"
+        ],
+        "toStatus": "INACTIVE",
+        "labels": {
+          "vi": "Ngừng sử dụng",
+          "en": "Deactivate"
+        },
+        "callerGroups": [
+          "manager",
+          "accountant"
+        ]
+      },
+      {
+        "name": "activate",
+        "fromStatuses": [
+          "INACTIVE"
+        ],
+        "toStatus": "ACTIVE",
+        "labels": {
+          "vi": "Kích hoạt lại",
+          "en": "Activate"
+        },
+        "callerGroups": [
+          "manager",
+          "accountant"
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên quỹ / tài khoản",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true,
+        "order": 2
+      },
+      {
+        "name": "kind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại",
+          "en": "Kind"
+        },
+        "required": true,
+        "indexed": true,
+        "defaultExpression": "'CASH'",
+        "order": 3
+      },
+      {
+        "name": "bankName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ngân hàng",
+          "en": "Bank"
+        },
+        "order": 4
+      },
+      {
+        "name": "accountNo",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số tài khoản",
+          "en": "Account number"
+        },
+        "sensitive": true,
+        "projectable": false,
+        "order": 5
+      },
+      {
+        "name": "currency",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tiền tệ",
+          "en": "Currency"
+        },
+        "defaultExpression": "'VND'",
+        "order": 6
+      },
+      {
+        "name": "balance",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư",
+          "en": "Balance"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0 || kind == 'BANK'",
+          "guardMessage": "Số dư quỹ tiền mặt không được âm"
+        },
+        "order": 7
+      }
+    ],
+    "constraints": [
+      {
+        "name": "cashKind",
+        "kind": "expression",
+        "expression": "kind == 'CASH' || kind == 'BANK'",
+        "messages": {
+          "vi": "Loại quỹ phải là CASH hoặc BANK",
+          "en": "Account kind must be CASH or BANK"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_purchase_order_line",
+    "labels": {
+      "vi": "Dòng đơn mua",
+      "en": "Purchase order line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng (snapshot)",
+          "en": "Item code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "defaultExpression": "'PRODUCT'",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 4
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "discountRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu %",
+          "en": "Discount %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0",
+        "order": 6
+      },
+      {
+        "name": "vatRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "VAT %",
+          "en": "VAT %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "10",
+        "order": 7
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền chưa VAT",
+          "en": "Amount excl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0)",
+        "order": 8
+      },
+      {
+        "name": "vatAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền VAT",
+          "en": "VAT amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 9
+      },
+      {
+        "name": "totalWithVat",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền gồm VAT",
+          "en": "Amount incl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0) + round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 10
+      }
+    ],
+    "constraints": [
+      {
+        "name": "lineQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng dòng phải lớn hơn 0",
+          "en": "Line quantity must be greater than 0"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_purchase_order",
+    "labels": {
+      "vi": "Đơn mua hàng",
+      "en": "Purchase order"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "confirm",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "CONFIRMED",
+        "labels": {
+          "vi": "Xác nhận đơn mua",
+          "en": "Confirm"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "guardExpression": "totalAmount > 0 && partner.isSupplier == true",
+        "actionOnly": true
+      },
+      {
+        "name": "receive",
+        "fromStatuses": [
+          "CONFIRMED"
+        ],
+        "toStatus": "RECEIVED",
+        "labels": {
+          "vi": "Tạo phiếu nhập kho",
+          "en": "Create goods receipt"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "CONFIRMED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ đơn mua",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số đơn mua",
+          "en": "Purchase order no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Nhà cung cấp",
+          "en": "Supplier"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "warehouse",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kho nhận",
+          "en": "Receiving warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "orderDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày đặt",
+          "en": "Order date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "expectedDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày nhận dự kiến",
+          "en": "Expected date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "paymentTerm",
+        "typeRef": null,
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment term"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_payment_term",
+          "onDelete": "BLOCK"
+        },
+        "order": 6
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng đơn mua",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "erp_purchase_order_line",
+          "orderBy": "amount"
+        },
+        "order": 7
+      },
+      {
+        "name": "subtotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng chưa VAT",
+          "en": "Subtotal excl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_purchase_order_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        },
+        "order": 8
+      },
+      {
+        "name": "vatTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng VAT",
+          "en": "Total VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_purchase_order_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "vatAmount",
+          "scale": 2
+        },
+        "order": 9
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng gồm VAT",
+          "en": "Total incl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_purchase_order_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "totalWithVat",
+          "scale": 2
+        },
+        "order": 10
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 11
+      }
+    ],
+    "constraints": [
+      {
+        "name": "poDates",
+        "kind": "expression",
+        "expression": "expectedDate >= orderDate",
+        "messages": {
+          "vi": "Ngày nhận dự kiến phải từ ngày đặt trở đi",
+          "en": "Expected date must be on/after order date"
+        }
+      }
+    ],
+    "lockedStatuses": [
+      "CONFIRMED",
+      "RECEIVED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_goods_receipt_line",
+    "labels": {
+      "vi": "Dòng phiếu nhập",
+      "en": "Goods receipt line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng (snapshot)",
+          "en": "Item code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "defaultExpression": "'PRODUCT'",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "stockBalance",
+        "typeRef": null,
+        "labels": {
+          "vi": "Tồn theo kho",
+          "en": "Stock balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 6
+      },
+      {
+        "name": "discountRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu %",
+          "en": "Discount %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0",
+        "order": 7
+      },
+      {
+        "name": "vatRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "VAT %",
+          "en": "VAT %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "10",
+        "order": 8
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền chưa VAT",
+          "en": "Amount excl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0)",
+        "order": 9
+      },
+      {
+        "name": "vatAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền VAT",
+          "en": "VAT amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 10
+      },
+      {
+        "name": "totalWithVat",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền gồm VAT",
+          "en": "Amount incl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0) + round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 11
+      }
+    ],
+    "constraints": [
+      {
+        "name": "lineQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng dòng phải lớn hơn 0",
+          "en": "Line quantity must be greater than 0"
+        }
+      },
+      {
+        "name": "stockLineNotService",
+        "kind": "expression",
+        "expression": "itemKind != 'SERVICE'",
+        "messages": {
+          "vi": "Dòng chứng từ kho không dùng hàng dịch vụ; dịch vụ lập thẳng trên hoá đơn",
+          "en": "Stock document lines cannot be services; invoice services directly"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_goods_receipt",
+    "labels": {
+      "vi": "Phiếu nhập kho",
+      "en": "Goods receipt"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt nhập kho",
+          "en": "Approve receipt"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "guardExpression": "totalAmount > 0",
+        "actionOnly": true
+      },
+      {
+        "name": "invoice",
+        "fromStatuses": [
+          "APPROVED"
+        ],
+        "toStatus": "INVOICED",
+        "labels": {
+          "vi": "Tạo hoá đơn mua",
+          "en": "Create purchase invoice"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ phiếu nhập",
+          "en": "Cancel receipt"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số phiếu nhập",
+          "en": "Receipt no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Nhà cung cấp",
+          "en": "Supplier"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "purchaseOrder",
+        "typeRef": null,
+        "labels": {
+          "vi": "Đơn mua hàng",
+          "en": "Purchase order"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_purchase_order",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "warehouse",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kho nhập",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "warehouseCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã kho (snapshot)",
+          "en": "Warehouse code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "receiptDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày nhập",
+          "en": "Receipt date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng nhập kho",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "erp_goods_receipt_line",
+          "orderBy": "amount"
+        },
+        "order": 7
+      },
+      {
+        "name": "subtotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng chưa VAT",
+          "en": "Subtotal excl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_goods_receipt_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        },
+        "order": 8
+      },
+      {
+        "name": "vatTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng VAT",
+          "en": "Total VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_goods_receipt_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "vatAmount",
+          "scale": 2
+        },
+        "order": 9
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng gồm VAT",
+          "en": "Total incl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_goods_receipt_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "totalWithVat",
+          "scale": 2
+        },
+        "order": 10
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 11
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "INVOICED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_purchase_invoice_line",
+    "labels": {
+      "vi": "Dòng hoá đơn mua",
+      "en": "Purchase invoice line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng (snapshot)",
+          "en": "Item code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "defaultExpression": "'PRODUCT'",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 4
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "discountRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu %",
+          "en": "Discount %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0",
+        "order": 6
+      },
+      {
+        "name": "vatRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "VAT %",
+          "en": "VAT %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "10",
+        "order": 7
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền chưa VAT",
+          "en": "Amount excl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0)",
+        "order": 8
+      },
+      {
+        "name": "vatAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền VAT",
+          "en": "VAT amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 9
+      },
+      {
+        "name": "totalWithVat",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền gồm VAT",
+          "en": "Amount incl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0) + round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 10
+      }
+    ],
+    "constraints": [
+      {
+        "name": "lineQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng dòng phải lớn hơn 0",
+          "en": "Line quantity must be greater than 0"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_purchase_invoice",
+    "labels": {
+      "vi": "Hoá đơn mua",
+      "en": "Purchase invoice"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "issue",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "ISSUED",
+        "labels": {
+          "vi": "Ghi nhận công nợ phải trả",
+          "en": "Post payable"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "guardExpression": "totalAmount > 0 && partner.isSupplier == true",
+        "actionOnly": true
+      },
+      {
+        "name": "markPaid",
+        "fromStatuses": [
+          "ISSUED"
+        ],
+        "toStatus": "PAID",
+        "labels": {
+          "vi": "Đánh dấu đã trả đủ",
+          "en": "Mark paid"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "guardExpression": "paidAmount >= totalAmount && totalAmount > 0"
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "ISSUED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ hoá đơn mua",
+          "en": "Cancel invoice"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số hoá đơn",
+          "en": "Invoice no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Nhà cung cấp",
+          "en": "Supplier"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "purchaseOrder",
+        "typeRef": null,
+        "labels": {
+          "vi": "Đơn mua hàng",
+          "en": "Purchase order"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_purchase_order",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "goodsReceipt",
+        "typeRef": null,
+        "labels": {
+          "vi": "Phiếu nhập kho",
+          "en": "Goods receipt"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_goods_receipt",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "supplierInvoiceNo",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số hoá đơn của NCC",
+          "en": "Supplier invoice no."
+        },
+        "indexed": true,
+        "searchable": true,
+        "order": 5
+      },
+      {
+        "name": "eInvoiceRef",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tham chiếu hoá đơn điện tử",
+          "en": "E-invoice reference"
+        },
+        "indexed": true,
+        "projectable": false,
+        "order": 6
+      },
+      {
+        "name": "issueDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày hoá đơn",
+          "en": "Issue date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "dueDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày đến hạn",
+          "en": "Due date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 8
+      },
+      {
+        "name": "paymentTerm",
+        "typeRef": null,
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment term"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_payment_term",
+          "onDelete": "BLOCK"
+        },
+        "order": 9
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng hoá đơn",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "erp_purchase_invoice_line",
+          "orderBy": "amount"
+        },
+        "order": 10
+      },
+      {
+        "name": "subtotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng chưa VAT",
+          "en": "Subtotal excl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_purchase_invoice_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        },
+        "order": 11
+      },
+      {
+        "name": "vatTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng VAT",
+          "en": "Total VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_purchase_invoice_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "vatAmount",
+          "scale": 2
+        },
+        "order": 12
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng gồm VAT",
+          "en": "Total incl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_purchase_invoice_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "totalWithVat",
+          "scale": 2
+        },
+        "order": 13
+      },
+      {
+        "name": "paidAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đã chi",
+          "en": "Paid"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0 && $balanceAfter <= totalAmount",
+          "guardMessage": "Số đã chi vượt tổng hoá đơn"
+        },
+        "order": 14
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 15
+      }
+    ],
+    "constraints": [
+      {
+        "name": "pinvDates",
+        "kind": "expression",
+        "expression": "dueDate >= issueDate",
+        "messages": {
+          "vi": "Ngày đến hạn phải từ ngày hoá đơn trở đi",
+          "en": "Due date must be on/after issue date"
+        }
+      }
+    ],
+    "lockedStatuses": [
+      "ISSUED",
+      "PAID",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_quotation_line",
+    "labels": {
+      "vi": "Dòng báo giá",
+      "en": "Quotation line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng (snapshot)",
+          "en": "Item code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "defaultExpression": "'PRODUCT'",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 4
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "discountRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu %",
+          "en": "Discount %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0",
+        "order": 6
+      },
+      {
+        "name": "vatRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "VAT %",
+          "en": "VAT %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "10",
+        "order": 7
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền chưa VAT",
+          "en": "Amount excl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0)",
+        "order": 8
+      },
+      {
+        "name": "vatAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền VAT",
+          "en": "VAT amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 9
+      },
+      {
+        "name": "totalWithVat",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền gồm VAT",
+          "en": "Amount incl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0) + round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 10
+      }
+    ],
+    "constraints": [
+      {
+        "name": "lineQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng dòng phải lớn hơn 0",
+          "en": "Line quantity must be greater than 0"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_quotation",
+    "labels": {
+      "vi": "Báo giá",
+      "en": "Quotation"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "send",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "SENT",
+        "labels": {
+          "vi": "Gửi báo giá",
+          "en": "Send"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "totalAmount > 0 && partner.isCustomer == true"
+      },
+      {
+        "name": "accept",
+        "fromStatuses": [
+          "SENT"
+        ],
+        "toStatus": "ACCEPTED",
+        "labels": {
+          "vi": "Khách chấp nhận",
+          "en": "Accept"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "DRAFT",
+          "SENT"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Khách từ chối",
+          "en": "Reject"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "convert",
+        "fromStatuses": [
+          "ACCEPTED"
+        ],
+        "toStatus": "CONVERTED",
+        "labels": {
+          "vi": "Tạo đơn bán hàng",
+          "en": "Create sales order"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "SENT",
+          "ACCEPTED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ báo giá",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số báo giá",
+          "en": "Quotation no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "contact",
+        "typeRef": null,
+        "labels": {
+          "vi": "Liên hệ",
+          "en": "Contact"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_contact",
+          "onDelete": "BLOCK"
+        },
+        "order": 3
+      },
+      {
+        "name": "quoteDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày báo giá",
+          "en": "Quote date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "validUntil",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hiệu lực đến",
+          "en": "Valid until"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "paymentTerm",
+        "typeRef": null,
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment term"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_payment_term",
+          "onDelete": "BLOCK"
+        },
+        "order": 6
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng báo giá",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "erp_quotation_line",
+          "orderBy": "amount"
+        },
+        "order": 7
+      },
+      {
+        "name": "subtotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng chưa VAT",
+          "en": "Subtotal excl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_quotation_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        },
+        "order": 8
+      },
+      {
+        "name": "vatTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng VAT",
+          "en": "Total VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_quotation_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "vatAmount",
+          "scale": 2
+        },
+        "order": 9
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng gồm VAT",
+          "en": "Total incl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_quotation_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "totalWithVat",
+          "scale": 2
+        },
+        "order": 10
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 11
+      }
+    ],
+    "constraints": [
+      {
+        "name": "quoteDates",
+        "kind": "expression",
+        "expression": "validUntil >= quoteDate",
+        "messages": {
+          "vi": "Hiệu lực đến phải từ ngày báo giá trở đi",
+          "en": "Valid-until must be on/after quote date"
+        }
+      }
+    ],
+    "lockedStatuses": [
+      "SENT",
+      "ACCEPTED",
+      "REJECTED",
+      "CONVERTED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_sales_order_line",
+    "labels": {
+      "vi": "Dòng đơn bán",
+      "en": "Sales order line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng (snapshot)",
+          "en": "Item code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "defaultExpression": "'PRODUCT'",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 4
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "discountRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu %",
+          "en": "Discount %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0",
+        "order": 6
+      },
+      {
+        "name": "vatRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "VAT %",
+          "en": "VAT %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "10",
+        "order": 7
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền chưa VAT",
+          "en": "Amount excl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0)",
+        "order": 8
+      },
+      {
+        "name": "vatAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền VAT",
+          "en": "VAT amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 9
+      },
+      {
+        "name": "totalWithVat",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền gồm VAT",
+          "en": "Amount incl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0) + round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 10
+      }
+    ],
+    "constraints": [
+      {
+        "name": "lineQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng dòng phải lớn hơn 0",
+          "en": "Line quantity must be greater than 0"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_sales_order",
+    "labels": {
+      "vi": "Đơn bán hàng",
+      "en": "Sales order"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "confirm",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "CONFIRMED",
+        "labels": {
+          "vi": "Xác nhận đơn bán",
+          "en": "Confirm"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "guardExpression": "totalAmount > 0 && partner.isCustomer == true && (partner.creditLimit == 0 || partner.receivable + totalAmount <= partner.creditLimit)",
+        "actionOnly": true
+      },
+      {
+        "name": "deliver",
+        "fromStatuses": [
+          "CONFIRMED"
+        ],
+        "toStatus": "DELIVERED",
+        "labels": {
+          "vi": "Tạo phiếu xuất kho",
+          "en": "Create goods issue"
+        },
+        "callerGroups": [
+          "warehouse",
+          "sales",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "CONFIRMED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ đơn bán",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số đơn bán",
+          "en": "Sales order no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "quotation",
+        "typeRef": null,
+        "labels": {
+          "vi": "Báo giá",
+          "en": "Quotation"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_quotation",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "warehouse",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kho xuất",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "orderDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày đặt",
+          "en": "Order date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "deliveryDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày giao dự kiến",
+          "en": "Delivery date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "paymentTerm",
+        "typeRef": null,
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment term"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_payment_term",
+          "onDelete": "BLOCK"
+        },
+        "order": 7
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng đơn bán",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "erp_sales_order_line",
+          "orderBy": "amount"
+        },
+        "order": 8
+      },
+      {
+        "name": "subtotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng chưa VAT",
+          "en": "Subtotal excl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_sales_order_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        },
+        "order": 9
+      },
+      {
+        "name": "vatTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng VAT",
+          "en": "Total VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_sales_order_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "vatAmount",
+          "scale": 2
+        },
+        "order": 10
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng gồm VAT",
+          "en": "Total incl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_sales_order_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "totalWithVat",
+          "scale": 2
+        },
+        "order": 11
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 12
+      }
+    ],
+    "constraints": [
+      {
+        "name": "soDates",
+        "kind": "expression",
+        "expression": "deliveryDate >= orderDate",
+        "messages": {
+          "vi": "Ngày giao phải từ ngày đặt trở đi",
+          "en": "Delivery date must be on/after order date"
+        }
+      }
+    ],
+    "lockedStatuses": [
+      "CONFIRMED",
+      "DELIVERED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_goods_issue_line",
+    "labels": {
+      "vi": "Dòng phiếu xuất",
+      "en": "Goods issue line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng (snapshot)",
+          "en": "Item code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "defaultExpression": "'PRODUCT'",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "stockBalance",
+        "typeRef": null,
+        "labels": {
+          "vi": "Tồn theo kho",
+          "en": "Stock balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 6
+      },
+      {
+        "name": "discountRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu %",
+          "en": "Discount %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0",
+        "order": 7
+      },
+      {
+        "name": "vatRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "VAT %",
+          "en": "VAT %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "10",
+        "order": 8
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền chưa VAT",
+          "en": "Amount excl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0)",
+        "order": 9
+      },
+      {
+        "name": "vatAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền VAT",
+          "en": "VAT amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 10
+      },
+      {
+        "name": "totalWithVat",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền gồm VAT",
+          "en": "Amount incl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0) + round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 11
+      }
+    ],
+    "constraints": [
+      {
+        "name": "lineQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng dòng phải lớn hơn 0",
+          "en": "Line quantity must be greater than 0"
+        }
+      },
+      {
+        "name": "stockLineNotService",
+        "kind": "expression",
+        "expression": "itemKind != 'SERVICE'",
+        "messages": {
+          "vi": "Dòng chứng từ kho không dùng hàng dịch vụ; dịch vụ lập thẳng trên hoá đơn",
+          "en": "Stock document lines cannot be services; invoice services directly"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_goods_issue",
+    "labels": {
+      "vi": "Phiếu xuất kho",
+      "en": "Goods issue"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt xuất kho",
+          "en": "Approve issue"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "guardExpression": "totalAmount > 0",
+        "actionOnly": true
+      },
+      {
+        "name": "invoice",
+        "fromStatuses": [
+          "APPROVED"
+        ],
+        "toStatus": "INVOICED",
+        "labels": {
+          "vi": "Tạo hoá đơn bán",
+          "en": "Create sales invoice"
+        },
+        "callerGroups": [
+          "accountant",
+          "sales",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ phiếu xuất",
+          "en": "Cancel issue"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số phiếu xuất",
+          "en": "Issue no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "salesOrder",
+        "typeRef": null,
+        "labels": {
+          "vi": "Đơn bán hàng",
+          "en": "Sales order"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_sales_order",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "warehouse",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kho xuất",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "warehouseCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã kho (snapshot)",
+          "en": "Warehouse code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "issueDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày xuất",
+          "en": "Issue date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng xuất kho",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "erp_goods_issue_line",
+          "orderBy": "amount"
+        },
+        "order": 7
+      },
+      {
+        "name": "subtotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng chưa VAT",
+          "en": "Subtotal excl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_goods_issue_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        },
+        "order": 8
+      },
+      {
+        "name": "vatTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng VAT",
+          "en": "Total VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_goods_issue_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "vatAmount",
+          "scale": 2
+        },
+        "order": 9
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng gồm VAT",
+          "en": "Total incl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_goods_issue_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "totalWithVat",
+          "scale": 2
+        },
+        "order": 10
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 11
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "INVOICED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_sales_invoice_line",
+    "labels": {
+      "vi": "Dòng hoá đơn bán",
+      "en": "Sales invoice line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng (snapshot)",
+          "en": "Item code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "defaultExpression": "'PRODUCT'",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 4
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0",
+        "order": 5
+      },
+      {
+        "name": "discountRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chiết khấu %",
+          "en": "Discount %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "0",
+        "order": 6
+      },
+      {
+        "name": "vatRate",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "VAT %",
+          "en": "VAT %"
+        },
+        "minValue": "0",
+        "maxValue": "100",
+        "defaultExpression": "10",
+        "order": 7
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền chưa VAT",
+          "en": "Amount excl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0)",
+        "order": 8
+      },
+      {
+        "name": "vatAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tiền VAT",
+          "en": "VAT amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 9
+      },
+      {
+        "name": "totalWithVat",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền gồm VAT",
+          "en": "Amount incl. VAT"
+        },
+        "aggregatable": true,
+        "computedExpression": "round(qty * unitPrice * (1 - discountRate / 100), 0) + round(round(qty * unitPrice * (1 - discountRate / 100), 0) * vatRate / 100, 0)",
+        "order": 10
+      }
+    ],
+    "constraints": [
+      {
+        "name": "lineQtyPositive",
+        "kind": "expression",
+        "expression": "qty > 0",
+        "messages": {
+          "vi": "Số lượng dòng phải lớn hơn 0",
+          "en": "Line quantity must be greater than 0"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_sales_invoice",
+    "labels": {
+      "vi": "Hoá đơn bán",
+      "en": "Sales invoice"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "issue",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "ISSUED",
+        "labels": {
+          "vi": "Ghi nhận công nợ phải thu",
+          "en": "Post receivable"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "guardExpression": "totalAmount > 0 && partner.isCustomer == true",
+        "actionOnly": true
+      },
+      {
+        "name": "markPaid",
+        "fromStatuses": [
+          "ISSUED"
+        ],
+        "toStatus": "PAID",
+        "labels": {
+          "vi": "Đánh dấu đã thu đủ",
+          "en": "Mark paid"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "guardExpression": "paidAmount >= totalAmount && totalAmount > 0"
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "ISSUED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ hoá đơn bán",
+          "en": "Cancel invoice"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số hoá đơn",
+          "en": "Invoice no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "salesOrder",
+        "typeRef": null,
+        "labels": {
+          "vi": "Đơn bán hàng",
+          "en": "Sales order"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_sales_order",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "goodsIssue",
+        "typeRef": null,
+        "labels": {
+          "vi": "Phiếu xuất kho",
+          "en": "Goods issue"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_goods_issue",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "eInvoiceCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hoá đơn điện tử",
+          "en": "E-invoice code"
+        },
+        "indexed": true,
+        "searchable": true,
+        "order": 5
+      },
+      {
+        "name": "eInvoiceLookupRef",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã tra cứu hoá đơn điện tử",
+          "en": "E-invoice lookup reference"
+        },
+        "projectable": false,
+        "order": 6
+      },
+      {
+        "name": "issueDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày hoá đơn",
+          "en": "Issue date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 7
+      },
+      {
+        "name": "dueDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày đến hạn",
+          "en": "Due date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 8
+      },
+      {
+        "name": "paymentTerm",
+        "typeRef": null,
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment term"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_payment_term",
+          "onDelete": "BLOCK"
+        },
+        "order": 9
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng hoá đơn",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "erp_sales_invoice_line",
+          "orderBy": "amount"
+        },
+        "order": 10
+      },
+      {
+        "name": "subtotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng chưa VAT",
+          "en": "Subtotal excl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_sales_invoice_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        },
+        "order": 11
+      },
+      {
+        "name": "vatTotal",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng VAT",
+          "en": "Total VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_sales_invoice_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "vatAmount",
+          "scale": 2
+        },
+        "order": 12
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng gồm VAT",
+          "en": "Total incl. VAT"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_sales_invoice_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "totalWithVat",
+          "scale": 2
+        },
+        "order": 13
+      },
+      {
+        "name": "paidAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đã thu",
+          "en": "Collected"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0 && $balanceAfter <= totalAmount",
+          "guardMessage": "Số đã thu vượt tổng hoá đơn"
+        },
+        "order": 14
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 15
+      }
+    ],
+    "constraints": [
+      {
+        "name": "sinvDates",
+        "kind": "expression",
+        "expression": "dueDate >= issueDate",
+        "messages": {
+          "vi": "Ngày đến hạn phải từ ngày hoá đơn trở đi",
+          "en": "Due date must be on/after issue date"
+        }
+      }
+    ],
+    "lockedStatuses": [
+      "ISSUED",
+      "PAID",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_stock_transfer_line",
+    "labels": {
+      "vi": "Dòng chuyển kho",
+      "en": "Stock transfer line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng (snapshot)",
+          "en": "Item code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "defaultExpression": "'PRODUCT'",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "fromBalance",
+        "typeRef": null,
+        "labels": {
+          "vi": "Tồn kho xuất",
+          "en": "From balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "toBalance",
+        "typeRef": null,
+        "labels": {
+          "vi": "Tồn kho nhận",
+          "en": "To balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng chuyển",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 6
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá trị ước tính",
+          "en": "Estimated amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "qty",
+        "order": 7
+      }
+    ],
+    "constraints": [
+      {
+        "name": "stockLineNotService",
+        "kind": "expression",
+        "expression": "itemKind != 'SERVICE'",
+        "messages": {
+          "vi": "Dòng chứng từ kho không dùng hàng dịch vụ",
+          "en": "Stock lines cannot be services"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_stock_transfer",
+    "labels": {
+      "vi": "Phiếu chuyển kho",
+      "en": "Stock transfer"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt chuyển kho",
+          "en": "Approve transfer"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "guardExpression": "totalQty > 0 && fromWarehouse.code != toWarehouse.code",
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ chuyển kho",
+          "en": "Cancel transfer"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số phiếu chuyển",
+          "en": "Transfer no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "fromWarehouse",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kho xuất",
+          "en": "From warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "fromWarehouseCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã kho xuất (snapshot)",
+          "en": "From warehouse code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "toWarehouse",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kho nhận",
+          "en": "To warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "toWarehouseCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã kho nhận (snapshot)",
+          "en": "To warehouse code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "transferDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày chuyển",
+          "en": "Transfer date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 6
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng chuyển kho",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "erp_stock_transfer_line",
+          "orderBy": "amount"
+        },
+        "order": 7
+      },
+      {
+        "name": "totalQty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng số lượng",
+          "en": "Total quantity"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_stock_transfer_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "qty",
+          "scale": 3
+        },
+        "order": 8
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 9
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_stock_count_line",
+    "labels": {
+      "vi": "Dòng kiểm kê",
+      "en": "Stock count line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 1
+      },
+      {
+        "name": "itemCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã hàng (snapshot)",
+          "en": "Item code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "itemKind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại hàng",
+          "en": "Item kind"
+        },
+        "required": true,
+        "defaultExpression": "'PRODUCT'",
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "stockBalance",
+        "typeRef": null,
+        "labels": {
+          "vi": "Tồn theo kho",
+          "en": "Stock balance"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_stock_balance",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "systemQty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tồn hệ thống",
+          "en": "System qty"
+        },
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 5
+      },
+      {
+        "name": "countedQty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tồn kiểm đếm",
+          "en": "Counted qty"
+        },
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 6
+      },
+      {
+        "name": "diffQty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chênh lệch",
+          "en": "Difference"
+        },
+        "aggregatable": true,
+        "computedExpression": "countedQty - systemQty",
+        "order": 7
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Chênh lệch (lưới)",
+          "en": "Difference (grid)"
+        },
+        "aggregatable": true,
+        "computedExpression": "countedQty - systemQty",
+        "order": 8
+      }
+    ],
+    "constraints": [
+      {
+        "name": "stockLineNotService",
+        "kind": "expression",
+        "expression": "itemKind != 'SERVICE'",
+        "messages": {
+          "vi": "Dòng chứng từ kho không dùng hàng dịch vụ",
+          "en": "Stock lines cannot be services"
+        }
+      }
+    ]
+  },
+  {
+    "typeKey": "erp_stock_count",
+    "labels": {
+      "vi": "Phiếu kiểm kê kho",
+      "en": "Stock count"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "warehouse",
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt kiểm kê, điều chỉnh tồn",
+          "en": "Approve count"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ kiểm kê",
+          "en": "Cancel count"
+        },
+        "callerGroups": [
+          "warehouse",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số phiếu kiểm kê",
+          "en": "Count no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "warehouse",
+        "typeRef": null,
+        "labels": {
+          "vi": "Kho kiểm kê",
+          "en": "Warehouse"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_warehouse",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "warehouseCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã kho (snapshot)",
+          "en": "Warehouse code (snapshot)"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "countDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày kiểm kê",
+          "en": "Count date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng kiểm kê",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "erp_stock_count_line",
+          "orderBy": "amount"
+        },
+        "order": 5
+      },
+      {
+        "name": "totalDiff",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng chênh lệch",
+          "en": "Total difference"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "erp_stock_count_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "diffQty",
+          "scale": 3
+        },
+        "order": 6
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "projectable": false,
+        "order": 7
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_receipt_voucher",
+    "labels": {
+      "vi": "Phiếu thu",
+      "en": "Receipt voucher"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "accountant",
+      "manager",
+      "sales",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "post",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "POSTED",
+        "labels": {
+          "vi": "Ghi sổ phiếu",
+          "en": "Post voucher"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "guardExpression": "amount > 0",
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "POSTED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ phiếu",
+          "en": "Cancel voucher"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số phiếu",
+          "en": "Voucher no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Người nộp / khách hàng",
+          "en": "Partner"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "salesInvoice",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hoá đơn bán",
+          "en": "Invoice"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_sales_invoice",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "cashAccount",
+        "typeRef": null,
+        "labels": {
+          "vi": "Quỹ / tài khoản",
+          "en": "Cash / bank account"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_cash_account",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "voucherDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày phiếu",
+          "en": "Voucher date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số tiền",
+          "en": "Amount"
+        },
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 6
+      },
+      {
+        "name": "method",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Hình thức",
+          "en": "Method"
+        },
+        "indexed": true,
+        "defaultExpression": "'CASH'",
+        "order": 7
+      },
+      {
+        "name": "referenceNo",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số tham chiếu ngân hàng",
+          "en": "Bank reference"
+        },
+        "indexed": true,
+        "projectable": false,
+        "order": 8
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nội dung",
+          "en": "Description"
+        },
+        "projectable": false,
+        "order": 9
+      }
+    ],
+    "constraints": [
+      {
+        "name": "voucherAmount",
+        "kind": "expression",
+        "expression": "amount > 0",
+        "messages": {
+          "vi": "Số tiền phiếu phải lớn hơn 0",
+          "en": "Voucher amount must be greater than 0"
+        }
+      }
+    ],
+    "lockedStatuses": [
+      "POSTED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_payment_voucher",
+    "labels": {
+      "vi": "Phiếu chi",
+      "en": "Payment voucher"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "post",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "POSTED",
+        "labels": {
+          "vi": "Ghi sổ phiếu",
+          "en": "Post voucher"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "guardExpression": "amount > 0",
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "POSTED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ phiếu",
+          "en": "Cancel voucher"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số phiếu",
+          "en": "Voucher no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "partner",
+        "typeRef": null,
+        "labels": {
+          "vi": "Người nhận / nhà cung cấp",
+          "en": "Partner"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "purchaseInvoice",
+        "typeRef": null,
+        "labels": {
+          "vi": "Hoá đơn mua",
+          "en": "Invoice"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_purchase_invoice",
+          "onDelete": "BLOCK"
+        },
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "cashAccount",
+        "typeRef": null,
+        "labels": {
+          "vi": "Quỹ / tài khoản",
+          "en": "Cash / bank account"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_cash_account",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "voucherDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày phiếu",
+          "en": "Voucher date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 5
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số tiền",
+          "en": "Amount"
+        },
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 6
+      },
+      {
+        "name": "method",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Hình thức",
+          "en": "Method"
+        },
+        "indexed": true,
+        "defaultExpression": "'CASH'",
+        "order": 7
+      },
+      {
+        "name": "referenceNo",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số tham chiếu ngân hàng",
+          "en": "Bank reference"
+        },
+        "indexed": true,
+        "projectable": false,
+        "order": 8
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nội dung",
+          "en": "Description"
+        },
+        "projectable": false,
+        "order": 9
+      }
+    ],
+    "constraints": [
+      {
+        "name": "voucherAmount",
+        "kind": "expression",
+        "expression": "amount > 0",
+        "messages": {
+          "vi": "Số tiền phiếu phải lớn hơn 0",
+          "en": "Voucher amount must be greater than 0"
+        }
+      }
+    ],
+    "lockedStatuses": [
+      "POSTED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "erp_fund_transfer",
+    "labels": {
+      "vi": "Chuyển quỹ / ngân hàng",
+      "en": "Fund transfer"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "accountant",
+      "manager",
+      "admin"
+    ],
+    "transitions": [
+      {
+        "name": "post",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "POSTED",
+        "labels": {
+          "vi": "Ghi sổ chuyển quỹ",
+          "en": "Post transfer"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "guardExpression": "amount > 0 && fromAccount.code != toAccount.code",
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "POSTED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ chuyển quỹ",
+          "en": "Cancel transfer"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số phiếu chuyển",
+          "en": "Transfer no."
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true,
+        "searchable": true,
+        "order": 1
+      },
+      {
+        "name": "fromAccount",
+        "typeRef": null,
+        "labels": {
+          "vi": "Từ quỹ / tài khoản",
+          "en": "From account"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_cash_account",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 2
+      },
+      {
+        "name": "toAccount",
+        "typeRef": null,
+        "labels": {
+          "vi": "Đến quỹ / tài khoản",
+          "en": "To account"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "erp_cash_account",
+          "onDelete": "BLOCK"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 3
+      },
+      {
+        "name": "transferDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày chuyển",
+          "en": "Transfer date"
+        },
+        "required": true,
+        "indexed": true,
+        "order": 4
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số tiền",
+          "en": "Amount"
+        },
+        "required": true,
+        "minValue": "0",
+        "aggregatable": true,
+        "order": 5
+      },
+      {
+        "name": "referenceNo",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số tham chiếu ngân hàng",
+          "en": "Bank reference"
+        },
+        "indexed": true,
+        "projectable": false,
+        "order": 6
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nội dung",
+          "en": "Description"
+        },
+        "projectable": false,
+        "order": 7
+      }
+    ],
+    "constraints": [
+      {
+        "name": "fundAmount",
+        "kind": "expression",
+        "expression": "amount > 0",
+        "messages": {
+          "vi": "Số tiền chuyển phải lớn hơn 0",
+          "en": "Transfer amount must be greater than 0"
+        }
+      }
+    ],
+    "lockedStatuses": [
+      "POSTED",
+      "CANCELLED"
+    ]
+  }
+]

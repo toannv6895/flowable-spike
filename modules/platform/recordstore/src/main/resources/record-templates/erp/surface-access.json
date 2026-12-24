@@ -1,0 +1,78 @@
+[
+  {
+    "group": "sales",
+    "labels": {
+      "vi": "ERP — bán hàng",
+      "en": "ERP — sales"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "warehouse",
+    "labels": {
+      "vi": "ERP — kho",
+      "en": "ERP — warehouse"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "accountant",
+    "labels": {
+      "vi": "ERP — kế toán",
+      "en": "ERP — accounting"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "manager",
+    "labels": {
+      "vi": "ERP — quản lý",
+      "en": "ERP — manager"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:task:complete",
+      "work:case:view",
+      "work:case:update",
+      "work:document:view",
+      "data:record:view",
+      "data:record:update",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "identity:user:view"
+    ]
+  }
+]

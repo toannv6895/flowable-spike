@@ -1,0 +1,278 @@
+[
+  {
+    "bindingKey": "erp_purchase_order_approval",
+    "labels": {
+      "vi": "Duyệt đơn mua",
+      "en": "Purchase order approval"
+    },
+    "typeKey": "erp_purchase_order",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "approveActionKey": "confirm_purchase_order",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "CONFIRMED",
+      "RECEIVED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "partner",
+      "totalAmount",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "erp_sales_order_approval",
+    "labels": {
+      "vi": "Duyệt đơn bán",
+      "en": "Sales order approval"
+    },
+    "typeKey": "erp_sales_order",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "approveActionKey": "confirm_sales_order",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "CONFIRMED",
+      "DELIVERED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "partner",
+      "totalAmount",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "erp_goods_receipt_approval",
+    "labels": {
+      "vi": "Duyệt nhập kho",
+      "en": "Goods receipt approval"
+    },
+    "typeKey": "erp_goods_receipt",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "approveActionKey": "approve_goods_receipt",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED",
+      "INVOICED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "partner",
+      "totalAmount",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "erp_goods_issue_approval",
+    "labels": {
+      "vi": "Duyệt xuất kho",
+      "en": "Goods issue approval"
+    },
+    "typeKey": "erp_goods_issue",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "approveActionKey": "approve_goods_issue",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED",
+      "INVOICED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "partner",
+      "totalAmount",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "erp_purchase_invoice_approval",
+    "labels": {
+      "vi": "Duyệt hoá đơn mua",
+      "en": "Purchase invoice approval"
+    },
+    "typeKey": "erp_purchase_invoice",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "approveActionKey": "issue_purchase_invoice",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "ISSUED",
+      "PAID"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "partner",
+      "totalAmount",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "erp_sales_invoice_approval",
+    "labels": {
+      "vi": "Duyệt hoá đơn bán",
+      "en": "Sales invoice approval"
+    },
+    "typeKey": "erp_sales_invoice",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "approveActionKey": "issue_sales_invoice",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "ISSUED",
+      "PAID"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "partner",
+      "totalAmount",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "erp_receipt_voucher_approval",
+    "labels": {
+      "vi": "Duyệt phiếu thu",
+      "en": "Receipt voucher approval"
+    },
+    "typeKey": "erp_receipt_voucher",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "approveActionKey": "post_receipt_voucher",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "POSTED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "amount",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "erp_payment_voucher_approval",
+    "labels": {
+      "vi": "Duyệt phiếu chi",
+      "en": "Payment voucher approval"
+    },
+    "typeKey": "erp_payment_voucher",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "approveActionKey": "post_payment_voucher",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "POSTED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "amount",
+      "status"
+    ]
+  }
+]
