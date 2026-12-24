@@ -284,7 +284,22 @@ public class FormSubmissionValidator {
             }
             JsonNode value = submitted.get(variable);
             boolean hiddenType = ComponentTypes.HIDDEN.equals(type);
+            // Element P0 có permissionGroups: caller ngoài nhóm không
+            // được nộp giá trị (fail-closed), required cũng không bắt.
+            boolean elementPermitted = !FormElementValidator.isElement(type)
+                    || FormElementValidator.permissionAllowed(component,
+                            caller(state).groups(), caller(state).system());
+            if (!elementPermitted && !ignoreValidation
+                    && !isEmptyValue(value)) {
+                problems.add(ValidationProblem.ofVariable(
+                        ProblemIds.COMPONENT_PERMISSION_DENIED,
+                        pathPrefix + variable,
+                        "Variable " + pathPrefix + variable
+                                + " is protected by permissionGroups"));
+                continue;
+            }
             boolean required = !ignoreValidation && !suppressRequired && enabled
+                    && elementPermitted
                     && !hiddenType && isRequired(component, context, actor);
             // Hidden values are definition-owned: the client value is
             // discarded and defaultValue (if any) is the stored value.
@@ -877,6 +892,21 @@ public class FormSubmissionValidator {
     /** Returns the (possibly coerced) value, or null after recording a problem. */
     private JsonNode checkType(JsonNode component, String type, JsonNode value, String path,
                                List<ValidationProblem> problems) {
+        if (FormElementValidator.isElement(type)) {
+            JsonNode elementValue = FormElementValidator.checkValue(
+                    component, type, value, path, problems);
+            if (elementValue == null) {
+                return null;
+            }
+            if (!isWithinStaticOptions(component, type, elementValue)) {
+                problems.add(ValidationProblem.ofVariable(
+                        ProblemIds.INVALID_TYPE, path,
+                        "Variable " + path
+                                + " is not one of the configured options"));
+                return null;
+            }
+            return elementValue;
+        }
         if (ComponentTypes.SLIDER.equals(type)) {
             return checkSlider(component, value, path, problems);
         }
@@ -978,8 +1008,16 @@ public class FormSubmissionValidator {
                     ComponentTypes.SERVICE_MODEL_SELECT ->
                     recordVerdict(component, List.of(value), context, state);
             case ComponentTypes.SELECT, ComponentTypes.RADIO,
-                    ComponentTypes.CHECKBOX_GROUP, ComponentTypes.MULTI_SELECT ->
+                    ComponentTypes.CHECKBOX_GROUP, ComponentTypes.MULTI_SELECT,
+                    ComponentTypes.LOOKUP, ComponentTypes.TAGBOX,
+                    ComponentTypes.TREE_SELECT ->
                     staticOptionValues(component) != null
+                            || FormElementValidator.staticTreeValues(component)
+                                    != null
+                            || (ComponentTypes.TAGBOX.equals(type)
+                                    && component.path(FormElementValidator.TAGBOX)
+                                            .path(FormElementValidator.ALLOW_CUSTOM)
+                                            .asBoolean(false))
                             ? PickerExistenceLookup.Verdict.EXISTS
                             : recordVerdict(component, scalarValues(value),
                                     context, state);
@@ -1175,7 +1213,12 @@ public class FormSubmissionValidator {
         boolean choice = ComponentTypes.SELECT.equals(type)
                 || ComponentTypes.RADIO.equals(type)
                 || ComponentTypes.CHECKBOX_GROUP.equals(type)
-                || ComponentTypes.MULTI_SELECT.equals(type);
+                || ComponentTypes.MULTI_SELECT.equals(type)
+                || ComponentTypes.LOOKUP.equals(type)
+                || (ComponentTypes.TAGBOX.equals(type)
+                        && !component.path(FormElementValidator.TAGBOX)
+                                .path(FormElementValidator.ALLOW_CUSTOM)
+                                .asBoolean(false));
         if (!choice) {
             return true;
         }
@@ -1397,7 +1440,10 @@ public class FormSubmissionValidator {
     private boolean isEmptyValue(JsonNode value) {
         return value == null || value.isNull()
                 || (value.isString() && value.asString().isBlank())
-                || (value.isArray() && value.isEmpty());
+                || (value.isArray() && value.isEmpty())
+                || (value.isObject() && value.has(FormElementValidator.FROM)
+                        && value.path(FormElementValidator.FROM).asString("").isBlank()
+                        && value.path(FormElementValidator.TO).asString("").isBlank());
     }
 
     private boolean isTrue(JsonNode value) {

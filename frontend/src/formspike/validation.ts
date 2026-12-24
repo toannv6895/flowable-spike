@@ -8,6 +8,10 @@ import {
   evaluateExpression, expressionVariables, isEmptyValue,
 } from './expression';
 import { validateAttachmentValue } from './attachment';
+import {
+  isMaskComplete, maskedDisplayValue, normalizeTags,
+  validateCurrencyValue, validateDateRangeValue,
+} from './p0Elements';
 
 // Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
@@ -169,6 +173,13 @@ export function validateValue(
   const required = !options.skipRequired
     && (options.required ?? Boolean(component.required));
   const empty = isEmptyValue(value)
+    || (component.type === 'tagbox'
+      && normalizeTags(value, component.tagbox).length === 0)
+    || (component.type === 'dateRange'
+      && (value === null || value === undefined
+        || (typeof value === 'object' && !Array.isArray(value)
+          && !(value as { from?: string }).from
+          && !(value as { to?: string }).to)))
     || ((component.type === 'checkbox' || component.type === 'switch')
       && value !== true)
     || (component.type === 'richText' && typeof value === 'string'
@@ -184,6 +195,26 @@ export function validateValue(
     return required ? [MESSAGES[locale].required(label)] : [];
   }
   const errors: string[] = [];
+  // Element P0 lát A: định dạng riêng kiểm trước rule cấu hình.
+  if (component.type === 'masked' && component.masked?.mask
+    && typeof value === 'string' && value
+    && !isMaskComplete(maskedDisplayValue(value, component.masked),
+      component.masked.mask)) {
+    errors.push(MESSAGES[locale].pattern(label));
+  }
+  if (component.type === 'currency'
+    && validateCurrencyValue(value, component.currency) !== null) {
+    errors.push(MESSAGES[locale].pattern(label));
+  }
+  if (component.type === 'dateRange'
+    && validateDateRangeValue(value, component.dateRange) !== null) {
+    errors.push(MESSAGES[locale].pattern(label));
+  }
+  if (component.type === 'tagbox'
+    && component.tagbox?.maxTags
+    && Array.isArray(value) && value.length > component.tagbox.maxTags) {
+    errors.push(MESSAGES[locale].maxLength(label, component.tagbox.maxTags));
+  }
   for (const rule of component.validations ?? []) {
     if (!checkValidationRule(rule, value, values, options.expressionOptions)) {
       errors.push(ruleMessage(rule, label, locale));

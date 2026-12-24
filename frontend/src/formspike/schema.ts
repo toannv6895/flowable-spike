@@ -47,7 +47,14 @@ export type ComponentType =
   // Element bản ghi tối thiểu (field-first A2): không builder riêng,
   // chỉ field recordBinding tham chiếu model Design (loại bản ghi /
   // hành động / báo cáo / mẫu in) + runtime render component sẵn có.
-  | 'record';
+  | 'record'
+  // Element P0 đợt 1 lát A (own-decision, schema/adapter riêng):
+  // lookup/tagbox/treeSelect chọn từ datasource đã đăng ký;
+  // masked/currency/dateRange nhập liệu có định dạng. Giá trị:
+  // lookup chuỗi, tagbox mảng chuỗi, treeSelect chuỗi|mảng chuỗi,
+  // masked chuỗi thô, currency decimal string, dateRange {from,to}.
+  | 'lookup' | 'tagbox' | 'treeSelect' | 'masked' | 'currency'
+  | 'dateRange';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -487,6 +494,71 @@ export interface SubformGridConfig {
   childParentField?: string;
 }
 
+/** lookup: tìm phía server qua datasource (không URL tùy ý trong
+ *  schema — nguồn đã đăng ký, kiểm quyền/tenant ở backend). */
+export interface LookupConfig {
+  /** Số ký tự tối thiểu trước khi tìm (mặc định 0 = nạp gợi ý đầu). */
+  minChars?: number;
+  allowClear?: boolean;
+}
+
+/** tagbox: chọn nhiều dạng thẻ; allowCustom cho nhập tag ngoài nguồn. */
+export interface TagboxConfig {
+  allowCustom?: boolean;
+  maxTags?: number;
+  maxTagLength?: number;
+}
+
+/** Một nút cây tĩnh của treeSelect (khi không dùng datasource). */
+export interface TreeNodeOption {
+  label: LocalizedText;
+  value: string;
+  disabled?: boolean;
+  children?: TreeNodeOption[];
+}
+
+/** treeSelect: cây tĩnh treeOptions hoặc datasource dòng phẳng có
+ *  trường cha parentField (mặc định parentId) trong raw row. */
+export interface TreeSelectConfig {
+  multiple?: boolean;
+  checkable?: boolean;
+  /** Chỉ cho chọn lá (node không có con). */
+  onlyLeaf?: boolean;
+  parentField?: string;
+  treeOptions?: TreeNodeOption[];
+}
+
+/** masked: mẫu nhập 0=số, A=chữ, *=chữ/số, còn lại literal.
+ *  storeRaw (mặc định true) lưu chuỗi thô; sensitive che trong audit. */
+export interface MaskedConfig {
+  mask: string;
+  placeholderChar?: string;
+  storeRaw?: boolean;
+  sensitive?: boolean;
+}
+
+/** currency: tiền lưu decimal string; code cố định hoặc chọn trong
+ *  codes[] ghi vào biến anh em currencyVariable. min/max decimal string. */
+export interface CurrencyConfig {
+  code?: string;
+  codes?: string[];
+  currencyVariable?: string;
+  decimals?: number;
+  min?: string;
+  max?: string;
+  allowNegative?: boolean;
+}
+
+/** dateRange: {from,to} YYYY-MM-DD (showTime thêm THH:mm);
+ *  fromVariable/toVariable là biến anh em gương hai đầu khi khai. */
+export interface DateRangeConfig {
+  showTime?: boolean;
+  allowEmptyEnd?: boolean;
+  maxDays?: number;
+  fromVariable?: string;
+  toVariable?: string;
+}
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -688,6 +760,13 @@ export interface FormComponent {
   events?: RecordComponentEvents;
   /** Styling an toàn (màu hex/align/style class định sẵn). */
   style?: ComponentStyle;
+  /** Element P0 lát A: cấu hình riêng theo type (xem interface trên). */
+  lookup?: LookupConfig;
+  tagbox?: TagboxConfig;
+  treeSelect?: TreeSelectConfig;
+  masked?: MaskedConfig;
+  currency?: CurrencyConfig;
+  dateRange?: DateRangeConfig;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
