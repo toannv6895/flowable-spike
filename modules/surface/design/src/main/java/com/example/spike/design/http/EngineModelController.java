@@ -274,7 +274,7 @@ public class EngineModelController {
         accessControl.requireWrite(identity);
         String tenantId = identity.effectiveTenant();
         return bpmnRuntimeService.start(tenantId, key,
-                codec.variables(request == null ? null : request.variables()),
+                withBusinessKey(request),
                 identity.groups(), identity.userId());
     }
 
@@ -359,8 +359,25 @@ public class EngineModelController {
         accessControl.requireWrite(identity);
         String tenantId = identity.effectiveTenant();
         return cmmnRuntimeService.start(tenantId, key,
-                codec.variables(request == null ? null : request.variables()),
+                withBusinessKey(request),
                 identity.groups(), identity.userId());
+    }
+
+    /**
+     * Start variables plus the top-level businessKey spelling
+     * (W2-GEN-2): folded into the variable contract both runtimes
+     * already honour, explicit value winning.
+     */
+    private java.util.Map<String, Object> withBusinessKey(
+            VariablesRequest request) {
+        java.util.Map<String, Object> variables =
+                new java.util.LinkedHashMap<>(codec.variables(
+                        request == null ? null : request.variables()));
+        if (request != null && request.businessKey() != null
+                && !request.businessKey().isBlank()) {
+            variables.put("businessKey", request.businessKey().trim());
+        }
+        return variables;
     }
 
     /** Case runtime snapshot; another tenant's case reads as 404. */

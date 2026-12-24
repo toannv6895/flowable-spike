@@ -50,6 +50,24 @@ public class WorkCreationService {
 
     public static final String KIND_PROCESS = "process";
     public static final String KIND_CASE = "case";
+    /** Variable spelling of the business key on start. */
+    static final String BUSINESS_KEY_VARIABLE = "businessKey";
+
+    private static String resolveBusinessKey(
+            Map<String, Object> variables, String explicit) {
+        if (explicit != null && !explicit.isBlank()) {
+            return explicit.trim();
+        }
+        Object fromVariables = variables.get(BUSINESS_KEY_VARIABLE);
+        if (fromVariables == null) {
+            return null;
+        }
+        if (fromVariables instanceof String text) {
+            return text.isBlank() ? null : text.trim();
+        }
+        throw new WorkException(ErrorCodes.DEFINITION_INVALID, 400,
+                "businessKey must be a text value");
+    }
 
     private final RepositoryService repositoryService;
     private final RuntimeService runtimeService;
@@ -131,13 +149,34 @@ public class WorkCreationService {
     public Map<String, Object> start(String tenantId, String userId,
                                      Set<String> groups, String kind, String key,
                                      Map<String, Object> variables) {
+        return start(tenantId, userId, groups, kind, key, variables, null);
+    }
+
+    /**
+     * As above, with an explicit business key (W2-GEN-2): the
+     * top-level value wins over {@code variables.businessKey}; the
+     * resolved key is stored on the instance (never silently
+     * dropped) and echoed in the response. A non-text
+     * {@code variables.businessKey} is a loud 400, not a null.
+     */
+    public Map<String, Object> start(String tenantId, String userId,
+                                     Set<String> groups, String kind, String key,
+                                     Map<String, Object> variables,
+                                     String businessKey) {
         String tenant = effectiveTenant(tenantId);
-        Map<String, Object> vars = variables == null ? Map.of() : variables;
+        Map<String, Object> vars = new LinkedHashMap<>(
+                variables == null ? Map.of() : variables);
+        String resolvedBusinessKey = resolveBusinessKey(vars, businessKey);
+        if (resolvedBusinessKey != null) {
+            vars.put(BUSINESS_KEY_VARIABLE, resolvedBusinessKey);
+        }
         if (KIND_PROCESS.equals(kind)) {
-            return startProcess(tenant, userId, groups, key, vars);
+            return startProcess(tenant, userId, groups, key, vars,
+                    resolvedBusinessKey);
         }
         if (KIND_CASE.equals(kind)) {
-            return startCase(tenant, userId, groups, key, vars);
+            return startCase(tenant, userId, groups, key, vars,
+                    resolvedBusinessKey);
         }
         throw new WorkException(ErrorCodes.DEFINITION_INVALID, 400,
                 "kind must be process or case");
@@ -145,7 +184,8 @@ public class WorkCreationService {
 
     private Map<String, Object> startProcess(String tenant, String userId,
                                              Set<String> groups, String key,
-                                             Map<String, Object> variables) {
+                                             Map<String, Object> variables,
+                                             String businessKey) {
         ProcessDefinition definition = repositoryService
                 .createProcessDefinitionQuery()
                 .processDefinitionKey(key)
@@ -167,11 +207,14 @@ public class WorkCreationService {
             } else {
                 Authentication.setAuthenticatedUserId(userId);
                 try {
-                    ProcessInstance instance = runtimeService
+                    var builder = runtimeService
                             .createProcessInstanceBuilder()
                             .processDefinitionId(definition.getId())
-                            .variables(variables)
-                            .start();
+                            .variables(variables);
+                    if (businessKey != null) {
+                        builder.businessKey(businessKey);
+                    }
+                    ProcessInstance instance = builder.start();
                     instanceId = instance.getId();
                 } finally {
                     Authentication.setAuthenticatedUserId(null);
@@ -187,12 +230,14 @@ public class WorkCreationService {
                             + " model for problems, then try again.");
         }
         return started(KIND_PROCESS, key,
-                nameOrKey(definition.getName(), key), instanceId);
+                nameOrKey(definition.getName(), key), instanceId,
+                businessKey);
     }
 
     private Map<String, Object> startCase(String tenant, String userId,
                                           Set<String> groups, String key,
-                                          Map<String, Object> variables) {
+                                          Map<String, Object> variables,
+                                          String businessKey) {
         CaseDefinition definition = cmmnRepositoryService
                 .createCaseDefinitionQuery()
                 .caseDefinitionKey(key)
@@ -208,9 +253,13 @@ public class WorkCreationService {
         try {
             if (modelingDefinitions.findLatest(tenant, EngineModelTypes.CMMN, key)
                     .isPresent()) {
-                instanceId = cmmnRuntime.start(tenant, key, variables,
-                        groups == null ? Set.of() : groups, userId)
-                        .caseInstanceId();
+                var result = cmmnRuntime.start(tenant, key, variables,
+                        groups == null ? Set.of() : groups, userId);
+                instanceId = result.caseInstanceId();
+                if (businessKey == null) {
+                    // Case sequence may have allocated the key.
+                    businessKey = result.businessKey();
+                }
             } else {
                 Map<String, Object> vars = new LinkedHashMap<>(variables);
                 if (userId != null && !userId.isBlank()) {
@@ -218,11 +267,14 @@ public class WorkCreationService {
                 }
                 Authentication.setAuthenticatedUserId(userId);
                 try {
-                    instanceId = cmmnRuntimeService.createCaseInstanceBuilder()
+                    var builder = cmmnRuntimeService
+                            .createCaseInstanceBuilder()
                             .caseDefinitionId(definition.getId())
-                            .variables(vars)
-                            .start()
-                            .getId();
+                            .variables(vars);
+                    if (businessKey != null) {
+                        builder.businessKey(businessKey);
+                    }
+                    instanceId = builder.start().getId();
                 } finally {
                     Authentication.setAuthenticatedUserId(null);
                 }
@@ -236,15 +288,18 @@ public class WorkCreationService {
                             + " model for problems, then try again.");
         }
         return started(KIND_CASE, key,
-                nameOrKey(definition.getName(), key), instanceId);
+                nameOrKey(definition.getName(), key), instanceId,
+                businessKey);
     }
 
     private Map<String, Object> started(String kind, String key, String name,
-                                        String instanceId) {
+                                        String instanceId,
+                                        String businessKey) {
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("kind", kind);
         view.put("definitionKey", key);
         view.put("name", name);
+        view.put("businessKey", businessKey);
         view.put("instanceId", instanceId);
         view.put(KIND_CASE.equals(kind) ? "caseInstanceId" : "processInstanceId",
                 instanceId);

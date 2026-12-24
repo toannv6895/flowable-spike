@@ -42,6 +42,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class VariableExtractorService {
 
+    /** Secret-looking names are never extracted into the index. */
+    private static final java.util.regex.Pattern SENSITIVE_VARIABLE =
+            java.util.regex.Pattern.compile("(?i).*(password|passwd"
+                    + "|pwd|secret|token|api[-_]?key|private[-_]?key"
+                    + "|access[-_]?key|authorization|credential"
+                    + "|session|cookie|bearer|jwt).*");
+
     private final SearchVariableExtractorRepository repository;
     private final SearchIndexPort index;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -71,6 +78,12 @@ public class VariableExtractorService {
         }
         Map<String, Object> result = new LinkedHashMap<>();
         for (String name : configured.get()) {
+            // Even an explicitly configured extractor never indexes
+            // a password/secret value (runtime-11): the index and
+            // search text are read surfaces.
+            if (SENSITIVE_VARIABLE.matcher(name).matches()) {
+                continue;
+            }
             if (result.size()
                     >= SearchConstants.MAX_EXTRACTED_VARIABLES) {
                 break;
