@@ -22,7 +22,9 @@ import org.springframework.web.method.ControllerAdviceBean;
  * HTTP statuses themselves are pinned by HubSecretHttpTest).
  * HubOAuthClientController is listed for the same reason
  * (lát 1 2026-12-24: 403/404/400/409 keep status + stable
- * code, pinned by HubOAuthClientHttpTest).
+ * code, pinned by HubOAuthClientHttpTest). The parity
+ * 2026-12-24 tenant-variable/panel/ops controllers are listed
+ * for the same reason (pinned by HubParity20261224Test).
  */
 class HubExceptionHandlerScopeTest {
 
@@ -50,6 +52,12 @@ class HubExceptionHandlerScopeTest {
                 HubSecretController.class)).isTrue();
         assertThat(advice.isApplicableToBeanType(
                 HubOAuthClientController.class)).isTrue();
+        assertThat(advice.isApplicableToBeanType(
+                HubTenantVariableController.class)).isTrue();
+        assertThat(advice.isApplicableToBeanType(
+                HubPanelController.class)).isTrue();
+        assertThat(advice.isApplicableToBeanType(
+                HubOpsController.class)).isTrue();
     }
 
     @Test
@@ -70,7 +78,9 @@ class HubExceptionHandlerScopeTest {
         assertThat(annotation.assignableTypes()).containsExactlyInAnyOrder(
                 HubController.class, AuditSiloBackfillController.class,
                 HubSecretController.class,
-                HubOAuthClientController.class);
+                HubOAuthClientController.class,
+                HubTenantVariableController.class,
+                HubPanelController.class, HubOpsController.class);
         assertThat(annotation.basePackages()).isEmpty();
         assertThat(annotation.basePackageClasses()).isEmpty();
     }

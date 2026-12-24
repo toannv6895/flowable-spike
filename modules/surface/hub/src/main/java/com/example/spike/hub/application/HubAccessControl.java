@@ -55,6 +55,23 @@ public class HubAccessControl {
             "hub:instance:housekeeping:update";
     public static final String PERM_HOUSEKEEPING_EXECUTE =
             "hub:instance:housekeeping:execute";
+    // Parity 2026-12-24 [docs areas, own-decision strings]: reader
+    // reads every area below, operator writes tenant variables, a
+    // custom role sees only the area/panel it was granted.
+    public static final String PERM_TENANT_VARIABLE_READ =
+            "hub:tenant-variable:read";
+    public static final String PERM_TENANT_VARIABLE_WRITE =
+            "hub:tenant-variable:write";
+    public static final String PERM_INCIDENT_READ =
+            "hub:incident:read";
+    public static final String PERM_BATCH_READ = "hub:batch:read";
+    public static final String PERM_SYSTEM_READ = "hub:system:read";
+
+    /** hub:panel:<panel>:read; unknown panels map to a permission
+     * nobody holds so only operator/reader reach the 404. */
+    public static String panelRead(String panel) {
+        return "hub:panel:" + actionToken(panel) + ":read";
+    }
 
     /** Per-action permissions: hub:instance:work:<action> etc.
      * Unknown action tokens map to a permission nobody holds, so

@@ -23,10 +23,16 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 // HubOAuthClientController is listed for the same reason: its
 // 403/404/400/409 HubExceptions must keep their status and stable
 // error code instead of escaping as a 500 (lát 1, 2026-12-24).
+// Parity 2026-12-24 controllers listed for the same reason:
+// tenant-variable/panel/ops 403/404/400 must keep HubException
+// status + error code instead of escaping as a 500.
 @RestControllerAdvice(assignableTypes = {HubController.class,
         AuditSiloBackfillController.class,
         HubSecretController.class,
-        HubOAuthClientController.class})
+        HubOAuthClientController.class,
+        HubTenantVariableController.class,
+        HubPanelController.class,
+        HubOpsController.class})
 public class HubExceptionHandler {
 
     /** Engine rejection (e.g. suspended instance) is a clean 400. */

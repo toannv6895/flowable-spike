@@ -17,6 +17,13 @@
 # testmodel->design 12->13, crossModuleImports 1009->1018,
 # kernelImports 118->119 (ApiHeaders in recording controller).
 # Measured exact, no buffer.
+# Inspect/Hub parity ih-hub (2026-12-24, architect contract
+# §3): one new surface->platform edge hub->masterdata=2
+# (MasterData panel read-only), hub->web 15->18 (new parity
+# controllers/services identity), crossModuleImports
+# 1009->1014, moduleEdges 191->192, kernelImports 118->121
+# (ApiHeaders in 3 new controllers). Re-measured exact by
+# arch-gate; integrator to review baseline diff.
 # Parity ledger backend slice 2 (2026-12-24, ADR-0006): W2-GEN-5
 # stale delete refresh via new driven port
 # content.api.ContentIndexRefreshPort (content owner, search
@@ -682,11 +689,12 @@ edge.hub->eventregistry=1
 edge.hub->form=1
 edge.hub->history=4
 edge.hub->identity=3
+edge.hub->masterdata=2
 edge.hub->search=1
 edge.hub->secrets=2
 edge.hub->security=2
 edge.hub->sla=1
-edge.hub->web=15
+edge.hub->web=18
 edge.identity->audit=8
 edge.identity->org=9
 edge.identity->secrets=18
