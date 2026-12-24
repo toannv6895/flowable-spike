@@ -499,13 +499,15 @@ class RbacMatrixServiceTest {
 
             @Override
             public List<GroupView> listGroups(String tenantId) {
-                return List.of();
+                return authorities.stream().map(g ->
+                        new GroupView("GROUP", g, g, "test", true))
+                        .toList();
             }
 
             @Override
             public boolean groupExists(String tenantId,
                                        String groupKey) {
-                return true;
+                return authorities.contains(groupKey);
             }
         };
     }
