@@ -1,5 +1,5 @@
 import { t as tr } from '../../i18n';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   Button, Checkbox, Input, Modal, Popconfirm, Select, Skeleton, Tag,
 } from 'antd';
@@ -11,18 +11,17 @@ import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { IconBtn, RefreshBtn, toastError, toastSuccess } from '../ui';
 import { hubApi } from './api';
-import { groupLabel, hubApiPending } from './logic';
+import { groupLabel } from './logic';
 import {
-  HubRole, MOCK_DIRECTORY, PERMISSION_MODULES, PERM_ACTIONS,
-  PermAction, countPermissions, moduleState, roleNameError, seedRoles,
+  HubRole, PERMISSION_MODULES, PERM_ACTIONS,
+  PermAction, countPermissions, moduleState, roleNameError,
   simulateUser, toggleModule, togglePermission,
 } from './rbacLogic';
 import { HubEmpty, HubError } from './shared';
 
 // Bảo mật → Vai trò: danh sách vai, ma trận Xem/Sửa/Xoá theo
 // module/màn hình, gán user/group, mô phỏng user thấy gì.
-// API /api/hub/roles chưa hợp nhất thì dữ liệu mẫu tại chỗ +
-// nhãn "Dữ liệu mẫu" (contract docs/hub-rbac-environment-contract.md).
+// API thật /api/rbac/** qua adapter hubApi.
 
 interface DirectoryUser { id: string; label?: string; groups?: string[] }
 interface DirectoryGroup { id: string; label?: string }
@@ -37,7 +36,6 @@ export function RolesPanel({ identity, canWrite }: {
   identity: Identity; canWrite: boolean;
 }) {
   const [roles, setRoles] = useState<HubRole[]>([]);
-  const [mock, setMock] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -50,7 +48,6 @@ export function RolesPanel({ identity, canWrite }: {
   const [busy, setBusy] = useState(false);
   const [simUser, setSimUser] = useState<string>('');
   const [nonce, setNonce] = useState(0);
-  const mockRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,35 +55,22 @@ export function RolesPanel({ identity, canWrite }: {
     hubApi.listRoles(identity)
       .then((loaded) => {
         if (cancelled) return;
-        setRoles(loaded); setMock(false); setError(null);
+        setRoles(loaded); setError(null);
         setLoading(false);
       })
       .catch((loadError) => {
         if (cancelled) return;
         setLoading(false);
-        if (hubApiPending(loadError)) {
-          // Vai mẫu đi cùng danh bạ mẫu: mô phỏng mới khớp người.
-          mockRef.current = true;
-          setRoles(seedRoles()); setMock(true); setError(null);
-          setUsers(MOCK_DIRECTORY.users);
-          setGroups(MOCK_DIRECTORY.groups);
-          setSimUser('tuan.audit');
-        } else {
-          setRoles([]); setMock(false);
-          setError(describeError(loadError));
-        }
+        setRoles([]);
+        setError(describeError(loadError));
       });
     hubApi.identity(identity)
       .then((loaded) => {
-        if (cancelled || mockRef.current) return;
+        if (cancelled) return;
         setUsers(loaded.users);
         setGroups(loaded.groups);
       })
-      .catch(() => {
-        if (cancelled) return;
-        setUsers(MOCK_DIRECTORY.users);
-        setGroups(MOCK_DIRECTORY.groups);
-      });
+      .catch(() => { /* danh bạ trống khi API lỗi */ });
     return () => { cancelled = true; };
   }, [identity, nonce]);
 
@@ -128,17 +112,10 @@ export function RolesPanel({ identity, canWrite }: {
     if (!draft || busy || nameError) return;
     setBusy(true);
     try {
-      if (mock) {
-        const next = { ...draft, version: draft.version + 1 };
-        setRoles((prev) => prev.map(
-          (r) => (r.id === next.id ? next : r)));
-        setDraft(structuredClone(next));
-      } else {
-        const updated = await hubApi.updateRole(identity, draft);
-        setRoles((prev) => prev.map(
-          (r) => (r.id === updated.id ? updated : r)));
-        setDraft(structuredClone(updated));
-      }
+      const updated = await hubApi.updateRole(identity, draft);
+      setRoles((prev) => prev.map(
+        (r) => (r.id === updated.id ? updated : r)));
+      setDraft(structuredClone(updated));
       toastSuccess(tr('hub.roleSaved'));
     } catch (saveError) {
       toastError(describeError(saveError));
@@ -152,12 +129,7 @@ export function RolesPanel({ identity, canWrite }: {
     if (!name || roleNameError(name, roles) || busy) return;
     setBusy(true);
     try {
-      const role: HubRole = mock
-        ? {
-          id: `role-${Date.now()}`, name, version: 1,
-          permissions: {}, userIds: [], groupIds: [],
-        }
-        : await hubApi.createRole(identity, name);
+      const role = await hubApi.createRole(identity, name);
       setRoles((prev) => [...prev, role]);
       select(role);
       setCreating(false);
@@ -172,7 +144,7 @@ export function RolesPanel({ identity, canWrite }: {
 
   const remove = async (role: HubRole) => {
     try {
-      if (!mock) await hubApi.deleteRole(identity, role.id);
+      await hubApi.deleteRole(identity, role.id);
       setRoles((prev) => prev.filter((r) => r.id !== role.id));
       if (selectedId === role.id) {
         setSelectedId(null);
@@ -203,7 +175,6 @@ export function RolesPanel({ identity, canWrite }: {
           placeholder={tr('hub.roleSearch')}
           prefix={<SearchOutlined aria-hidden />}
           onChange={(event) => setQuery(event.target.value)} />
-        {mock && <Tag color="gold">{tr('hub.mockData')}</Tag>}
         {canWrite && (
           <Button type="primary" icon={<PlusOutlined aria-hidden />}
             onClick={() => setCreating(true)}>

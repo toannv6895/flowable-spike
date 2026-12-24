@@ -293,6 +293,126 @@ export interface HubAppLogResult {
     dropped?: number; ingested?: number };
 }
 
+
+// Adapter RBAC/môi trường (integrator 2026-12-24): màn hình UI
+// <-> permission registry module:resource:action.
+interface RbacGrant {
+  permission: string; effect: string;
+  scope: { type: string; key: string };
+}
+interface RbacRoleView {
+  roleKey: string; version: number; status: string;
+  definition: {
+    displayName: string; description?: string | null;
+    grants: RbacGrant[];
+  };
+}
+interface RbacAssignment {
+  id: number; subjectType: string; subjectId: string;
+}
+interface EnvView {
+  envKey: string; displayName?: string; hostPrefix?: string;
+  baseDomain?: string; host?: string; production?: boolean;
+  version?: number; oidcIssuer?: string | null;
+  oidcClientId?: string | null; oidcRedirectUri?: string | null;
+  oidcScopes?: string | null; oidcAudience?: string | null;
+  roleMapping?: Record<string, string[]>;
+  accessGroups?: string[]; adminGroups?: string[];
+}
+const SCREEN_PERMISSIONS: Record<string, Record<string, string>> = {
+  'design.models': { view: 'design:model:view', edit: 'design:model:update', delete: 'design:model:delete' },
+  'design.forms': { view: 'design:model:view', edit: 'design:model:update', delete: 'design:model:delete' },
+  'design.pages': { view: 'design:model:view', edit: 'design:model:update', delete: 'design:model:delete' },
+  'design.sla': { view: 'design:model:view', edit: 'design:model:update', delete: 'design:model:delete' },
+  'work.tasks': { view: 'work:task:view', edit: 'work:task:update' },
+  'work.cases': { view: 'work:case:view', edit: 'work:case:update', delete: 'work:case:delete' },
+  'work.dashboard': { view: 'dashboard:dashboard:view', edit: 'dashboard:dashboard:update', delete: 'dashboard:dashboard:delete' },
+  'hub.instances': { view: 'hub:content:read' },
+  'hub.jobs': { view: 'hub:job:read' },
+  'hub.deployments': { view: 'hub:deployment:read' },
+  'hub.content': { view: 'hub:content:read', delete: 'hub:content:delete' },
+  'hub.audit': { view: 'audit:log:view' },
+  'hub.logs': { view: 'hub:log:read' },
+  'inspect.runtime': { view: 'inspect:instance:view', edit: 'inspect:instance:update', delete: 'inspect:instance:delete' },
+  'admin.identity': { view: 'identity:user:view', edit: 'identity:user:update' },
+  'admin.security': { view: 'identity:role:view', edit: 'identity:role:admin' },
+  'admin.environment': { view: 'identity:provider:admin', edit: 'identity:provider:admin' },
+};
+function grantsFromPermissions(
+  permissions: HubRole['permissions'],
+): RbacGrant[] {
+  const seen = new Set<string>(); const grants: RbacGrant[] = [];
+  for (const [screen, actions] of Object.entries(permissions)) {
+    for (const action of actions) {
+      const key = SCREEN_PERMISSIONS[screen]?.[action];
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        grants.push({
+          permission: key, effect: 'allow',
+          scope: { type: 'tenant', key: '' },
+        });
+      }
+    }
+  }
+  return grants;
+}
+function permissionsFromGrants(
+  grants: RbacGrant[],
+): HubRole['permissions'] {
+  const permissions: HubRole['permissions'] = {};
+  const allowed = new Set(grants
+    .filter((g) => g.effect === 'allow').map((g) => g.permission));
+  for (const [screen, map] of Object.entries(SCREEN_PERMISSIONS)) {
+    const actions = Object.entries(map)
+      .filter(([, key]) => allowed.has(key))
+      .map(([action]) => action) as HubRole['permissions'][string];
+    if (actions.length) permissions[screen] = actions;
+  }
+  return permissions;
+}
+function roleFromView(
+  view: RbacRoleView, assignments: RbacAssignment[],
+): HubRole {
+  return {
+    id: view.roleKey,
+    name: view.definition.displayName,
+    description: view.definition.description ?? null,
+    version: view.version,
+    permissions: permissionsFromGrants(view.definition.grants ?? []),
+    userIds: assignments.filter((a) => a.subjectType === 'user')
+      .map((a) => a.subjectId),
+    groupIds: assignments.filter((a) => a.subjectType === 'group')
+      .map((a) => a.subjectId),
+  };
+}
+function slugRoleKey(name: string): string {
+  const slug = name.toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return slug || `role-${Date.now()}`;
+}
+function envFromView(view?: EnvView): HubEnvironment {
+  if (!view) {
+    return {
+      subdomain: '', domain: null, version: 0,
+      sso: { mode: 'off', scopes: 'openid profile email' },
+    };
+  }
+  return {
+    subdomain: view.hostPrefix ?? view.envKey,
+    domain: view.baseDomain ?? null,
+    version: view.version ?? 0,
+    sso: {
+      mode: view.oidcIssuer ? 'oidc' : 'off',
+      issuerUri: view.oidcIssuer ?? null,
+      clientId: view.oidcClientId ?? null,
+      clientSecretRef: null,
+      scopes: view.oidcScopes ?? 'openid profile email',
+      emailDomains: null,
+    },
+  };
+}
+
 export const hubApi = {
   overview: (identity: Identity) =>
     requestJson<HubOverview>(identity, '/api/hub/overview'),
@@ -477,55 +597,141 @@ export const hubApi = {
       identity, `/api/hub/oauth-clients/${enc(key)}`,
       { method: 'DELETE' }),
 
-  // --- RBAC vai trò + Môi trường (contract:
-  // docs/hub-rbac-environment-contract.md). Backend chưa hợp nhất
-  // thì 404/503 -> UI dữ liệu mẫu có nhãn, không lỗi thô.
-  // PUT mang expectedVersion trong body (version của bản đã đọc),
-  // lệch version backend trả 409.
-  listRoles: async (identity: Identity) =>
-    hubItems<HubRole>(
-      await requestJson<unknown>(identity, '/api/hub/roles')),
+  // --- RBAC vai trò + Môi trường: adapter sang API thật
+  // /api/rbac/** (security) và /api/identity/admin/environments
+  // (identity). Ma trận màn hình <-> permission registry ở
+  // SCREEN_PERMISSIONS; không còn dữ liệu mẫu.
+  listRoles: async (identity: Identity): Promise<HubRole[]> => {
+    const views = await requestJson<RbacRoleView[]>(
+      identity, '/api/rbac/roles');
+    return Promise.all(views.map(async (view) => {
+      const assignments = await requestJson<RbacAssignment[]>(
+        identity,
+        `/api/rbac/roles/${enc(view.roleKey)}/assignments`);
+      return roleFromView(view, assignments);
+    }));
+  },
 
-  createRole: (identity: Identity, name: string) =>
-    requestJson<HubRole>(identity, '/api/hub/roles', {
-      method: 'POST', body: JSON.stringify({ name }),
-    }),
+  createRole: async (identity: Identity, name: string) => {
+    const key = slugRoleKey(name);
+    await requestJson(identity, `/api/rbac/roles/${enc(key)}/draft`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        displayName: name, description: null, grants: [],
+      }),
+    });
+    const view = await requestJson<RbacRoleView>(
+      identity, `/api/rbac/roles/${enc(key)}/publish`,
+      { method: 'POST' });
+    return roleFromView(view, []);
+  },
 
-  updateRole: (identity: Identity, role: HubRole) =>
-    requestJson<HubRole>(
-      identity, `/api/hub/roles/${enc(role.id)}`, {
+  updateRole: async (identity: Identity, role: HubRole) => {
+    await requestJson(
+      identity, `/api/rbac/roles/${enc(role.id)}/draft`, {
         method: 'PUT',
         body: JSON.stringify({
-          name: role.name,
+          displayName: role.name,
           description: role.description ?? null,
-          permissions: role.permissions,
-          userIds: role.userIds,
-          groupIds: role.groupIds,
-          expectedVersion: role.version,
+          grants: grantsFromPermissions(role.permissions),
         }),
-      }),
+      });
+    const view = await requestJson<RbacRoleView>(
+      identity, `/api/rbac/roles/${enc(role.id)}/publish`,
+      { method: 'POST' });
+    const current = await requestJson<RbacAssignment[]>(
+      identity, `/api/rbac/roles/${enc(role.id)}/assignments`);
+    const wanted = [
+      ...role.userIds.map((id) => ({ type: 'user', id })),
+      ...role.groupIds.map((id) => ({ type: 'group', id })),
+    ];
+    for (const item of current) {
+      if (!wanted.some((w) => w.type === item.subjectType
+          && w.id === item.subjectId)) {
+        await requestJson(identity,
+          `/api/rbac/roles/${enc(role.id)}/assignments/${item.id}`,
+          { method: 'DELETE' });
+      }
+    }
+    for (const item of wanted) {
+      if (!current.some((c) => c.subjectType === item.type
+          && c.subjectId === item.id)) {
+        await requestJson(
+          identity, `/api/rbac/roles/${enc(role.id)}/assignments`, {
+            method: 'POST',
+            body: JSON.stringify({
+              subjectType: item.type, subjectId: item.id,
+              scope: { type: 'tenant', key: '' },
+            }),
+          });
+      }
+    }
+    const assignments = await requestJson<RbacAssignment[]>(
+      identity, `/api/rbac/roles/${enc(role.id)}/assignments`);
+    return roleFromView(view, assignments);
+  },
 
-  deleteRole: (identity: Identity, id: string) =>
-    requestJson<{ id: string; deleted: boolean }>(
-      identity, `/api/hub/roles/${enc(id)}`, { method: 'DELETE' }),
+  deleteRole: async (identity: Identity, id: string) => {
+    await requestJson(identity, `/api/rbac/roles/${enc(id)}/retire`,
+      { method: 'POST' });
+    return { id, deleted: true };
+  },
 
-  getEnvironment: (identity: Identity) =>
-    requestJson<HubEnvironment>(identity, '/api/hub/environment'),
+  getEnvironment: async (identity: Identity) => {
+    const list = await requestJson<EnvView[]>(
+      identity, '/api/identity/admin/environments');
+    return envFromView(list[0]);
+  },
 
-  putEnvironment: (identity: Identity, env: HubEnvironment) =>
-    requestJson<HubEnvironment>(identity, '/api/hub/environment', {
-      method: 'PUT',
-      body: JSON.stringify({ ...env, expectedVersion: env.version }),
-    }),
-
-  checkSubdomain: (identity: Identity, value: string) =>
-    requestJson<{ subdomain: string; available: boolean }>(
+  putEnvironment: async (identity: Identity, env: HubEnvironment) => {
+    const list = await requestJson<EnvView[]>(
+      identity, '/api/identity/admin/environments');
+    const existing = list[0];
+    const envKey = existing?.envKey ?? 'default';
+    const view = await requestJson<EnvView>(
       identity,
-      `/api/hub/environment/subdomain${qs({ value })}`),
+      `/api/identity/admin/environments/${enc(envKey)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          displayName: existing?.displayName ?? envKey,
+          hostPrefix: env.subdomain.trim().toLowerCase(),
+          baseDomain: env.domain ?? null,
+          production: existing?.production ?? false,
+          enabled: true,
+          oidcIssuer: env.sso.mode === 'off'
+            ? null : env.sso.issuerUri ?? null,
+          oidcClientId: env.sso.mode === 'off'
+            ? null : env.sso.clientId ?? null,
+          clientSecret: null, clientSecretClear: false,
+          oidcRedirectUri: existing?.oidcRedirectUri ?? null,
+          oidcScopes: env.sso.scopes ?? 'openid profile email',
+          oidcAudience: existing?.oidcAudience ?? null,
+          roleMapping: existing?.roleMapping ?? {},
+          accessGroups: existing?.accessGroups ?? [],
+          adminGroups: existing?.adminGroups ?? [],
+          expectedVersion: existing?.version ?? null,
+        }),
+      });
+    return envFromView(view);
+  },
 
-  testEnvironmentSso: (identity: Identity, env: HubEnvironment) =>
-    requestJson<{ ok: boolean }>(
-      identity, '/api/hub/environment/sso/test', {
-        method: 'POST', body: JSON.stringify({ sso: env.sso }),
-      }),
+  checkSubdomain: async (identity: Identity, value: string) => {
+    const list = await requestJson<EnvView[]>(
+      identity, '/api/identity/admin/environments');
+    return {
+      subdomain: value,
+      available: !list.some((e) => e.hostPrefix === value),
+    };
+  },
+
+  testEnvironmentSso: async (identity: Identity) => {
+    const list = await requestJson<EnvView[]>(
+      identity, '/api/identity/admin/environments');
+    if (!list[0]) return { ok: false };
+    const result = await requestJson<{ ok?: boolean }>(
+      identity,
+      `/api/identity/admin/environments/${enc(list[0].envKey)}/test`,
+      { method: 'POST' });
+    return { ok: Boolean(result.ok) };
+  },
 };

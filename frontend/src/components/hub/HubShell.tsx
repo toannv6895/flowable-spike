@@ -5,12 +5,9 @@ import {
   FileTextOutlined, HeartOutlined, SafetyCertificateOutlined,
   TableOutlined, ToolOutlined, UnorderedListOutlined,
   SlidersOutlined, WarningOutlined,
-  ClearOutlined, CloudUploadOutlined, DatabaseOutlined, FileOutlined, GlobalOutlined, InboxOutlined,
-  FileTextOutlined, LockOutlined, SafetyCertificateOutlined, ToolOutlined,
-  UnorderedListOutlined,
+  GlobalOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
-import { Identity } from '../../api/types';
-import { HubOverview, hubApi } from './api';
 import { toastWarning } from '../ui';
 import {
   HUB_SECTION_LABELS, HubSection, canAccessHub, canWriteEnvironment,

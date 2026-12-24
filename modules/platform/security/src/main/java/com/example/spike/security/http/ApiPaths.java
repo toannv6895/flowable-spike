@@ -1,0 +1,26 @@
+package com.example.spike.security.http;
+
+/** Đường REST quản trị RBAC nền (chỉ admin tenant). */
+public final class ApiPaths {
+
+    public static final String BASE = "/api/rbac";
+    public static final String PERMISSIONS = "/permissions";
+    public static final String ROLES = "/roles";
+    public static final String ROLE = "/roles/{roleKey}";
+    public static final String ROLE_VERSIONS = "/roles/{roleKey}/versions";
+    public static final String ROLE_DRAFT = "/roles/{roleKey}/draft";
+    public static final String ROLE_PUBLISH = "/roles/{roleKey}/publish";
+    public static final String ROLE_RETIRE = "/roles/{roleKey}/retire";
+    public static final String ASSIGNMENTS =
+            "/roles/{roleKey}/assignments";
+    public static final String ASSIGNMENT =
+            "/roles/{roleKey}/assignments/{assignmentId}";
+    public static final String SIMULATE = "/simulate";
+    public static final String EFFECTIVE_PERMISSIONS =
+            "/effective-permissions";
+    public static final String SHADOW_DECISIONS = "/shadow/decisions";
+    public static final String SHADOW_COMPARE = "/shadow/compare";
+
+    private ApiPaths() {
+    }
+}

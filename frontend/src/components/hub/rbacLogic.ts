@@ -1,9 +1,7 @@
 import type { MessageKey } from '../../i18n';
 
-// Logic thuần RBAC Hub + Môi trường (contract:
-// docs/hub-rbac-environment-contract.md). Backend vai trò/subdomain
-// chưa hợp nhất trên main 2026-12-24: UI gọi API thật trước, 404/503
-// thì dùng dữ liệu mẫu tại chỗ và gắn nhãn "Dữ liệu mẫu" rõ ràng.
+// Logic thuần RBAC Hub + Môi trường; API thật qua adapter hubApi
+// (/api/rbac/**, /api/identity/admin/environments).
 
 export type PermAction = 'view' | 'edit' | 'delete';
 export const PERM_ACTIONS: PermAction[] = ['view', 'edit', 'delete'];
@@ -238,102 +236,4 @@ export function ssoError(env: HubEnvironment): boolean {
   if (sso.mode === 'saml') return false;
   return !(sso.clientId ?? '').trim()
     || !/^secret:\/\/\S+$/.test((sso.clientSecretRef ?? '').trim());
-}
-
-// --- Dữ liệu mẫu (chỉ khi API chưa sẵn sàng) ----------------------
-
-const all = (screens: string[], actions: PermAction[]):
-    PermissionMap => Object.fromEntries(
-      screens.map((s) => [s, [...actions]]));
-
-const ids = (moduleId: string): string[] =>
-  PERMISSION_MODULES.find((m) => m.id === moduleId)!
-    .screens.map((s) => s.id);
-
-export function seedRoles(): HubRole[] {
-  return [
-    {
-      id: 'role-admin', name: 'Quản trị viên', system: true, version: 1,
-      description: 'Toàn quyền',
-      permissions: all(ALL_SCREENS.map((s) => s.id),
-        ['view', 'edit', 'delete']),
-      userIds: ['olivia'], groupIds: ['admin'],
-    },
-    {
-      id: 'role-hub-operator', name: 'Vận hành Hub', version: 1,
-      description: 'Vận hành phiên chạy, việc nền, triển khai',
-      permissions: {
-        ...all(ids('hub'), ['view', 'edit']),
-        'hub.audit': ['view'],
-        'inspect.runtime': ['view', 'edit'],
-        'work.dashboard': ['view'],
-      },
-      userIds: ['minh.ops'], groupIds: ['access-hub'],
-    },
-    {
-      id: 'role-designer', name: 'Thiết kế viên', version: 1,
-      description: 'Thiết kế mô hình, biểu mẫu, trang mẫu',
-      permissions: {
-        ...all(ids('design'), ['view', 'edit']),
-        'design.models': ['view', 'edit', 'delete'],
-        'work.tasks': ['view'],
-        'work.cases': ['view'],
-      },
-      userIds: ['lan.design'], groupIds: ['access-design'],
-    },
-    {
-      id: 'role-auditor', name: 'Kiểm toán viên', version: 1,
-      description: 'Chỉ xem kiểm toán và nhật ký',
-      permissions: {
-        'hub.audit': ['view'],
-        'hub.logs': ['view'],
-        'work.dashboard': ['view'],
-      },
-      userIds: ['tuan.audit'], groupIds: [],
-    },
-    {
-      id: 'role-staff', name: 'Nhân viên xử lý', version: 1,
-      description: 'Xử lý việc và hồ sơ được giao',
-      permissions: {
-        'work.tasks': ['view', 'edit'],
-        'work.cases': ['view', 'edit'],
-        'work.dashboard': ['view'],
-      },
-      userIds: [], groupIds: ['approvers'],
-    },
-  ];
-}
-
-export const MOCK_DIRECTORY = {
-  users: [
-    { id: 'olivia', label: 'Olivia', groups: ['admin'] },
-    { id: 'minh.ops', label: 'Minh (vận hành)', groups: ['access-hub'] },
-    { id: 'lan.design', label: 'Lan (thiết kế)', groups: ['access-design'] },
-    { id: 'tuan.audit', label: 'Tuấn (kiểm toán)', groups: [] as string[] },
-    { id: 'ha.staff', label: 'Hà (xử lý)', groups: ['approvers'] },
-  ],
-  groups: [
-    { id: 'admin', label: 'admin' },
-    { id: 'access-hub', label: 'access-hub' },
-    { id: 'access-design', label: 'access-design' },
-    { id: 'approvers', label: 'approvers' },
-    { id: 'managers', label: 'managers' },
-  ],
-};
-
-/** Subdomain đã có người dùng trong dữ liệu mẫu. */
-export const MOCK_TAKEN_SUBDOMAINS = new Set(['acme', 'demo', 'test']);
-
-export function seedEnvironment(): HubEnvironment {
-  return {
-    subdomain: 'cong-ty-abc', domain: 'example.com', version: 1,
-    sso: {
-      mode: 'oidc',
-      issuerUri: 'https://login.example.com/realms/cong-ty-abc',
-      clientId: 'orchestrate-web',
-      clientSecretRef: 'secret://sso/client-secret',
-      scopes: 'openid profile email',
-      emailDomains: 'congtyabc.vn',
-    },
-  };
 }

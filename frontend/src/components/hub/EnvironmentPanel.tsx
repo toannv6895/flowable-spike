@@ -11,16 +11,14 @@ import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { RefreshBtn, toastError, toastSuccess } from '../ui';
 import { hubApi } from './api';
-import { hubApiPending } from './logic';
 import {
-  HubEnvironment, MOCK_TAKEN_SUBDOMAINS, SsoMode, seedEnvironment,
+  HubEnvironment, SsoMode,
   ssoError, subdomainError,
 } from './rbacLogic';
 import { HubError } from './shared';
 
 // Hub → Môi trường: subdomain của tenant + cấu hình SSO.
-// API /api/hub/environment chưa hợp nhất thì dữ liệu mẫu tại chỗ +
-// nhãn "Dữ liệu mẫu" (contract docs/hub-rbac-environment-contract.md).
+// API thật /api/identity/admin/environments qua adapter hubApi.
 // Cấu hình IdP đầy đủ vẫn ở màn Danh tính; đây là mức môi trường.
 
 type CheckState = 'idle' | 'available' | 'taken';
@@ -30,7 +28,6 @@ export function EnvironmentPanel({ identity, canWrite }: {
 }) {
   const [env, setEnv] = useState<HubEnvironment | null>(null);
   const [saved, setSaved] = useState<HubEnvironment | null>(null);
-  const [mock, setMock] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,19 +44,12 @@ export function EnvironmentPanel({ identity, canWrite }: {
         if (cancelled) return;
         setEnv(structuredClone(loaded));
         setSaved(structuredClone(loaded));
-        setMock(false); setError(null); setLoading(false);
+        setError(null); setLoading(false);
       })
       .catch((loadError) => {
         if (cancelled) return;
         setLoading(false);
-        if (hubApiPending(loadError)) {
-          const seed = seedEnvironment();
-          setEnv(structuredClone(seed));
-          setSaved(structuredClone(seed));
-          setMock(true); setError(null);
-        } else {
-          setError(describeError(loadError));
-        }
+        setError(describeError(loadError));
       });
     return () => { cancelled = true; };
   }, [identity, nonce]);
@@ -91,13 +81,6 @@ export function EnvironmentPanel({ identity, canWrite }: {
 
   const checkSubdomain = async () => {
     if (subError) return;
-    if (mock) {
-      setCheck(MOCK_TAKEN_SUBDOMAINS.has(
-        env.subdomain.trim().toLowerCase())
-        && env.subdomain !== saved?.subdomain
-        ? 'taken' : 'available');
-      return;
-    }
     try {
       const result = await hubApi.checkSubdomain(
         identity, env.subdomain.trim().toLowerCase());
@@ -111,9 +94,7 @@ export function EnvironmentPanel({ identity, canWrite }: {
     if (busy || subError || invalidSso || check === 'taken') return;
     setBusy(true);
     try {
-      const next = mock
-        ? { ...env, version: env.version + 1 }
-        : await hubApi.putEnvironment(identity, env);
+      const next = await hubApi.putEnvironment(identity, env);
       setEnv(structuredClone(next));
       setSaved(structuredClone(next));
       toastSuccess(tr('hub.envSaved'));
@@ -128,12 +109,8 @@ export function EnvironmentPanel({ identity, canWrite }: {
     if (testing || invalidSso) return;
     setTesting(true);
     try {
-      if (mock) {
-        setTestOk(true);
-      } else {
-        const result = await hubApi.testEnvironmentSso(identity, env);
-        setTestOk(result.ok);
-      }
+      const result = await hubApi.testEnvironmentSso(identity, env);
+      setTestOk(result.ok);
     } catch {
       setTestOk(false);
     } finally {
@@ -152,7 +129,6 @@ export function EnvironmentPanel({ identity, canWrite }: {
     <section className="hub-panel" data-region="hub.environment"
       aria-label={tr('hub.sectionEnvironment')}>
       <div className="hub-filters">
-        {mock && <Tag color="gold">{tr('hub.mockData')}</Tag>}
         {dirty && <Tag color="gold">{tr('hub.unsaved')}</Tag>}
         <span className="hub-env-actions">
           <RefreshBtn label={tr('hub.reload')}

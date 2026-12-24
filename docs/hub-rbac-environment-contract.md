@@ -1,10 +1,11 @@
 # Hub RBAC vai trò + Môi trường — contract API (UI 2026-12-24)
 
-Trạng thái: **UI xong, backend chưa hợp nhất trên `main`**
-(`0620d87b`, kiểm tra 2026-12-24: không có controller vai trò /
-subdomain). UI gọi API thật trước; `404`/`503` thì chuyển dữ liệu
-mẫu tại chỗ và hiện nhãn **"Dữ liệu mẫu"** — không bao giờ giả vờ
-đã lưu thật. Lỗi khác hiện lỗi gọn như các panel Hub khác.
+Trạng thái: **đã nối API thật (integrator 2026-12-24)** qua
+adapter `hubApi`: vai trò `/api/rbac/**` (draft→publish,
+assignments), môi trường `/api/identity/admin/environments`.
+Không còn dữ liệu mẫu; lỗi hiện lỗi gọn như các panel Hub khác.
+Contract `/api/hub/roles|environment` dưới đây là hình dạng UI,
+adapter dịch sang API thật.
 
 Quyền (mirror `HubAccessControl`, own-decision):
 

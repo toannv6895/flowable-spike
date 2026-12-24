@@ -1,9 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import {
   PERMISSION_MODULES, countPermissions, moduleState, roleNameError,
-  seedEnvironment, seedRoles, simulateUser, ssoError, subdomainError,
+  ALL_SCREENS, HubEnvironment, HubRole, simulateUser, ssoError,
+  subdomainError,
   toggleModule, togglePermission, visibleScreenIds,
 } from './rbacLogic';
+
+// Fixture test tại chỗ (không phải dữ liệu mẫu của UI).
+function fixtureRoles(): HubRole[] {
+  const all = Object.fromEntries(ALL_SCREENS.map(
+    (screen) => [screen.id, ['view', 'edit', 'delete'] as const]));
+  return [
+    { id: 'role-admin', name: 'Quản trị viên', system: true,
+      version: 1, permissions: all, userIds: ['admin.user'],
+      groupIds: ['admin'] },
+    { id: 'role-auditor', name: 'Kiểm toán viên', version: 1,
+      permissions: { 'hub.audit': ['view'], 'hub.logs': ['view'],
+        'work.dashboard': ['view'] },
+      userIds: ['tuan.audit'], groupIds: [] },
+    { id: 'role-staff', name: 'Nhân viên xử lý', version: 1,
+      permissions: { 'work.tasks': ['view', 'edit'],
+        'work.cases': ['view', 'edit'],
+        'work.dashboard': ['view'] },
+      userIds: [], groupIds: ['approvers'] },
+  ];
+}
+function fixtureEnvironment(): HubEnvironment {
+  return { subdomain: 'cong-ty-abc', domain: 'example.com',
+    version: 1, sso: { mode: 'oidc',
+      issuerUri: 'https://login.example.com/realms/cong-ty-abc',
+      clientId: 'orchestrate-web',
+      clientSecretRef: 'secret://sso/client-secret',
+      scopes: 'openid profile email' } };
+}
 
 describe('ma trận quyền', () => {
   it('bật Sửa/Xoá kéo theo Xem, tắt Xem xoá cả hàng', () => {
@@ -35,7 +64,7 @@ describe('ma trận quyền', () => {
 
 describe('mô phỏng user thấy gì', () => {
   it('hợp nhất vai trực tiếp + qua nhóm, màn ẩn đếm đúng', () => {
-    const roles = seedRoles();
+    const roles = fixtureRoles();
     const sim = simulateUser(roles, 'ha.staff', ['approvers']);
     expect(sim.roleNames).toEqual(['Nhân viên xử lý']);
     expect(sim.screens.map((s) => s.screen.id).sort())
@@ -46,27 +75,27 @@ describe('mô phỏng user thấy gì', () => {
   });
 
   it('kiểm toán viên chỉ thấy kiểm toán/nhật ký/tổng quan', () => {
-    const sim = simulateUser(seedRoles(), 'tuan.audit', []);
+    const sim = simulateUser(fixtureRoles(), 'tuan.audit', []);
     expect(sim.screens.map((s) => s.screen.id).sort())
       .toEqual(['hub.audit', 'hub.logs', 'work.dashboard']);
   });
 
   it('user không vai nào: không thấy màn nào', () => {
-    const sim = simulateUser(seedRoles(), 'nobody', []);
+    const sim = simulateUser(fixtureRoles(), 'nobody', []);
     expect(sim.screens).toEqual([]);
     expect(sim.roleNames).toEqual([]);
   });
 
   it('vai hệ thống thấy mọi màn', () => {
-    const admin = seedRoles()[0];
+    const admin = fixtureRoles()[0];
     expect(visibleScreenIds(admin.permissions).length)
-      .toBe(simulateUser(seedRoles(), 'olivia', []).screens.length);
+      .toBe(simulateUser(fixtureRoles(), 'admin.user', []).screens.length);
   });
 });
 
 describe('tên vai', () => {
   it('rỗng/trùng (không phân biệt hoa thường) bị chặn', () => {
-    const roles = seedRoles();
+    const roles = fixtureRoles();
     expect(roleNameError('  ', roles)).toBe('empty');
     expect(roleNameError('kiểm toán viên', roles)).toBe('taken');
     expect(roleNameError('Kiểm toán viên', roles, 'role-auditor'))
@@ -88,7 +117,7 @@ describe('subdomain + SSO', () => {
   });
 
   it('SSO tắt luôn hợp lệ; OIDC thiếu secret ref là lỗi', () => {
-    const env = seedEnvironment();
+    const env = fixtureEnvironment();
     expect(ssoError(env)).toBe(false);
     expect(ssoError({ ...env, sso: { mode: 'off' } })).toBe(false);
     expect(ssoError({
