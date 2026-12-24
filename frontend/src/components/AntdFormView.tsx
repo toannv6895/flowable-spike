@@ -2236,7 +2236,7 @@ function renderComponent(
           || P0_ELEMENT_TYPE_SET.has(c.type)
           || P1_WORKFLOW_TYPE_SET.has(c.type)
           || P1B_ELEMENT_TYPE_SET.has(c.type)
-          || c.type === 'chatThread') ? [{
+          || P1C_TYPE_SET.has(c.type)) ? [{
         validator: async (_rule: unknown, value: unknown) => {
           const errors = validateValue(c, value, scope, ctx.locale,
             { required, expressionOptions: ctx.exprOptions });

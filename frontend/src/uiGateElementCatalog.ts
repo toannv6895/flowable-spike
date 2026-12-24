@@ -74,12 +74,12 @@ export function parsePaletteGroups(builder: string): string[] {
 export function parseShortLabelKeys(builder: string): string[] {
   const seg = builder.split('PALETTE_SHORT_LABELS')[1]
     ?.split('canvasDisplayText')[0] ?? '';
-  return [...seg.matchAll(/(?:^|[\s{,])'?([A-Za-z][A-Za-z-]*)'?: \{ vi:/g)]
+  return [...seg.matchAll(/(?:^|[\s{,])'?([A-Za-z][A-Za-z0-9-]*)'?: \{ vi:/g)]
     .map((m) => m[1]);
 }
 
 export function parsePaletteIconKeys(paletteIcons: string): string[] {
-  return [...paletteIcons.matchAll(/^\s{2}'?([A-Za-z][A-Za-z-]*)'?: \w+Outlined/gm)]
+  return [...paletteIcons.matchAll(/^\s{2}'?([A-Za-z][A-Za-z0-9-]*)'?: \w+(?:Outlined|Filled)/gm)]
     .map((m) => m[1]);
 }
 
@@ -101,7 +101,7 @@ export function parseRuntimeTypes(antdFormView: string): string[] {
   const cases = [...field.matchAll(/case '([^']+)':/g),
     ...render.matchAll(/case '([^']+)':/g)].map((m) => m[1]);
   const branches = [...antdFormView
-    .matchAll(/c\.type === '([A-Za-z][A-Za-z-]*)'/g)].map((m) => m[1]);
+    .matchAll(/c\.type === '([A-Za-z][A-Za-z0-9-]*)'/g)].map((m) => m[1]);
   return [...new Set([...cases, ...branches])];
 }
 

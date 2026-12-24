@@ -49,7 +49,6 @@ describe('builder: createComponent', () => {
       'importWizard', 'auditDiff', 'notificationCenter',
       'cardList', 'smartInput', 'barcode', 'mapPicker',
       'unitDuration', 'codeEditor',
-      });
       'miniChart', 'orgChart', 'chatThread', 'a11yToolbar',
     ]);
     expect(PALETTE).toHaveLength(88);  });

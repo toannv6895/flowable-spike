@@ -59,11 +59,11 @@ describe('element catalog coverage gate', () => {
   it('dương: type mới thiếu mock/runtime/backend bị bắt đủ mặt', () => {
     const input = realInput();
     input.palette = [...input.palette, {
-      type: 'savedView',
-      label: { vi: 'Góc nhìn đã lưu', en: 'Saved view' },
+      type: 'p1SeededProbe',
+      label: { vi: 'Type gieo kiểm tra', en: 'Seeded probe type' },
     }];
     const rules = auditElementCatalog(input)
-      .filter((f) => f.type === 'savedView').map((f) => f.rule);
+      .filter((f) => f.type === 'p1SeededProbe').map((f) => f.rule);
     expect(rules).toContain('catalog-canvas-mock');
     expect(rules).toContain('catalog-runtime');
     expect(rules).toContain('catalog-backend-validator');

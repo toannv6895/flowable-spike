@@ -112,7 +112,6 @@ export const PALETTE: PaletteItem[] = [
   { type: 'mapPicker', label: { vi: 'Chọn vị trí', en: 'Map picker' }, variableBase: 'location' },
   { type: 'unitDuration', label: { vi: 'Đơn vị / thời lượng', en: 'Unit / duration' }, variableBase: 'unitDuration' },
   { type: 'codeEditor', label: { vi: 'Soạn công thức / mã', en: 'Code editor' }, variableBase: 'code' },
- Page trừ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
   { type: 'miniChart', label: { vi: 'Biểu đồ nhỏ', en: 'Mini chart' } },
   { type: 'orgChart', label: { vi: 'Sơ đồ tổ chức', en: 'Org chart' } },
   { type: 'chatThread', label: { vi: 'Trao đổi', en: 'Chat thread' }, variableBase: 'messages' },
