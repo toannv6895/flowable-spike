@@ -15,6 +15,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 
@@ -67,6 +69,9 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
     private static final String STORE_ERROR = "RECORD_STORE_ERROR";
     private static final int TX_TIMEOUT_SECONDS = 10;
     private static final int RETENTION_DAYS = 90;
+    /** Thử lại deadlock/lock_timeout: giao dịch đã rollback sạch. */
+    private static final int MAX_LOCK_RETRIES = 2;
+    private static final int MAX_PURGE_BATCH = 5_000;
     private static final Set<String> NUMERIC_REFS = Set.of(
             "integer", "long", "decimal", "double", "float", "number",
             "money", "quantity");
@@ -100,10 +105,57 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         DataActionPayloads.validate(command);
         requireCaller(actor, command);
         String payloadHash = DataActionPayloads.payloadHash(actor, command);
-        try {
-            return tx.execute(status -> runInTx(actor, command, payloadHash));
-        } catch (IdempotencyRace race) {
-            return replayOrConflict(actor, command, payloadHash);
+        // Deadlock còn sót (đích chỉ biết giữa chừng: cha tạo trong
+        // lúc chạy, dòng con mới) -> rollback toàn bộ, chưa hiệu ứng
+        // nào dispatch, thử lại tối đa 2 lần cùng khoá idempotency
+        // với jitter. Lỗi guard/validate/quyền không thử lại.
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return tx.execute(status -> runInTx(actor, command,
+                        payloadHash));
+            } catch (IdempotencyRace race) {
+                return replayOrConflict(actor, command, payloadHash);
+            } catch (RecordStoreException e) {
+                if (!ErrorCodes.ACTION_LOCK_CONFLICT.equals(e.errorCode())
+                        || attempt >= MAX_LOCK_RETRIES) {
+                    throw e;
+                }
+                LOG.warn("executor deadlock, thử lại lần {}: {}",
+                        attempt + 1, command.actionKey());
+                try {
+                    Thread.sleep(20L * (attempt + 1)
+                            + java.util.concurrent.ThreadLocalRandom
+                                    .current().nextLong(40));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /**
+     * Retention (GĐ2-B): xoá theo lô hàng succeeded quá expires_at,
+     * SKIP LOCKED để job song song/replay không chặn nhau; hàng
+     * chưa succeeded và change log không bị đụng.
+     */
+    @Override
+    public int purgeExpiredExecutions(Instant now, int batchSize) {
+        int batch = Math.max(1, Math.min(batchSize, MAX_PURGE_BATCH));
+        try (Connection conn = dataSource.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "DELETE FROM data_action_execution WHERE id IN ("
+                             + "SELECT id FROM data_action_execution "
+                             + "WHERE status = 'succeeded' "
+                             + "AND expires_at <= ? "
+                             + "ORDER BY expires_at LIMIT ? "
+                             + "FOR UPDATE SKIP LOCKED)")) {
+            ps.setObject(1, OffsetDateTime.ofInstant(
+                    now == null ? Instant.now() : now, ZoneOffset.UTC));
+            ps.setInt(2, batch);
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            throw storeError(e);
         }
     }
 
@@ -191,12 +243,16 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         Connection conn = DataSourceUtils.getConnection(dataSource);
         try (PreparedStatement ps = conn.prepareStatement(
                 "UPDATE data_action_execution SET status = 'succeeded', "
-                        + "result_json = ?::jsonb, finished_at = ? "
-                        + "WHERE id = ?")) {
+                        + "result_json = ?::jsonb, finished_at = ?, "
+                        + "expires_at = ? WHERE id = ?")) {
             ps.setString(1, mapper.writeValueAsString(resultNode(result)));
             ps.setObject(2, OffsetDateTime.ofInstant(finishedAt,
                     ZoneOffset.UTC));
-            ps.setObject(3, executionId);
+            // Retention tính từ finished_at (thiết kế 02 mục 4).
+            ps.setObject(3, OffsetDateTime.ofInstant(
+                    finishedAt.plus(RETENTION_DAYS, ChronoUnit.DAYS),
+                    ZoneOffset.UTC));
+            ps.setObject(4, executionId);
             if (ps.executeUpdate() != 1) {
                 throw new RecordStoreException(STORE_ERROR,
                         "Không đóng được execution");
@@ -317,6 +373,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         private final List<DataActionResult.StepTrace> trace =
                 new ArrayList<>();
         private RecordView target;
+        private int expandedSteps;
+        private int recordsWritten;
 
         Run(ActorContext actor, DataActionCommand command, Instant now) {
             this.actor = actor;
@@ -324,20 +382,188 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             this.now = now;
         }
 
+        /**
+         * Pha khoá trước khi ghi (thiết kế 02 mục 3): mọi đích biết
+         * trước — đích chính, đích tường minh của bước, cha tường
+         * minh của create, cha + dòng con của forEach tập con, đích
+         * từ phần tử mảng đầu vào — khoá một lượt lockAll theo id
+         * tăng dần. Hai hành động chạm cùng tập đích theo thứ tự
+         * bước ngược nhau vẫn khoá cùng thứ tự nên không deadlock.
+         * Đích vắng mặt/ngoài quyền không lỗi ở pha này (bước bị
+         * when bỏ qua không được lỗi vì đích thiếu); bước thật sự
+         * chạy kiểm lại qua requireTarget. Riêng đích chính vắng
+         * mặt/sai loại/lệch expectedRowVersion lỗi ngay.
+         */
         void lockTarget() {
+            Set<UUID> ids = new LinkedHashSet<>();
+            if (command.targetId() != null) {
+                ids.add(command.targetId());
+            }
+            for (DataActionCommand.Step step : command.safeSteps()) {
+                collectLockIds(step, ids);
+            }
+            if (ids.size() > DataActionPayloads.MAX_LOCKED_RECORDS) {
+                throw governor("Số bản ghi khoá " + ids.size()
+                        + " vượt trần "
+                        + DataActionPayloads.MAX_LOCKED_RECORDS);
+            }
+            Map<UUID, RecordView> locked = new LinkedHashMap<>();
+            for (RecordView view : store.lockAll(actor, ids)) {
+                locked.put(view.id(), view);
+            }
             if (command.targetId() == null) {
                 return;
             }
-            target = store.getForUpdate(actor, command.targetTypeKey(),
-                    command.targetId()).orElseThrow(() ->
-                    new RecordStoreException(ErrorCodes.NOT_FOUND,
-                            "Không tìm thấy bản ghi đích"));
+            target = locked.get(command.targetId());
+            if (target == null || (command.targetTypeKey() != null
+                    && !command.targetTypeKey().equals(target.typeKey()))) {
+                throw new RecordStoreException(ErrorCodes.NOT_FOUND,
+                        "Không tìm thấy bản ghi đích");
+            }
             if (command.expectedRowVersion() != null
                     && command.expectedRowVersion() != target.rowVersion()) {
                 throw new RecordStoreException(ErrorCodes.VERSION_CONFLICT,
                         "Bản ghi đích đã thay đổi (phiên bản hiện tại "
                                 + target.rowVersion()
                                 + "), nạp lại rồi thử lại");
+            }
+        }
+
+        private void collectLockIds(DataActionCommand.Step step,
+                                    Set<UUID> ids) {
+            switch (step) {
+                case DataActionCommand.Step.AssertStep s -> {
+                }
+                case DataActionCommand.Step.CreateStep s -> {
+                    if (s.parentId() != null) {
+                        ids.add(s.parentId());
+                    }
+                }
+                case DataActionCommand.Step.UpdateStep s -> {
+                    if (s.targetId() != null) {
+                        ids.add(s.targetId());
+                    }
+                }
+                case DataActionCommand.Step.DeleteStep s -> {
+                    if (s.targetId() != null) {
+                        ids.add(s.targetId());
+                    }
+                }
+                case DataActionCommand.Step.TransitionStep s -> {
+                    if (s.targetId() != null) {
+                        ids.add(s.targetId());
+                    }
+                }
+                case DataActionCommand.Step.ForEachStep s ->
+                        collectForEachLockIds(s, ids);
+            }
+        }
+
+        private void collectForEachLockIds(
+                DataActionCommand.Step.ForEachStep step, Set<UUID> ids) {
+            switch (step.source()) {
+                case DataActionCommand.ForEachSource.InputArray array -> {
+                    if (step.inner() instanceof
+                            DataActionCommand.Step.CreateStep) {
+                        collectLockIds(step.inner(), ids);
+                    } else {
+                        try {
+                            for (Object item : inputArray(
+                                    array.inputName())) {
+                                UUID id = tryItemId(item);
+                                if (id != null) {
+                                    ids.add(id);
+                                }
+                            }
+                        } catch (RecordStoreException deferred) {
+                            LOG.debug("forEach {} hoãn kiểm mảng đầu "
+                                    + "vào tới lúc chạy: {}",
+                                    step.stepId(), deferred.errorCode());
+                        }
+                    }
+                }
+                case DataActionCommand.ForEachSource.ChildCollection child -> {
+                    UUID parentId = child.parentId() != null
+                            ? child.parentId() : command.targetId();
+                    if (parentId != null) {
+                        ids.add(parentId);
+                        // Dòng con biết trước khoá cùng lượt với cha.
+                        // Lỗi phân giải (cha thiếu/trường sai) hoãn
+                        // tới lúc bước chạy thật.
+                        try {
+                            for (RecordView view : childViews(parentId,
+                                    child.childField())) {
+                                ids.add(view.id());
+                            }
+                        } catch (RecordStoreException deferred) {
+                            LOG.debug("forEach {} hoãn phân giải tập "
+                                    + "con tới lúc chạy: {}",
+                                    step.stepId(), deferred.errorCode());
+                        }
+                    }
+                }
+            }
+        }
+
+        private List<Object> inputArray(String inputName) {
+            Object value = command.safeInput().get(inputName);
+            if (value == null) {
+                throw new RecordStoreException(
+                        ErrorCodes.ACTION_INPUT_INVALID,
+                        "Thiếu đầu vào mảng " + inputName);
+            }
+            if (!(value instanceof List<?> list)) {
+                throw new RecordStoreException(
+                        ErrorCodes.ACTION_INPUT_INVALID,
+                        "Đầu vào " + inputName + " phải là mảng");
+            }
+            return new ArrayList<>(list);
+        }
+
+        /** Dòng con theo thứ tự xác định lineNo, id; trần governor. */
+        private List<RecordView> childViews(UUID parentId,
+                                            String childField) {
+            var page = store.children(actor, parentId, childField,
+                    new com.example.spike.recordstore.api.RecordQuery(
+                            null, List.of(), null,
+                            DataActionPayloads.MAX_FOREACH_ELEMENTS,
+                            null));
+            if (page.totalCount()
+                    > DataActionPayloads.MAX_FOREACH_ELEMENTS) {
+                throw governor("Tập con " + childField + " có "
+                        + page.totalCount() + " phần tử, vượt trần "
+                        + DataActionPayloads.MAX_FOREACH_ELEMENTS);
+            }
+            List<RecordView> views = new ArrayList<>(page.items());
+            views.sort(Comparator
+                    .comparing(RecordView::lineNo,
+                            Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(RecordView::id));
+            return views;
+        }
+
+        private RecordStoreException governor(String message) {
+            return new RecordStoreException(
+                    ErrorCodes.ACTION_GOVERNOR_LIMIT, message);
+        }
+
+        private void countExpanded(int elements, String stepId) {
+            expandedSteps += elements;
+            if (expandedSteps
+                    > DataActionPayloads.MAX_EXPANDED_STEPS) {
+                throw governor("Bước mở rộng tới " + stepId + " là "
+                        + expandedSteps + ", vượt trần "
+                        + DataActionPayloads.MAX_EXPANDED_STEPS);
+            }
+        }
+
+        private void countWritten(String stepId) {
+            recordsWritten++;
+            if (recordsWritten
+                    > DataActionPayloads.MAX_RECORDS_WRITTEN) {
+                throw governor("Số bản ghi ghi tới bước " + stepId
+                        + " là " + recordsWritten + ", vượt trần "
+                        + DataActionPayloads.MAX_RECORDS_WRITTEN);
             }
         }
 
@@ -348,14 +574,146 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                         kind(step), "SKIPPED", null));
                 return;
             }
+            if (step instanceof DataActionCommand.Step.ForEachStep s) {
+                forEachStep(s);
+                return;
+            }
+            countExpanded(1, step.stepId());
             switch (step) {
                 case DataActionCommand.Step.AssertStep s -> assertStep(s);
-                case DataActionCommand.Step.CreateStep s -> createStep(s);
-                case DataActionCommand.Step.UpdateStep s -> updateStep(s);
-                case DataActionCommand.Step.DeleteStep s -> deleteStep(s);
+                case DataActionCommand.Step.CreateStep s ->
+                        createStep(s, null, -1, null);
+                case DataActionCommand.Step.UpdateStep s ->
+                        updateStep(s, null, null);
+                case DataActionCommand.Step.DeleteStep s ->
+                        deleteStep(s, null);
                 case DataActionCommand.Step.TransitionStep s ->
-                        transitionStep(s);
+                        transitionStep(s, null);
+                case DataActionCommand.Step.ForEachStep s ->
+                        throw new IllegalStateException("forEach lồng");
             }
+        }
+
+        /**
+         * forEach một cấp: phần tử xử lý tuần tự theo thứ tự xác
+         * định, mọi phần tử cùng giao dịch — một phần tử hỏng
+         * rollback toàn bộ, khoá idempotency không bị tiêu. Trần
+         * phần tử/bước mở rộng/bản ghi ghi kiểm trước khi áp phần
+         * tử đầu tiên của bước.
+         */
+        private void forEachStep(DataActionCommand.Step.ForEachStep step) {
+            List<Object> items;
+            UUID childParentId = null;
+            switch (step.source()) {
+                case DataActionCommand.ForEachSource.InputArray array ->
+                        items = inputArray(array.inputName());
+                case DataActionCommand.ForEachSource.ChildCollection child -> {
+                    UUID parentId = child.parentId() != null
+                            ? child.parentId()
+                            : child.parentStepId() != null
+                                    ? createdByStep
+                                            .get(child.parentStepId()).id()
+                                    : command.targetId();
+                    childParentId = parentId;
+                    List<RecordView> views = childViews(parentId,
+                            child.childField());
+                    // Dòng con mới xuất hiện sau pha khoá (cha vừa
+                    // tạo trong giao dịch, hoặc tạo đồng thời trước
+                    // khi ta khoá cha): khoá bổ sung một lượt sắp id.
+                    store.lockAll(actor, views.stream()
+                            .map(RecordView::id).toList());
+                    items = new ArrayList<>(views);
+                }
+            }
+            if (items.size() > DataActionPayloads.MAX_FOREACH_ELEMENTS) {
+                throw governor("forEach " + step.stepId() + " có "
+                        + items.size() + " phần tử, vượt trần "
+                        + DataActionPayloads.MAX_FOREACH_ELEMENTS);
+            }
+            countExpanded(Math.max(items.size(), 1), step.stepId());
+            if (recordsWritten + items.size()
+                    > DataActionPayloads.MAX_RECORDS_WRITTEN
+                    && !(step.inner() instanceof
+                    DataActionCommand.Step.AssertStep)) {
+                throw governor("Số bản ghi ghi tới bước "
+                        + step.stepId() + " là "
+                        + (recordsWritten + items.size())
+                        + ", vượt trần "
+                        + DataActionPayloads.MAX_RECORDS_WRITTEN);
+            }
+            if (items.isEmpty()) {
+                trace.add(new DataActionResult.StepTrace(step.stepId(),
+                        "forEach", "APPLIED", childParentId));
+                return;
+            }
+            for (int i = 0; i < items.size(); i++) {
+                Object item = items.get(i);
+                DataActionCommand.Step inner = step.inner();
+                if (inner.when() != null && !inner.when().isBlank()
+                        && !evaluateBoolean(inner.when())) {
+                    trace.add(new DataActionResult.StepTrace(
+                            step.stepId(), kind(inner), "SKIPPED",
+                            tryItemId(item)));
+                    continue;
+                }
+                switch (inner) {
+                    case DataActionCommand.Step.CreateStep s ->
+                            createStep(s, item, i,
+                                    item instanceof RecordView view
+                                            ? view.id() : null);
+                    case DataActionCommand.Step.UpdateStep s ->
+                            updateStep(s, requireItemId(step, item), item);
+                    case DataActionCommand.Step.DeleteStep s ->
+                            deleteStep(s, requireItemId(step, item));
+                    case DataActionCommand.Step.TransitionStep s ->
+                            transitionStep(s,
+                                    requireItemId(step, item));
+                    case DataActionCommand.Step.AssertStep s ->
+                            throw invalidStep(step,
+                                    "assert không nằm trong forEach");
+                    case DataActionCommand.Step.ForEachStep s ->
+                            throw invalidStep(step,
+                                    "forEach không lồng nhau");
+                }
+            }
+        }
+
+        private RecordStoreException invalidStep(
+                DataActionCommand.Step step, String detail) {
+            return new RecordStoreException(
+                    ErrorCodes.ACTION_INPUT_INVALID,
+                    "Bước " + step.stepId() + ": " + detail);
+        }
+
+        private UUID requireItemId(DataActionCommand.Step step,
+                                   Object item) {
+            UUID id = tryItemId(item);
+            if (id == null) {
+                throw invalidStep(step, "phần tử thiếu id đích hợp lệ");
+            }
+            return id;
+        }
+
+        private UUID tryItemId(Object item) {
+            Object raw = switch (item) {
+                case null -> null;
+                case RecordView view -> view.id();
+                case UUID uuid -> uuid;
+                case Map<?, ?> map -> map.get("id");
+                case String text -> text;
+                default -> null;
+            };
+            if (raw instanceof UUID uuid) {
+                return uuid;
+            }
+            if (raw instanceof String text) {
+                try {
+                    return UUID.fromString(text.trim());
+                } catch (IllegalArgumentException e) {
+                    return null;
+                }
+            }
+            return null;
         }
 
         private String kind(DataActionCommand.Step step) {
@@ -366,6 +724,7 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 case DataActionCommand.Step.DeleteStep s -> "delete";
                 case DataActionCommand.Step.TransitionStep s ->
                         "transition";
+                case DataActionCommand.Step.ForEachStep s -> "forEach";
             };
         }
 
@@ -382,42 +741,56 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                     target == null ? null : target.id()));
         }
 
-        private void createStep(DataActionCommand.Step.CreateStep step) {
-            UUID parentId = step.parentStepId() != null
-                    ? createdByStep.get(step.parentStepId()).id()
-                    : step.parentId();
+        private void createStep(DataActionCommand.Step.CreateStep step,
+                                Object item, int index,
+                                UUID parentOverride) {
+            UUID parentId = parentOverride != null ? parentOverride
+                    : step.parentStepId() != null
+                            ? createdByStep.get(step.parentStepId()).id()
+                            : step.parentId();
+            UUID clientId = index < 0
+                    ? DataActionPayloads.deterministicCreateId(actor,
+                            command, step.stepId())
+                    : DataActionPayloads.deterministicCreateId(actor,
+                            command, step.stepId(), index);
             RecordView view = store.create(actor,
                     new RecordCommands.CreateRecordCommand(step.typeKey(),
-                            DataActionPayloads.deterministicCreateId(actor,
-                                    command, step.stepId()),
+                            clientId,
                             parentId, step.businessKey(), step.externalId(),
-                            resolveValues(step.fieldValues())));
-            createdByStep.put(step.stepId(), view);
+                            resolveValues(step.fieldValues(), item)));
+            if (index < 0) {
+                createdByStep.put(step.stepId(), view);
+            }
+            countWritten(step.stepId());
             created.add(ref(view));
             trace.add(new DataActionResult.StepTrace(step.stepId(),
                     "create", "APPLIED", view.id()));
         }
 
-        private void updateStep(DataActionCommand.Step.UpdateStep step) {
+        private void updateStep(DataActionCommand.Step.UpdateStep step,
+                                UUID itemTargetId, Object item) {
             RecordView current = requireTarget(step.typeKey(),
-                    step.targetId());
+                    itemTargetId != null ? itemTargetId : step.targetId());
             Map<String, Object> data = new LinkedHashMap<>(current.data());
-            data.putAll(resolveValues(step.fieldValues()));
+            data.putAll(resolveValues(step.fieldValues(), item));
             RecordView view = store.update(actor,
                     new RecordCommands.UpdateRecordCommand(current.id(),
                             current.rowVersion(), data));
+            countWritten(step.stepId());
             updated.add(ref(view));
             refreshTarget(view);
             trace.add(new DataActionResult.StepTrace(step.stepId(),
                     "update", "APPLIED", view.id()));
         }
 
-        private void deleteStep(DataActionCommand.Step.DeleteStep step) {
+        private void deleteStep(DataActionCommand.Step.DeleteStep step,
+                                UUID itemTargetId) {
             RecordView current = requireTarget(step.typeKey(),
-                    step.targetId());
+                    itemTargetId != null ? itemTargetId : step.targetId());
             RecordView view = store.delete(actor,
                     new RecordCommands.DeleteRecordCommand(current.id(),
                             current.rowVersion()));
+            countWritten(step.stepId());
             deleted.add(ref(view));
             refreshTarget(view);
             trace.add(new DataActionResult.StepTrace(step.stepId(),
@@ -425,12 +798,14 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         }
 
         private void transitionStep(
-                DataActionCommand.Step.TransitionStep step) {
+                DataActionCommand.Step.TransitionStep step,
+                UUID itemTargetId) {
             RecordView current = requireTarget(step.typeKey(),
-                    step.targetId());
+                    itemTargetId != null ? itemTargetId : step.targetId());
             RecordView view = store.transition(actor,
                     new RecordCommands.TransitionRecordCommand(current.id(),
                             current.rowVersion(), step.transitionName()));
+            countWritten(step.stepId());
             transitions.add(new DataActionResult.TransitionRef(
                     view.typeKey(), view.id(), current.status(),
                     view.status()));
@@ -466,7 +841,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         }
 
         private Map<String, Object> resolveValues(
-                Map<String, DataActionCommand.FieldValue> fieldValues) {
+                Map<String, DataActionCommand.FieldValue> fieldValues,
+                Object item) {
             Map<String, Object> out = new LinkedHashMap<>();
             if (fieldValues == null) {
                 return out;
@@ -488,10 +864,52 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                             normalizeValue(evaluate(v.expression()));
                     case DataActionCommand.FieldValue.StepRef v ->
                             createdByStep.get(v.stepId()).id().toString();
+                    case DataActionCommand.FieldValue.ItemRef v ->
+                            itemValue(v, item);
                 };
                 out.put(entry.getKey(), value);
             }
             return out;
+        }
+
+        private Object itemValue(DataActionCommand.FieldValue.ItemRef ref,
+                                 Object item) {
+            if (ref.fieldName() == null || ref.fieldName().isBlank()) {
+                if (item instanceof RecordView view) {
+                    return view.id().toString();
+                }
+                return item;
+            }
+            Object value = switch (item) {
+                case null -> null;
+                case RecordView view -> switch (ref.fieldName()) {
+                    case "id" -> view.id().toString();
+                    case "status" -> view.status();
+                    case "rowVersion" -> view.rowVersion();
+                    case "parentId" -> view.parentId() == null ? null
+                            : view.parentId().toString();
+                    case "lineNo" -> view.lineNo();
+                    default -> view.data().get(ref.fieldName());
+                };
+                case Map<?, ?> map -> map.get(ref.fieldName());
+                default -> null;
+            };
+            boolean present = switch (item) {
+                case RecordView view -> view.data()
+                        .containsKey(ref.fieldName())
+                        || Set.of("id", "status", "rowVersion",
+                                "parentId", "lineNo")
+                                .contains(ref.fieldName());
+                case Map<?, ?> map -> map.containsKey(ref.fieldName());
+                case null, default -> false;
+            };
+            if (!present) {
+                throw new RecordStoreException(
+                        ErrorCodes.ACTION_INPUT_INVALID,
+                        "Phần tử forEach thiếu trường "
+                                + ref.fieldName());
+            }
+            return value;
         }
 
         private Object normalizeValue(Object value) {

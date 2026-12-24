@@ -1,5 +1,6 @@
 package com.example.spike.recordstore.api;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,4 +25,19 @@ public interface DataActionExecutor {
      */
     Optional<DataActionResult> execution(ActorContext actor,
                                          UUID executionId);
+
+    /**
+     * Dọn retention execution (GĐ2-B): xoá tối đa {@code batchSize}
+     * hàng {@code succeeded} có {@code expires_at <= now} theo thứ
+     * tự hết hạn, {@code SKIP LOCKED} để nhiều job chạy song song
+     * không chặn nhau. Không xoá hàng chưa succeeded (running/
+     * effect_pending/effect_unknown khi các trạng thái đó có mặt)
+     * và không xoá change log. Sau khi xoá, cùng khoá idempotency
+     * chạy lại thành lần chạy mới (giới hạn đã ghi ở thiết kế).
+     * Trả số hàng đã xoá; caller lặp tới khi nhỏ hơn batchSize.
+     */
+    default int purgeExpiredExecutions(Instant now, int batchSize) {
+        throw new RecordStoreException(ErrorCodes.REQUIRES_POSTGRES,
+                "Dọn retention execution cần PostgreSQL");
+    }
 }

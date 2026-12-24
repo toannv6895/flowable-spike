@@ -24,7 +24,8 @@ public class RecordExceptionHandler {
             case ErrorCodes.NOT_FOUND -> HttpStatus.NOT_FOUND;
             case ErrorCodes.VERSION_CONFLICT, ErrorCodes.UNIQUE_VIOLATION,
                     ErrorCodes.REFERENCE_BLOCKED, ErrorCodes.STATE_LOCKED,
-                    ErrorCodes.ACTION_IDEMPOTENCY_CONFLICT ->
+                    ErrorCodes.ACTION_IDEMPOTENCY_CONFLICT,
+                    ErrorCodes.ACTION_LOCK_CONFLICT ->
                     HttpStatus.CONFLICT;
             case ErrorCodes.TRANSITION_FORBIDDEN -> HttpStatus.FORBIDDEN;
             case ErrorCodes.ACTION_GUARD_BLOCKED,

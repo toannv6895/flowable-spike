@@ -83,6 +83,43 @@ public record DataActionCommand(String actionKey, int actionVersion,
                               UUID targetId, String transitionName)
                 implements Step {
         }
+
+        /**
+         * Mở rộng một cấp (GĐ2-B, D-G2-3): chạy bước trong
+         * (create/update/delete/transition, không assert, không
+         * lồng forEach) cho từng phần tử của nguồn, theo thứ tự xác
+         * định (mảng đầu vào: thứ tự gửi; tập con: lineNo, id).
+         * Không biến tích luỹ. {@code inner.stepId} phải bằng
+         * {@code stepId} của bước forEach; đích của bước trong
+         * update/delete/transition lấy từ phần tử (targetId của
+         * bước trong phải null, typeKey bắt buộc). Trần phần tử
+         * governor 200/bước, bước mở rộng toàn lệnh 500.
+         */
+        record ForEachStep(String stepId, String when,
+                           ForEachSource source, Step inner)
+                implements Step {
+        }
+    }
+
+    /** Nguồn phần tử forEach: mảng đầu vào hoặc tập con của cha. */
+    public sealed interface ForEachSource {
+
+        /** Mảng trong {@code input[inputName]}; phần tử là map/scalar. */
+        record InputArray(String inputName) implements ForEachSource {
+        }
+
+        /**
+         * Tập dòng con {@code childField} của bản ghi cha:
+         * {@code parentStepId} (bước create trước) hoặc
+         * {@code parentId} tường minh, cả hai null = đích chính.
+         * Phần tử là bản ghi con đã khoá; bước trong
+         * update/delete/transition áp lên chính dòng con, create
+         * tạo bản ghi con của từng dòng con.
+         */
+        record ChildCollection(UUID parentId, String parentStepId,
+                               String childField)
+                implements ForEachSource {
+        }
     }
 
     /** Giá trị trường khai báo: hằng, đầu vào, biểu thức, hoặc id bước trước. */
@@ -98,6 +135,15 @@ public record DataActionCommand(String actionKey, int actionVersion,
 
         /** Id bản ghi do bước create trước đó tạo (vd reference). */
         record StepRef(String stepId) implements FieldValue {
+        }
+
+        /**
+         * Trường của phần tử forEach hiện tại (chỉ hợp lệ trong
+         * bước trong của ForEachStep); {@code fieldName} null =
+         * toàn bộ phần tử scalar. Thiếu trường = lỗi đầu vào,
+         * rollback, không bỏ qua im lặng.
+         */
+        record ItemRef(String fieldName) implements FieldValue {
         }
     }
 }
