@@ -1,0 +1,845 @@
+package com.example.spike.recordmodel.application;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+
+import com.example.spike.datadictionary.api.DataDictionaryDefinition;
+import com.example.spike.datadictionary.api.TypeKinds;
+import com.example.spike.expression.api.ExprType;
+import com.example.spike.expression.api.ExpressionAst;
+import com.example.spike.expression.api.ExpressionException;
+import com.example.spike.expression.api.ExpressionParser;
+import com.example.spike.expression.api.ExpressionSource;
+import com.example.spike.expression.api.TypeChecker;
+import com.example.spike.recordmodel.api.CompatibilityReport;
+import com.example.spike.recordmodel.api.DefinitionIssue;
+import com.example.spike.recordmodel.api.DefinitionValidator;
+import com.example.spike.recordmodel.api.ErrorCodes;
+import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.FieldKind;
+import com.example.spike.recordmodel.api.RecordModelException;
+import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordmodel.domain.CompatibilityClassifier;
+import com.example.spike.recordmodel.domain.FieldTypes;
+import com.example.spike.recordmodel.domain.RecordSchemaView;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+/**
+ * Validator định nghĩa loại bản ghi (gd1-design.md §2): ERROR chặn
+ * publish, WARNING đi kèm draft/validate. Trần cứng và ngân sách chỉ
+ * mục/slot nêu con số cụ thể trong thông điệp để người thiết kế sửa
+ * được ngay (cổng E1/E6).
+ *
+ * <p>Biểu thức mới phải parse + type-check sạch mới publish được;
+ * biểu thức legacy (chuyển từ định nghĩa cũ) chỉ cảnh báo liệt kê
+ * tường minh. Khi máy biểu thức (lát A) chưa có bean, biểu thức mới
+ * bị chặn fail-closed thay vì publish chưa kiểm chứng (cổng E2).
+ */
+@Component
+public class RecordDefinitionValidator implements DefinitionValidator {
+
+    public static final int MAX_FIELDS = 100;
+    public static final int MAX_INDEXED_NON_PROMOTED = 8;
+    public static final int MAX_SEARCHABLE = 2;
+
+    private static final Pattern TYPE_KEY_PATTERN =
+            Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,99}$");
+    private static final Pattern FIELD_NAME_PATTERN =
+            Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,99}$");
+    private static final Pattern STATUS_PATTERN =
+            Pattern.compile("^[A-Za-z][A-Za-z0-9_]{0,49}$");
+    private static final Set<String> SYSTEM_FIELDS = Set.of(
+            "id", "status", "tenantid", "typekey", "typeversion", "parentid",
+            "lineno", "businesskey", "externalid", "rowversion", "createdat",
+            "createdby", "updatedat", "updatedby", "deletedat", "deletedby",
+            "source");
+
+    private final ExpressionParser parser;
+    private final TypeChecker typeChecker;
+    private final Function<String, Optional<RecordTypeDefinition>> definitionLookup;
+    private final CompatibilityClassifier classifier = new CompatibilityClassifier();
+
+    @Autowired
+    public RecordDefinitionValidator(ObjectProvider<ExpressionParser> parser,
+                                     ObjectProvider<TypeChecker> typeChecker,
+                                     RecordDefinitionRepository repository) {
+        this(parser.getIfAvailable(), typeChecker.getIfAvailable(),
+                key -> lookup(repository, key));
+    }
+
+    /** Constructor cho test/logic thuần: lookup rỗng = không kiểm loại đích tồn tại. */
+    public RecordDefinitionValidator(ExpressionParser parser,
+                                     TypeChecker typeChecker,
+                                     Function<String, Optional<RecordTypeDefinition>> lookup) {
+        this.parser = parser;
+        this.typeChecker = typeChecker;
+        this.definitionLookup = lookup;
+    }
+
+    /** Validator không máy biểu thức: biểu thức mới bị chặn fail-closed. */
+    public static RecordDefinitionValidator withoutExpressionEngine() {
+        return new RecordDefinitionValidator(
+                (ExpressionParser) null, (TypeChecker) null, null);
+    }
+
+    private static Optional<RecordTypeDefinition> lookup(
+            RecordDefinitionRepository repository, String tenantAndKey) {
+        int sep = tenantAndKey.indexOf('\n');
+        String tenant = tenantAndKey.substring(0, sep);
+        String key = tenantAndKey.substring(sep + 1);
+        Optional<RecordTypeDefinition> published = repository.findPublished(tenant, key);
+        return published.isPresent() ? published : repository.findDraft(tenant, key);
+    }
+
+    private Optional<RecordTypeDefinition> lookupTarget(
+            RecordTypeDefinition definition, String targetTypeKey) {
+        if (definitionLookup == null) {
+            return Optional.empty();
+        }
+        String tenant = definition.tenantId() == null ? "" : definition.tenantId();
+        return definitionLookup.apply(tenant + "\n" + targetTypeKey);
+    }
+
+    @Override
+    public CompatibilityReport compatibility(RecordTypeDefinition next,
+                                             RecordTypeDefinition previousPublished,
+                                             long instanceCount) {
+        return classifier.classify(next, previousPublished, instanceCount);
+    }
+
+    @Override
+    public List<DefinitionIssue> validate(RecordTypeDefinition definition,
+                                          DataDictionaryDefinition dictionary) {
+        List<DefinitionIssue> issues = new ArrayList<>();
+        if (definition == null) {
+            issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                    "Định nghĩa loại bản ghi không được trống"));
+            return issues;
+        }
+        validateHeader(definition, dictionary, issues);
+        List<FieldDef> fields = definition.safeFields();
+        if (fields.isEmpty()) {
+            issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                    "Loại bản ghi phải khai ít nhất 1 trường"));
+        }
+        if (fields.size() > MAX_FIELDS) {
+            issues.add(error(null, ErrorCodes.FIELD_LIMIT_EXCEEDED,
+                    "Loại bản ghi có " + fields.size() + " trường, trần là "
+                            + MAX_FIELDS + " trường"));
+        }
+        Set<String> names = new HashSet<>();
+        Set<Integer> orders = new HashSet<>();
+        for (FieldDef field : fields) {
+            if (field == null) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "Danh sách trường chứa phần tử trống"));
+                continue;
+            }
+            validateFieldName(field, names, issues);
+            if (field.order() != null) {
+                if (field.order() < 0) {
+                    issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                            "Trường " + field.name() + " có thứ tự âm"));
+                } else if (!orders.add(field.order())) {
+                    issues.add(warning(field.name(), ErrorCodes.DEFINITION_INVALID,
+                            "Trường " + field.name() + " trùng thứ tự hiển thị "
+                                    + field.order() + " với trường khác"));
+                }
+            }
+            validateLabels(field.name(), field.safeLabels(), issues);
+        }
+        for (FieldDef field : fields) {
+            if (field != null && field.name() != null) {
+                validateField(definition, dictionary, field, issues);
+            }
+        }
+        validateBudgets(definition, dictionary, issues);
+        validateComputedCycles(definition, issues);
+        return issues;
+    }
+
+    private void validateHeader(RecordTypeDefinition definition,
+                                DataDictionaryDefinition dictionary,
+                                List<DefinitionIssue> issues) {
+        if (definition.typeKey() == null
+                || !TYPE_KEY_PATTERN.matcher(definition.typeKey()).matches()) {
+            issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                    "typeKey phải bắt đầu bằng chữ, chỉ gồm chữ/số/_/- và tối đa 100 ký tự"));
+        }
+        if (definition.initialStatus() == null || definition.initialStatus().isBlank()) {
+            issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                    "Phải khai trạng thái khởi tạo (initialStatus) cho bản ghi mới"));
+        } else if (!STATUS_PATTERN.matcher(definition.initialStatus().trim()).matches()) {
+            issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                    "initialStatus chỉ gồm chữ/số/_ và tối đa 50 ký tự"));
+        }
+        if (definition.dictionaryKey() != null && !definition.dictionaryKey().isBlank()
+                && dictionary == null) {
+            issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                    "Không tìm thấy dictionary " + definition.dictionaryKey()
+                            + " trong tenant này"));
+        }
+        Set<String> groups = new HashSet<>();
+        for (String group : definition.safeAllowedGroups()) {
+            if (group == null || group.isBlank()) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "allowedGroups chứa nhóm trống"));
+            } else if (!groups.add(group.trim())) {
+                issues.add(warning(null, ErrorCodes.DEFINITION_INVALID,
+                        "allowedGroups trùng nhóm " + group.trim()));
+            }
+        }
+        if (definition.safeAllowedGroups().isEmpty()) {
+            issues.add(warning(null, ErrorCodes.DEFINITION_INVALID,
+                    "allowedGroups rỗng: chỉ admin tenant truy cập được loại này (fail-closed)"));
+        }
+        validateLabels(null, definition.safeLabels(), issues);
+    }
+
+    private void validateFieldName(FieldDef field, Set<String> names,
+                                   List<DefinitionIssue> issues) {
+        String name = field.name();
+        if (name == null || !FIELD_NAME_PATTERN.matcher(name).matches()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Tên trường phải bắt đầu bằng chữ/_ , chỉ gồm chữ/số/_ và tối đa 100 ký tự: "
+                            + name));
+            return;
+        }
+        if (SYSTEM_FIELDS.contains(name.toLowerCase())) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Tên trường " + name + " trùng trường hệ thống, không khai lại được"));
+        }
+        if (!names.add(name)) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trùng tên trường " + name));
+        }
+    }
+
+    private void validateLabels(String field, Map<String, String> labels,
+                                List<DefinitionIssue> issues) {
+        for (String locale : labels.keySet()) {
+            if (!"vi".equals(locale) && !"en".equals(locale)) {
+                issues.add(warning(field, ErrorCodes.DEFINITION_INVALID,
+                        "Nhãn locale " + locale + " chưa được hỗ trợ (chỉ vi/en)"));
+            }
+        }
+    }
+
+    private void validateField(RecordTypeDefinition definition,
+                               DataDictionaryDefinition dictionary,
+                               FieldDef field, List<DefinitionIssue> issues) {
+        FieldTypes.Category category = FieldTypes.category(field, dictionary);
+        switch (field.effectiveKind()) {
+            case SCALAR -> validateScalar(definition, dictionary, field, category, issues);
+            case REFERENCE -> validateReference(definition, field, false, issues);
+            case RELATION -> validateReference(definition, field, true, issues);
+            case CHILD_COLLECTION -> validateChild(definition, field, issues);
+        }
+        validateFlagCombinations(field, category, issues);
+        validateConstraints(field, category, issues);
+        validateExpressions(definition, dictionary, field, category, issues);
+    }
+
+    private void validateScalar(RecordTypeDefinition definition,
+                                DataDictionaryDefinition dictionary,
+                                FieldDef field, FieldTypes.Category category,
+                                List<DefinitionIssue> issues) {
+        if (field.typeRef() == null || field.typeRef().isBlank()) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + field.name() + " phải khai typeRef"));
+            return;
+        }
+        if (category == FieldTypes.Category.UNKNOWN) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + field.name() + " tham chiếu kiểu không tồn tại: "
+                            + field.typeRef()
+                            + (definition.dictionaryKey() == null
+                            ? " (loại bản ghi chưa khai dictionaryKey)" : "")));
+        }
+        if (field.reference() != null || field.child() != null) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Trường vô hướng " + field.name()
+                            + " không được khai reference/child"));
+        }
+    }
+
+    private void validateReference(RecordTypeDefinition definition, FieldDef field,
+                                   boolean relation, List<DefinitionIssue> issues) {
+        String kindLabel = relation ? "quan hệ" : "reference";
+        if (field.reference() == null
+                || field.reference().targetTypeKey() == null
+                || field.reference().targetTypeKey().isBlank()) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + kindLabel + " " + field.name()
+                            + " phải khai loại đích (targetTypeKey)"));
+            return;
+        }
+        String target = field.reference().targetTypeKey().trim();
+        if (!TYPE_KEY_PATTERN.matcher(target).matches()) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Loại đích của trường " + field.name() + " không hợp lệ: " + target));
+            return;
+        }
+        if (field.typeRef() != null && !field.typeRef().isBlank()) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + kindLabel + " " + field.name()
+                            + " không khai typeRef vô hướng"));
+        }
+        if (field.child() != null) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + kindLabel + " " + field.name() + " không khai child"));
+        }
+        requireTargetExists(definition, field, target, issues);
+    }
+
+    private void validateChild(RecordTypeDefinition definition, FieldDef field,
+                               List<DefinitionIssue> issues) {
+        if (field.child() == null || field.child().childTypeKey() == null
+                || field.child().childTypeKey().isBlank()) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Trường dòng con " + field.name()
+                            + " phải khai loại dòng con (childTypeKey)"));
+            return;
+        }
+        String childType = field.child().childTypeKey().trim();
+        if (childType.equals(definition.typeKey())) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Dòng con " + field.name()
+                            + " trỏ vào chính loại này: cây đệ quy chưa hỗ trợ ở GĐ1"));
+        }
+        if (field.typeRef() != null && !field.typeRef().isBlank()) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Trường dòng con " + field.name() + " không khai typeRef vô hướng"));
+        }
+        if (field.reference() != null) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Trường dòng con " + field.name() + " không khai reference"));
+        }
+        Optional<RecordTypeDefinition> childDef = childType.equals(definition.typeKey())
+                ? Optional.empty()
+                : requireTargetExists(definition, field, childType, issues);
+        String orderBy = field.child().orderBy();
+        if (orderBy != null && !orderBy.isBlank()) {
+            if (!FIELD_NAME_PATTERN.matcher(orderBy.trim()).matches()) {
+                issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                        "orderBy của dòng con " + field.name()
+                                + " phải là tên trường của loại dòng con"));
+            } else if (childDef.isPresent()
+                    && childDef.get().field(orderBy.trim()) == null) {
+                issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                        "orderBy của dòng con " + field.name() + " trỏ trường "
+                                + orderBy.trim() + " không có trong loại " + childType));
+            }
+        }
+    }
+
+    /**
+     * Loại đích phải tồn tại (draft hoặc published) trong cùng tenant.
+     * Kho định nghĩa chưa sẵn sàng (profile không phải PostgreSQL) thì
+     * cảnh báo chưa kiểm tra được thay vì kết luận sai là không tồn tại.
+     */
+    private Optional<RecordTypeDefinition> requireTargetExists(
+            RecordTypeDefinition definition, FieldDef field, String targetTypeKey,
+            List<DefinitionIssue> issues) {
+        if (definitionLookup == null) {
+            return Optional.empty();
+        }
+        try {
+            Optional<RecordTypeDefinition> target =
+                    lookupTarget(definition, targetTypeKey);
+            if (target.isEmpty()) {
+                issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                        "Trường " + field.name() + " trỏ tới loại " + targetTypeKey
+                                + " không tồn tại trong tenant này"));
+            }
+            return target;
+        } catch (RecordModelException e) {
+            if (ErrorCodes.REQUIRES_POSTGRES.equals(e.errorCode())) {
+                issues.add(warning(field.name(), ErrorCodes.DEFINITION_INVALID,
+                        "Chưa kiểm tra được loại đích " + targetTypeKey
+                                + " của trường " + field.name()
+                                + " (kho định nghĩa cần PostgreSQL)"));
+                return Optional.empty();
+            }
+            throw e;
+        }
+    }
+
+    private void validateFlagCombinations(FieldDef field,
+                                          FieldTypes.Category category,
+                                          List<DefinitionIssue> issues) {
+        String name = field.name();
+        FieldKind kind = field.effectiveKind();
+        boolean indexable = category == FieldTypes.Category.TEXT
+                || category == FieldTypes.Category.NUMERIC
+                || category == FieldTypes.Category.BOOLEAN
+                || category == FieldTypes.Category.DATE
+                || category == FieldTypes.Category.ENUM
+                || category == FieldTypes.Category.REFERENCE;
+        if (kind == FieldKind.CHILD_COLLECTION || kind == FieldKind.RELATION) {
+            if (field.required() || field.unique() || field.indexed()
+                    || field.searchable() || field.aggregatable()
+                    || field.projectable()) {
+                issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                        "Trường " + name + " (" + kind
+                                + ") không khai required/unique/indexed/searchable/aggregatable/projectable"));
+            }
+            if (field.computed() || field.hasDefault()) {
+                issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                        "Trường " + name + " (" + kind
+                                + ") không khai biểu thức mặc định/computed"));
+            }
+        }
+        if (kind == FieldKind.REFERENCE) {
+            if (field.searchable() || field.aggregatable()) {
+                issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                        "Trường reference " + name
+                                + " không khai searchable/aggregatable"));
+            }
+            if (field.computed() || field.hasDefault()) {
+                issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                        "Trường reference " + name
+                                + " không khai biểu thức mặc định/computed ở GĐ1"));
+            }
+        }
+        if (kind == FieldKind.SCALAR && !indexable
+                && (field.unique() || field.indexed() || field.searchable()
+                || field.aggregatable())) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + name + " kiểu " + field.typeRef()
+                            + " không khai unique/indexed/searchable/aggregatable được"));
+        }
+        if (field.aggregatable() && category != FieldTypes.Category.NUMERIC) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + name + " chỉ tổng hợp (aggregatable) được khi là trường số"));
+        }
+        if (field.searchable() && category != FieldTypes.Category.TEXT
+                && category != FieldTypes.Category.ENUM) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + name
+                            + " chỉ tìm chuỗi con (searchable) được khi là trường chữ/enum"));
+        }
+        if (field.computed() && field.hasDefault()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + name + " không khai cả mặc định và computed"));
+        }
+        if (field.computed() && field.required()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường computed " + name + " không khai required: giá trị do hệ thống tính"));
+        }
+        if (field.required() && field.requiredWhen() != null
+                && field.requiredWhen().source() != null
+                && !field.requiredWhen().source().isBlank()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + name
+                            + " không khai cả required và requiredWhen: chọn một cơ chế bắt buộc"));
+        }
+        if (field.sensitive() && field.projectable()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường nhạy cảm " + name
+                            + " không được projectable: dữ liệu nhạy cảm không chiếu ra change log/projection"));
+        }
+        if (field.sensitive() && field.searchable()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường nhạy cảm " + name
+                            + " không được searchable: tìm chuỗi con là kênh suy luận giá trị"));
+        }
+        if (field.sensitive() && (field.indexed() || field.aggregatable() || field.unique())) {
+            issues.add(warning(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường nhạy cảm " + name
+                            + " có indexed/aggregatable/unique: lọc/tổng hợp trên trường này phải qua sàn phân quyền GĐ1"));
+        }
+    }
+
+    private void validateConstraints(FieldDef field, FieldTypes.Category category,
+                                     List<DefinitionIssue> issues) {
+        String name = field.name();
+        if (field.pattern() != null && !field.pattern().isBlank()) {
+            if (category != FieldTypes.Category.TEXT
+                    && category != FieldTypes.Category.ENUM) {
+                issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                        "Pattern chỉ áp dụng trường chữ/enum, trường " + name
+                                + " không phải"));
+            } else {
+                try {
+                    Pattern.compile(field.pattern());
+                } catch (PatternSyntaxException e) {
+                    issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                            "Pattern của trường " + name + " không hợp lệ: "
+                                    + e.getDescription()));
+                }
+                if (category == FieldTypes.Category.ENUM) {
+                    issues.add(warning(name, ErrorCodes.DEFINITION_INVALID,
+                            "Trường enum " + name
+                                    + " đã giới hạn bởi danh sách giá trị, pattern là thừa"));
+                }
+            }
+        }
+        boolean hasMin = field.minValue() != null && !field.minValue().isBlank();
+        boolean hasMax = field.maxValue() != null && !field.maxValue().isBlank();
+        if (!hasMin && !hasMax) {
+            return;
+        }
+        if (category == FieldTypes.Category.NUMERIC) {
+            BigDecimal min = hasMin ? parseBound(field, "minValue", field.minValue(), issues) : null;
+            BigDecimal max = hasMax ? parseBound(field, "maxValue", field.maxValue(), issues) : null;
+            if (min != null && max != null && min.compareTo(max) > 0) {
+                issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                        "Trường " + name + " có minValue lớn hơn maxValue"));
+            }
+        } else if (category == FieldTypes.Category.DATE) {
+            LocalDate min = hasMin ? parseDateBound(field, "minValue", field.minValue(), issues) : null;
+            LocalDate max = hasMax ? parseDateBound(field, "maxValue", field.maxValue(), issues) : null;
+            if (min != null && max != null && min.isAfter(max)) {
+                issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                        "Trường " + name + " có minValue sau maxValue"));
+            }
+        } else {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "minValue/maxValue chỉ áp dụng trường số/ngày, trường " + name
+                            + " không phải"));
+        }
+    }
+
+    private BigDecimal parseBound(FieldDef field, String bound, String value,
+                                  List<DefinitionIssue> issues) {
+        try {
+            return new BigDecimal(value.trim());
+        } catch (NumberFormatException e) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    bound + " của trường " + field.name()
+                            + " phải là số thập phân dạng chuỗi: " + value));
+            return null;
+        }
+    }
+
+    private LocalDate parseDateBound(FieldDef field, String bound, String value,
+                                     List<DefinitionIssue> issues) {
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (DateTimeParseException e) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    bound + " của trường " + field.name()
+                            + " phải là ngày ISO (yyyy-MM-dd): " + value));
+            return null;
+        }
+    }
+
+    private void validateBudgets(RecordTypeDefinition definition,
+                                 DataDictionaryDefinition dictionary,
+                                 List<DefinitionIssue> issues) {
+        long indexedNonPromoted = definition.safeFields().stream()
+                .filter(f -> f != null && f.indexed() && !f.promoted())
+                .count();
+        if (indexedNonPromoted > MAX_INDEXED_NON_PROMOTED) {
+            issues.add(error(null, ErrorCodes.INDEX_BUDGET_EXCEEDED,
+                    "Có " + indexedNonPromoted
+                            + " trường indexed không promotion, trần là "
+                            + MAX_INDEXED_NON_PROMOTED
+                            + ": bỏ indexed hoặc chuyển sang aggregatable/unique (promotion)"));
+        }
+        long searchable = definition.safeFields().stream()
+                .filter(f -> f != null && f.searchable())
+                .count();
+        if (searchable > MAX_SEARCHABLE) {
+            issues.add(error(null, ErrorCodes.INDEX_BUDGET_EXCEEDED,
+                    "Có " + searchable + " trường searchable, trần là "
+                            + MAX_SEARCHABLE
+                            + " (chỉ mục trigram là chỉ mục đắt nhất khi ghi)"));
+        }
+        Map<FieldTypes.SlotKind, List<String>> slots = new EnumMap<>(FieldTypes.SlotKind.class);
+        for (FieldDef field : definition.safeFields()) {
+            if (field == null || !field.promoted()) {
+                continue;
+            }
+            FieldTypes.SlotKind slot = FieldTypes.slotKind(field, dictionary);
+            if (slot == null) {
+                issues.add(error(field.name(), ErrorCodes.PROMOTION_SLOT_EXCEEDED,
+                        "Trường " + field.name()
+                                + " khai aggregatable/unique nhưng kiểu không promotion lên slot được"));
+            } else {
+                slots.computeIfAbsent(slot, k -> new ArrayList<>()).add(field.name());
+            }
+        }
+        slots.forEach((slot, names) -> {
+            int limit = FieldTypes.slotLimit(slot);
+            if (names.size() > limit) {
+                issues.add(error(null, ErrorCodes.PROMOTION_SLOT_EXCEEDED,
+                        "Có " + names.size() + " trường promotion slot " + slot
+                                + " (" + String.join(", ", names) + "), trần là " + limit
+                                + ": bỏ aggregatable/unique ở trường ít dùng nhất"));
+            }
+        });
+    }
+
+    private void validateExpressions(RecordTypeDefinition definition,
+                                     DataDictionaryDefinition dictionary,
+                                     FieldDef field, FieldTypes.Category category,
+                                     List<DefinitionIssue> issues) {
+        checkExpression(definition, dictionary, field, "mặc định",
+                field.defaultExpression(), FieldTypes.exprType(category), issues);
+        checkExpression(definition, dictionary, field, "computed",
+                field.computedExpression(), FieldTypes.exprType(category), issues);
+        checkExpression(definition, dictionary, field, "requiredWhen",
+                field.requiredWhen(), ExprType.BOOLEAN, issues);
+        if (field.computed() && (field.unique() || field.indexed() || field.aggregatable())) {
+            // Computed qua reference một cấp không vật chất hoá được nên
+            // không index/unique/aggregatable (gd1-design.md §2, §3.3).
+            ExpressionAst ast = tryParse(field.computedExpression());
+            if (ast == null) {
+                if (!field.computedExpression().legacy()) {
+                    issues.add(error(field.name(), ErrorCodes.EXPRESSION_TYPE_ERROR,
+                            "Chưa kiểm chứng được computed của trường " + field.name()
+                                    + " có vật chất hoá được không nên chưa cho indexed/unique/aggregatable"));
+                }
+            } else if (referencesThroughReference(definition, ast)) {
+                issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                        "Computed của trường " + field.name()
+                                + " đi qua reference một cấp nên không khai indexed/unique/aggregatable được"));
+            }
+        }
+    }
+
+    private void checkExpression(RecordTypeDefinition definition,
+                                 DataDictionaryDefinition dictionary,
+                                 FieldDef field, String label,
+                                 ExpressionSource expression, ExprType expected,
+                                 List<DefinitionIssue> issues) {
+        if (expression == null) {
+            return;
+        }
+        if (expression.source() == null || expression.source().isBlank()) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Biểu thức " + label + " của trường " + field.name() + " đang trống"));
+            return;
+        }
+        if (expression.semanticsVersion() != 1 && expression.semanticsVersion() != 2) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Biểu thức " + label + " của trường " + field.name()
+                            + " có phiên bản ngữ nghĩa không hỗ trợ: "
+                            + expression.semanticsVersion()));
+            return;
+        }
+        if (parser == null || typeChecker == null) {
+            if (expression.legacy()) {
+                issues.add(warning(field.name(), ErrorCodes.EXPRESSION_TYPE_ERROR,
+                        "Biểu thức legacy " + label + " của trường " + field.name()
+                                + " chưa type-check được (máy biểu thức chưa sẵn sàng)"));
+            } else {
+                issues.add(error(field.name(), ErrorCodes.EXPRESSION_TYPE_ERROR,
+                        "Biểu thức " + label + " của trường " + field.name()
+                                + " chưa type-check được vì máy biểu thức chưa sẵn sàng: "
+                                + "không publish biểu thức mới chưa kiểm chứng"));
+            }
+            return;
+        }
+        ExpressionAst ast;
+        try {
+            ast = parser.parse(expression.source());
+        } catch (ExpressionException e) {
+            issues.add(expressionIssue(field, label, expression,
+                    "không parse được: " + e.getMessage()));
+            return;
+        }
+        if (referencesSelf(field, label, ast)) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Biểu thức " + label + " của trường " + field.name()
+                            + " tham chiếu chính trường đó"));
+            return;
+        }
+        ExprType actual;
+        try {
+            actual = typeChecker.check(ast,
+                    new RecordSchemaView(definition, dictionary,
+                            key -> lookupTarget(definition, key)));
+        } catch (ExpressionException e) {
+            issues.add(expressionIssue(field, label, expression,
+                    "không type-check được: " + e.getMessage()));
+            return;
+        }
+        if (actual == ExprType.NULL) {
+            issues.add(warning(field.name(), ErrorCodes.EXPRESSION_TYPE_ERROR,
+                    "Biểu thức " + label + " của trường " + field.name()
+                            + " luôn cho null"));
+        } else if (expected != ExprType.UNKNOWN && actual != ExprType.UNKNOWN
+                && !typeMatches(expected, actual)) {
+            issues.add(expressionIssue(field, label, expression,
+                    "cho kiểu " + actual + " nhưng trường cần " + expected));
+        }
+    }
+
+    private boolean typeMatches(ExprType expected, ExprType actual) {
+        if (expected == actual) {
+            return true;
+        }
+        // Enum và chuỗi dùng chung biểu diễn; ngày/giờ chấp nhận lẫn nhau
+        // ở mức định nghĩa, evaluator chịu trách nhiệm giá trị cụ thể.
+        return (expected == ExprType.ENUM && actual == ExprType.STRING)
+                || (expected == ExprType.STRING && actual == ExprType.ENUM)
+                || (expected == ExprType.DATE && actual == ExprType.DATETIME)
+                || (expected == ExprType.DATETIME && actual == ExprType.DATE);
+    }
+
+    private DefinitionIssue expressionIssue(FieldDef field, String label,
+                                            ExpressionSource expression, String problem) {
+        String message = "Biểu thức " + label + " của trường " + field.name()
+                + " " + problem;
+        return expression.legacy()
+                ? warning(field.name(), ErrorCodes.EXPRESSION_TYPE_ERROR,
+                        message + " (legacy: cảnh báo, không chặn chạy)")
+                : error(field.name(), ErrorCodes.EXPRESSION_TYPE_ERROR, message);
+    }
+
+    private ExpressionAst tryParse(ExpressionSource expression) {
+        if (parser == null || expression == null || expression.source() == null) {
+            return null;
+        }
+        try {
+            return parser.parse(expression.source());
+        } catch (ExpressionException e) {
+            return null;
+        }
+    }
+
+    private boolean referencesSelf(FieldDef field, String label, ExpressionAst ast) {
+        // requiredWhen được phép đọc chính trường đó (vd kiểm giá trị hiện tại).
+        if ("requiredWhen".equals(label)) {
+            return false;
+        }
+        return fieldRefs(ast).stream()
+                .anyMatch(path -> !path.isEmpty() && path.get(0).equals(field.name()));
+    }
+
+    private boolean referencesThroughReference(RecordTypeDefinition definition,
+                                               ExpressionAst ast) {
+        for (List<String> path : fieldRefs(ast)) {
+            if (path.size() > 1) {
+                FieldDef first = definition.field(path.get(0));
+                if (first != null && first.effectiveKind() == FieldKind.REFERENCE) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Chu trình computed A → B → A không tính được theo thứ tự nào. */
+    private void validateComputedCycles(RecordTypeDefinition definition,
+                                        List<DefinitionIssue> issues) {
+        Map<String, Set<String>> graph = new HashMap<>();
+        for (FieldDef field : definition.safeFields()) {
+            if (field == null || !field.computed()) {
+                continue;
+            }
+            ExpressionAst ast = tryParse(field.computedExpression());
+            if (ast == null) {
+                continue;
+            }
+            Set<String> deps = new HashSet<>();
+            for (List<String> path : fieldRefs(ast)) {
+                if (path.size() == 1) {
+                    FieldDef dep = definition.field(path.get(0));
+                    if (dep != null && dep.computed()
+                            && !path.get(0).equals(field.name())) {
+                        deps.add(path.get(0));
+                    }
+                }
+            }
+            graph.put(field.name(), deps);
+        }
+        Set<String> visiting = new HashSet<>();
+        Set<String> done = new HashSet<>();
+        for (String node : graph.keySet()) {
+            if (hasCycle(node, graph, visiting, done)) {
+                issues.add(error(node, ErrorCodes.DEFINITION_INVALID,
+                        "Biểu thức computed của trường " + node
+                                + " tạo chu trình phụ thuộc với trường computed khác"));
+                return;
+            }
+        }
+    }
+
+    private boolean hasCycle(String node, Map<String, Set<String>> graph,
+                             Set<String> visiting, Set<String> done) {
+        if (done.contains(node)) {
+            return false;
+        }
+        if (!visiting.add(node)) {
+            return true;
+        }
+        for (String dep : graph.getOrDefault(node, Set.of())) {
+            if (hasCycle(dep, graph, visiting, done)) {
+                return true;
+            }
+        }
+        visiting.remove(node);
+        done.add(node);
+        return false;
+    }
+
+    /** Mọi đường tham chiếu trường trong AST, gồm trong tổng hợp/lọc. */
+    static List<List<String>> fieldRefs(ExpressionAst ast) {
+        List<List<String>> refs = new ArrayList<>();
+        collectRefs(ast, refs);
+        return refs;
+    }
+
+    private static void collectRefs(ExpressionAst ast, List<List<String>> refs) {
+        if (ast == null) {
+            return;
+        }
+        switch (ast) {
+            case ExpressionAst.FieldRef ref -> refs.add(
+                    ref.path() == null ? List.of() : ref.path());
+            case ExpressionAst.ContextRef ref -> {
+                if ("record".equals(ref.name()) || "$record".equals(ref.name())) {
+                    refs.add(ref.path() == null ? List.of() : ref.path());
+                }
+            }
+            case ExpressionAst.Unary unary -> collectRefs(unary.operand(), refs);
+            case ExpressionAst.Binary binary -> {
+                collectRefs(binary.left(), refs);
+                collectRefs(binary.right(), refs);
+            }
+            case ExpressionAst.Conditional conditional -> {
+                collectRefs(conditional.condition(), refs);
+                collectRefs(conditional.whenTrue(), refs);
+                collectRefs(conditional.whenFalse(), refs);
+            }
+            case ExpressionAst.Call call -> {
+                if (call.args() != null) {
+                    call.args().forEach(arg -> collectRefs(arg, refs));
+                }
+            }
+            case ExpressionAst.Aggregate ignored -> {
+                // Trong tổng hợp, tham chiếu là trường của phần tử dòng
+                // con, không phải trường cấp một của loại này: không thu
+                // thập để tránh báo tự tham chiếu/chu trình sai.
+            }
+            case ExpressionAst.Literal ignored -> {
+            }
+        }
+    }
+
+    private static DefinitionIssue error(String field, String code, String message) {
+        return new DefinitionIssue(DefinitionIssue.Severity.ERROR, field, code, message);
+    }
+
+    private static DefinitionIssue warning(String field, String code, String message) {
+        return new DefinitionIssue(DefinitionIssue.Severity.WARNING, field, code, message);
+    }
+}

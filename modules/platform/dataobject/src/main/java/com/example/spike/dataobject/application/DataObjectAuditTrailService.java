@@ -22,17 +22,22 @@ public class DataObjectAuditTrailService implements DataObjectAuditTrail {
     private final AuditLogRepository auditRepository;
     private final DataObjectAuditWriter auditWriter;
     private final CurrentUserContext userContext;
+    private final LegacyApiTelemetryImpl telemetry;
 
     public DataObjectAuditTrailService(AuditLogRepository auditRepository,
                                        DataObjectAuditWriter auditWriter,
-                                       CurrentUserContext userContext) {
+                                       CurrentUserContext userContext,
+                                       LegacyApiTelemetryImpl telemetry) {
         this.auditRepository = auditRepository;
         this.auditWriter = auditWriter;
         this.userContext = userContext;
+        this.telemetry = telemetry;
     }
 
     @Override
     public List<AuditEntry> recentAudit() {
+        telemetry.record(userContext.tenantOrDefault(), "audit.recent",
+                LegacyApiTelemetryImpl.currentConsumer(), "legacy", "ok");
         return auditRepository
                 .findTop100ByTenantIdOrderByIdDesc(userContext.tenantOrDefault())
                 .stream().map(DataObjectAuditTrailService::toEntry).toList();

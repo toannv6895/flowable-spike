@@ -6,7 +6,9 @@ import {
   resolveLabel,
 } from './schema';
 import { normalizeDatasource } from './antdAdapter';
-import { evaluateCondition, isEmptyValue } from './expression';
+import {
+  ExpressionOptions, evaluateCondition, isEmptyValue,
+} from './expression';
 import { validateValue } from './validation';
 
 export { evaluateCondition, isEmptyValue };
@@ -117,16 +119,17 @@ function validateComponents(
   locale: Locale,
   errors: StepValidationError[],
   prefix = '',
+  options?: ExpressionOptions,
 ): void {
   for (const component of components) {
     if (component.ignored) continue;
     // Ẩn theo visibleWhen hoặc disabled (enabledWhen sai) thì không
     // validate — khớp hành vi submit của antd.
-    if (!evaluateCondition(component.visibleWhen, values, true)) {
+    if (!evaluateCondition(component.visibleWhen, values, true, options)) {
       continue;
     }
     if (component.disabled
-      || !evaluateCondition(component.enabledWhen, values, true)) {
+      || !evaluateCondition(component.enabledWhen, values, true, options)) {
       continue;
     }
     // Container phẳng: đệ quy cùng scope giá trị.
@@ -136,16 +139,16 @@ function validateComponents(
           : undefined;
     if (sections) {
       for (const section of sections) {
-        if (!evaluateCondition(section.visibleWhen, values, true)) continue;
+        if (!evaluateCondition(section.visibleWhen, values, true, options)) continue;
         if (section.disabled
-          || !evaluateCondition(section.enabledWhen, values, true)) continue;
-        validateComponents(section.components, values, locale, errors, prefix);
+          || !evaluateCondition(section.enabledWhen, values, true, options)) continue;
+        validateComponents(section.components, values, locale, errors, prefix, options);
       }
       continue;
     }
     if ((component.type === 'panel' || component.type === 'modal')
       && component.components) {
-      validateComponents(component.components, values, locale, errors, prefix);
+      validateComponents(component.components, values, locale, errors, prefix, options);
       continue;
     }
     if (isDisplayComponent(component.type) || !component.variable) {
@@ -155,7 +158,7 @@ function validateComponents(
       || component.variable);
     const value = values[component.variable];
     const required = Boolean(component.required)
-      || evaluateCondition(component.requiredWhen, values, false);
+      || evaluateCondition(component.requiredWhen, values, false, options);
     // Checkbox/switch bắt buộc = phải bật (true), false coi như rỗng.
     const empty = isEmptyValue(value)
       || ((component.type === 'checkbox' || component.type === 'switch')
@@ -189,6 +192,7 @@ function validateComponents(
           locale,
           errors,
           component.repeat ? `${label} · ${MESSAGES[locale].row(index)}` : `${label} · `,
+          options,
         );
       });
       continue;
@@ -200,7 +204,7 @@ function validateComponents(
     // Rule cấu hình (pattern/min/max/độ dài/email/url/custom); required
     // đã xử lý ở trên nên skipRequired.
     for (const message of validateValue(component, value, values, locale,
-      { skipRequired: true, label })) {
+      { skipRequired: true, label, expressionOptions: options })) {
       errors.push({ variable: component.variable, label, message });
     }
   }
@@ -214,8 +218,9 @@ export function validateWizardStep(
   stepComponents: FormComponent[],
   values: Record<string, unknown>,
   locale: Locale = 'vi',
+  options?: ExpressionOptions,
 ): StepValidationError[] {
   const errors: StepValidationError[] = [];
-  validateComponents(stepComponents, values ?? {}, locale, errors);
+  validateComponents(stepComponents, values ?? {}, locale, errors, '', options);
   return errors;
 }

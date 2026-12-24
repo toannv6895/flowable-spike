@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.dataobject.api.DataObjectDefinitionService;
+import com.example.spike.dataobject.api.DataObjectMigrationService.CutoverState;
 import com.example.spike.dataobject.api.DataObjectDefaults;
 import com.example.spike.dataobject.api.DataObjectDefinition;
 import com.example.spike.dataobject.api.DataObjectException;
@@ -22,17 +23,65 @@ import org.springframework.transaction.annotation.Transactional;
 public class DataObjectDefinitionServiceImpl implements DataObjectDefinitionService {
 
     private final DataObjectDefinitionRepository repository;
+    private final CutoverStateService cutoverState;
+    private final LegacyApiTelemetryImpl telemetry;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public DataObjectDefinitionServiceImpl(DataObjectDefinitionRepository repository) {
+    public DataObjectDefinitionServiceImpl(DataObjectDefinitionRepository repository,
+                                           CutoverStateService cutoverState,
+                                           LegacyApiTelemetryImpl telemetry) {
         this.repository = repository;
+        this.cutoverState = cutoverState;
+        this.telemetry = telemetry;
         seedSample();
+    }
+
+    /**
+     * Định nghĩa phía cũ là nguồn hình dạng của API cũ; khi đã cắt
+     * chuyển, sửa/xoá định nghĩa mà không chuyển đổi lại sẽ làm hai
+     * phía lệch nhau. Chặn tường minh cho tới rollback — phân kỳ có
+     * chủ đích ghi trong gd1-devE.md, chỉ chạm definition đã chuyển.
+     */
+    private void requireLegacyOwner(String tenantId, String key) {
+        CutoverState state = cutoverState.state(tenant(tenantId), key);
+        if (state != CutoverState.LEGACY) {
+            throw new DataObjectException(ErrorCodes.MIGRATION_STATE_CONFLICT, 409,
+                    "Data object definition " + key + " is in state " + state
+                            + "; roll back the cutover before changing the "
+                            + "legacy definition");
+        }
+    }
+
+    private <T> T observed(String tenantId, String operation,
+                           java.util.function.Supplier<T> body) {
+        String tenant = tenant(tenantId);
+        String consumer = LegacyApiTelemetryImpl.callerIsDataObjectInternal()
+                ? "internal:dataobject"
+                : LegacyApiTelemetryImpl.currentConsumer();
+        try {
+            T result = body.get();
+            telemetry.record(tenant, operation, consumer, "legacy", "ok");
+            return result;
+        } catch (DataObjectException e) {
+            telemetry.record(tenant, operation, consumer, "legacy",
+                    e.getErrorCode());
+            throw e;
+        } catch (RuntimeException e) {
+            telemetry.record(tenant, operation, consumer, "legacy", "error");
+            throw e;
+        }
     }
 
     @Transactional
     @Override
     public DataObjectDefinition deploy(DataObjectDefinition definition) {
+        return observed(definition == null ? null : definition.effectiveTenant(),
+                "definition.deploy", () -> legacyDeploy(definition));
+    }
+
+    private DataObjectDefinition legacyDeploy(DataObjectDefinition definition) {
         validate(definition);
+        requireLegacyOwner(definition.effectiveTenant(), definition.key());
         String tenant = definition.effectiveTenant();
         int nextVersion = repository
                 .findFirstByTenantIdAndDefinitionKeyOrderByVersionDesc(tenant, definition.key())
@@ -44,6 +93,11 @@ public class DataObjectDefinitionServiceImpl implements DataObjectDefinitionServ
 
     @Override
     public DataObjectDefinition getRequired(String tenantId, String key) {
+        return observed(tenantId, "definition.get",
+                () -> legacyGetRequired(tenantId, key));
+    }
+
+    private DataObjectDefinition legacyGetRequired(String tenantId, String key) {
         String tenant = tenant(tenantId);
         return repository.findFirstByTenantIdAndDefinitionKeyOrderByVersionDesc(tenant, key)
                 .map(e -> fromJson(e.getDefinitionJson()))
@@ -53,6 +107,10 @@ public class DataObjectDefinitionServiceImpl implements DataObjectDefinitionServ
 
     @Override
     public List<DataObjectDefinition> list(String tenantId) {
+        return observed(tenantId, "definition.list", () -> legacyList(tenantId));
+    }
+
+    private List<DataObjectDefinition> legacyList(String tenantId) {
         Map<String, DataObjectDefinition> latest = new LinkedHashMap<>();
         repository.findByTenantId(tenant(tenantId)).stream()
                 .sorted(Comparator.comparingInt(DataObjectDefinitionEntity::getVersion))
@@ -63,7 +121,11 @@ public class DataObjectDefinitionServiceImpl implements DataObjectDefinitionServ
     @Transactional
     @Override
     public void delete(String tenantId, String key) {
-        repository.deleteByTenantIdAndDefinitionKey(tenant(tenantId), key);
+        observed(tenantId, "definition.delete", () -> {
+            requireLegacyOwner(tenantId, key);
+            repository.deleteByTenantIdAndDefinitionKey(tenant(tenantId), key);
+            return null;
+        });
     }
 
     private void validate(DataObjectDefinition definition) {

@@ -135,5 +135,9 @@ export function legacyPageToUnified(page: PageSchema): UnifiedPageSchema {
     ...(page.scopeType ? { scopeType: page.scopeType } : {}),
     ...(page.scopeFormKey ? { scopeFormKey: page.scopeFormKey } : {}),
     ...(typeof page.version === 'number' ? { version: page.version } : {}),
+    ...(page.expressionSemanticsVersion === 1
+      || page.expressionSemanticsVersion === 2
+      ? { expressionSemanticsVersion: page.expressionSemanticsVersion }
+      : {}),
   };
 }

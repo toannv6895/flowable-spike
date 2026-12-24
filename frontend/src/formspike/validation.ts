@@ -4,8 +4,8 @@ import {
   resolveLabel,
 } from './schema';
 import {
-  conditionVariables, evaluateCondition, evaluateExpression,
-  expressionVariables, isEmptyValue,
+  ExpressionOptions, conditionVariables, evaluateCondition,
+  evaluateExpression, expressionVariables, isEmptyValue,
 } from './expression';
 import { validateAttachmentValue } from './attachment';
 
@@ -96,6 +96,7 @@ export function checkValidationRule(
   rule: ComponentValidation,
   value: unknown,
   values: Record<string, unknown>,
+  options?: ExpressionOptions,
 ): boolean {
   switch (rule.type) {
     case 'pattern': {
@@ -123,12 +124,15 @@ export function checkValidationRule(
       const scope = { ...values, value };
       if (typeof rule.condition === 'string') {
         try {
-          return Boolean(evaluateExpression(rule.condition, scope));
+          const result = evaluateExpression(rule.condition, scope, options);
+          // v2: điều kiện custom phải boolean; null = không hợp lệ.
+          return options?.semanticsVersion === 2
+            ? result === true : Boolean(result);
         } catch {
           return true;
         }
       }
-      return evaluateCondition(rule.condition, scope, true);
+      return evaluateCondition(rule.condition, scope, true, options);
     }
     default:
       return true;
@@ -143,6 +147,8 @@ export interface ValidateValueOptions {
   skipRequired?: boolean;
   /** Nhãn dùng trong message (vd kèm tiền tố dòng subform). */
   label?: string;
+  /** Cờ ngữ nghĩa biểu thức của định nghĩa (custom rule). */
+  expressionOptions?: ExpressionOptions;
 }
 
 /**
@@ -179,7 +185,7 @@ export function validateValue(
   }
   const errors: string[] = [];
   for (const rule of component.validations ?? []) {
-    if (!checkValidationRule(rule, value, values)) {
+    if (!checkValidationRule(rule, value, values, options.expressionOptions)) {
       errors.push(ruleMessage(rule, label, locale));
     }
   }
@@ -222,6 +228,7 @@ export function validateComponents(
   components: FormComponent[],
   values: Record<string, unknown>,
   locale: Locale = 'vi',
+  options?: ExpressionOptions,
 ): FieldValidationError[] {
   const errors: FieldValidationError[] = [];
   const walk = (
@@ -229,20 +236,20 @@ export function validateComponents(
   ): void => {
     for (const component of list) {
       if (component.ignored) continue;
-      if (!evaluateCondition(component.visibleWhen, scope, true)) continue;
+      if (!evaluateCondition(component.visibleWhen, scope, true, options)) continue;
       // Container/field disabled: không bắt required con (khớp backend
       // suppressRequired; UI truyền disabled xuống con).
       if (component.disabled
-        || !evaluateCondition(component.enabledWhen, scope, true)) continue;
+        || !evaluateCondition(component.enabledWhen, scope, true, options)) continue;
       const sections = component.type === 'tabs' ? component.tabs
         : component.type === 'wizard' ? component.steps
           : component.type === 'accordion' ? component.sections
             : undefined;
       if (sections) {
         for (const section of sections) {
-          if (!evaluateCondition(section.visibleWhen, scope, true)) continue;
+          if (!evaluateCondition(section.visibleWhen, scope, true, options)) continue;
           if (section.disabled
-            || !evaluateCondition(section.enabledWhen, scope, true)) continue;
+            || !evaluateCondition(section.enabledWhen, scope, true, options)) continue;
           walk(section.components, scope, prefix);
         }
         continue;
@@ -259,7 +266,7 @@ export function validateComponents(
       const value = scope[component.variable];
       if (component.type === 'subform') {
         const subRequired = Boolean(component.required)
-          || evaluateCondition(component.requiredWhen, scope, false);
+          || evaluateCondition(component.requiredWhen, scope, false, options);
         const rows = component.repeat
           ? (Array.isArray(value) ? value : [])
           : [value];
@@ -286,11 +293,12 @@ export function validateComponents(
         continue;
       }
       const required = Boolean(component.required)
-        || evaluateCondition(component.requiredWhen, scope, false);
+        || evaluateCondition(component.requiredWhen, scope, false, options);
       if (!required && !hasValidations(component)
         && component.type !== 'file') continue;
       for (const message of validateValue(
-        component, value, scope, locale, { required })) {
+        component, value, scope, locale,
+        { required, expressionOptions: options })) {
         errors.push({
           variable: component.variable,
           componentId: component.id,
@@ -310,18 +318,19 @@ export function validateComponents(
  */
 export function validationDependencies(
   component: FormComponent,
+  options?: ExpressionOptions,
 ): string[] {
   const found = new Set<string>();
   for (const rule of component.validations ?? []) {
     if (rule.type !== 'custom' || rule.condition === undefined) continue;
     const vars = typeof rule.condition === 'string'
-      ? expressionVariables(rule.condition)
-      : conditionVariables(rule.condition);
+      ? expressionVariables(rule.condition, options)
+      : conditionVariables(rule.condition, options);
     vars.forEach((v) => found.add(v));
   }
-  conditionVariables(component.requiredWhen).forEach((v) => found.add(v));
-  conditionVariables(component.visibleWhen).forEach((v) => found.add(v));
-  conditionVariables(component.enabledWhen).forEach((v) => found.add(v));
+  conditionVariables(component.requiredWhen, options).forEach((v) => found.add(v));
+  conditionVariables(component.visibleWhen, options).forEach((v) => found.add(v));
+  conditionVariables(component.enabledWhen, options).forEach((v) => found.add(v));
   if (component.variable) found.delete(component.variable);
   found.delete('value');
   return [...found];

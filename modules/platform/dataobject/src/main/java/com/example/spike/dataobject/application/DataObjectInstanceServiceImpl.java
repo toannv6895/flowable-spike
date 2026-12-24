@@ -10,6 +10,7 @@ import com.example.spike.dataobject.domain.Actions;
 import com.example.spike.datadictionary.api.DataDictionaryService;
 import com.example.spike.dataobject.api.DataObjectDefinitionService;
 import com.example.spike.dataobject.api.DataObjectInstanceService;
+import com.example.spike.dataobject.api.DataObjectMigrationService.CutoverState;
 import com.example.spike.dataobject.api.DataObjectDefaults;
 import com.example.spike.dataobject.api.DataObjectDefinition;
 import com.example.spike.dataobject.api.DataObjectException;
@@ -19,6 +20,7 @@ import com.example.spike.dataobject.infrastructure.persistence.AuditLogEntity;
 import com.example.spike.dataobject.infrastructure.persistence.DataObjectInstanceEntity;
 import com.example.spike.dataobject.infrastructure.persistence.DataObjectInstanceRepository;
 import com.example.spike.dataobject.infrastructure.persistence.ReferenceLinkEntity;
+import com.example.spike.dataobject.infrastructure.persistence.MigrationMapRepository;
 import com.example.spike.dataobject.infrastructure.persistence.ReferenceLinkRepository;
 import com.example.spike.kernel.context.CurrentUserContext;
 import com.example.spike.serviceregistry.api.ServiceExecutionService;
@@ -31,6 +33,12 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Data object runtime: internal CRUD/search/lookup with dictionary validation,
  * service-backed delegation to the Service Registry, reference links and audit.
+ *
+ * <p>GĐ1 lát E: mỗi thao tác định tuyến theo cờ sở hữu ghi của
+ * (tenant, definition). LEGACY và service-backed chạy đúng đường cũ
+ * không đổi; RECORD đi qua {@link DataObjectRecordAdapter}; đang
+ * MIGRATING/ROLLING_BACK thì ghi bị chặn tường minh. Mọi lời gọi
+ * được đếm telemetry API cũ theo consumer/chủ ghi/kết quả.
  */
 @Service
 public class DataObjectInstanceServiceImpl implements DataObjectInstanceService {
@@ -42,6 +50,10 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
     private final DataDictionaryService dictionaryService;
     private final ServiceExecutionService serviceExecutionService;
     private final CurrentUserContext userContext;
+    private final DataObjectRecordAdapter recordAdapter;
+    private final CutoverStateService cutoverState;
+    private final LegacyApiTelemetryImpl telemetry;
+    private final MigrationMapRepository mapRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DataObjectInstanceServiceImpl(DataObjectDefinitionService definitionService,
@@ -50,7 +62,11 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
                                      DataObjectAuditWriter auditWriter,
                                      DataDictionaryService dictionaryService,
                                      ServiceExecutionService serviceExecutionService,
-                                     CurrentUserContext userContext) {
+                                     CurrentUserContext userContext,
+                                     DataObjectRecordAdapter recordAdapter,
+                                     CutoverStateService cutoverState,
+                                     LegacyApiTelemetryImpl telemetry,
+                                     MigrationMapRepository mapRepository) {
         this.definitionService = definitionService;
         this.instanceRepository = instanceRepository;
         this.linkRepository = linkRepository;
@@ -58,11 +74,242 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         this.dictionaryService = dictionaryService;
         this.serviceExecutionService = serviceExecutionService;
         this.userContext = userContext;
+        this.recordAdapter = recordAdapter;
+        this.cutoverState = cutoverState;
+        this.telemetry = telemetry;
+        this.mapRepository = mapRepository;
+    }
+
+    /** Định tuyến + telemetry + hàng rào ghi cho một thao tác. */
+    private record Routing(String tenant, DataObjectDefinition definition,
+                           CutoverState state) {
+        boolean record() {
+            return state == CutoverState.RECORD;
+        }
+    }
+
+    private <T> T routed(String operation, String definitionKey, boolean write,
+                         java.util.function.Function<Routing, T> body) {
+        String tenant = userContext.tenantOrDefault();
+        String consumer = LegacyApiTelemetryImpl.currentConsumer();
+        java.util.concurrent.atomic.AtomicReference<String> owner =
+                new java.util.concurrent.atomic.AtomicReference<>("legacy");
+        java.util.function.Supplier<T> work = () -> {
+            DataObjectDefinition definition =
+                    definitionService.getRequired(tenant, definitionKey);
+            CutoverState state = null;
+            if (definition.serviceBacked()) {
+                owner.set("service");
+            } else {
+                state = cutoverState.state(tenant, definitionKey);
+                owner.set(state.name().toLowerCase(java.util.Locale.ROOT));
+                if (write && (state == CutoverState.MIGRATING
+                        || state == CutoverState.ROLLING_BACK)) {
+                    throw new DataObjectException(ErrorCodes.MIGRATION_IN_PROGRESS,
+                            409, "Data object " + definitionKey
+                                    + " is being migrated; writes are paused");
+                }
+            }
+            return body.apply(new Routing(tenant, definition, state));
+        };
+        try {
+            T result = write
+                    ? cutoverState.withWriteFence(tenant, definitionKey, work)
+                    : work.get();
+            telemetry.record(tenant, operation, consumer, owner.get(), "ok");
+            return result;
+        } catch (DataObjectException e) {
+            telemetry.record(tenant, operation, consumer, owner.get(),
+                    e.getErrorCode());
+            throw e;
+        } catch (RuntimeException e) {
+            telemetry.record(tenant, operation, consumer, owner.get(), "error");
+            throw e;
+        }
     }
 
     @Transactional
     @Override
     public DataObjectInstance create(String definitionKey, JsonNode data) {
+        return routed("instance.create", definitionKey, true, routing -> {
+            if (routing.record()) {
+                checkAllowed(routing.definition());
+                validateData(routing.tenant(), routing.definition(), data);
+                return recordAdapter.create(routing.tenant(), routing.definition(),
+                        data);
+            }
+            return legacyCreate(definitionKey, data);
+        });
+    }
+
+    @Override
+    public DataObjectInstance get(String definitionKey, Long id) {
+        return routed("instance.get", definitionKey, false, routing -> {
+            if (routing.record()) {
+                checkAllowed(routing.definition());
+                return recordAdapter.get(routing.tenant(), routing.definition(), id);
+            }
+            return legacyGet(definitionKey, id);
+        });
+    }
+
+    @Override
+    public DataObjectInstance lookup(String definitionKey, String externalId) {
+        return routed("instance.lookup", definitionKey, false, routing -> {
+            if (routing.record()) {
+                checkAllowed(routing.definition());
+                return recordAdapter.lookup(routing.tenant(), routing.definition(),
+                        externalId);
+            }
+            return legacyLookup(definitionKey, externalId);
+        });
+    }
+
+    @Override
+    public DataObjectInstance.Page search(String definitionKey, String query,
+                                          Map<String, String> filters, int page,
+                                          int size) {
+        return routed("instance.search", definitionKey, false, routing -> {
+            if (routing.record()) {
+                checkAllowed(routing.definition());
+                return recordAdapter.search(routing.tenant(), routing.definition(),
+                        query, filters, page, size);
+            }
+            return legacySearch(definitionKey, query, filters, page, size);
+        });
+    }
+
+    @Override
+    public List<DataObjectInstance> listAll(String definitionKey) {
+        return routed("instance.listAll", definitionKey, false, routing -> {
+            if (routing.record()) {
+                checkAllowed(routing.definition());
+                return recordAdapter.listAll(routing.tenant(), routing.definition());
+            }
+            return legacyListAll(definitionKey);
+        });
+    }
+
+    @Transactional
+    @Override
+    public DataObjectInstance update(String definitionKey, Long id, JsonNode data) {
+        return routed("instance.update", definitionKey, true, routing -> {
+            if (routing.record()) {
+                checkAllowed(routing.definition());
+                validateData(routing.tenant(), routing.definition(), data);
+                return recordAdapter.update(routing.tenant(), routing.definition(),
+                        id, data);
+            }
+            return legacyUpdate(definitionKey, id, data);
+        });
+    }
+
+    @Transactional
+    @Override
+    public void delete(String definitionKey, Long id) {
+        routed("instance.delete", definitionKey, true, routing -> {
+            if (routing.record()) {
+                checkAllowed(routing.definition());
+                recordAdapter.delete(routing.tenant(), routing.definition(), id);
+            } else {
+                legacyDelete(definitionKey, id);
+            }
+            return null;
+        });
+    }
+
+    @Transactional
+    @Override
+    public DataObjectInstance.IdentityLink addLink(Long instanceId, String linkType,
+                                                   String targetType,
+                                                   String targetId) {
+        String tenant = userContext.tenantOrDefault();
+        String consumer = LegacyApiTelemetryImpl.currentConsumer();
+        var mapping = mapRepository.findByTenantAndLegacyId(tenant,
+                Long.toString(instanceId));
+        String owner = "legacy";
+        try {
+            DataObjectInstance.IdentityLink result;
+            if (!mapping.isEmpty()) {
+                String definitionKey = mapping.get(0).getId().getDefinitionKey();
+                CutoverState state = cutoverState.state(tenant, definitionKey);
+                owner = state.name().toLowerCase(java.util.Locale.ROOT);
+                if (state == CutoverState.MIGRATING
+                        || state == CutoverState.ROLLING_BACK) {
+                    throw new DataObjectException(ErrorCodes.MIGRATION_IN_PROGRESS,
+                            409, "Data object " + definitionKey
+                                    + " is being migrated; writes are paused");
+                }
+                if (state == CutoverState.RECORD) {
+                    DataObjectDefinition definition =
+                            definitionService.getRequired(tenant, definitionKey);
+                    result = cutoverState.withWriteFence(tenant, definitionKey, () -> {
+                        recordAdapter.requireRecord(tenant, definition, instanceId);
+                        return toLink(linkRepository.save(new ReferenceLinkEntity(
+                                tenant, instanceId, linkType, targetType, targetId,
+                                actor())));
+                    });
+                    telemetry.record(tenant, "link.add", consumer, owner, "ok");
+                    return result;
+                }
+            }
+            result = legacyAddLink(instanceId, linkType, targetType, targetId);
+            telemetry.record(tenant, "link.add", consumer, owner, "ok");
+            return result;
+        } catch (DataObjectException e) {
+            telemetry.record(tenant, "link.add", consumer, owner, e.getErrorCode());
+            throw e;
+        } catch (RuntimeException e) {
+            telemetry.record(tenant, "link.add", consumer, owner, "error");
+            throw e;
+        }
+    }
+
+    @Override
+    public List<DataObjectInstance.IdentityLink> links(Long instanceId) {
+        String tenant = userContext.tenantOrDefault();
+        String consumer = LegacyApiTelemetryImpl.currentConsumer();
+        var mapping = mapRepository.findByTenantAndLegacyId(tenant,
+                Long.toString(instanceId));
+        String owner = "legacy";
+        try {
+            List<DataObjectInstance.IdentityLink> result;
+            if (!mapping.isEmpty()) {
+                String definitionKey = mapping.get(0).getId().getDefinitionKey();
+                CutoverState state = cutoverState.state(tenant, definitionKey);
+                owner = state.name().toLowerCase(java.util.Locale.ROOT);
+                if (state == CutoverState.RECORD) {
+                    // Link của bản ghi đã xoá mềm bị che như phía cũ
+                    // (xoá phía cũ xoá cả link), dù hàng link còn giữ
+                    // cho rollback.
+                    DataObjectDefinition definition =
+                            definitionService.getRequired(tenant, definitionKey);
+                    try {
+                        recordAdapter.requireRecord(tenant, definition, instanceId);
+                        result = legacyLinks(instanceId);
+                    } catch (DataObjectException e) {
+                        if (!ErrorCodes.INSTANCE_NOT_FOUND.equals(e.getErrorCode())) {
+                            throw e;
+                        }
+                        result = List.of();
+                    }
+                    telemetry.record(tenant, "link.list", consumer, owner, "ok");
+                    return result;
+                }
+            }
+            result = legacyLinks(instanceId);
+            telemetry.record(tenant, "link.list", consumer, owner, "ok");
+            return result;
+        } catch (DataObjectException e) {
+            telemetry.record(tenant, "link.list", consumer, owner, e.getErrorCode());
+            throw e;
+        } catch (RuntimeException e) {
+            telemetry.record(tenant, "link.list", consumer, owner, "error");
+            throw e;
+        }
+    }
+
+    private DataObjectInstance legacyCreate(String definitionKey, JsonNode data) {
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
         checkAllowed(definition);
@@ -79,16 +326,14 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         return toInstance(entity);
     }
 
-    @Override
-    public DataObjectInstance get(String definitionKey, Long id) {
+    private DataObjectInstance legacyGet(String definitionKey, Long id) {
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
         checkAllowed(definition);
         return toInstance(requireEntity(tenant, id));
     }
 
-    @Override
-    public DataObjectInstance lookup(String definitionKey, String externalId) {
+    private DataObjectInstance legacyLookup(String definitionKey, String externalId) {
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
         checkAllowed(definition);
@@ -103,8 +348,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
                         "No " + definitionKey + " instance with externalId " + externalId));
     }
 
-    @Override
-    public DataObjectInstance.Page search(String definitionKey, String query,
+    private DataObjectInstance.Page legacySearch(String definitionKey, String query,
                                           Map<String, String> filters, int page, int size) {
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
@@ -136,8 +380,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
      * allowedGroups and service-backed delegation as {@link #search}; the
      * caller is responsible for bounding what it returns to clients.
      */
-    @Override
-    public List<DataObjectInstance> listAll(String definitionKey) {
+    private List<DataObjectInstance> legacyListAll(String definitionKey) {
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
         checkAllowed(definition);
@@ -151,9 +394,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
                 .toList();
     }
 
-    @Transactional
-    @Override
-    public DataObjectInstance update(String definitionKey, Long id, JsonNode data) {
+    private DataObjectInstance legacyUpdate(String definitionKey, Long id, JsonNode data) {
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
         checkAllowed(definition);
@@ -173,9 +414,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         return toInstance(entity);
     }
 
-    @Transactional
-    @Override
-    public void delete(String definitionKey, Long id) {
+    private void legacyDelete(String definitionKey, Long id) {
         String tenant = userContext.tenantOrDefault();
         DataObjectDefinition definition = definitionService.getRequired(tenant, definitionKey);
         checkAllowed(definition);
@@ -190,9 +429,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         audit(tenant, definitionKey, id, Actions.DELETE, "deleted " + entity.getExternalId());
     }
 
-    @Transactional
-    @Override
-    public DataObjectInstance.IdentityLink addLink(Long instanceId, String linkType, String targetType, String targetId) {
+    private DataObjectInstance.IdentityLink legacyAddLink(Long instanceId, String linkType, String targetType, String targetId) {
         String tenant = userContext.tenantOrDefault();
         requireEntity(tenant, instanceId);
         ReferenceLinkEntity saved = linkRepository.save(new ReferenceLinkEntity(
@@ -200,8 +437,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         return toLink(saved);
     }
 
-    @Override
-    public List<DataObjectInstance.IdentityLink> links(Long instanceId) {
+    private List<DataObjectInstance.IdentityLink> legacyLinks(Long instanceId) {
         String tenant = userContext.tenantOrDefault();
         return linkRepository.findByTenantIdAndInstanceIdOrderByIdAsc(tenant, instanceId).stream()
                 .map(this::toLink).toList();
@@ -282,7 +518,7 @@ public class DataObjectInstanceServiceImpl implements DataObjectInstanceService 
         return new DataObjectInstance(entity.getId(), entity.getDefinitionKey(), entity.getTenantId(),
                 entity.getExternalId(), entity.getBusinessKey(), parse(entity.getDataJson()), entity.getVersion(),
                 entity.getCreatedAt(), entity.getUpdatedAt(), entity.getCreatedBy(), entity.getUpdatedBy(),
-                links(entity.getId()));
+                legacyLinks(entity.getId()));
     }
 
     private DataObjectInstance.IdentityLink toLink(ReferenceLinkEntity entity) {

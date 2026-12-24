@@ -66,6 +66,21 @@ public class DataObjectInstanceEntity {
         this.updatedBy = actor;
     }
 
+    /** Ghi lại nguyên trạng khi rollback cắt chuyển (lát E): version
+     *  và mốc tạo gốc được khôi phục, không tăng version như update. */
+    public void restore(String externalId, String businessKey, String dataJson,
+                        int version, java.time.Instant createdAt, String createdBy,
+                        java.time.Instant updatedAt, String updatedBy) {
+        this.externalId = externalId;
+        this.businessKey = businessKey;
+        this.dataJson = dataJson;
+        this.version = version;
+        this.createdAt = createdAt;
+        this.createdBy = createdBy;
+        this.updatedAt = updatedAt;
+        this.updatedBy = updatedBy;
+    }
+
     public Long getId() { return id; }
     public String getTenantId() { return tenantId; }
     public String getDefinitionKey() { return definitionKey; }

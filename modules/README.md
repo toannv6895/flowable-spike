@@ -1,8 +1,8 @@
 # Index module — điểm vào duy nhất để tra cứu
 
-38 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
+41 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
 một artifact `spike-<module>`, package phẳng `com.example.spike.<module>`)
-cộng `app/` assembly ngoài 38. Root `pom.xml` liệt kê trực tiếp cả 39 entry,
+cộng `app/` assembly ngoài 41. Root `pom.xml` liệt kê trực tiếp cả 42 entry,
 không pom trung gian ở `modules/` hay folder tầng. Import root pom vào IDE là
 đủ. File này là index: tìm module theo trách nhiệm ở bảng dưới, xem phụ thuộc
 ở [sơ đồ sinh tự động](#sơ-đồ-phụ-thuộc-sinh-từ-maven-graph) cuối file.
@@ -17,10 +17,10 @@ khai trong pom quyết định:
 | core | kernel, core |
 | platform | kernel, core, platform |
 | surface | kernel, core, platform; surface→surface chỉ allowlist 8 cạnh trong thiết kế bước 8 §3 |
-| app | cả 38 module; không module nào phụ thuộc app |
+| app | cả 41 module; không module nào phụ thuộc app |
 
 Giới hạn ghi thẳng: platform→platform không bị tầng hạn chế — Maven ép DAG và
-cạnh đã khai ở biên kernel/core/surface; ranh giới trong 24 platform vẫn dựa
+cạnh đã khai ở biên kernel/core/surface; ranh giới trong 27 platform vẫn dựa
 ratchet/api-door, đừng tưởng Maven đã ép xong. `web`/`secrets` là sink
 platform; nhóm của `security` không biến nó thành tầng con.
 
@@ -60,7 +60,7 @@ tools/arch/check-index --check
 | `secrets` | platform | Danh tính, bảo mật & kiểm toán | Resolve `secret://` reference qua vault lookup và HTTP transport có gắn secret | Access policy (`security`); cấu hình IdP (`identity`) | `com.example.spike.secrets` | [`modules/platform/secrets/`](platform/secrets/) |
 | `audit` | platform | Danh tính, bảo mật & kiểm toán | Ghi/đọc/tìm audit trail hợp nhất: outbox, mirror, index projection, app-log capture | Lịch sử nghiệp vụ/housekeeping (`history`); bề mặt HTTP vận hành audit (`hub`) | `com.example.spike.audit` | [`modules/platform/audit/`](platform/audit/) |
 
-## Platform — Dữ liệu, nội dung & truy vấn (7)
+## Platform — Dữ liệu, nội dung & truy vấn (10)
 
 | Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
 |---|---|---|---|---|---|---|
@@ -71,6 +71,9 @@ tools/arch/check-index --check
 | `history` | platform | Dữ liệu, nội dung & truy vấn | Lịch sử nghiệp vụ: engine history level, decision audit record, domain event trend, housekeeping/redaction | Audit trail hợp nhất và index (`audit`); bề mặt vận hành (`hub`) | `com.example.spike.history` | [`modules/platform/history/`](platform/history/) |
 | `search` † | platform | Dữ liệu, nội dung & truy vấn | Search index/item/visibility, rebuild index và report trên dữ liệu đã index | Query definition/execution (`query`); audit search backend (`audit`) | `com.example.spike.search` | [`modules/platform/search/`](platform/search/) |
 | `query` | platform | Dữ liệu, nội dung & truy vấn | Query definition, execution và aggregation trên dữ liệu runtime theo định nghĩa đã lưu | Full-text search index/report (`search`) | `com.example.spike.query` | [`modules/platform/query/`](platform/query/) |
+| `expression` | platform | Dữ liệu, nội dung & truy vấn | AST, parser, type-checker và evaluator biểu thức có kiểu phía server; đặc tả ngữ nghĩa và corpus chung là hợp đồng với browser. | Lưu trữ và schema bản ghi cụ thể (recordmodel/recordstore); dịch biểu thức xuống SQL ngoài tập con đã chứng minh. | `com.example.spike.expression` | [`modules/platform/expression/`](platform/expression/) |
+| `recordmodel` | platform | Dữ liệu, nội dung & truy vấn | Định nghĩa loại bản ghi và trường có kiểu (mở rộng dictionary), vòng đời draft/publish đóng băng, phân loại tương thích, validator định nghĩa. | Lưu instance và truy vấn (recordstore); đăng ký model type trong Design và builder UI (GĐ6, không phải model-type). | `com.example.spike.recordmodel` | [`modules/platform/recordmodel/`](platform/recordmodel/) |
+| `recordstore` | platform | Dữ liệu, nội dung & truy vấn | Lưu trữ bản ghi JSONB + promotion slot + chỉ mục khai báo, CRUD có version/xoá mềm, truy vấn đẩy xuống DB, change log. | Hành động nhiều bước (GĐ2), phân quyền hàng/trường đầy đủ (GĐ5; GĐ1 chỉ sàn fail-closed), sự kiện/outbox relay (GĐ4). | `com.example.spike.recordstore` | [`modules/platform/recordstore/`](platform/recordstore/) |
 
 ## Platform — Tích hợp & kênh (4)
 
@@ -122,8 +125,8 @@ dù template sinh tài liệu trình bày); `notification` vào Tích hợp & k�
 | `work` | surface | Vận hành & bề mặt người dùng | Work inbox: task/case/process runtime view, tạo việc, task document/history | Form authoring/submission engine (`form`); design registry (`design`) | `com.example.spike.work` | [`modules/surface/work/`](surface/work/) |
 | `workspaceapp` | surface | Vận hành & bề mặt người dùng | Workspace App: cấu hình, gắn page, access policy và user preference của app đã mount | Page definition (`page`); app registry trong Design (`design`) | `com.example.spike.workspaceapp` | [`modules/surface/workspaceapp/`](surface/workspaceapp/) |
 
-`app/` (ngoài 38): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
-resources/Flyway/seed một classpath, phụ thuộc cả 38 module, là jar chạy được
+`app/` (ngoài 41): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
+resources/Flyway/seed một classpath, phụ thuộc cả 41 module, là jar chạy được
 duy nhất. Không đặt logic nghiệp vụ vào `app`.
 
 ## Cặp dễ nhầm
@@ -178,7 +181,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 38 module, 216 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 38 module).
+Tổng: 41 module, 224 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
 
 ```mermaid
 flowchart LR
@@ -202,6 +205,7 @@ flowchart LR
     dataobject
     decisionservice
     eventregistry
+    expression
     form
     history
     identity
@@ -210,6 +214,8 @@ flowchart LR
     org
     page
     query
+    recordmodel
+    recordstore
     search
     secrets
     security
@@ -269,6 +275,8 @@ flowchart LR
   dataobject --> audit
   dataobject --> datadictionary
   dataobject --> kernel
+  dataobject --> recordmodel
+  dataobject --> recordstore
   dataobject --> security
   dataobject --> serviceregistry
   decisionservice --> dmn
@@ -335,6 +343,12 @@ flowchart LR
   query --> kernel
   query --> search
   query --> web
+  recordmodel --> datadictionary
+  recordmodel --> expression
+  recordmodel --> kernel
+  recordstore --> expression
+  recordstore --> kernel
+  recordstore --> recordmodel
   search --> assignment
   search --> content
   search --> engineshared
@@ -460,9 +474,10 @@ flowchart LR
 | `content` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `web` |
 | `dashboard` | `engineshared`, `form`, `kernel`, `page`, `security`, `web` |
 | `datadictionary` | `kernel`, `security` |
-| `dataobject` | `audit`, `datadictionary`, `kernel`, `security`, `serviceregistry` |
+| `dataobject` | `audit`, `datadictionary`, `kernel`, `recordmodel`, `recordstore`, `security`, `serviceregistry` |
 | `decisionservice` | `dmn`, `engineshared`, `form`, `history`, `kernel`, `page`, `security`, `web` |
 | `eventregistry` | `audit`, `cmmn`, `form`, `kernel`, `secrets`, `web` |
+| `expression` | — |
 | `form` | `assignment`, `audit`, `content`, `dataobject`, `engineshared`, `identity`, `kernel`, `masterdata`, `org`, `security`, `serviceregistry`, `web` |
 | `history` | `audit`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `identity` | `audit`, `kernel`, `org`, `secrets`, `web` |
@@ -471,6 +486,8 @@ flowchart LR
 | `org` | `kernel` |
 | `page` | `audit`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
 | `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
+| `recordmodel` | `datadictionary`, `expression`, `kernel` |
+| `recordstore` | `expression`, `kernel`, `recordmodel` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
 | `security` | `assignment`, `engineshared`, `org`, `web` |
@@ -486,5 +503,5 @@ flowchart LR
 | `usermodel` | `design`, `kernel` |
 | `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `page`, `search`, `security`, `sla`, `web` |
 | `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page` |
-| `app` (assembly, ngoài 38) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `app` (assembly, ngoài 41) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

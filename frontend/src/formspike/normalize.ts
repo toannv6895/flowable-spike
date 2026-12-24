@@ -163,6 +163,12 @@ export function normalizeFormDefinition(
       ? { modelType: record.modelType } : {}),
     ...(typeof record.schemaVersion === 'number'
       ? { schemaVersion: record.schemaVersion } : {}),
+    // Cờ ngữ nghĩa biểu thức: chỉ 1/2 tường minh mới giữ; vắng mặt
+    // nghĩa là form cũ v1 (không tự nâng khi đọc definition).
+    ...(record.expressionSemanticsVersion === 1
+      || record.expressionSemanticsVersion === 2
+      ? { expressionSemanticsVersion: record.expressionSemanticsVersion }
+      : {}),
     ...(record.favorite === true ? { favorite: true } : {}),
     ...(['case', 'process', 'none'].includes(String(record.scopeType))
       ? { scopeType: record.scopeType as 'case' | 'process' | 'none' } : {}),
@@ -893,6 +899,10 @@ export function normalizeUnifiedPageDefinition(
       .map(normalizeUnifiedComponent)
       .filter((c): c is FormComponent => c !== null),
     outcomes: [],
+    ...(record.expressionSemanticsVersion === 1
+      || record.expressionSemanticsVersion === 2
+      ? { expressionSemanticsVersion: record.expressionSemanticsVersion }
+      : {}),
     ...(record.favorite === true ? { favorite: true } : {}),
     ...(['case', 'process', 'none'].includes(String(record.scopeType))
       ? { scopeType: record.scopeType as 'case' | 'process' | 'none' } : {}),

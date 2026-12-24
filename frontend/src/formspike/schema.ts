@@ -514,6 +514,14 @@ export interface FormSchema {
   name: LocalizedText;
   components: FormComponent[];
   outcomes: FormOutcome[];
+  /**
+   * Phiên bản ngữ nghĩa biểu thức của định nghĩa (core generic GĐ1):
+   * vắng mặt/1 = evaluator v1 cũ (form đang chạy giữ nguyên kết quả),
+   * 2 = decimal chính xác + null lan truyền + kiểu chặt + tổng hợp
+   * dòng con sum(lines.amount). Form mới tạo mang 2; chuyển form cũ
+   * lên 2 là quyết định tường minh của người thiết kế, không tự đổi.
+   */
+  expressionSemanticsVersion?: 1 | 2;
   /** Hợp nhất Page/Form: page dùng cùng cây component, modelType='page'. */
   modelType?: 'form' | 'page';
   schemaVersion?: number;
@@ -624,6 +632,16 @@ export interface PageBlock {
   aggregate?: 'count' | 'sum' | 'avg';
 }
 
+/**
+ * Phiên bản ngữ nghĩa hiệu dụng của một định nghĩa form/page: chỉ
+ * cờ 2 tường minh mới bật v2, mọi trường hợp còn lại là v1.
+ */
+export function expressionSemanticsOf(
+  schema: { expressionSemanticsVersion?: number } | null | undefined,
+): 1 | 2 {
+  return schema?.expressionSemanticsVersion === 2 ? 2 : 1;
+}
+
 export interface PageSchema {
   key: string;
   name: LocalizedText;
@@ -643,6 +661,8 @@ export interface PageSchema {
   scopeType?: 'none' | 'case' | 'process';
   scopeFormKey?: string;
   version?: number;
+  /** Như FormSchema.expressionSemanticsVersion. */
+  expressionSemanticsVersion?: 1 | 2;
 }
 
 export const loanForm: FormSchema = {
