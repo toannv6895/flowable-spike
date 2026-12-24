@@ -19,7 +19,7 @@
       "READ",
       "CREATE"
     ],
-    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"employeeCode\", \"cmp\": \"eq\", \"subjectAttr\": \"employeeId\"}",
+    "rowPredicate": "{\"op\":\"and\",\"args\":[{\"op\":\"cmp\",\"field\":\"employeeCode\",\"cmp\":\"eq\",\"subjectAttr\":\"employeeId\"},{\"op\":\"cmp\",\"field\":\"orgUnit\",\"cmp\":\"eq\",\"subjectAttr\":\"orgUnit\"}]}",
     "fieldDefault": "WRITE",
     "fieldOverrides": {
       "reason": "WRITE"
@@ -45,6 +45,7 @@
     "typeKey": "leave_request",
     "operations": [
       "READ",
+      "UPDATE",
       "TRANSITION"
     ],
     "rowPredicate": "{\"op\": \"cmp\", \"field\": \"orgUnit\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
@@ -77,6 +78,37 @@
   {
     "subjectKind": "GROUP",
     "subjectKey": "hr",
+    "typeKey": "leave_request",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "reason": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "payroll",
+    "typeKey": "employee",
+    "operations": [
+      "READ",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "payroll",
     "typeKey": "leave_request",
     "operations": [
       "READ",

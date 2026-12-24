@@ -1542,21 +1542,51 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             if (gate == null) {
                 return;
             }
-            CompiledAccess access = accessFor(view.typeKey(),
-                    operation);
-            if (access == null) {
-                throw notFoundTarget();
-            }
-            if (access.admin()) {
-                return;
-            }
             Map<String, Object> row = JdbcProjectionService.rowMap(
                     view.typeKey(), view.status(), view.data(),
                     view.createdBy(), view.updatedBy(), view.id(),
                     actor.tenantId());
-            for (DataGrant grant : access.grants()) {
-                if (gate.rowMatches(actor, grant, row)) {
+            CompiledAccess access = accessFor(view.typeKey(),
+                    operation);
+            if (access != null) {
+                if (access.admin()) {
                     return;
+                }
+                for (DataGrant grant : access.grants()) {
+                    if (gate.rowMatches(actor, grant, row)) {
+                        return;
+                    }
+                }
+            }
+            // Suy quyền từ action grant (HR fix A 2026-12-24):
+            // grant chứa actionKey trên loại đích chính là đơn vị
+            // uỷ quyền của hành động — bước nội bộ đòi UPDATE trên
+            // chính hàng đích không bắt tác giả grant thêm UPDATE
+            // (grant UPDATE mở cả sửa trực tiếp ngoài hành động).
+            // Fail-closed: chỉ loại đích chính, chỉ khi hàng khớp
+            // predicate của grant mang action đó; loại khác (đích
+            // movement) vẫn cần operation tường minh của loại đó.
+            if (operation == Operation.UPDATE
+                    && view.typeKey().equals(command.targetTypeKey())) {
+                for (Operation base : List.of(Operation.READ,
+                        Operation.TRANSITION)) {
+                    CompiledAccess baseAccess = accessFor(
+                            view.typeKey(), base);
+                    if (baseAccess == null) {
+                        continue;
+                    }
+                    if (baseAccess.admin()) {
+                        return;
+                    }
+                    for (DataGrant grant : baseAccess.grants()) {
+                        if (grant.actions() != null
+                                && grant.actions().contains(
+                                        command.actionKey())
+                                && gate.rowMatches(actor, grant,
+                                        row)) {
+                            return;
+                        }
+                    }
                 }
             }
             throw notFoundTarget();

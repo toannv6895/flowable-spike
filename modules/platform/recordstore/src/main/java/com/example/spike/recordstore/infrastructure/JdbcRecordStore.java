@@ -452,6 +452,19 @@ public class JdbcRecordStore implements RecordStore {
                 : access.hiddenFields();
         Set<String> readable = readableFields(actor, access,
                 rowMapForAccess);
+        // Mặt ghi tường minh (HR fix A 2026-12-24): operation
+        // UPDATE + fieldDefault READ chỉ mở phạm vi hàng cho
+        // hành động/transition, không cho sửa trực tiếp trường
+        // chỉ-đọc. Đổi giá trị trường ngoài tập WRITE của hàng
+        // này bị từ chối nêu trường, như trường ẩn.
+        Set<String> writable = gate.writableFieldsForRow(actor,
+                access, rowMapForAccess);
+        if (writable == null) {
+            writable = access.writableFieldsUniform();
+        }
+        if (writable == null) {
+            writable = Set.of();
+        }
         for (Map.Entry<String, Object> entry : payload.entrySet()) {
             String name = entry.getKey();
             FieldDef field = def.field(name);
@@ -485,6 +498,12 @@ public class JdbcRecordStore implements RecordStore {
                         "Trường " + name
                                 + " không thuộc quyền ghi của bạn");
             }
+            if (!writable.contains(name) && !sameAsCurrent) {
+                throw new RecordStoreException(
+                        ErrorCodes.FIELD_ACCESS_DENIED,
+                        "Trường " + name
+                                + " không thuộc quyền ghi của bạn");
+            }
         }
     }
 
@@ -507,6 +526,11 @@ public class JdbcRecordStore implements RecordStore {
         Set<String> hidden = access.hiddenFields() == null ? Set.of()
                 : access.hiddenFields();
         Set<String> readable = readableFields(actor, access, rowMap);
+        Set<String> writable = gate.writableFieldsForRow(actor,
+                access, rowMap);
+        if (writable == null) {
+            writable = access.writableFieldsUniform();
+        }
         for (FieldDef field : def.fields()) {
             if (input.containsKey(field.name())
                     || !currentData.containsKey(field.name())
@@ -517,7 +541,9 @@ public class JdbcRecordStore implements RecordStore {
             }
             if (hidden.contains(field.name())
                     || (readable != null
-                            && !readable.contains(field.name()))) {
+                            && !readable.contains(field.name()))
+                    || (writable != null
+                            && !writable.contains(field.name()))) {
                 input.put(field.name(), currentData.get(field.name()));
             }
         }

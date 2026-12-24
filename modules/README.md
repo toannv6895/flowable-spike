@@ -181,7 +181,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 41 module, 236 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
+Tổng: 41 module, 237 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
 
 ```mermaid
 flowchart LR
@@ -354,6 +354,7 @@ flowchart LR
   recordstore --> kernel
   recordstore --> org
   recordstore --> recordmodel
+  recordstore --> security
   search --> assignment
   search --> content
   search --> engineshared
@@ -499,7 +500,7 @@ flowchart LR
 | `page` | `audit`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
 | `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
 | `recordmodel` | `datadictionary`, `expression`, `kernel` |
-| `recordstore` | `audit`, `engineshared`, `expression`, `kernel`, `org`, `recordmodel` |
+| `recordstore` | `audit`, `engineshared`, `expression`, `kernel`, `org`, `recordmodel`, `security` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
 | `security` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `org`, `web` |

@@ -98,6 +98,7 @@ export function normalizeUsers(value: unknown): OrgUser[] {
       positionCodes,
       managerUserId: str(r.managerUserId, r.managerId, r.reportsTo) ?? null,
       active: typeof r.active === 'boolean' ? r.active : undefined,
+      employeeId: str(r.employeeId, r.employeeNumber) ?? null,
     };
   }).filter((user) => user.id !== '');
 }
@@ -511,6 +512,7 @@ export function buildOrgPayload(
       email: v('email'),
       ...unitRef(v('unitId')),
       managerUserId: v('managerUserId'),
+      employeeId: v('employeeId'),
       positionCodes: v('positionCode') ? [v('positionCode')] : [],
     };
     case 'delegates': return {

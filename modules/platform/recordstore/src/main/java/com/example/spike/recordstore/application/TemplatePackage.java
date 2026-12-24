@@ -25,7 +25,42 @@ public record TemplatePackage(String templateKey, int version,
                               List<NamedDefinition> reports,
                               List<NamedDefinition> printTemplates,
                               List<SampleRow> sampleRows,
-                              List<ScreenDefinition> screens) {
+                              List<ScreenDefinition> screens,
+                              List<SurfaceAccess> surfaceAccess) {
+
+    /**
+     * Quyền bề mặt (RBAC) gói yêu cầu cho một group tenant
+     * (surface-access.json): permission cụ thể, không wildcard;
+     * cài template cấp role + assignment qua
+     * {@code TemplateSurfaceAccessPort}, preview nêu rõ trước khi
+     * admin cài. Không khai = gói không tự cấp bề mặt nào.
+     */
+    public record SurfaceAccess(String group,
+                                Map<String, String> labels,
+                                List<String> permissions) {
+        public SurfaceAccess {
+            labels = labels == null ? Map.of() : Map.copyOf(labels);
+            permissions = permissions == null ? List.of()
+                    : List.copyOf(permissions);
+        }
+    }
+
+    /** Constructor cũ (gói không khai bề mặt) cho test/caller cũ. */
+    public TemplatePackage(String templateKey, int version,
+                           Map<String, String> labels,
+                           Map<String, String> descriptions,
+                           Map<String, String> domainLabels,
+                           List<RecordTypeDefinition> types,
+                           List<DataActionDefinition> actions,
+                           List<DataGrant> grants,
+                           List<NamedDefinition> reports,
+                           List<NamedDefinition> printTemplates,
+                           List<SampleRow> sampleRows,
+                           List<ScreenDefinition> screens) {
+        this(templateKey, version, labels, descriptions, domainLabels,
+                types, actions, grants, reports, printTemplates,
+                sampleRows, screens, List.of());
+    }
 
     /** Định nghĩa báo cáo/mẫu in đóng gói: khoá + nhãn + thân JSON. */
     public record NamedDefinition(String key,
@@ -82,6 +117,8 @@ public record TemplatePackage(String templateKey, int version,
         sampleRows = sampleRows == null ? List.of()
                 : List.copyOf(sampleRows);
         screens = screens == null ? List.of() : List.copyOf(screens);
+        surfaceAccess = surfaceAccess == null ? List.of()
+                : List.copyOf(surfaceAccess);
     }
 
     public RecordTemplateSummary summary() {

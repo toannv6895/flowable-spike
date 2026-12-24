@@ -40,6 +40,8 @@ export interface OrgUser {
   positionCodes?: string[];
   managerUserId?: string | null;
   active?: boolean;
+  /** Mã nhân viên nghiệp vụ gắn tài khoản (BE employeeId). */
+  employeeId?: string | null;
 }
 
 export interface OrgDelegate {

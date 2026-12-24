@@ -669,6 +669,10 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.security.api.SecurityPolicies",
                     Set.of("security", "design", "hub", "history", "search",
                             "work")),
+            // HR fix slice A: template installer (recordstore) cap
+            // RBAC be mat qua port cua security; impl o security.
+            Map.entry("com.example.spike.security.api.TemplateSurfaceAccessPort",
+                    Set.of("security", "recordstore")),
             Map.entry("com.example.spike.security.api.ModelContentGuard",
                     Set.of("security", "decisionservice", "notification",
                             "dashboard", "design")),

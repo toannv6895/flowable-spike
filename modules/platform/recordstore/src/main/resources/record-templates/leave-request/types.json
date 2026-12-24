@@ -9,7 +9,8 @@
     "allowedGroups": [
       "staff",
       "manager",
-      "hr"
+      "hr",
+      "payroll"
     ],
     "fields": [
       {
@@ -71,7 +72,8 @@
     "allowedGroups": [
       "staff",
       "manager",
-      "hr"
+      "hr",
+      "payroll"
     ],
     "fields": [
       {
