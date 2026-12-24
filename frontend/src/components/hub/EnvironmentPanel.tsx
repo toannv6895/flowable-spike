@@ -15,7 +15,7 @@ import {
   HubEnvironment, SsoMode,
   ssoError, subdomainError,
 } from './rbacLogic';
-import { hubApiPending } from './logic';
+import { groupLabel, hubApiPending } from './logic';
 import { HubEmpty, HubError } from './shared';
 
 // Hub → Môi trường: subdomain của tenant + cấu hình SSO.
@@ -136,6 +136,15 @@ export function EnvironmentPanel({ identity, canWrite }: {
     <section className="hub-panel" data-region="hub.environment"
       aria-label={tr('hub.sectionEnvironment')}>
       <div className="hub-filters">
+        {env.displayName && <strong>{env.displayName}</strong>}
+        <Tag color={env.enabled === false ? 'default' : 'green'}>
+          {env.enabled === false
+            ? tr('hub.envDisabled') : tr('hub.envEnabled')}
+        </Tag>
+        <Tag color={env.production ? 'red' : 'default'}>
+          {env.production
+            ? tr('hub.envProduction') : tr('hub.envNonProduction')}
+        </Tag>
         {dirty && <Tag color="gold">{tr('hub.unsaved')}</Tag>}
         <span className="hub-env-actions">
           <RefreshBtn label={tr('hub.reload')}
@@ -158,6 +167,17 @@ export function EnvironmentPanel({ identity, canWrite }: {
           <h4>
             <GlobalOutlined aria-hidden /> {tr('hub.envSubdomain')}
           </h4>
+          <div className="hub-env-fields">
+            {field(
+              tr('hub.envName'),
+              <Input value={env.displayName ?? ''}
+                disabled={!canWrite}
+                aria-label={tr('hub.envName')}
+                onChange={(event) => patch({
+                  displayName: event.target.value,
+                })} />,
+            )}
+          </div>
           <div className="hub-env-subdomain">
             <Input value={env.subdomain} disabled={!canWrite}
               aria-label={tr('hub.envSubdomain')}
@@ -196,6 +216,27 @@ export function EnvironmentPanel({ identity, canWrite }: {
           )}
           {!subError && (
             <p className="muted hub-env-preview">{preview}</p>
+          )}
+          {((env.accessGroups?.length ?? 0) > 0
+            || (env.adminGroups?.length ?? 0) > 0) && (
+            <div className="hub-env-fields">
+              {(env.accessGroups?.length ?? 0) > 0 && field(
+                tr('hub.envAccessGroups'),
+                <span className="hub-chips">
+                  {env.accessGroups!.map((g) => (
+                    <Tag key={g}>{groupLabel(g)}</Tag>
+                  ))}
+                </span>,
+              )}
+              {(env.adminGroups?.length ?? 0) > 0 && field(
+                tr('hub.envAdminGroups'),
+                <span className="hub-chips">
+                  {env.adminGroups!.map((g) => (
+                    <Tag key={g}>{groupLabel(g)}</Tag>
+                  ))}
+                </span>,
+              )}
+            </div>
           )}
         </div>
 
@@ -241,7 +282,7 @@ export function EnvironmentPanel({ identity, canWrite }: {
                 <Input value={env.sso.clientSecretRef ?? ''}
                   disabled={!canWrite}
                   aria-label={tr('hub.oauthSecretRef')}
-                  placeholder="secret://…"
+                  placeholder="secret://tenant/ten-bi-mat"
                   onChange={(event) => patchSso({
                     clientSecretRef: event.target.value,
                   })} />,
@@ -261,7 +302,7 @@ export function EnvironmentPanel({ identity, canWrite }: {
                 <Input value={env.sso.emailDomains ?? ''}
                   disabled={!canWrite}
                   aria-label={tr('hub.envEmailDomains')}
-                  placeholder="congty.vn"
+                  placeholder="vd: congty.vn"
                   onChange={(event) => patchSso({
                     emailDomains: event.target.value,
                   })} />,
@@ -276,6 +317,11 @@ export function EnvironmentPanel({ identity, canWrite }: {
                     <CheckCircleOutlined aria-hidden />{' '}
                     {tr('hub.envTestOk')}
                   </Tag>
+                )}
+                {invalidSso && (
+                  <span className="muted">
+                    {tr('hub.envSsoIncomplete')}
+                  </span>
                 )}
                 {testOk === false && (
                   <Tag color="red">
