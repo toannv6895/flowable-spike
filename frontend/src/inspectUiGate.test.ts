@@ -23,8 +23,8 @@ describe('inspect UI gate desktop', () => {
       '.inspect-context .inspect-view-tabs{display:flex;flex-wrap:nowrap;\n  overflow:visible');
   });
   it('empty bien trong grid can giua', () => {
-    expect(shell).toContain('inspect-var-empty');
-    expect(tail).toContain('.inspect-var-empty{text-align:center');
+    expect(shell).toContain('className="inspect-empty-cell"');
+    expect(css).toContain('.inspect-empty-cell{text-align:center');
   });
   it('kiem thu thu gon, cot trai mot viec chinh', () => {
     expect(shell).toContain('inspect-side-tools');
