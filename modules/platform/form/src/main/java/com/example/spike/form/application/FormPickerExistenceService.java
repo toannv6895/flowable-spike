@@ -146,6 +146,8 @@ public class FormPickerExistenceService implements PickerExistenceLookup {
                         datasource, variables);
                 case DatasourceTypes.SERVICE_REGISTRY -> serviceValues(caller, component,
                         datasource, variables);
+                case DatasourceTypes.DICTIONARY, DatasourceTypes.RECORD ->
+                        autocompleteValues(caller, component, datasource, variables);
                 default -> null;
             };
             if (offered == null) {
@@ -220,6 +222,20 @@ public class FormPickerExistenceService implements PickerExistenceLookup {
                 datasource == null ? null : text(datasource, FormFields.LABEL_FIELD),
                 datasource == null ? null : text(datasource, FormFields.VALUE_FIELD),
                 resolvedParameters(caller, component, datasource, variables));
+    }
+
+    private List<JsonNode> autocompleteValues(Caller caller, JsonNode component,
+                                              JsonNode datasource,
+                                              Map<String, Object> variables) {
+        ObjectNode body = objectMapper.createObjectNode();
+        body.set(FormFields.DATASOURCE, datasource.deepCopy());
+        JsonNode parameters = resolvedParameters(caller, component, datasource, variables);
+        if (parameters != null) {
+            body.set(FormFields.PARAMETERS, parameters);
+        }
+        body.put(FormFields.LIMIT, 1000);
+        return itemValues(datasourceService.autocomplete(caller.actor(),
+                tenant(caller), effectiveGroups(caller), body));
     }
 
     private List<JsonNode> serviceValues(Caller caller, JsonNode component,

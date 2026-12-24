@@ -181,7 +181,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 41 module, 234 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
+Tổng: 41 module, 236 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
 
 ```mermaid
 flowchart LR
@@ -296,12 +296,14 @@ flowchart LR
   form --> assignment
   form --> audit
   form --> content
+  form --> datadictionary
   form --> dataobject
   form --> engineshared
   form --> identity
   form --> kernel
   form --> masterdata
   form --> org
+  form --> recordstore
   form --> security
   form --> serviceregistry
   form --> web
@@ -488,7 +490,7 @@ flowchart LR
 | `decisionservice` | `dmn`, `engineshared`, `form`, `history`, `kernel`, `page`, `security`, `web` |
 | `eventregistry` | `audit`, `cmmn`, `form`, `kernel`, `secrets`, `web` |
 | `expression` | — |
-| `form` | `assignment`, `audit`, `content`, `dataobject`, `engineshared`, `identity`, `kernel`, `masterdata`, `org`, `security`, `serviceregistry`, `web` |
+| `form` | `assignment`, `audit`, `content`, `datadictionary`, `dataobject`, `engineshared`, `identity`, `kernel`, `masterdata`, `org`, `recordstore`, `security`, `serviceregistry`, `web` |
 | `history` | `audit`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `identity` | `audit`, `kernel`, `org`, `secrets`, `web` |
 | `masterdata` | `kernel`, `security` |

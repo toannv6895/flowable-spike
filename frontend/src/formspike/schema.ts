@@ -243,29 +243,28 @@ export function resolveLabel(label: LocalizedText | undefined, locale: Locale): 
 
 /** Datasource chuẩn hóa. Backend resolve masterData/serviceRegistry thành
  *  {items: [{label, value}]}; static giữ options ngay trong definition. */
+/** Autocomplete dùng chung mọi nguồn: searchFields = trường nguồn khớp
+ *  chuỗi gõ (mặc định mã/tên), fill = biến đích <- trường nguồn nạp khi
+ *  chọn (vd productName <- name, unit <- unit, price <- price),
+ *  limit = số gợi ý tối đa. parameters lọc phụ thuộc biến form. */
+export interface AutocompleteFields {
+  searchFields?: string[];
+  fill?: Record<string, string>;
+  limit?: number;
+  parameters?: Record<string, unknown>;
+  labelField?: string;
+  valueField?: string;
+}
+
 export type Datasource =
   | { type: 'static'; options: { label: LocalizedText; value: string }[] }
-  | {
-      type: 'masterData'; collectionKey: string; labelField?: string;
-      valueField?: string;
-      /** Tham số lọc theo biến form ({{...}}), như serviceRegistry. */
-      parameters?: Record<string, unknown>;
-    }
-  | {
-      type: 'serviceRegistry';
-      serviceKey: string;
-      operationKey: string;
-      parameters?: Record<string, unknown>;
-      labelField?: string;
-      valueField?: string;
-    }
-  | {
-      type: 'dataObject';
-      definitionKey: string;
-      labelField?: string;
-      valueField?: string;
-      parameters?: Record<string, unknown>;
-    };
+  | ({ type: 'masterData'; collectionKey: string } & AutocompleteFields)
+  | ({ type: 'serviceRegistry'; serviceKey: string; operationKey: string }
+      & AutocompleteFields)
+  | ({ type: 'dataObject'; definitionKey: string } & AutocompleteFields)
+  | ({ type: 'dictionary'; dictionaryKey: string; typeName: string }
+      & AutocompleteFields)
+  | ({ type: 'record'; typeKey: string } & AutocompleteFields);
 
 /** Định dạng cũ ({kind: ...}) còn trong definition đã deploy trước đây. */
 export type LegacyDatasource =

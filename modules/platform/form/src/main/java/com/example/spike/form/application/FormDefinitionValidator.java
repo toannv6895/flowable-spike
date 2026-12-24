@@ -1726,7 +1726,19 @@ public class FormDefinitionValidator {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                         "serviceRegistry datasource parameters must be an object"));
             }
-            for (String field : List.of(FormFields.LABEL_FIELD, FormFields.VALUE_FIELD)) {
+            JsonNode searchFields = datasource.get(FormFields.SEARCH_FIELDS);
+        if (searchFields != null && !searchFields.isNull()
+                && (!searchFields.isArray() || searchFields.isEmpty()
+                        || !java.util.stream.StreamSupport.stream(searchFields.spliterator(), false).allMatch(JsonNode::isString))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "Datasource searchFields must be a non-empty string array"));
+        }
+        JsonNode fill = datasource.get(FormFields.FILL);
+        if (fill != null && !fill.isNull() && !fill.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                    "Datasource fill must be an object of targetVariable: sourceField"));
+        }
+        for (String field : List.of(FormFields.LABEL_FIELD, FormFields.VALUE_FIELD)) {
                 JsonNode mapping = datasource.get(field);
                 if (mapping != null && !mapping.isNull()
                         && (!mapping.isString() || mapping.asString().isBlank())) {
@@ -2071,7 +2083,7 @@ public class FormDefinitionValidator {
         }
         if (isBlank(type) || !DatasourceTypes.VALUES.contains(type)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
-                    "Datasource type must be one of static, masterData, serviceRegistry, dataObject"));
+                    "Datasource type must be one of static, masterData, serviceRegistry, dataObject, dictionary, record"));
             return;
         }
         switch (type) {
@@ -2097,6 +2109,19 @@ public class FormDefinitionValidator {
                 if (parameters != null && !parameters.isNull() && !parameters.isObject()) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                             "serviceRegistry datasource parameters must be an object"));
+                }
+            }
+            case DatasourceTypes.DICTIONARY -> {
+                if (isBlank(text(datasource, FormFields.DICTIONARY_KEY))
+                        || isBlank(text(datasource, FormFields.TYPE_NAME))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "dictionary datasource requires dictionaryKey and typeName"));
+                }
+            }
+            case DatasourceTypes.RECORD -> {
+                if (isBlank(text(datasource, FormFields.TYPE_KEY))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
+                            "record datasource requires a typeKey"));
                 }
             }
             case DatasourceTypes.STATIC -> {

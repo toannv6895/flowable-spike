@@ -287,6 +287,29 @@ public class FormRuntimeController {
                 text(body, FormFields.LABEL_FIELD), text(body, FormFields.VALUE_FIELD));
     }
 
+    /** Unified autocomplete: server-side search over every datasource kind. */
+    @PostMapping(ApiPaths.DATASOURCE_AUTOCOMPLETE)
+    public Map<String, Object> autocompleteDatasource(
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+            @RequestBody(required = false) JsonNode body) {
+        var identity = requireAccess(user, tenant, groups);
+        JsonNode datasource = body == null ? null : body.get(FormFields.DATASOURCE);
+        // Service-backed autocomplete keeps the component permission gate.
+        if (datasource != null && "serviceRegistry".equals(text(datasource, FormFields.TYPE))) {
+            componentPermissions.requireAction(identity.effectiveTenant(),
+                    identity.groups(), identity.isSystem(),
+                    body.get(FormFields.COMPONENT_REF),
+                    ComponentPermissions.ActionRequest.service(
+                            text(datasource, FormFields.SERVICE_KEY),
+                            text(datasource, FormFields.OPERATION_KEY)),
+                    false);
+        }
+        return datasourceService.autocomplete(identity.userId(),
+                identity.effectiveTenant(), identity.groups(), body);
+    }
+
     private String outcome(JsonNode body) {
         return text(body, FormFields.OUTCOME);
     }
