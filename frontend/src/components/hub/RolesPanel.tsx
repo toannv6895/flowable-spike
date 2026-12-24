@@ -80,6 +80,12 @@ export function RolesPanel({ identity, canWrite }: {
   const [simBusy, setSimBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [approvals, setApprovals] = useState<PublishApproval[]>([]);
+  const [pendingGrants, setPendingGrants] = useState<{
+    id: number; approvalId: number; permission: string;
+    subjectType: string; subjectId: string; effect: string;
+    reason?: string | null; expiresAt?: string | null;
+    requestedBy: string;
+  }[]>([]);
   const [assignReason, setAssignReason] = useState('');
   const [assignDays, setAssignDays] = useState(90);
   // Feature-centric: xem/sửa theo tính năng thay vì theo vai.
@@ -146,6 +152,11 @@ export function RolesPanel({ identity, canWrite }: {
       hubApi.listPublishApprovals(identity)
         .then((loaded) => { if (!cancelled) setApprovals(loaded); })
         .catch(() => { if (!cancelled) setApprovals([]); });
+      hubApi.listPendingSubjectGrants(identity)
+        .then((loaded) => {
+          if (!cancelled) setPendingGrants(loaded);
+        })
+        .catch(() => { if (!cancelled) setPendingGrants([]); });
     }
     hubApi.stepUpPolicy(identity)
       .then((policy) => {
@@ -575,6 +586,28 @@ export function RolesPanel({ identity, canWrite }: {
                   </span>
                 )}
               </div>
+              {pendingGrants
+                .filter((grant) => grant.approvalId === item.id)
+                .map((grant) => (
+                  <p key={grant.id}
+                    className="muted hub-rbac-pending-grant">
+                    {grant.effect === 'deny'
+                      ? tr('hub.permDeny') : tr('hub.permAllow')}
+                    {' '}{grant.permission} →{' '}
+                    {grant.subjectType === 'group'
+                      ? groupLabel(grant.subjectId)
+                      : grant.subjectId}
+                    {grant.reason && (
+                      <> · {tr('hub.assignReason')}: {grant.reason}</>
+                    )}
+                    {grant.expiresAt && (
+                      <> · {tr('hub.assignExpiry')}:{' '}
+                        {formatDateTime(grant.expiresAt)}</>
+                    )}
+                    {' · '}{tr('hub.approvalRequestedBy', [
+                      grant.requestedBy])}
+                  </p>
+                ))}
               {self && (
                 <p className="muted hub-rbac-self-note">
                   <LockOutlined aria-hidden />{' '}

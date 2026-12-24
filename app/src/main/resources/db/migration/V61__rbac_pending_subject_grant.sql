@@ -20,6 +20,10 @@ create table rbac_pending_subject_grant (
     reason          varchar(512),
     expires_at      timestamp with time zone,
     requested_by    varchar(255) not null,
+    payload_hash    varchar(64),
+    set_hash        varchar(64),
+    scope_type      varchar(32),
+    scope_key       varchar(255),
     status          varchar(16)  not null check (status in
                       ('pending', 'applied', 'rejected',
                        'superseded', 'blocked', 'expired')),

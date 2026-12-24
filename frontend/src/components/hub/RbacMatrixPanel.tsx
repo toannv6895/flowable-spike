@@ -19,8 +19,8 @@ import {
 } from './rbacLogic';
 import {
   MATRIX_ACTIONS, MATRIX_ROWS, MatrixRow, PickerState,
-  cellSummary, matrixPermissions, pickerChanges,
-  pickerInitialState, rowPermissions,
+  cellSummary, matrixPermissions, matrixToAccess, pickerCells,
+  pickerChanges, pickerInitialState, rowPermissions,
 } from './rbacMatrixLogic';
 import { HubEmpty, HubError } from './shared';
 
@@ -28,9 +28,9 @@ import { HubEmpty, HubError } from './shared';
 // SLA/Work/Design/Hub/Inspect × Tạo/Sửa/Xoá/Xem/Xuất/Duyệt/
 // Quản trị). Ô hiện số vai/người-nhóm được phép và số vai bị
 // chặn từ access thật; bấm ô hoặc nút theo hàng mở picker
-// vai/nhóm/người dùng (checkbox Cho phép/Chặn cho vai, gán
-// trực tiếp cho người/nhóm) và áp qua API feature-centric
-// từng permission. Xem trước chạy preview thật cho một người
+// vai/nhóm/người dùng (checkbox Cho phép/Chặn cho cả vai và
+// gán trực tiếp người/nhóm). Đọc/ghi một lượt qua API ma
+// trận backend. Xem trước chạy preview thật cho một người
 // dùng trên mọi permission của ma trận.
 
 export interface MatrixDirectoryUser {
@@ -109,25 +109,22 @@ export function RbacMatrixPanel({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    mapLimit(permissions.filter(known), 8, (permission) =>
-      hubApi.permissionAccess(identity, permission))
-      .then((results) => {
+    // Một lượt GET /api/rbac/matrix cho toàn bộ ma trận.
+    hubApi.rbacMatrix(identity)
+      .then((raw) => {
         if (cancelled) return;
-        const loaded: Record<string, PermissionAccess> = {};
-        let failed = 0;
-        results.forEach((result) => {
-          if (result.status === 'fulfilled') {
-            loaded[result.value.permission] = result.value;
-          } else {
-            failed += 1;
-          }
-        });
-        setAccessByPermission(loaded);
-        setFailedCount(failed);
+        setAccessByPermission(matrixToAccess(raw));
+        setFailedCount(0);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAccessByPermission({});
+        setFailedCount(permissions.length);
         setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [identity, permissions, known, nonce]);
+  }, [identity, permissions, nonce]);
 
   useEffect(() => {
     if (!previewUser && users.length > 0) {
@@ -160,7 +157,7 @@ export function RbacMatrixPanel({
     (change) => change.subjectChanges.length > 0);
   const hasAssign = changes.some((change) =>
     change.subjectChanges.some(
-      (subject) => subject.action === 'assign'));
+      (subject) => subject.effect !== 'none'));
 
   const apply = async () => {
     if (!target || busy || changeCount === 0) return;
@@ -171,22 +168,16 @@ export function RbacMatrixPanel({
     }
     setBusy(true);
     try {
-      let pending = false;
-      for (const change of changes) {
-        const result = await hubApi.applyPermissionChanges(
-          identity, change.permission, {
-            reason: reason.trim() || null,
-            expiresAt: hasAssign && days
-              ? new Date(Date.now()
-                + days * 24 * 3600 * 1000).toISOString()
-              : null,
-            roleChanges: change.roleChanges,
-            subjectChanges: change.subjectChanges,
-          });
-        if (result.pendingApprovals.length > 0 || !result.applied) {
-          pending = true;
-        }
-      }
+      // Một lượt POST /api/rbac/matrix/cells cho cả lô ô.
+      const result = await hubApi.applyMatrixCells(identity, {
+        reason: reason.trim() || null,
+        expiresAt: hasAssign && days
+          ? new Date(Date.now()
+            + days * 24 * 3600 * 1000).toISOString()
+          : null,
+        cells: pickerCells(changes),
+      });
+      const pending = result.pending;
       toastSuccess(pending
         ? tr('hub.publishPendingApproval')
         : tr('hub.featureApplied'));
@@ -258,17 +249,51 @@ export function RbacMatrixPanel({
     setPicker((prev) => (prev ? {
       ...prev,
       roleEdits: { ...prev.roleEdits, [roleKey]: effect },
+      touchedRoles: new Set([...prev.touchedRoles, roleKey]),
     } : prev));
 
-  const togglePicked = (
-    field: 'pickedUsers' | 'pickedGroups',
-    id: string, checked: boolean,
-  ) => setPicker((prev) => (prev ? {
-    ...prev,
-    [field]: checked
-      ? [...new Set([...prev[field], id])]
-      : prev[field].filter((item) => item !== id),
-  } : prev));
+  const setSubjectEffect = (
+    kind: 'user' | 'group', id: string, effect: GrantEffect,
+  ) => setPicker((prev) => {
+    if (!prev) return prev;
+    if (kind === 'user') {
+      return {
+        ...prev,
+        userEdits: { ...prev.userEdits, [id]: effect },
+        touchedUsers: new Set([...prev.touchedUsers, id]),
+      };
+    }
+    return {
+      ...prev,
+      groupEdits: { ...prev.groupEdits, [id]: effect },
+      touchedGroups: new Set([...prev.touchedGroups, id]),
+    };
+  });
+
+  const subjectEffectBoxes = (
+    kind: 'user' | 'group', id: string, label: string,
+  ) => {
+    const effect = (kind === 'user'
+      ? picker?.userEdits[id] : picker?.groupEdits[id]) ?? 'none';
+    return (
+      <span className="hub-rbac-matrix-effect">
+        <Checkbox checked={effect === 'allow'}
+          disabled={!canWrite}
+          aria-label={`${label}: ${tr('hub.permAllow')}`}
+          onChange={(event) => setSubjectEffect(kind, id,
+            event.target.checked ? 'allow' : 'none')}>
+          {tr('hub.permAllow')}
+        </Checkbox>
+        <Checkbox checked={effect === 'deny'}
+          disabled={!canWrite}
+          aria-label={`${label}: ${tr('hub.permDeny')}`}
+          onChange={(event) => setSubjectEffect(kind, id,
+            event.target.checked ? 'deny' : 'none')}>
+          {tr('hub.permDeny')}
+        </Checkbox>
+      </span>
+    );
+  };
 
   const cellTitle = (perms: string[]) => perms.map((permission) => {
     const def = catalogByKey.get(permission);
@@ -582,15 +607,16 @@ export function RbacMatrixPanel({
                     .filter((user) => matches(
                       `${user.label ?? ''} ${user.id}`))
                     .map((user) => (
-                      <Checkbox key={user.id}
-                        checked={picker.pickedUsers.includes(user.id)}
-                        disabled={!canWrite}
-                        onChange={(event) => togglePicked(
-                          'pickedUsers', user.id,
-                          event.target.checked)}>
-                        {user.label && user.label !== user.id
-                          ? `${user.label} (${user.id})` : user.id}
-                      </Checkbox>
+                      <div key={user.id}
+                        className="hub-rbac-matrix-subject">
+                        <span>
+                          {user.label && user.label !== user.id
+                            ? `${user.label} (${user.id})`
+                            : user.id}
+                        </span>
+                        {subjectEffectBoxes('user', user.id,
+                          user.id)}
+                      </div>
                     ))}
                 </div>
               </section>
@@ -601,15 +627,12 @@ export function RbacMatrixPanel({
                     .filter((group) => matches(
                       `${groupLabel(group.id)} ${group.id}`))
                     .map((group) => (
-                      <Checkbox key={group.id}
-                        checked={picker.pickedGroups
-                          .includes(group.id)}
-                        disabled={!canWrite}
-                        onChange={(event) => togglePicked(
-                          'pickedGroups', group.id,
-                          event.target.checked)}>
-                        {groupLabel(group.id)}
-                      </Checkbox>
+                      <div key={group.id}
+                        className="hub-rbac-matrix-subject">
+                        <span>{groupLabel(group.id)}</span>
+                        {subjectEffectBoxes('group', group.id,
+                          groupLabel(group.id))}
+                      </div>
                     ))}
                 </div>
               </section>
@@ -668,8 +691,10 @@ export function RbacMatrixPanel({
                                   ? tr('hub.permDeny')
                                   : tr('hub.permNone')}`),
                           ...change.subjectChanges.map((subject) =>
-                            `${subject.action === 'assign'
-                              ? '+' : '−'} ${
+                            `${subject.effect === 'allow'
+                              ? '+'
+                              : subject.effect === 'deny'
+                                ? '✕' : '−'} ${
                               subject.subjectType === 'group'
                                 ? groupLabel(subject.subjectId)
                                 : subject.subjectId}`),

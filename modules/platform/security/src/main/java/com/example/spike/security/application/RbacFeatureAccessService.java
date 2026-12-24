@@ -77,6 +77,8 @@ public class RbacFeatureAccessService {
     private final RbacRoleService roleService;
     private CanonicalMembership membership;
     private OrgDirectory orgDirectory;
+    private final RbacRoleService.KnownSubjectGuard subjectGuard =
+            new RbacRoleService.KnownSubjectGuard();
     private AuditTrail auditTrail;
 
     public RbacFeatureAccessService(RbacStore store,
@@ -88,15 +90,17 @@ public class RbacFeatureAccessService {
     }
 
     /** Membership chuẩn (tuỳ chọn): preview resolve group từ đây. */
-    @Autowired(required = false)
-    void setMembership(CanonicalMembership membership) {
+    @Autowired
+    public void setMembership(CanonicalMembership membership) {
         this.membership = membership;
+        subjectGuard.setMembership(membership);
     }
 
     /** Directory org (tuỳ chọn): chặn gán cho user ma từ sớm. */
-    @Autowired(required = false)
-    void setOrgDirectory(OrgDirectory orgDirectory) {
+    @Autowired
+    public void setOrgDirectory(OrgDirectory orgDirectory) {
         this.orgDirectory = orgDirectory;
+        subjectGuard.setOrgDirectory(orgDirectory);
     }
 
     /** Audit thống nhất (tuỳ chọn ở unit test, luôn có trong app). */
@@ -957,25 +961,12 @@ public class RbacFeatureAccessService {
         }
     }
 
+    /** Luật chủ thể thật dùng chung: KnownSubjectGuard dùng chung. */
     private void requireKnownSubject(String tenantId,
                                      String subjectType,
                                      String subject) {
-        if (RbacModels.SUBJECT_USER.equals(subjectType)
-                && orgDirectory != null) {
-            var profile = orgDirectory.profileByUserId(tenantId,
-                    subject);
-            if (profile == null || !profile.active()) {
-                throw RbacException.invalid(
-                        "Người dùng không tồn tại hoặc không còn "
-                                + "hoạt động trong tổ chức");
-            }
-        }
-        if (RbacModels.SUBJECT_GROUP.equals(subjectType)
-                && membership != null
-                && !membership.groupExists(tenantId, subject)) {
-            throw RbacException.invalid(
-                    "Nhóm không tồn tại trong danh mục");
-        }
+        subjectGuard.requireKnownSubject(tenantId, subjectType,
+                subject);
     }
 
     private void applyRoleChange(String tenantId, String actor,
@@ -1052,14 +1043,58 @@ public class RbacFeatureAccessService {
         boolean denyPending = denyOutcome != null
                 && !denyOutcome.published();
         Instant now = Instant.now();
+        // Hash đóng băng từng payload + toàn tập của approval.
+        java.util.Map<String, String> payloadHashes =
+                new java.util.HashMap<>();
+        String allowSetHash = null;
+        String denySetHash = null;
+        if (allowPending) {
+            List<String> hashes = new ArrayList<>();
+            for (SubjectChange change : changes) {
+                if (!"allow".equals(change.effectiveEffect())) {
+                    continue;
+                }
+                String hash = PendingGrantHash.payloadHash(
+                        tenantId, allowOutcome.approval().id(), key,
+                        featRoleKey, change.subjectType(),
+                        change.subjectId().trim(), "allow",
+                        "tenant", null, reason, expiresAt, actor);
+                payloadHashes.put("allow\0" + change.subjectType()
+                        + "\0" + change.subjectId().trim(), hash);
+                hashes.add(hash);
+            }
+            allowSetHash = PendingGrantHash.setHash(hashes);
+        }
+        if (denyPending) {
+            List<String> hashes = new ArrayList<>();
+            for (SubjectChange change : changes) {
+                if (!"deny".equals(change.effectiveEffect())) {
+                    continue;
+                }
+                String hash = PendingGrantHash.payloadHash(
+                        tenantId, denyOutcome.approval().id(), key,
+                        featDenyRoleKey, change.subjectType(),
+                        change.subjectId().trim(), "deny",
+                        "tenant", null, reason, expiresAt, actor);
+                payloadHashes.put("deny\0" + change.subjectType()
+                        + "\0" + change.subjectId().trim(), hash);
+                hashes.add(hash);
+            }
+            denySetHash = PendingGrantHash.setHash(hashes);
+        }
         for (SubjectChange change : changes) {
             String subject = change.subjectId().trim();
             String effect = change.effectiveEffect();
             if ("allow".equals(effect) && allowPending) {
+                String payloadHash = payloadHashes.get(
+                        "allow\0" + change.subjectType() + "\0"
+                                + subject);
                 long pendingId = store.insertPendingSubjectGrant(
                         tenantId, allowOutcome.approval().id(), key,
                         featRoleKey, change.subjectType(), subject,
-                        "allow", reason, expiresAt, actor, now);
+                        "allow", reason, expiresAt, actor,
+                        payloadHash, allowSetHash, "tenant", null,
+                        now);
                 pending.add(PendingChange.of("subject", featRoleKey,
                         "allow", change.subjectType(), subject, true,
                         allowOutcome.approval()));
@@ -1069,16 +1104,23 @@ public class RbacFeatureAccessService {
                                 + " pendingApproval="
                                 + allowOutcome.approval().id()
                                 + " pendingGrant=" + pendingId
+                                + " payloadHash=" + payloadHash
+                                + " setHash=" + allowSetHash
+                                + " expiresAt=" + expiresAt
                                 + reasonSuffix(reason));
                 continue;
             }
             if ("deny".equals(effect) && denyPending) {
                 // Deny không nhạy cảm nên thực tế không chờ; giữ
                 // đường pending bền nếu luật nhạy cảm đổi sau này.
+                String payloadHash = payloadHashes.get(
+                        "deny\0" + change.subjectType() + "\0"
+                                + subject);
                 long pendingId = store.insertPendingSubjectGrant(
                         tenantId, denyOutcome.approval().id(), key,
                         featDenyRoleKey, change.subjectType(),
                         subject, "deny", reason, expiresAt, actor,
+                        payloadHash, denySetHash, "tenant", null,
                         now);
                 pending.add(PendingChange.of("subject",
                         featDenyRoleKey, "deny",
@@ -1158,8 +1200,8 @@ public class RbacFeatureAccessService {
                                 + reasonSuffix(reason));
                 continue;
             }
-            AssignmentView assigned = roleService.assign(tenantId,
-                    actor, actorGroups, managedKey,
+            AssignmentView assigned = roleService.assignApproved(
+                    tenantId, actor, actorGroups, managedKey,
                     change.subjectType(), subject, Scope.tenant(),
                     expiresAt, reason);
             applied.add(new AppliedChange("subject", managedKey,
@@ -1218,8 +1260,13 @@ public class RbacFeatureAccessService {
                                     + " theo tính năng",
                             desired));
         }
-        return roleService.publish(tenantId, actor,
-                managedRoleKey);
+        // Cấp nhạy cảm: approval MỚI đóng băng đúng tập grant
+        // của yêu cầu này, không piggyback approval đang chờ.
+        return forceApproval
+                ? roleService.publishFreshApproval(tenantId, actor,
+                        managedRoleKey)
+                : roleService.publish(tenantId, actor,
+                        managedRoleKey);
     }
 
     private static boolean grantsEqual(RoleDefinition definition,
@@ -1268,26 +1315,48 @@ public class RbacFeatureAccessService {
                     + "legacy chưa được xét";
         } else {
             try {
-                // authorities = group + role chuẩn, đúng tập group
-                // phiên đăng nhập mang theo khi enforce thật.
+                // authorities = group + role chuẩn hợp nhất
+                // authority claims IdP lần xác thực gần nhất:
+                // đúng tập group phiên thật mang theo khi
+                // enforce (admin/access-hub của user IdP thật
+                // không nằm trong catalog seed vẫn phải thấy).
                 Set<String> authorities = membership
                         .authoritiesForUser(tenantId, user);
                 if (authorities == null) {
                     authorities = membership.groupsForUser(tenantId,
                             user);
                 }
-                if (authorities == null) {
+                Set<String> seen = membership.seenAuthorities(
+                        tenantId, user);
+                if (authorities == null && seen == null) {
                     note = "Không resolve được group chuẩn: "
-                            + "membership trả null; quyết định chỉ "
-                            + "xét gán trực tiếp user, group và bypass "
-                            + "legacy chưa được xét";
+                            + "membership trả null và user chưa "
+                            + "từng đăng nhập qua IdP; quyết định "
+                            + "chỉ xét gán trực tiếp user, group "
+                            + "và bypass legacy chưa được xét";
                 } else {
-                    groups = authorities.stream()
+                    java.util.TreeSet<String> union =
+                            new java.util.TreeSet<>();
+                    if (authorities != null) {
+                        union.addAll(authorities);
+                    }
+                    if (seen != null) {
+                        union.addAll(seen);
+                    }
+                    groups = union.stream()
                             .filter(group -> group != null
                                     && !group.isBlank())
                             .map(String::trim).distinct().sorted()
                             .toList();
                     resolved = true;
+                    if (groups.isEmpty() && seen == null) {
+                        note = "User chưa từng đăng nhập qua "
+                                + "nhà cung cấp danh tính và "
+                                + "không có membership chuẩn: "
+                                + "preview chỉ xét gán trực tiếp; "
+                                + "group phía IdP (nếu có) sẽ "
+                                + "thấy sau lần đăng nhập đầu";
+                    }
                 }
             } catch (RuntimeException e) {
                 LOG.warn("RBAC preview membership lookup failed "
@@ -1369,15 +1438,41 @@ public class RbacFeatureAccessService {
             try {
                 Set<String> authorities = membership
                         .authoritiesForUser(tenantId, user);
-                if (authorities == null) {
-                    warnings.add("Membership chuẩn trả null: quyết "
-                            + "định hiệu lực tạm tin nguyên "
+                Set<String> seen = membership.seenAuthorities(
+                        tenantId, user);
+                if (authorities == null && seen == null) {
+                    warnings.add("Membership chuẩn trả null và "
+                            + "user chưa từng đăng nhập qua IdP: "
+                            + "quyết định hiệu lực tạm tin nguyên "
                             + "authority từ claims");
                 } else {
-                    canonical = authorities.stream()
+                    java.util.TreeSet<String> union =
+                            new java.util.TreeSet<>();
+                    if (authorities != null) {
+                        union.addAll(authorities);
+                    }
+                    if (seen != null) {
+                        union.addAll(seen);
+                    }
+                    // Canonical giao như decide: chỉ authority
+                    // còn trong danh mục chuẩn (listGroups) hoặc
+                    // group hệ thống legacy mới tính; seen claim
+                    // của group đã gỡ canonical không tự thành
+                    // canonical.
+                    Set<String> catalog = new java.util.HashSet<>();
+                    for (var group : membership
+                            .listGroups(tenantId)) {
+                        if (group != null && group.active()) {
+                            catalog.add(group.groupKey());
+                        }
+                    }
+                    canonical = union.stream()
                             .filter(a -> a != null && !a.isBlank())
-                            .map(String::trim).distinct().sorted()
-                            .toList();
+                            .map(String::trim).distinct()
+                            .filter(a -> catalog.contains(a)
+                                    || a.equals("admin")
+                                    || a.startsWith("access-"))
+                            .sorted().toList();
                     canonicalResolved = true;
                 }
             } catch (RuntimeException e) {
@@ -1416,8 +1511,8 @@ public class RbacFeatureAccessService {
         }
         Decision decision = roleService.decide(tenantId, user,
                 Set.copyOf(effectiveAuthorities), key, scopePath);
-        Decision rawDecision = roleService.decide(tenantId, user,
-                Set.copyOf(mapped), key, scopePath);
+        Decision rawDecision = roleService.decideRawClaims(
+                tenantId, user, Set.copyOf(mapped), key, scopePath);
         boolean legacyBypass = effectiveAuthorities.contains("admin")
                 || effectiveAuthorities.contains("access-slas")
                         && LEGACY_SLA_PERMISSIONS.contains(key);

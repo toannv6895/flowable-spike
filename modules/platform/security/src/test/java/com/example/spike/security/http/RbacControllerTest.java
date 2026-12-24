@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.env.MockEnvironment;
 
+import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.security.api.RbacException;
 import com.example.spike.security.api.RbacModels.Grant;
 import com.example.spike.security.api.RbacModels.RoleDefinition;
@@ -52,6 +53,9 @@ class RbacControllerTest {
         RbacFeatureAccessService feature =
                 new RbacFeatureAccessService(store, registry,
                         service);
+        var known = knownAll(java.util.Set.of("sales-team", "ops"));
+        service.setMembership(known);
+        feature.setMembership(known);
         controller = new RbacController(service, feature,
                 new com.example.spike.security.application
                         .RbacMatrixService(store, registry, feature),
@@ -165,10 +169,15 @@ class RbacControllerTest {
                 "admin", "secret-admin", null);
         assertThat(pending.getStatusCode().value()).isEqualTo(202);
         assertThat(stepUpActions).containsExactly("rbac-admin");
-        // Gán role nhạy cảm cũng step-up.
-        controller.assign("admin-1", "tenant-a", "admin",
-                "secret-admin", new AssignRequest("group", "ops",
-                        null, null, null), null);
+        // Gán trực tiếp role nhạy cảm: step-up vẫn chạy trước,
+        // rồi cổng approval-binding chặn một người cấp.
+        assertThatThrownBy(() -> controller.assign("admin-1",
+                "tenant-a", "admin", "secret-admin",
+                new AssignRequest("group", "ops", null,
+                        java.time.Instant.now().plus(
+                                java.time.Duration.ofDays(30)),
+                        "cấp thẳng"), null))
+                .isInstanceOf(RbacException.class);
         assertThat(stepUpActions)
                 .containsExactly("rbac-admin", "rbac-admin");
     }
@@ -282,9 +291,8 @@ class RbacControllerTest {
         var preview = controller.preview("reader-1", "tenant-a",
                 "hub:role:read",
                 new PreviewRequest("u-sla", "sla:sla:view"));
-        // Chưa có membership bean ở unit test: ghi rõ chưa resolve.
-        assertThat(preview.groupsResolvedFlag()).isFalse();
-        assertThat(preview.note()).contains("Không resolve được");
+        // Membership canonical có mặt: group đã resolve.
+        assertThat(preview.groupsResolvedFlag()).isTrue();
         assertThatThrownBy(() -> controller.permissionChanges(
                 "reader-1", "tenant-a", "hub:role:read",
                 "sla:sla:view", new ChangesRequest("lý do",
@@ -399,8 +407,8 @@ class RbacControllerTest {
         assertThat(controller.pendingSubjectGrants("admin-2",
                 "tenant-b", "admin", "pending")).isEmpty();
 
-        // Preview claims: groups+roles gộp, không membership bean
-        // thì cảnh báo chưa đối chiếu canonical.
+        // Preview claims: claim giao canonical, claim lạ bị bỏ
+        // kèm cảnh báo (cổng approval-binding).
         var claims = controller.previewClaims("reader-1",
                 "tenant-a", "hub:role:read",
                 new RbacController.ClaimsPreviewRequest("u-matrix",
@@ -408,8 +416,13 @@ class RbacControllerTest {
                         List.of("auditors"), List.of()));
         assertThat(claims.mappedAuthorities())
                 .containsExactly("auditors", "sales-team");
-        assertThat(claims.canonicalResolved()).isFalse();
-        assertThat(claims.warnings()).isNotEmpty();
+        assertThat(claims.effectiveAuthorities())
+                .containsExactly("sales-team");
+        assertThat(claims.unknownAuthorities())
+                .containsExactly("auditors");
+        assertThat(claims.canonicalResolved()).isTrue();
+        assertThat(claims.warnings()).anyMatch(
+                w -> w.contains("auditors"));
         // Gán trực tiếp user vẫn mở quyền trong preview claims.
         assertThat(claims.decision().allowed()).isTrue();
     }
@@ -443,4 +456,51 @@ class RbacControllerTest {
             }
         };
     }
+    /** Canonical test double: mọi user đã thấy, group khai báo
+     * là canonical (guard fail-closed vẫn qua đúng nguồn). */
+    private static CanonicalMembership knownAll(
+            java.util.Set<String> canonicalGroups) {
+        return new CanonicalMembership() {
+            @Override public java.util.Set<String> groupsForUser(
+                    String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.Set<String> rolesForUser(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+            @Override public java.util.Set<String>
+                    authoritiesForUser(String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.List<String> membersOf(
+                    String t, String k, String g) {
+                return g.equals("admin")
+                        || g.startsWith("access-")
+                        ? java.util.List.of("admin-1", "admin-2")
+                        : java.util.List.of();
+            }
+            @Override public GroupView findGroup(
+                    String t, String k, String g) {
+                return canonicalGroups.contains(g)
+                        ? new GroupView(k, g, g, "test", true)
+                        : null;
+            }
+            @Override public java.util.List<GroupView> listGroups(
+                    String t) {
+                return canonicalGroups.stream().map(g ->
+                        new GroupView("GROUP", g, g, "test", true))
+                        .toList();
+            }
+            @Override public boolean groupExists(
+                    String t, String g) {
+                return true;
+            }
+            @Override public java.util.Set<String> seenAuthorities(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+        };
+    }
+
 }

@@ -12,6 +12,7 @@ import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.env.MockEnvironment;
 
+import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.security.infrastructure.JdbcRbacStore;
 import com.example.spike.security.infrastructure.RbacSchemaInitializer;
 
@@ -65,6 +66,9 @@ class RbacEnforcePgTest {
         JdbcRbacStore store = new JdbcRbacStore(jdbc);
         RbacRoleService service = new RbacRoleService(store,
                 new PermissionRegistry(List.of()), true);
+        service.setMembership(knownAll(Set.of("access-hub",
+                "access-modeling-write", "access-forms",
+                "access-slas", "qa-team")));
         RbacSystemRoleSeeder seeder = new RbacSystemRoleSeeder(store);
         RbacSurfaceGate gate = new RbacSurfaceGate(service, seeder,
                 true, true, true, true);
@@ -95,7 +99,7 @@ class RbacEnforcePgTest {
                 new Check(RbacSurface.WORK, false, "u-hub",
                         Set.of("access-hub"), false),
                 new Check(RbacSurface.INSPECT, false, "u-designer",
-                        Set.of("access-design"), true),
+                        Set.of("access-design"), false),
                 new Check(RbacSurface.INSPECT, true, "u-designer",
                         Set.of("access-design"), false),
                 new Check(RbacSurface.INSPECT, true, "u-inspector",
@@ -109,8 +113,10 @@ class RbacEnforcePgTest {
                             check.write()),
                     legacy, "tenant-pg-rbac2", check.user(),
                     check.groups());
-            assertThat(result.matched()).isTrue();
+            assertThat(result.matched())
+                    .as("matched %s", check).isTrue();
             assertThat(result.effectiveAllowed())
+                    .as("effective %s", check)
                     .isEqualTo(check.expected());
         }
         assertThat(service.shadowDecisions("tenant-pg-rbac2", true,
@@ -129,6 +135,9 @@ class RbacEnforcePgTest {
         RbacFeatureAccessService feature =
                 new RbacFeatureAccessService(store, registry,
                         service);
+        var known = knownAll(Set.of("qa-team"));
+        service.setMembership(known);
+        feature.setMembership(known);
         RbacMatrixService matrix = new RbacMatrixService(store,
                 registry, feature);
         var result = matrix.applyCells("tenant-pg-matrix",
@@ -150,4 +159,50 @@ class RbacEnforcePgTest {
         assertThat(service.listPendingSubjectGrants(
                 "tenant-pg-matrix", "applied")).hasSize(1);
     }
+    /** Canonical test double: mọi user đã thấy, group khai báo
+     * là canonical (guard fail-closed vẫn qua đúng nguồn). */
+    private static CanonicalMembership knownAll(
+            java.util.Set<String> canonicalGroups) {
+        return new CanonicalMembership() {
+            @Override public java.util.Set<String> groupsForUser(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+            @Override public java.util.Set<String> rolesForUser(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+            @Override public java.util.Set<String>
+                    authoritiesForUser(String t, String u) {
+                return java.util.Set.of();
+            }
+            @Override public java.util.List<String> membersOf(
+                    String t, String k, String g) {
+                return g.equals("admin") || g.startsWith("access-")
+                        ? java.util.List.of("admin-1", "admin-2")
+                        : java.util.List.of();
+            }
+            @Override public GroupView findGroup(
+                    String t, String k, String g) {
+                return canonicalGroups.contains(g)
+                        ? new GroupView(k, g, g, "test", true)
+                        : null;
+            }
+            @Override public java.util.List<GroupView> listGroups(
+                    String t) {
+                return canonicalGroups.stream().map(g ->
+                        new GroupView("GROUP", g, g, "test", true))
+                        .toList();
+            }
+            @Override public boolean groupExists(
+                    String t, String g) {
+                return true;
+            }
+            @Override public java.util.Set<String> seenAuthorities(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+        };
+    }
+
 }

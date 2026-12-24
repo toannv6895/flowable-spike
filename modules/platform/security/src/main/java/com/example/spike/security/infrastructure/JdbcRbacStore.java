@@ -48,7 +48,8 @@ public class JdbcRbacStore implements RbacStore {
     private static final String PENDING_GRANT_COLUMNS = "id, "
             + "tenant_id, approval_id, permission, role_key, "
             + "subject_type, subject_id, effect, reason, expires_at, "
-            + "requested_by, status, assignment_id, decided_by, "
+            + "requested_by, payload_hash, set_hash, scope_type, "
+            + "scope_key, status, assignment_id, decided_by, "
             + "decision_detail, created_at, decided_at";
 
     private final JdbcTemplate jdbc;
@@ -406,13 +407,17 @@ public class JdbcRbacStore implements RbacStore {
                                           String effect, String reason,
                                           Instant expiresAt,
                                           String requestedBy,
+                                          String payloadHash,
+                                          String setHash,
+                                          String scopeType,
+                                          String scopeKey,
                                           Instant now) {
         for (PendingSubjectGrantView existing
                 : listPendingSubjectGrantsForApproval(tenantId,
                         approvalId)) {
             if ("pending".equals(existing.status())
-                    && existing.subjectType().equals(subjectType)
-                    && existing.subjectId().equals(subjectId)) {
+                    && existing.payloadHash() != null
+                    && existing.payloadHash().equals(payloadHash)) {
                 return existing.id();
             }
         }
@@ -423,9 +428,11 @@ public class JdbcRbacStore implements RbacStore {
                             + "(tenant_id, approval_id, permission, "
                             + "role_key, subject_type, subject_id, "
                             + "effect, reason, expires_at, "
-                            + "requested_by, status, created_at) "
+                            + "requested_by, payload_hash, set_hash, "
+                            + "scope_type, scope_key, status, "
+                            + "created_at) "
                             + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                            + "'pending', ?)",
+                            + "?, ?, ?, ?, 'pending', ?)",
                     new String[] {"id"});
             statement.setString(1, tenantId);
             statement.setLong(2, approvalId);
@@ -437,7 +444,11 @@ public class JdbcRbacStore implements RbacStore {
             statement.setString(8, reason);
             statement.setTimestamp(9, timestamp(expiresAt));
             statement.setString(10, requestedBy);
-            statement.setTimestamp(11, timestamp(now));
+            statement.setString(11, payloadHash);
+            statement.setString(12, setHash);
+            statement.setString(13, scopeType);
+            statement.setString(14, scopeKey);
+            statement.setTimestamp(15, timestamp(now));
             return statement;
         }, keys);
         Number key = keys.getKey();
@@ -527,7 +538,12 @@ public class JdbcRbacStore implements RbacStore {
                 rs.getString("subject_id"), rs.getString("effect"),
                 rs.getString("reason"),
                 instant(rs.getTimestamp("expires_at")),
-                rs.getString("requested_by"), rs.getString("status"),
+                rs.getString("requested_by"),
+                rs.getString("payload_hash"),
+                rs.getString("set_hash"),
+                rs.getString("scope_type"),
+                rs.getString("scope_key"),
+                rs.getString("status"),
                 assignmentNull ? null : assignmentId,
                 rs.getString("decided_by"),
                 rs.getString("decision_detail"),

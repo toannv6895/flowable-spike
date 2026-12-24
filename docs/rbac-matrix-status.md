@@ -84,3 +84,63 @@ vỡ — H2 không bắt được).
   theo `RbacSystemRoles.roles().size()`, assertion persona
   tiếp theo vẫn lệch — thuộc lát perm-hide/gate, chưa sửa ở
   đây.
+
+## Integrator 2026-12-24 (merge main 86e7ecb7 + sửa QA FAIL)
+
+- Merge main mới nhất sạch; V61 giữ nguyên (main tối đa V60),
+  thêm V62 `identity_seen_user`.
+- Preview admin/user IdP thật: khi JWT/BFF/opaque xác thực
+  thành công, identity ghi danh tính đã thấy + authority
+  claims lần gần nhất (ghi đè, chống ghi mỗi request 60s);
+  preview hợp nhất canonical + seen nên khớp enforce, kể cả
+  legacy bypass admin/access-hub. Bảng seen không mở quyền
+  enforce. User chưa từng đăng nhập: preview ghi rõ giới hạn.
+- Gán user IdP thật: luật chủ thể thật dùng chung
+  `KnownSubjectGuard` — hồ sơ org active, hoặc user IdP đã
+  xác thực/membership chuẩn; hồ sơ org inactive vẫn chặn,
+  user ma vẫn 400.
+- Từ chối duyệt bắt buộc lý do ở API/service (400 khi
+  null/rỗng/khoảng trắng), lý do vào audit + pending grant.
+- Frontend nối một lượt: GET `/api/rbac/matrix` thay ~38
+  access call, POST `/api/rbac/matrix/cells` một lô thay ghi
+  từng permission; picker người/nhóm có Cho phép/Chặn
+  (subject deny trực tiếp), diff chỉ gồm mục đã chạm.
+- Mobile: header ma trận/catalog sticky dọc (top) trong khung
+  cuộn hai chiều, cột đầu sticky trái, ô góc trên cùng.
+
+## Cổng approval-binding 2026-12-24 (integrator, sau QA cổng FAIL)
+
+- Đóng băng tập pending grant theo approval: payload hash gồm
+  tenant/approval/permission/role/subject canonical/effect/
+  scope/reason/expiry/requester + set hash toàn tập; duyệt
+  verify hash, lệch là blocked toàn tập kèm audit, không áp
+  một phần. Grant gửi sau (kể cả cùng subject hạn khác) tạo
+  approval mới, duyệt riêng — không piggyback.
+- Thẻ duyệt hiện subject/lý do/hạn gán/requester; group nhạy
+  cảm bắt buộc reason + expiry như user (tối đa 366 ngày).
+- Gán trực tiếp một người vào role có grant allow nhạy cảm bị
+  chặn kể cả `feat-*` đã publish; đường hợp lệ duy nhất là
+  feature/ma trận -> pending grant đóng băng -> người thứ hai
+  duyệt (step-up ở controller, approver khác requester,
+  approval dùng một lần kể cả hai approver đồng thời — claim
+  nguyên tử pending->approved, người thua 409; quá hạn 409).
+- Canonical duy nhất picker/assign/preview/decide:
+  `KnownSubjectGuard` fail-closed (thiếu membership/directory
+  là chặn, bean bắt buộc lúc khởi động); picker group chỉ
+  group canonical active, picker user gồm user IdP đã thấy.
+- Decide/enforce giao JWT claim với canonical (group/role
+  active trong tenant + authority canonical của user + group
+  hệ thống legacy `admin`/`access-*` còn trong lộ trình tắt
+  legacy riêng); claim lạ/group đã gỡ canonical bị bỏ + audit
+  (throttle 60s). Preview dùng cùng decide nên khớp enforce;
+  preview-claims hiện unknown/effective tách bạch.
+- Kiểm chứng: RBAC unit 75/75, identity + app compile PASS,
+  arch-gate PASS, frontend tsc + vitest hub 52/52, PostgreSQL
+  17 thật V58/V59/V61/V62 + RbacEnforcePgTest 2/2, Keycloak
+  thật runtime cổng 35/35 (piggyback B/366, assign thẳng
+  feat-*, claim gỡ canonical, hai approver đồng thời, reject
+  không lý do, preview admin, assign user IdP thật).
+- Residual: legacy `admin`/`access-*` vẫn mở quyền theo gate
+  cũ (preview hiện rõ bypass; tắt legacy là lát riêng);
+  ô ma trận scope tenant; user chưa từng đăng nhập thì group
+  IdP chưa resolve được trong preview (ghi rõ giới hạn).

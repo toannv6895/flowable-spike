@@ -6,10 +6,10 @@ import type {
 // Ma trận phân quyền theo khu vực × hành động. Mỗi ô gom một
 // hoặc vài permission thật trong catalog registry; ô không có
 // permission tương ứng để trống (—), không tự chế quyền mới.
-// Sửa ô/hàng đi qua cùng API feature-centric
-// (/api/rbac/permissions/{key}/changes) cho từng permission
-// trong ô/hàng, nên duyệt hai người + gán trực tiếp có hạn
-// vẫn do backend quyết.
+// Đọc/ghi một lượt qua API ma trận backend
+// (GET /api/rbac/matrix, POST /api/rbac/matrix/cells); backend
+// vẫn đi qua đường feature-centric từng hàng nên duyệt hai
+// người + gán trực tiếp có hạn do backend quyết.
 
 export type MatrixAction =
   'create' | 'update' | 'delete' | 'view' | 'export'
@@ -176,14 +176,29 @@ export interface PickerState {
   /** Vai bị khoá ở ít nhất một permission đích (hệ thống/
    * wildcard) — không sửa qua picker ma trận. */
   lockedRoles: Set<string>;
-  pickedUsers: string[];
-  pickedGroups: string[];
+  /** Hiệu lực gán trực tiếp chọn cho người dùng/nhóm:
+   * allow/deny/none, áp cho mọi permission đích. */
+  userEdits: Record<string, GrantEffect>;
+  groupEdits: Record<string, GrantEffect>;
+  /** Chỉ chủ thể/vai người dùng đã chạm mới vào diff: trạng
+   * thái lệch nhau giữa các permission đích hiện none nhưng
+   * không bị xoá ngầm khi áp thay đổi khác. */
+  touchedRoles: Set<string>;
+  touchedUsers: Set<string>;
+  touchedGroups: Set<string>;
 }
 
-/** Trạng thái đầu của picker ô/hàng: vai chỉ hiện allow/deny
- * khi đồng nhất trên mọi permission đích; lệch nhau = none
- * (chọn lại sẽ áp đồng nhất). Chủ thể chỉ tick khi gán trực
- * tiếp ở mọi permission đích. */
+function uniformEffect(
+  effects: (GrantEffect | undefined)[],
+): GrantEffect {
+  const values = new Set(effects.map((effect) => effect ?? 'none'));
+  return values.size === 1 ? [...values][0] : 'none';
+}
+
+/** Trạng thái đầu của picker ô/hàng: vai/chủ thể chỉ hiện
+ * allow/deny khi đồng nhất trên mọi permission đích; lệch
+ * nhau = none (chọn lại sẽ áp đồng nhất, không chạm thì giữ
+ * nguyên từng permission). */
 export function pickerInitialState(
   permissions: string[],
   accessByPermission: Record<string, PermissionAccess>,
@@ -202,28 +217,38 @@ export function pickerInitialState(
     if (entries.some((entry) => entry?.locked)) {
       lockedRoles.add(roleKey);
     }
-    const effects = new Set(entries.map(
-      (entry) => entry?.effect ?? 'none'));
-    roleEdits[roleKey] = effects.size === 1
-      ? [...effects][0] : 'none';
+    roleEdits[roleKey] = uniformEffect(
+      entries.map((entry) => entry?.effect));
   }
-  const directInAll = (subjectType: string): string[] => {
-    if (accesses.length === 0) return [];
-    const [first, ...rest] = accesses;
-    return first.subjects
-      .filter((subject) => subject.direct
-        && subject.subjectType === subjectType)
-      .map((subject) => subject.subjectId)
-      .filter((subjectId) => rest.every((access) =>
-        access.subjects.some((subject) => subject.direct
-          && subject.subjectType === subjectType
-          && subject.subjectId === subjectId)));
+  const subjectEdits = (
+    subjectType: string,
+  ): Record<string, GrantEffect> => {
+    const ids = [...new Set(accesses.flatMap((access) =>
+      access.subjects
+        .filter((subject) => subject.subjectType === subjectType
+          && subject.direct)
+        .map((subject) => subject.subjectId)))];
+    const edits: Record<string, GrantEffect> = {};
+    for (const subjectId of ids) {
+      edits[subjectId] = uniformEffect(accesses.map((access) =>
+        access.subjects.find((subject) =>
+          subject.subjectType === subjectType
+          && subject.subjectId === subjectId)?.directEffect
+          ?? (access.subjects.some((subject) =>
+            subject.subjectType === subjectType
+            && subject.subjectId === subjectId
+            && subject.direct) ? 'allow' : 'none')));
+    }
+    return edits;
   };
   return {
     roleEdits,
     lockedRoles,
-    pickedUsers: directInAll('user'),
-    pickedGroups: directInAll('group'),
+    userEdits: subjectEdits('user'),
+    groupEdits: subjectEdits('group'),
+    touchedRoles: new Set(),
+    touchedUsers: new Set(),
+    touchedGroups: new Set(),
   };
 }
 
@@ -232,13 +257,13 @@ export interface PickerChange {
   roleChanges: { roleKey: string; effect: GrantEffect }[];
   subjectChanges: {
     subjectType: string; subjectId: string;
-    action: 'assign' | 'remove';
+    effect: GrantEffect;
   }[];
 }
 
 /** Diff picker so với access thật, tách theo từng permission
- * đích để gọi API feature-centric cho từng permission. Chỉ
- * permission có thay đổi mới nằm trong kết quả. */
+ * đích. Chỉ vai/chủ thể đã chạm và thật sự lệch hiệu lực hiện
+ * tại của permission đó mới vào diff. */
 export function pickerChanges(
   permissions: string[],
   accessByPermission: Record<string, PermissionAccess>,
@@ -251,6 +276,7 @@ export function pickerChanges(
     const roleChanges = access.roles
       .filter((role) => !role.managed && !role.locked
         && !state.lockedRoles.has(role.roleKey)
+        && state.touchedRoles.has(role.roleKey)
         && (state.roleEdits[role.roleKey] ?? 'none')
           !== role.effect)
       .map((role) => ({
@@ -258,27 +284,21 @@ export function pickerChanges(
         effect: state.roleEdits[role.roleKey] ?? 'none',
       }));
     const subjectChanges: PickerChange['subjectChanges'] = [];
-    const picked: [string, string[]][] = [
-      ['user', state.pickedUsers],
-      ['group', state.pickedGroups],
+    const picked: [string, Record<string, GrantEffect>,
+      Set<string>][] = [
+      ['user', state.userEdits, state.touchedUsers],
+      ['group', state.groupEdits, state.touchedGroups],
     ];
-    for (const [subjectType, pickedIds] of picked) {
-      const direct = access.subjects
-        .filter((subject) => subject.direct
-          && subject.subjectType === subjectType)
-        .map((subject) => subject.subjectId);
-      for (const subjectId of pickedIds) {
-        if (!direct.includes(subjectId)) {
-          subjectChanges.push({
-            subjectType, subjectId, action: 'assign',
-          });
-        }
-      }
-      for (const subjectId of direct) {
-        if (!pickedIds.includes(subjectId)) {
-          subjectChanges.push({
-            subjectType, subjectId, action: 'remove',
-          });
+    for (const [subjectType, edits, touched] of picked) {
+      for (const subjectId of touched) {
+        const effect = edits[subjectId] ?? 'none';
+        const current = access.subjects.find((subject) =>
+          subject.subjectType === subjectType
+          && subject.subjectId === subjectId);
+        const currentEffect = current?.directEffect
+          ?? (current?.direct ? 'allow' : 'none');
+        if (effect !== currentEffect) {
+          subjectChanges.push({ subjectType, subjectId, effect });
         }
       }
     }
@@ -287,4 +307,130 @@ export function pickerChanges(
     }
   }
   return changes;
+}
+
+/** Một ô ghi của POST /api/rbac/matrix/cells. */
+export interface MatrixCellChange {
+  permission: string;
+  roleKey?: string;
+  subjectType?: string;
+  subjectId?: string;
+  effect: GrantEffect;
+}
+
+/** Gộp diff picker thành một lô ô ghi một lượt. */
+export function pickerCells(
+  changes: PickerChange[],
+): MatrixCellChange[] {
+  return changes.flatMap((change) => [
+    ...change.roleChanges.map((role) => ({
+      permission: change.permission,
+      roleKey: role.roleKey,
+      effect: role.effect,
+    })),
+    ...change.subjectChanges.map((subject) => ({
+      permission: change.permission,
+      subjectType: subject.subjectType,
+      subjectId: subject.subjectId,
+      effect: subject.effect,
+    })),
+  ]);
+}
+
+// --- Adapter GET /api/rbac/matrix một lượt --------------------
+// Hàng backend = một permission; chuyển về PermissionAccess
+// nội bộ để tổng hợp ô khu vực × hành động và picker dùng
+// chung một hình dạng dữ liệu.
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+}
+
+function asArray(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? value.map(asRecord) : [];
+}
+
+function asText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim()
+    ? value : null;
+}
+
+function asEffect(value: unknown): GrantEffect {
+  const text = String(value ?? '').toLowerCase()
+    .replace(/^wildcard-/, '');
+  return text === 'allow' || text === 'deny' ? text : 'none';
+}
+
+/** Ma trận backend -> access theo permission (một lượt đọc). */
+export function matrixToAccess(
+  raw: unknown,
+): Record<string, PermissionAccess> {
+  const root = asRecord(raw);
+  const roleColumns = new Map(asArray(root.roles).map((role) => [
+    asText(role.roleKey) ?? '',
+    {
+      displayName: asText(role.displayName),
+      system: role.system === true,
+      managed: role.managed === true,
+    },
+  ]));
+  const result: Record<string, PermissionAccess> = {};
+  for (const row of asArray(root.rows)) {
+    const permission = asText(row.permission);
+    if (!permission) continue;
+    const roles = asArray(row.roleCells).flatMap((cell) => {
+      const roleKey = asText(cell.roleKey);
+      if (!roleKey) return [];
+      const column = roleColumns.get(roleKey);
+      const wildcard = cell.wildcard === true;
+      const system = column?.system ?? false;
+      const managed = column?.managed ?? false;
+      return [{
+        roleKey,
+        displayName: column?.displayName ?? roleKey,
+        effect: asEffect(cell.effect),
+        source: asText(cell.source),
+        system,
+        managed,
+        wildcard,
+        locked: cell.locked === true || system || managed
+          || wildcard,
+        publishedEffect: asEffect(cell.publishedEffect),
+        draftEffect: cell.draftEffect == null
+          ? null : asEffect(cell.draftEffect),
+        pendingApproval: cell.pendingApprovalId != null,
+      }];
+    });
+    const subjects = [
+      ...asArray(row.userCells),
+      ...asArray(row.groupCells),
+    ].flatMap((cell) => {
+      const subjectId = asText(cell.subjectId);
+      const subjectType = asText(cell.subjectType);
+      if (!subjectId || !subjectType) return [];
+      const directEffect = asEffect(cell.directEffect);
+      return [{
+        subjectType,
+        subjectId,
+        via: (Array.isArray(cell.viaRoleKeys)
+          ? cell.viaRoleKeys : [])
+          .map(asText)
+          .filter((entry): entry is string => Boolean(entry)),
+        effect: asEffect(cell.effect),
+        direct: directEffect !== 'none',
+        directEffect,
+        expiresAt: asText(cell.expiresAt),
+      }];
+    });
+    result[permission] = {
+      permission,
+      description: asText(row.description),
+      sensitive: row.sensitive === true,
+      roles,
+      subjects,
+    };
+  }
+  return result;
 }

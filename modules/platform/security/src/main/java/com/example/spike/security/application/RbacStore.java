@@ -45,6 +45,10 @@ public interface RbacStore {
                                    String effect, String reason,
                                    Instant expiresAt,
                                    String requestedBy,
+                                   String payloadHash,
+                                   String setHash,
+                                   String scopeType,
+                                   String scopeKey,
                                    String status,
                                    Long assignmentId,
                                    String decidedBy,
@@ -158,7 +162,10 @@ public interface RbacStore {
                                    String subjectType,
                                    String subjectId, String effect,
                                    String reason, Instant expiresAt,
-                                   String requestedBy, Instant now);
+                                   String requestedBy,
+                                   String payloadHash, String setHash,
+                                   String scopeType, String scopeKey,
+                                   Instant now);
 
     List<PendingSubjectGrantView> listPendingSubjectGrants(
             String tenantId, String status);

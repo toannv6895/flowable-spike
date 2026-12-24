@@ -37,13 +37,14 @@ class RbacMatrixServiceTest {
     private RbacRoleService service;
     private RbacFeatureAccessService feature;
     private RbacMatrixService matrix;
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void setUp() {
         JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:rbac-matrix-"
                 + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
-        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc = new JdbcTemplate(dataSource);
         MockEnvironment environment = new MockEnvironment();
         environment.setProperty("spring.flyway.enabled", "false");
         new RbacSchemaInitializer(jdbc, environment)
@@ -54,6 +55,9 @@ class RbacMatrixServiceTest {
         feature = new RbacFeatureAccessService(store, registry,
                 service);
         matrix = new RbacMatrixService(store, registry, feature);
+        var known = knownAll(Set.of("sales-team", "ops-team", "auditors"));
+        service.setMembership(known);
+        feature.setMembership(known);
     }
 
     private Instant expiry() {
@@ -260,6 +264,15 @@ class RbacMatrixServiceTest {
                                 "u-ops", "allow"))));
         long approvalId = result.results().get(0)
                 .pendingApprovals().get(0).approvalId();
+        // Từ chối không lý do (null/rỗng/khoảng trắng) = 400,
+        // approval vẫn pending để quyết định lại có lý do.
+        for (String blank : new String[] {null, "", "   "}) {
+            assertThatThrownBy(() -> service.rejectPublish(
+                    "tenant-a", "admin-2", approvalId, blank))
+                    .isInstanceOf(RbacException.class)
+                    .extracting(e -> ((RbacException) e)
+                            .getStatus()).isEqualTo(400);
+        }
         service.rejectPublish("tenant-a", "admin-2", approvalId,
                 "chưa đủ căn cứ");
         assertThat(service.decide("tenant-a", "u-ops", Set.of(),
@@ -295,9 +308,9 @@ class RbacMatrixServiceTest {
                 null, null);
         publishRole("tenant-a", "ops",
                 grant("hub:secret:write", "allow"));
-        service.assign("tenant-a", "admin-1", Set.of("admin"),
-                "ops", "group", "ops-team", Scope.tenant(), null,
-                null);
+        service.assignApproved("tenant-a", "admin-1",
+                Set.of("admin"), "ops", "group", "ops-team",
+                Scope.tenant(), expiry(), "kiểm thử đã duyệt");
         feature.setMembership(membershipOf(Set.of("sales-team")));
 
         var preview = feature.previewClaims("tenant-a", "u1",
@@ -323,6 +336,132 @@ class RbacMatrixServiceTest {
         assertThat(forged.effective()).isFalse();
         assertThat(forged.warnings()).anyMatch(w -> w.contains(
                 "ops-team"));
+    }
+
+    @Test
+    void piggybackSubjectAndExpiryGetSeparateApproval() {
+        // Cổng approval-binding ca 1+2: duyệt A hạn 7 ngày,
+        // gửi B hạn 366 ngày lúc approval A đang chờ phải tạo
+        // approval mới; duyệt approval A không cấp cho B.
+        var first = matrix.applyCells("tenant-a", "admin-1",
+                Set.of("admin"), new CellsRequest("cấp A",
+                        Instant.now().plus(7, ChronoUnit.DAYS),
+                        List.of(new CellChange(
+                                "hub:secret:write", null, "user",
+                                "user-a", "allow"))));
+        long approvalA = first.results().get(0)
+                .pendingApprovals().get(0).approvalId();
+        var second = matrix.applyCells("tenant-a", "admin-1",
+                Set.of("admin"), new CellsRequest("cấp B",
+                        Instant.now().plus(366, ChronoUnit.DAYS),
+                        List.of(new CellChange(
+                                "hub:secret:write", null, "user",
+                                "user-b", "allow"))));
+        long approvalB = second.results().get(0)
+                .pendingApprovals().get(0).approvalId();
+        assertThat(approvalB).isNotEqualTo(approvalA);
+        assertThat(service.decide("tenant-a", "user-a", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isFalse();
+        service.approvePublish("tenant-a", "admin-2", approvalA);
+        assertThat(service.decide("tenant-a", "user-a", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isTrue();
+        assertThat(service.decide("tenant-a", "user-b", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isFalse();
+        // Approval B duyệt riêng mới cấp B đúng hạn đã đóng băng.
+        service.approvePublish("tenant-a", "admin-2", approvalB);
+        assertThat(service.decide("tenant-a", "user-b", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isTrue();
+        var grants = service.listPendingSubjectGrants("tenant-a",
+                "applied");
+        assertThat(grants).hasSize(2);
+        assertThat(grants).allMatch(g -> g.payloadHash() != null
+                && g.setHash() != null);
+    }
+
+    @Test
+    void tamperedPendingPayloadBlockedByHash() {
+        var result = matrix.applyCells("tenant-a", "admin-1",
+                Set.of("admin"), new CellsRequest("cấp A",
+                        expiry(), List.of(new CellChange(
+                                "hub:secret:write", null, "user",
+                                "user-a", "allow"))));
+        long approvalId = result.results().get(0)
+                .pendingApprovals().get(0).approvalId();
+        // Sửa payload sau đóng băng (đổi subject) -> hash lệch.
+        jdbc.update("update rbac_pending_subject_grant set "
+                + "subject_id = 'user-b' where approval_id = ?",
+                approvalId);
+        service.approvePublish("tenant-a", "admin-2", approvalId);
+        assertThat(service.decide("tenant-a", "user-a", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isFalse();
+        assertThat(service.decide("tenant-a", "user-b", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isFalse();
+        assertThat(service.listPendingSubjectGrants("tenant-a",
+                "blocked")).hasSize(1);
+    }
+
+    @Test
+    void directAssignIntoPublishedFeatRoleBlocked() {
+        var result = matrix.applyCells("tenant-a", "admin-1",
+                Set.of("admin"), new CellsRequest("cấp A",
+                        expiry(), List.of(new CellChange(
+                                "hub:secret:write", null, "user",
+                                "user-a", "allow"))));
+        service.approvePublish("tenant-a", "admin-2",
+                result.results().get(0).pendingApprovals().get(0)
+                        .approvalId());
+        String featRole = service.listPendingSubjectGrants(
+                "tenant-a", "applied").get(0).roleKey();
+        // feat-* đã publish: assign trực tiếp một người vẫn chặn.
+        assertThatThrownBy(() -> service.assign("tenant-a",
+                "admin-1", Set.of("admin"), featRole, "user",
+                "user-c", Scope.tenant(), expiry(), "cấp thẳng"))
+                .isInstanceOf(RbacException.class);
+        assertThat(service.decide("tenant-a", "user-c", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isFalse();
+    }
+
+    @Test
+    void sensitiveGroupGrantNeedsReasonAndExpiry() {
+        assertThatThrownBy(() -> matrix.applyCells("tenant-a",
+                "admin-1", Set.of("admin"),
+                new CellsRequest(null, null, List.of(
+                        new CellChange("hub:secret:write", null,
+                                "group", "sales-team", "allow")))))
+                .isInstanceOf(RbacException.class)
+                .extracting(e -> ((RbacException) e).getStatus())
+                .isEqualTo(400);
+        assertThatThrownBy(() -> matrix.applyCells("tenant-a",
+                "admin-1", Set.of("admin"),
+                new CellsRequest("lý do", null, List.of(
+                        new CellChange("hub:secret:write", null,
+                                "group", "sales-team", "allow")))))
+                .isInstanceOf(RbacException.class)
+                .extracting(e -> ((RbacException) e).getStatus())
+                .isEqualTo(400);
+    }
+
+    @Test
+    void claimGroupRemovedFromCanonicalGrantsNothing() {
+        publishRole("tenant-a", "sales",
+                grant("work:case:view", "allow"));
+        service.assign("tenant-a", "admin-1", Set.of("admin"),
+                "sales", "group", "sales-team", Scope.tenant(),
+                null, null);
+        assertThat(service.decide("tenant-a", "u1",
+                Set.of("sales-team"), "work:case:view", List.of())
+                .allowed()).isTrue();
+        // Gỡ canonical: claim chuỗi còn nguyên vẫn không cấp,
+        // preview khớp decide.
+        var removed = knownAll(Set.of());
+        service.setMembership(removed);
+        feature.setMembership(removed);
+        assertThat(service.decide("tenant-a", "u1",
+                Set.of("sales-team"), "work:case:view", List.of())
+                .allowed()).isFalse();
+        var preview = feature.preview("tenant-a", "u1",
+                "work:case:view");
+        assertThat(preview.effective()).isFalse();
     }
 
     private static CanonicalMembership membershipOf(
@@ -370,4 +509,51 @@ class RbacMatrixServiceTest {
             }
         };
     }
+    /** Canonical test double: mọi user đã thấy, group khai báo
+     * là canonical (guard fail-closed vẫn qua đúng nguồn). */
+    private static CanonicalMembership knownAll(
+            java.util.Set<String> canonicalGroups) {
+        return new CanonicalMembership() {
+            @Override public java.util.Set<String> groupsForUser(
+                    String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.Set<String> rolesForUser(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+            @Override public java.util.Set<String>
+                    authoritiesForUser(String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.List<String> membersOf(
+                    String t, String k, String g) {
+                return g.equals("admin")
+                        || g.startsWith("access-")
+                        ? java.util.List.of("admin-1", "admin-2")
+                        : java.util.List.of();
+            }
+            @Override public GroupView findGroup(
+                    String t, String k, String g) {
+                return canonicalGroups.contains(g)
+                        ? new GroupView(k, g, g, "test", true)
+                        : null;
+            }
+            @Override public java.util.List<GroupView> listGroups(
+                    String t) {
+                return canonicalGroups.stream().map(g ->
+                        new GroupView("GROUP", g, g, "test", true))
+                        .toList();
+            }
+            @Override public boolean groupExists(
+                    String t, String g) {
+                return true;
+            }
+            @Override public java.util.Set<String> seenAuthorities(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+        };
+    }
+
 }

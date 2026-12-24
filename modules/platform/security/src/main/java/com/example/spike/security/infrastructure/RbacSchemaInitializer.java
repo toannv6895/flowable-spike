@@ -126,12 +126,28 @@ public class RbacSchemaInitializer implements InitializingBean {
                     + "reason varchar(512), "
                     + "expires_at timestamp, "
                     + "requested_by varchar(255) not null, "
+                    + "payload_hash varchar(64), "
+                    + "set_hash varchar(64), "
+                    + "scope_type varchar(32), "
+                    + "scope_key varchar(255), "
                     + "status varchar(16) not null, "
                     + "assignment_id bigint, "
                     + "decided_by varchar(255), "
                     + "decision_detail varchar(512), "
                     + "created_at timestamp not null, "
                     + "decided_at timestamp)",
+            "alter table rbac_pending_subject_grant "
+                    + "add column if not exists payload_hash "
+                    + "varchar(64)",
+            "alter table rbac_pending_subject_grant "
+                    + "add column if not exists set_hash "
+                    + "varchar(64)",
+            "alter table rbac_pending_subject_grant "
+                    + "add column if not exists scope_type "
+                    + "varchar(32)",
+            "alter table rbac_pending_subject_grant "
+                    + "add column if not exists scope_key "
+                    + "varchar(255)",
             "create index if not exists "
                     + "ix_rbac_pending_grant_tenant "
                     + "on rbac_pending_subject_grant "

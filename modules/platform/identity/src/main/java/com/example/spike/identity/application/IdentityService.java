@@ -105,7 +105,34 @@ public class IdentityService implements IdentityDirectory {
             item.put("active", user.active());
             item.put("source", result.source());
             return item;
-        }).toList();
+        }).collect(java.util.stream.Collectors.toCollection(
+                java.util.ArrayList::new));
+        // User IdP thật đã xác thực nhưng chưa có trong
+        // directory/org: picker phải thấy để gán được, cùng
+        // nguồn canonical với assign (KnownSubjectGuard).
+        java.util.Set<String> knownIds = items.stream()
+                .map(item -> String.valueOf(item.get("id")))
+                .collect(java.util.stream.Collectors.toSet());
+        for (String seenUser : membership.seenUsers(tenant)) {
+            if (knownIds.contains(seenUser)) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", seenUser);
+            item.put("label", seenUser);
+            var seenGroups = membership.groupsForUser(tenant,
+                    seenUser);
+            item.put("groups", seenGroups == null ? List.of()
+                    : List.copyOf(seenGroups));
+            var seenRoles = membership.rolesForUser(tenant,
+                    seenUser);
+            item.put("roles", seenRoles == null ? List.of()
+                    : List.copyOf(seenRoles));
+            item.put("tenantId", tenant);
+            item.put("active", true);
+            item.put("source", "idp-seen");
+            items.add(item);
+        }
         return Map.of("items", items);
     }
 
@@ -113,29 +140,28 @@ public class IdentityService implements IdentityDirectory {
     @Override
     public Map<String, Object> groups(String tenantId) {
         String tenant = effectiveTenant(tenantId);
-        // Canonical read-model first once a sync has populated it.
+        // Một nguồn canonical duy nhất cho picker và assign
+        // (cổng approval-binding): chỉ group canonical active
+        // kind GROUP — đúng tập KnownSubjectGuard chấp nhận.
+        // Group local/provider chưa đồng bộ canonical không
+        // hiện trong picker (hiện mà assign 400 là lệch nguồn);
+        // đồng bộ IdP/SCIM đưa group vào canonical trước.
         var canonical = canonicalGroups
                 .findByTenantIdAndActiveTrueOrderByKindAscGroupKeyAsc(tenant);
-        if (canonical != null && !canonical.isEmpty()) {
-            List<Map<String, Object>> items = canonical.stream().map(group -> {
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("id", group.getGroupKey());
-                item.put("label", group.getDisplayName());
-                item.put("kind", group.getKind());
-                item.put("source", group.getSource());
-                item.put("tenantId", tenant);
-                return item;
-            }).toList();
-            return Map.of("items", items);
-        }
-        List<DirectoryGroup> groups = directoryGroups(tenant);
-        List<Map<String, Object>> items = groups.stream().map(group -> {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("id", group.id());
-            item.put("label", group.displayName());
-            item.put("tenantId", effectiveTenant(group.tenantId()));
-            return item;
-        }).toList();
+        List<Map<String, Object>> items = (canonical == null
+                ? List.<CanonicalGroup>of() : canonical).stream()
+                .filter(group -> CanonicalGroup.KIND_GROUP
+                        .equals(group.getKind()))
+                .map(group -> {
+                    Map<String, Object> item =
+                            new LinkedHashMap<>();
+                    item.put("id", group.getGroupKey());
+                    item.put("label", group.getDisplayName());
+                    item.put("kind", group.getKind());
+                    item.put("source", group.getSource());
+                    item.put("tenantId", tenant);
+                    return item;
+                }).toList();
         return Map.of("items", items);
     }
 
