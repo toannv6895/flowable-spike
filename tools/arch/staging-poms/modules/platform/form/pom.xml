@@ -32,6 +32,10 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>spike-datadictionary</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>spike-dataobject</artifactId>
         </dependency>
         <dependency>
@@ -53,6 +57,10 @@
         <dependency>
             <groupId>com.example</groupId>
             <artifactId>spike-org</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>spike-recordstore</artifactId>
         </dependency>
         <dependency>
             <groupId>com.example</groupId>

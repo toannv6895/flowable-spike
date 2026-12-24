@@ -2529,6 +2529,8 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
               },
             })}>
             <option value="dataObject">{tr('common.dataObject')}</option>
+        <option value="dictionary">{tr('formBuilder.dictionary')}</option>
+        <option value="record">{tr('formBuilder.recordType')}</option>
             <option value="processVariables">{tr('common.variables')}</option>
           </SelectField>
           <div className="field" style={{ marginTop: 8 }}>
@@ -2808,6 +2810,10 @@ function DatasourceEditor({ component, onPatch }: {
             setDatasource({ type: 'masterData', collectionKey: '' });
           } else if (next === 'dataObject') {
             setDatasource({ type: 'dataObject', definitionKey: '' });
+          } else if (next === 'dictionary') {
+            setDatasource({ type: 'dictionary', dictionaryKey: '', typeName: '' });
+          } else if (next === 'record') {
+            setDatasource({ type: 'record', typeKey: '' });
           } else {
             setDatasource({ type: 'serviceRegistry', serviceKey: '', operationKey: '' });
           }
@@ -2884,6 +2890,38 @@ function DatasourceEditor({ component, onPatch }: {
           <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
         </div>
       )}
+      {datasource?.type === 'dictionary' && (
+        <div style={{ marginTop: 8 }}>
+          <div className="field">
+            <label htmlFor="prop-ds-dictionary">{tr('formBuilder.dictionaryKey')}</label>
+            <TextField id="prop-ds-dictionary" value={datasource.dictionaryKey}
+              onChange={(event) => setDatasource({
+                ...datasource, dictionaryKey: event.target.value,
+              })}  />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-ds-type-name">{tr('formBuilder.typeName')}</label>
+            <TextField id="prop-ds-type-name" value={datasource.typeName}
+              onChange={(event) => setDatasource({
+                ...datasource, typeName: event.target.value,
+              })}  />
+          </div>
+          <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
+        </div>
+      )}
+      {datasource?.type === 'record' && (
+        <div style={{ marginTop: 8 }}>
+          <div className="field">
+            <label htmlFor="prop-ds-type-key">{tr('formBuilder.typeKey')}</label>
+            <TextField id="prop-ds-type-key" value={datasource.typeKey}
+              placeholder="product"
+              onChange={(event) => setDatasource({
+                ...datasource, typeKey: event.target.value,
+              })}  />
+          </div>
+          <DatasourceFieldMapping datasource={datasource} setDatasource={setDatasource} />
+        </div>
+      )}
       {datasource?.type === 'serviceRegistry' && (
         <div style={{ marginTop: 8 }}>
           <div className="field">
@@ -2910,7 +2948,8 @@ function DatasourceEditor({ component, onPatch }: {
 
 function DatasourceFieldMapping({ datasource, setDatasource }: {
   datasource: Extract<Datasource,
-    { type: 'masterData' | 'serviceRegistry' | 'dataObject' }>;
+    { type: 'masterData' | 'serviceRegistry' | 'dataObject'
+      | 'dictionary' | 'record' }>;
   setDatasource: (next: Datasource) => void;
 }) {
   return (
@@ -2928,6 +2967,36 @@ function DatasourceFieldMapping({ datasource, setDatasource }: {
           onChange={(event) => setDatasource({
             ...datasource, valueField: event.target.value || undefined,
           })}  />
+      </div>
+      <div className="field">
+        <label>{tr('formBuilder.searchFields')}</label>
+        <TextField value={(datasource.searchFields ?? []).join(', ')}
+          placeholder="code, name"
+          onChange={(event) => setDatasource({
+            ...datasource,
+            searchFields: event.target.value.split(',')
+              .map((f) => f.trim()).filter(Boolean).length
+              ? event.target.value.split(',').map((f) => f.trim()).filter(Boolean)
+              : undefined,
+          })}  />
+      </div>
+      <div className="field">
+        <label>{tr('formBuilder.fillMapping')}</label>
+        <TextField
+          value={Object.entries(datasource.fill ?? {})
+            .map(([target, source]) => `${target}=${source}`).join(', ')}
+          placeholder="productName=name, unit=unit, price=price"
+          onChange={(event) => {
+            const fill: Record<string, string> = {};
+            for (const pair of event.target.value.split(',')) {
+              const [target, source] = pair.split('=').map((x) => x?.trim());
+              if (target && source) fill[target] = source;
+            }
+            setDatasource({
+              ...datasource,
+              fill: Object.keys(fill).length ? fill : undefined,
+            });
+          }}  />
       </div>
     </div>
   );

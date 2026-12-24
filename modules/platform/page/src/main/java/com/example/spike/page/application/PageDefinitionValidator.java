@@ -356,7 +356,7 @@ public class PageDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                     "datasource type must be one of masterData, serviceRegistry, "
                             + "slaDefinitions, static, dataObject, query, tasks, cases, "
-                            + "processes, queryModel"));
+                            + "processes, queryModel, dictionary, record"));
             return;
         }
         switch (type) {

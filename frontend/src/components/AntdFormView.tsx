@@ -37,9 +37,8 @@ import {
   validateComponents, validateValue, validationDependencies,
 } from '../formspike/validation';
 import {
-  CREATE_INSTANCE_ACTION_URL, DATA_OBJECT_DATASOURCE_URL, EVENT_PUBLISH_URL,
+  AUTOCOMPLETE_DATASOURCE_URL, CREATE_INSTANCE_ACTION_URL, EVENT_PUBLISH_URL,
   SERVICE_REGISTRY_DATASOURCE_URL, USER_EVENT_ACTION_URL, formSubmitUrl,
-  masterDataDatasourceUrl,
 } from '../formspike/constants';
 import { classifySubmitUrl, FormHandlers } from '../formspike/env';
 import {
@@ -124,29 +123,19 @@ interface Ctx {
   recordCallbacks: RecordBindingCallbacks;
 }
 
-function useOptions(
-  _identity: Identity,
-  load: () => Promise<{ label: string; value: string }[]>,
-  deps: unknown[],
-) {
-  const [options, setOptions] = useState<{ label: string; value: string }[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const loadRef = useRef(load);
-  loadRef.current = load;
-  useEffect(() => {
-    let alive = true;
-    loadRef.current()
-      .then((result) => { if (alive) { setOptions(result); setLoaded(true); } })
-      .catch(() => { if (alive) { setOptions([]); setLoaded(true); } });
-    return () => { alive = false; };
-  }, deps);
-  return { options, loaded };
+export interface DatasourceOption {
+  label: string; value: string; raw?: Record<string, unknown>;
 }
 
-function datasourceOptions(ctx: Ctx, c: FormComponent) {
+/**
+ * Autocomplete datasource: gõ tới đâu tìm phía server tới đó (debounce
+ * 300ms) cho masterData/dataObject/serviceRegistry/dictionary/record;
+ * static lọc tại chỗ. parameters bind biến form = lọc phụ thuộc (đổi
+ * trường cha nạp lại). Option giữ raw row để fill biến anh em khi chọn.
+ * Giá trị đã chọn ngoài trang gợi ý vẫn giữ nhãn đã biết.
+ */
+function datasourceOptions(ctx: Ctx, c: FormComponent, currentValue?: unknown) {
   const rawDs = effectiveDatasource(c);
-  // parameters bind biến form nhất quán cho mọi loại datasource
-  // (serviceRegistry/masterData/dataObject), không chỉ service.
   const parameters = rawDs && rawDs.type !== 'static'
     ? resolveParameters(
       { ...(rawDs.parameters ?? {}), ...(c.parameters ?? {}) },
@@ -154,25 +143,66 @@ function datasourceOptions(ctx: Ctx, c: FormComponent) {
     : {};
   const ds = rawDs && rawDs.type !== 'static'
     ? { ...rawDs, parameters } : rawDs;
-  return useOptions(ctx.identity, async () => {
-    if (!ds || !isDatasourceComplete(ds)) return [];
-    if (ds.type === 'static') return staticOptions(ds, ctx.locale);
-    const query = new URLSearchParams(parameters).toString();
-    const url = ds.type === 'masterData'
-      ? masterDataDatasourceUrl(ds.collectionKey) + (query ? `?${query}` : '')
-      : ds.type === 'serviceRegistry'
-        ? SERVICE_REGISTRY_DATASOURCE_URL
-        : DATA_OBJECT_DATASOURCE_URL;
-    const body = await requestJson<{ items: { label: unknown; value: unknown }[] }>(
-      ctx.identity, url,
-      ds.type === 'masterData' ? {} : { method: 'POST', body: JSON.stringify(ds) });
-    return (body.items ?? []).map((item) => ({
-      label: String(item.label ?? item.value ?? ''),
-      value: String(item.value ?? ''),
-    }));
-    }, [ctx.identity, ctx.locale, JSON.stringify(c.datasource ?? {}),
-    JSON.stringify(c.parameters ?? {}), JSON.stringify(ctx.values),
-    ctx.reloadKeys[c.id] ?? 0]);
+  const [options, setOptions] = useState<DatasourceOption[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const seq = useRef(0);
+  const selectedRef = useRef<DatasourceOption[]>([]);
+  const fetchOptions = useCallback(async (query: string) => {
+    const mine = ++seq.current;
+    if (!ds || !isDatasourceComplete(ds)) {
+      setOptions([]); setLoaded(true); return;
+    }
+    try {
+      let found: DatasourceOption[];
+      if (ds.type === 'static') {
+        const needle = query.trim().toLowerCase();
+        found = staticOptions(ds, ctx.locale)
+          .filter((o) => !needle
+            || o.label.toLowerCase().includes(needle)
+            || o.value.toLowerCase().includes(needle));
+      } else {
+        const body = await requestJson<{
+          items: Record<string, unknown>[];
+        }>(ctx.identity, AUTOCOMPLETE_DATASOURCE_URL, {
+          method: 'POST',
+          body: JSON.stringify({ datasource: ds, query, parameters }),
+        });
+        found = (body.items ?? []).map((item) => ({
+          label: String(item.label ?? item.value ?? ''),
+          value: String(item.value ?? ''),
+          raw: item,
+        }));
+      }
+      if (seq.current !== mine) return;
+      const kept = selectedRef.current.filter(
+        (o) => !found.some((f) => f.value === o.value));
+      setOptions([...kept, ...found]);
+    } catch {
+      if (seq.current === mine) setOptions(selectedRef.current);
+    } finally {
+      if (seq.current === mine) setLoaded(true);
+    }
+    // ds/parameters đổi theo biến cha: JSON key ở deps dưới.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ctx.identity, ctx.locale, JSON.stringify(ds ?? {}),
+    JSON.stringify(parameters)]);
+  useEffect(() => { void fetchOptions(''); },
+    [fetchOptions, ctx.reloadKeys[c.id] ?? 0]);
+  const valueKey = JSON.stringify(currentValue ?? null);
+  useEffect(() => {
+    const selected = (Array.isArray(currentValue)
+      ? currentValue : currentValue != null && currentValue !== ''
+        ? [currentValue] : []).map(String);
+    selectedRef.current = options.filter((o) => selected.includes(o.value));
+    // Chỉ ghi nhớ nhãn đã chọn; options ngoài deps có chủ đích.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valueKey]);
+  const onSearch = useCallback((query: string) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { void fetchOptions(query); }, 300);
+  }, [fetchOptions]);
+  return { options, loaded, onSearch };
 }
 
 function PickerField(props: {
@@ -867,7 +897,7 @@ function FieldControl(props: {
   id?: string;
 }) {
   const { ctx, component: c } = props;
-  const { options, loaded } = datasourceOptions(ctx, c);
+  const { options, loaded, onSearch } = datasourceOptions(ctx, c, props.value);
   // Đổi trường cha -> options nạp lại: giá trị con không còn trong danh
   // sách mới bị xoá (không nộp giá trị cũ lặng lẽ). Lần nạp đầu giữ
   // nguyên giá trị có sẵn để không mất dữ liệu khi mở form.
@@ -899,6 +929,26 @@ function FieldControl(props: {
     onChange: props.onChange as never,
     id: props.id,
   };
+  const dsFill = effectiveDatasource(c);
+  const selectChange = (value: unknown) => {
+    props.onChange?.(value);
+    const fill = dsFill && dsFill.type !== 'static' ? dsFill.fill : undefined;
+    if (!fill || value == null || Array.isArray(value)) return;
+    const chosen = options.find((o) => o.value === String(value));
+    if (!chosen?.raw) return;
+    const filled: Values = {};
+    for (const [target, source] of Object.entries(fill)) {
+      if (source in chosen.raw) filled[target] = chosen.raw[source];
+    }
+    if (Object.keys(filled).length > 0) {
+      ctx.form.setFieldsValue(filled);
+      ctx.setValues((prev) => ({ ...prev, ...filled }));
+    }
+  };
+  const selectProps = {
+    showSearch: true, allowClear: true, filterOption: false,
+    onSearch, options, loading: !loaded, onChange: selectChange,
+  };
   switch (c.type) {
     case 'text': return <Input {...common} />;
     case 'password': return <Input.Password {...common} />;
@@ -916,19 +966,17 @@ function FieldControl(props: {
         />
       );
     case 'select':
-      return <Select {...common} showSearch allowClear options={options} />;
+      return <Select {...common} {...selectProps} />;
     case 'multiSelect':
-      return <Select {...common} mode="multiple" showSearch allowClear options={options} />;
+      return <Select {...common} {...selectProps} mode="multiple" />;
     case 'radio':
       // Nhiều option: Select có search thay vì render toàn bộ radio.
       return options.length > 12
-        ? <Select {...common} showSearch allowClear options={options}
-            placeholder={tr('form.search')} />
+        ? <Select {...common} {...selectProps} placeholder={tr('form.search')} />
         : <Radio.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
     case 'checkboxGroup':
       return options.length > 12
-        ? <Select {...common} mode="multiple" showSearch allowClear
-            options={options} placeholder={tr('form.search')} />
+        ? <Select {...common} {...selectProps} mode="multiple" placeholder={tr('form.search')} />
         : <Checkbox.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
     case 'checkbox':
       return (
@@ -955,7 +1003,7 @@ function FieldControl(props: {
       return <PickerField ctx={ctx} kind="user" assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
     case 'dataObjectSelect':
     case 'serviceModelSelect':
-      return <Select {...common} showSearch allowClear options={options} />;
+      return <Select {...common} {...selectProps} />;
     case 'groupOfPeople':
       return <PickerField ctx={ctx} kind="group" multiple assignmentTarget={c.assignmentTarget} disabled={props.disabled} tabIndex={c.tabIndex} value={props.value as never} onChange={props.onChange as never} />;
     case 'richText': return <RichTextField disabled={props.disabled} value={props.value as string | undefined} onChange={props.onChange as never} />;

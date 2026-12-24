@@ -20,6 +20,10 @@ public final class DatasourceTypes {
      * {@code GET /api/forms/datasources/data-object/{definitionKey}}.
      */
     public static final String DATA_OBJECT = "dataObject";
+    /** Dictionary enum type: {type:"dictionary", dictionaryKey, typeName}. */
+    public static final String DICTIONARY = "dictionary";
+    /** Core-generic record type catalog: {type:"record", typeKey}. */
+    public static final String RECORD = "record";
     /** Page datatable datasource: rows are the tenant's SLA definitions. */
     public static final String SLA_DEFINITIONS = "slaDefinitions";
     public static final String QUERY = "query";
@@ -31,10 +35,11 @@ public final class DatasourceTypes {
     public static final String QUERY_MODEL = "queryModel";
 
     public static final Set<String> VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY,
-            DATA_OBJECT);
+            DATA_OBJECT, DICTIONARY, RECORD);
     /** Datasource types a page datatable may use (form components use VALUES). */
     public static final Set<String> PAGE_VALUES = Set.of(STATIC, MASTER_DATA, SERVICE_REGISTRY,
-            SLA_DEFINITIONS, DATA_OBJECT, QUERY, TASKS, CASES, PROCESSES, QUERY_MODEL);
+            SLA_DEFINITIONS, DATA_OBJECT, DICTIONARY, RECORD, QUERY, TASKS, CASES,
+            PROCESSES, QUERY_MODEL);
 
     private DatasourceTypes() {
     }

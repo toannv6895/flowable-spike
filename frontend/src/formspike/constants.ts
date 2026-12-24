@@ -163,6 +163,8 @@ export const SERVICE_REGISTRY_DATASOURCE_URL =
   `${FORM_API_BASE}/datasources/service-registry`;
 export const DATA_OBJECT_DATASOURCE_URL =
   `${FORM_API_BASE}/datasources/data-object`;
+export const AUTOCOMPLETE_DATASOURCE_URL =
+  `${FORM_API_BASE}/datasources/autocomplete`;
 export const masterDataDatasourceUrl = (collectionKey: string): string =>
   `${FORM_API_BASE}/datasources/master-data/${encodeURIComponent(collectionKey)}`;
 // Action publish event nội bộ của actionButton (Channel/Event module).
