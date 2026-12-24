@@ -303,11 +303,25 @@ def main():
         assert s in (200, 201), (s, r)
     # Trần bắt buộc: 5 aggregatable > 4 slot NUM phải lỗi rõ khi chạm registry.
     overflow_key = f"qa_p50_overflow_{RUN}"
-    publish(overflow_key,
-            [field(f"m{i}", aggregatable=True) for i in range(5)])
-    s_over, r_over = call("POST", f"/api/records/{overflow_key}/query",
-                          {"filter": None, "sort": [], "cursor": None,
-                           "limit": 1, "offset": None})
+    # Validator có thể chặn ngay lúc publish (400 nêu trần) — chặt hơn
+    # chạm registry; cả hai đều là lỗi rõ. Ghi tầng bị chặn.
+    over_body = {"tenantId": TENANT, "typeKey": overflow_key, "version": 0,
+                 "status": "DRAFT", "dictionaryKey": None,
+                 "fields": [field(f"m{i}", aggregatable=True)
+                            for i in range(5)],
+                 "allowedGroups": [], "initialStatus": "OPEN",
+                 "contentHash": None, "labels": {"vi": overflow_key}}
+    s_over, r_over = call("POST", "/api/records/definitions", over_body)
+    over_stage = "create-definition"
+    if s_over in (200, 201):
+        s_over, r_over = call(
+            "POST", f"/api/records/definitions/{overflow_key}/publish", {})
+        over_stage = "publish"
+    if s_over in (200, 201):
+        s_over, r_over = call("POST", f"/api/records/{overflow_key}/query",
+                              {"filter": None, "sort": [], "cursor": None,
+                               "limit": 1, "offset": None})
+        over_stage = "query-registry"
     report = {
         "tenant": TENANT, "types": TYPES, "rows_per_type": ROWS_PER_TYPE,
         "publish_seconds": publish_seconds,
@@ -337,6 +351,7 @@ def main():
         "index_ensure_seconds": index_ensure_seconds,
         "mandatory_overflow_status": s_over,
         "mandatory_overflow_body": str(r_over)[:300],
+        "mandatory_overflow_stage": over_stage,
     }
     baseline = os.environ.get("QA_P50_WRITE_BASELINE_MS")
     write_p95 = p95(write_times)
