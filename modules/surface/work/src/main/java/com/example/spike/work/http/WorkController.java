@@ -395,8 +395,18 @@ public class WorkController {
         Map<String, Object> variables = body != null
                 && body.get("variables") instanceof Map<?, ?> map
                 ? castVariables(map) : Map.of();
+        // Top-level businessKey is part of the start contract
+        // (W2-GEN-2); variables.businessKey is the other spelling.
+        Object businessKey = body == null ? null
+                : body.get("businessKey");
+        if (businessKey != null && !(businessKey instanceof String)) {
+            throw new com.example.spike.work.api.WorkException(
+                    com.example.spike.work.api.ErrorCodes.TASK_INVALID,
+                    400, "businessKey must be a text value");
+        }
         return creationService.start(identity.effectiveTenant(),
-                identity.userId(), identity.groups(), kind, key, variables);
+                identity.userId(), identity.groups(), kind, key, variables,
+                (String) businessKey);
     }
 
     @SuppressWarnings("unchecked")

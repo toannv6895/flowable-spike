@@ -113,7 +113,9 @@ public class FormScopeService {
                                                               String actor) {
         ResolvedScope resolved = resolveProcess(tenantId, processInstanceId, true);
         JsonNode definition = definition(tenantId, resolved);
-        var submission = submissionService.submitAgainst(tenantId, definition, outcome, variables,
+        var submission = submissionService.submitAgainst(tenantId, definition, outcome,
+                restoreMaskedPasswords(definition, variables,
+                        runtimeService.getVariables(processInstanceId)),
                 actor, null, ScopeTypes.PROCESS, processInstanceId);
         runtimeService.setVariables(processInstanceId, scopeVariables(submission, outcome));
         return submission;
@@ -221,6 +223,33 @@ public class FormScopeService {
     public static final String PASSWORD_MASK = "********";
 
     /**
+     * A password variable submitted as the read mask means
+     * "unchanged": restore the stored scope value so a masked
+     * read never overwrites the real password on submit.
+     */
+    static JsonNode restoreMaskedPasswords(JsonNode definition,
+            JsonNode variables, Map<String, Object> current) {
+        if (variables == null || !variables.isObject()
+                || current == null) {
+            return variables;
+        }
+        tools.jackson.databind.node.ObjectNode copy =
+                (tools.jackson.databind.node.ObjectNode)
+                        variables.deepCopy();
+        for (String name : passwordVariables(definition)) {
+            JsonNode value = copy.get(name);
+            if (value != null && value.isString()
+                    && (PASSWORD_MASK.equals(value.asString())
+                            || FormSubmissionService.PASSWORD_MASK
+                                    .equals(value.asString()))
+                    && current.get(name) != null) {
+                copy.put(name, String.valueOf(current.get(name)));
+            }
+        }
+        return copy;
+    }
+
+    /**
      * Deep copy with every value under a password variable name
      * replaced by {@link #PASSWORD_MASK} (nested subform rows too);
      * null/empty values stay as they are.
@@ -298,7 +327,9 @@ public class FormScopeService {
                                                            String actor) {
         ResolvedScope resolved = resolveCase(tenantId, caseInstanceId, true);
         JsonNode definition = definition(tenantId, resolved);
-        var submission = submissionService.submitAgainst(tenantId, definition, outcome, variables,
+        var submission = submissionService.submitAgainst(tenantId, definition, outcome,
+                restoreMaskedPasswords(definition, variables,
+                        cmmnRuntimeService.getVariables(caseInstanceId)),
                 actor, null, ScopeTypes.CASE, caseInstanceId);
         cmmnRuntimeService.setVariables(caseInstanceId, scopeVariables(submission, outcome));
         return submission;

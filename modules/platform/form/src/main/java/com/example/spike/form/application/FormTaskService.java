@@ -3,6 +3,7 @@ package com.example.spike.form.application;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.example.spike.assignment.api.AuthorityEnforcement;
 import com.example.spike.form.api.FormTasks;
@@ -132,7 +133,12 @@ public class FormTaskService implements FormTasks {
         view.put("taskName", resolved.task().getName());
         view.put("formKey", resolved.formKey());
         view.put("definition", definition);
-        view.put("variables", currentVariables(resolved));
+        // Password values are never read back in plaintext, even to
+        // the assignee (runtime-11); a submitted mask means
+        // "unchanged" on complete (see restoreMaskedPasswords).
+        view.put("variables", FormScopeService.maskPasswords(
+                currentVariables(resolved),
+                FormScopeService.passwordVariables(definition)));
         JsonNode outcomes = definition.get(FormFields.OUTCOMES);
         view.put("outcomes", outcomes == null ? objectMapper.createArrayNode() : outcomes);
         return view;
@@ -221,7 +227,9 @@ public class FormTaskService implements FormTasks {
         authorityEnforcement.enforceComplete(tenantId, resolved.task(),
                 resolved.cmmn(), actor, submitted);
         var submission = submissionService.submitAgainst(tenantId, definition, outcome,
-                variables, actor, taskId, ScopeTypes.TASK, taskId, groups);
+                restoreMaskedPasswords(definition, variables,
+                        currentVariables(resolved)),
+                actor, taskId, ScopeTypes.TASK, taskId, groups);
         Map<String, Object> completionVariables = new LinkedHashMap<>(
                 objectMapper.convertValue(submission.variables(), new TypeReference<Map<String, Object>>() {
                 }));
@@ -279,11 +287,12 @@ public class FormTaskService implements FormTasks {
         }
         ResolvedTask resolved = resolve(tenantId, taskId);
         JsonNode definition = definition(tenantId, resolved);
-        Map<String, Object> merged = new LinkedHashMap<>(
-                currentVariables(resolved));
+        Map<String, Object> current = currentVariables(resolved);
+        Map<String, Object> merged = new LinkedHashMap<>(current);
         if (variables != null) {
             merged.putAll(variables);
         }
+        restoreMaskedPasswords(definition, merged, current);
         String effectiveOutcome = outcome;
         if ((effectiveOutcome == null || effectiveOutcome.isBlank())
                 && merged.get(FormDefaults.OUTCOME_VARIABLE)
@@ -298,8 +307,81 @@ public class FormTaskService implements FormTasks {
                 objectMapper.convertValue(submission.variables(),
                         new TypeReference<Map<String, Object>>() {
                         }));
-        cleaned.put(FormDefaults.OUTCOME_VARIABLE, effectiveOutcome);
-        return cleaned;
+        // GEN-W1B-2: variables the caller submitted that the form
+        // does not declare (routing/gateway values set through the
+        // Work complete action) must reach the process, not be
+        // silently dropped by form cleaning. Form-declared names
+        // stay governed by the validator alone (hidden fields are
+        // still cleaned out), and cleaned values win on overlap.
+        Map<String, Object> completion = new LinkedHashMap<>();
+        if (variables != null) {
+            Set<String> declared =
+                    FormScopeService.declaredVariables(definition);
+            variables.forEach((name, value) -> {
+                if (!declared.contains(name)
+                        && !FormDefaults.OUTCOME_VARIABLE.equals(name)
+                        && !"draftSavedAt".equals(name)) {
+                    completion.put(name, value);
+                }
+            });
+        }
+        completion.putAll(cleaned);
+        completion.put(FormDefaults.OUTCOME_VARIABLE, effectiveOutcome);
+        return completion;
+    }
+
+    @Override
+    public Set<String> passwordVariables(String tenantId, Task task) {
+        if (task == null || formKeyFor(task) == null) {
+            return Set.of();
+        }
+        try {
+            return FormScopeService.passwordVariables(
+                    definition(tenantId, resolve(tenantId, task.getId())));
+        } catch (RuntimeException e) {
+            // Unreadable definition: name-based masking on the read
+            // surface still applies; never fail the read for this.
+            return Set.of();
+        }
+    }
+
+    /** Mask spellings a read surface may hand back on submit. */
+    private static final Set<String> PASSWORD_MASKS =
+            Set.of(FormScopeService.PASSWORD_MASK,
+                    FormSubmissionService.PASSWORD_MASK);
+
+    /**
+     * A password variable submitted as the read mask means
+     * "unchanged": restore the stored value so masking a read
+     * never overwrites the real password on complete.
+     */
+    private static void restoreMaskedPasswords(JsonNode definition,
+            Map<String, Object> submitted, Map<String, Object> current) {
+        for (String name : FormScopeService.passwordVariables(definition)) {
+            if (submitted.get(name) instanceof String text
+                    && PASSWORD_MASKS.contains(text)
+                    && current.get(name) != null) {
+                submitted.put(name, current.get(name));
+            }
+        }
+    }
+
+    private JsonNode restoreMaskedPasswords(JsonNode definition,
+            JsonNode variables, Map<String, Object> current) {
+        if (variables == null || !variables.isObject()) {
+            return variables;
+        }
+        tools.jackson.databind.node.ObjectNode copy =
+                (tools.jackson.databind.node.ObjectNode) variables.deepCopy();
+        for (String name : FormScopeService.passwordVariables(definition)) {
+            JsonNode value = copy.get(name);
+            if (value != null && value.isString()
+                    && PASSWORD_MASKS.contains(value.asString())
+                    && current.get(name) != null) {
+                copy.put(name, String.valueOf(current.get(name)));
+            }
+        }
+        return copy;
     }
 
     /**

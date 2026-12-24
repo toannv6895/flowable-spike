@@ -1,6 +1,7 @@
 package com.example.spike.form.api;
 
 import java.util.Map;
+import java.util.Set;
 
 import org.flowable.task.api.Task;
 
@@ -14,6 +15,14 @@ public interface FormTasks {
 
     /** Form key attached to a task, or null when it has no form. */
     String formKeyFor(Task task);
+
+    /**
+     * Variables bound by password components of the task's form
+     * (empty when the task has no form): read surfaces mask these
+     * even when the variable name carries no secret-looking keyword
+     * (W2-FORMPAGE-RUNTIME11-PASSWORD).
+     */
+    Set<String> passwordVariables(String tenantId, Task task);
 
     /**
      * Validate a completion arriving through the work actions
