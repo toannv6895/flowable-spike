@@ -492,8 +492,8 @@ describe('UI-army round4 phần C: FP-03/CMMN DOM/sidebar cue/tint gov', () => {
     expect(gov).toContain('aria-pressed={branch.current}');
     expect(round4).toContain('.gov-branch-current.ant-btn{');
     expect(round4).toContain(
-      'background:var(--ds-primary-tint-solid,#e6f2f5);');
-    expect(round4).toContain('border-color:var(--ds-primary,#0e7490)');
+      'background:var(--ds-primary-tint-solid);');
+    expect(round4).toContain('border-color:var(--ds-primary)');
   });
 
   it('DC-6: không còn font-size 15/.5 trong styles.css', () => {
@@ -562,7 +562,9 @@ describe('F1 token một nguồn: alias giữ nguyên giá trị hiệu lực', 
     const before: Record<string, string> = {
       '--ds-primary': '#0e7490', '--ds-primary-hover': '#155e75',
       '--ds-primary-active': '#164e63',
-      '--ds-primary-tint': 'color-mix(in srgb,var(--ds-primary) 8%,#fff)',
+      // UI9 2026-12-24: tint chốt về màu palette đặc (color-mix cũ
+      // ngoài palette -> token-drift); ngoại lệ có chủ đích thứ hai.
+      '--ds-primary-tint': '#e6f2f5',
       '--ds-primary-tint-solid': '#e6f2f5',
       '--ds-danger': '#b42318', '--ds-danger-hover': '#912018',
       '--ds-danger-bg': '#fff5f5', '--ds-danger-border': '#f0b4b4',
@@ -636,6 +638,7 @@ describe('F1 token một nguồn: alias giữ nguyên giá trị hiệu lực', 
       colorLink: DS_TOKENS.color.primary,
       colorLinkHover: DS_TOKENS.color.primaryHover,
       colorError: DS_TOKENS.color.danger,
+      colorInfo: DS_TOKENS.color.primary, // UI9: bỏ họ xanh antd mặc định
       colorText: DS_TOKENS.color.text,
       colorTextSecondary: DS_TOKENS.color.textMuted,
       colorTextPlaceholder: DS_TOKENS.color.placeholder,

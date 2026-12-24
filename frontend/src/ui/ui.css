@@ -90,7 +90,9 @@
   color: var(--ds-danger-hover);
 }
 .ds-btn:disabled {
-  opacity: 0.45;
+  background: var(--ds-surface-2);
+  border-color: var(--ds-border-subtle);
+  color: var(--ds-text-muted);
   cursor: not-allowed;
 }
 .ds-btn[aria-busy="true"] {
@@ -99,8 +101,13 @@
 }
 .ds-btn__icon {
   display: inline-flex;
+  align-items: center;
   line-height: 0;
   flex: 0 0 auto;
+}
+.ds-btn__icon svg,
+.ds-icon-btn__icon svg {
+  display: block;
 }
 
 .ds-icon-btn {
@@ -149,11 +156,12 @@
   color: var(--ds-danger-hover);
 }
 .ds-icon-btn:disabled {
-  opacity: 0.45;
+  color: var(--ds-text-muted);
   cursor: not-allowed;
 }
 .ds-icon-btn__icon {
   display: inline-flex;
+  align-items: center;
   line-height: 0;
   pointer-events: none;
 }
@@ -196,7 +204,10 @@
 }
 .ds-chip__count {
   font-weight: 600;
-  opacity: 0.75;
+  color: var(--ds-text-muted);
+}
+.ds-chip.is-active .ds-chip__count {
+  color: var(--ds-surface);
 }
 
 .ds-field {

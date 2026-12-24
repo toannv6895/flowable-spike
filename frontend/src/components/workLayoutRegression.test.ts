@@ -105,7 +105,7 @@ describe('wave1 vote set ui-1/2/3/4', () => {
 
   it('ui-3/4: progress/badge teal duy nhất, stage gọn theo nội dung', () => {
     expect(styles).toContain(
-      '.work-form-pane .ant-progress-track{background:#0e7490}');
+      '.work-form-pane .ant-progress-track{background:var(--ds-primary)}');
     expect(styles).toContain('.work-stage{flex:1 1 0;max-width:240px}');
   });
 });

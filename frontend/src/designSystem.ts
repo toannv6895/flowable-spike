@@ -37,6 +37,7 @@ export const DS_TOKENS = {
     placeholder: '#52616c',
     frame: '#8496a1',
     borderSubtle: '#dde3e6',
+    borderMid: '#cbd5e1',
     borderStrong: '#64748b',
     // Chữ trạng thái (AA) tách khỏi fill đặc bên dưới.
     success: '#157347',
@@ -107,8 +108,9 @@ export function dsCssVars(): Record<string, string> {
     '--ds-primary': c.primary,
     '--ds-primary-hover': c.primaryHover,
     '--ds-primary-active': c.primaryActive,
-    // Tint suy từ primary bằng color-mix như CSS cũ, không chép hex.
-    '--ds-primary-tint': 'color-mix(in srgb,var(--ds-primary) 8%,#fff)',
+    // Tint đặc một giá trị palette (UI9 2026-12-24): color-mix cũ
+    // tính ra màu ngoài palette, linter token-drift mọi màn.
+    '--ds-primary-tint': c.primaryTintSolid,
     '--ds-primary-tint-solid': c.primaryTintSolid,
     '--ds-bg': c.bg,
     '--ds-surface': c.surface,
@@ -118,6 +120,7 @@ export function dsCssVars(): Record<string, string> {
     '--ds-placeholder': c.placeholder,
     '--ds-frame': c.frame,
     '--ds-border-subtle': c.borderSubtle,
+    '--ds-border-mid': c.borderMid,
     '--ds-border-strong': c.borderStrong,
     // Alias giữ giá trị hiệu lực cũ của --ds-border (màu khung).
     '--ds-border': 'var(--ds-frame)',
@@ -208,6 +211,9 @@ export const DS_ANTD_THEME = {
     colorLink: DS_TOKENS.color.primary,
     colorLinkHover: DS_TOKENS.color.primaryHover,
     colorError: DS_TOKENS.color.danger,
+    // Info antd mặc định họ xanh dương (#e8f8fd trên Hub, token-drift
+    // + primary thứ hai): chốt về teal duy nhất (UI9 2026-12-24).
+    colorInfo: DS_TOKENS.color.primary,
     colorText: DS_TOKENS.color.text,
     colorTextSecondary: DS_TOKENS.color.textMuted,
     colorTextPlaceholder: DS_TOKENS.color.placeholder,

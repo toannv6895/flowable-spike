@@ -25,6 +25,7 @@ import {
   PlusOutlined, PrinterOutlined, PushpinFilled, PushpinOutlined,
   QuestionCircleOutlined, RedoOutlined, ReloadOutlined, RightOutlined,
   RollbackOutlined, SaveOutlined, SearchOutlined, SendOutlined,
+  RocketOutlined, DatabaseOutlined,
   SettingOutlined, ShareAltOutlined, StarFilled, StarOutlined,
   SyncOutlined, TeamOutlined, UndoOutlined, UnlockOutlined,
   UploadOutlined, UpOutlined, DownOutlined, UserOutlined,
@@ -52,6 +53,7 @@ export type CanonicalAction =
   | 'calendar' | 'user' | 'team' | 'home' | 'logout' | 'share'
   | 'chevronLeft' | 'chevronRight' | 'chevronDown' | 'chevronUp'
   | 'external' | 'sortAsc' | 'sortDesc' | 'grid' | 'return'
+  | 'deploy' | 'database'
   | 'arrowLeft' | 'arrowRight';
 
 type IconComponent = ComponentType<{
@@ -180,6 +182,8 @@ const TABLE: Record<CanonicalAction, Partial<Record<IconContext, EntrySpec>>> = 
   grid: { utility: ['AppstoreOutlined', AppstoreOutlined, 'lưới ô = lưới/bảng ô'] },
   return: { inline: ['RollbackOutlined', RollbackOutlined, 'mũi tên quay đầu = trở về giai đoạn chính'], utility: ['RollbackOutlined', RollbackOutlined, 'mũi tên quay đầu = trở về'] },
   arrowLeft: { inline: ['ArrowLeftOutlined', ArrowLeftOutlined, 'mũi tên trái = ánh xạ từ nguồn'], utility: ['ArrowLeftOutlined', ArrowLeftOutlined, 'mũi tên trái'] },
+  deploy: { utility: ['RocketOutlined', RocketOutlined, 'tên lửa = triển khai/phát hành, không phải tải lên mây'], primary: ['RocketOutlined', RocketOutlined, 'tên lửa = triển khai'] },
+  database: { utility: ['DatabaseOutlined', DatabaseOutlined, 'trụ cơ sở dữ liệu = dữ liệu/chỉ mục, không phải đồng bộ'] },
   arrowRight: { inline: ['ArrowRightOutlined', ArrowRightOutlined, 'mũi tên phải = chuyển tới'], utility: ['ArrowRightOutlined', ArrowRightOutlined, 'mũi tên phải'] },
 };
 
@@ -218,7 +222,7 @@ export function CanonicalIcon(props: {
       'data-icon': dataIconFor(props.action, context),
       'aria-hidden': true,
       className: props.className,
-      style: { display: 'inline-flex', alignItems: 'center', ...props.style },
+      style: { display: 'inline-flex', alignItems: 'center', lineHeight: 0, flex: '0 0 auto', ...props.style },
     },
     createElement(Icon, { 'aria-hidden': true, spin: props.spin }),
   );
@@ -254,6 +258,9 @@ export const ICON_ALIASES: readonly IconAlias[] = Object.freeze([
   { from: 'SlidersOutlined (cài đặt/lọc)', to: 'gear=SettingOutlined / filter=FilterOutlined', kind: 'forbidden', reason: 'Thanh trượt là tinh chỉnh/slider miền, không phải cài đặt hay lọc' },
   { from: 'CloudDownloadOutlined', to: 'download=DownloadOutlined', kind: 'alias', reason: 'Một họ tải xuống duy nhất; mây chỉ khi nghĩa thật là đám mây' },
   { from: 'CloudUploadOutlined', to: 'upload=UploadOutlined', kind: 'alias', reason: 'Một họ tải lên duy nhất' },
+  { from: 'CloudUploadOutlined (Triển khai)', to: 'deploy=RocketOutlined', kind: 'forbidden', reason: 'Triển khai là phát hành phiên bản, không phải tải file lên mây (finding Hub 2026-12-24)' },
+  { from: 'ReloadOutlined (Thử lại)', to: 'retry=RedoOutlined', kind: 'forbidden', reason: 'Reload là làm mới màn; thử lại thao tác lỗi là mũi tên cong tới (finding Inspect 2026-12-24)' },
+  { from: 'SyncOutlined (Dựng lại chỉ mục)', to: 'database=DatabaseOutlined', kind: 'forbidden', reason: 'Dựng lại chỉ mục là thao tác dữ liệu; Sync đọc thành đồng bộ/làm mới' },
   { from: 'MoreOutlined (ba chấm dọc)', to: 'more=EllipsisOutlined', kind: 'alias', reason: 'Thao tác khác chuẩn hoá ba chấm ngang; dọc chỉ khi hàng dọc có chủ đích' },
   { from: 'ExclamationCircleOutlined (cảnh báo)', to: 'warning=WarningOutlined', kind: 'alias', reason: 'Cảnh báo chuẩn là tam giác chấm than; vòng chấm than là trạng thái miền' },
   { from: 'DragOutlined', to: 'drag=HolderOutlined', kind: 'alias', reason: 'Tay nắm kéo-thả một hình duy nhất' },
