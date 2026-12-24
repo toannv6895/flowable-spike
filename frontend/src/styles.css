@@ -4102,7 +4102,7 @@ body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
 .comments-history{margin:0;padding-left:18px;display:flex;
   flex-direction:column;gap:12px}
 /* Rich editor bình luận: hộp soạn một khung, toolbar icon-only
-   trong khung khi focus; render rich cùng token, danh sách/link
+   phía trên ô nhập khi focus; render rich cùng token, danh sách/link
    không tràn mobile. */
 .comments-rich-editor{min-height:44px;max-height:180px;overflow-y:auto;
   padding:8px 10px;border:1px solid var(--ds-border);
@@ -4117,7 +4117,7 @@ body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
 .comments-rich-editor p,.comments-rich-p{margin:0 0 4px}
 .comments-rich-editor p:last-child,.comments-rich-p:last-child{margin-bottom:0}
 .comments-rich-toolbar{display:flex;align-items:center;gap:2px;flex-wrap:wrap;
-  margin-top:4px;padding:2px;border:1px solid var(--ds-border);
+  margin-bottom:4px;padding:2px;border:1px solid var(--ds-border);
   border-radius:var(--ds-radius);background:var(--ds-surface)}
 .comments-rich-sep{width:1px;align-self:stretch;margin:4px 3px;
   background:var(--ds-border)}
