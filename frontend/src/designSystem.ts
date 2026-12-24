@@ -217,6 +217,9 @@ export const DS_ANTD_THEME = {
     colorText: DS_TOKENS.color.text,
     colorTextSecondary: DS_TOKENS.color.textMuted,
     colorTextPlaceholder: DS_TOKENS.color.placeholder,
+    // Disabled vẫn là chữ đọc được (lý do disabled ở title):
+    // mặc định antd rgba(0,0,0,.25) = 1.82:1, chốt token phụ AA.
+    colorTextDisabled: DS_TOKENS.color.placeholder,
     colorBorder: DS_TOKENS.color.borderSubtle,
     borderRadius: DS_TOKENS.radius.md,
     controlHeight: DS_TOKENS.control.md,

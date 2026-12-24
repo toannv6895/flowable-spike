@@ -259,6 +259,18 @@ export function jobsEmptyTextKey(
   return totalInKind === 0 ? 'hub.emptyJobsDone' : 'hub.emptyJobs';
 }
 
+/** Mã kỹ thuật hiển thị gọn, không UUID thô: giữ 8 ký tự cuối
+ * để đối chiếu, bản đầy đủ chỉ qua nút Sao chép. */
+export function shortTechId(id: string | null | undefined): string {
+  const value = (id ?? '').trim();
+  if (!value) return '—';
+  const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  if (!uuid.test(value)) return value;
+  const head = value.replace(uuid, '').replace(/:+$/, '');
+  const tail = value.replace(/-/g, '').slice(-8);
+  return head ? `${head} · …${tail}` : `…${tail}`;
+}
+
 export function isHubReadOnly(groups: string): boolean {
   const set = parseGroups(groups);
   return set.has('access-hub-readonly')

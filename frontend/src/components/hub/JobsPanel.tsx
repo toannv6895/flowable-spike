@@ -13,7 +13,7 @@ import { HubJob, hubApi } from './api';
 import { CanonicalIcon } from '../../icons';
 import {
   JOB_KINDS, JOB_KIND_LABELS, JobKind, bulkToastKind, formatDateTime,
-  jobActions, jobTitle, jobsEmptyTextKey,
+  hasHubPermission, jobActions, jobTitle, jobsEmptyTextKey, shortTechId,
 } from './logic';
 import {
   ACTION_ICONS, ACTION_LABELS, DueDateInput, HubEmpty, HubError, HubPager,
@@ -23,6 +23,7 @@ import { Btn } from '../../ui';
 const PER_PAGE = 20;
 
 export function JobsPanel({ identity }: { identity: Identity }) {
+  const canWrite = hasHubPermission(identity.groups, 'hub:job:execute');
   const [kind, setKind] = useState<JobKind>('deadletter');
   const [engine, setEngine] = useState('');
   const [query, setQuery] = useState('');
@@ -202,7 +203,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
         <RefreshBtn label={tr('hub.reload')} onClick={() => setNonce((n) => n + 1)} />
       </div>
       <HubError error={error} />
-      {items.length > 0 && (
+      {canWrite && items.length > 0 && (
         <div className="hub-bulk-bar">
           <Checkbox
             aria-label={tr('hub.selectAll')}
@@ -232,6 +233,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
       <div className="hub-list" aria-busy={loading}>
         {items.map((job) => (
           <div key={`${job.kind}-${job.id}`} className="hub-row" data-row="true">
+            {canWrite && (
             <Checkbox aria-label={`${tr('hub.selectAll')} ${jobTitle(job)}`}
               checked={checked.has(jobKey(job))}
               onChange={(event) => setChecked((prev) => {
@@ -239,7 +241,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
                 if (event.target.checked) next.add(jobKey(job));
                 else next.delete(jobKey(job));
                 return next;
-              })} />
+              })} />)}
             <Btn variant="ghost" type="button" className="hub-row-main"
               onClick={() => { void openDetail(job); }}>
               <strong>{jobTitle(job)}</strong>
@@ -260,7 +262,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
               {job.retries ?? 0}
             </span>
             <span className="hub-row-actions">
-              {jobActions(job.kind).map((action) => (
+              {(canWrite ? jobActions(job.kind) : []).map((action) => (
                 <IconBtn key={action} label={ACTION_LABELS[action]}
                   danger={action === 'delete'}
                   onClick={() => runAction(job, action)}>
@@ -300,7 +302,7 @@ export function JobsPanel({ identity }: { identity: Identity }) {
               </Tag>
               <span className="muted">{detail.engine.toUpperCase()}</span>
               <span className="hub-row-actions">
-                {jobActions(detail.kind).map((action) => (
+                {(canWrite ? jobActions(detail.kind) : []).map((action) => (
                   <Button key={action} size="small"
                     danger={action === 'delete'}
                     icon={action === 'reschedule'
@@ -332,11 +334,11 @@ export function JobsPanel({ identity }: { identity: Identity }) {
             )}
             <details className="hub-tech">
               <summary>{tr('hub.jobID')}</summary>
-              <code>{detail.id}</code>
+              <code>{shortTechId(detail.id)}</code>
               {detail.processInstanceId && (
-                <code>{detail.processInstanceId}</code>
+                <code>{shortTechId(detail.processInstanceId)}</code>
               )}
-              {detail.scopeId && <code>{detail.scopeId}</code>}
+              {detail.scopeId && <code>{shortTechId(detail.scopeId)}</code>}
             </details>
           </div>
         )}

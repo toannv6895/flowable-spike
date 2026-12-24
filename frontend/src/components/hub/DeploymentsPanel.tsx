@@ -9,7 +9,7 @@ import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { IconBtn, toastError, toastSuccess, RefreshBtn } from '../ui';
 import { HubDeployment, hubApi } from './api';
-import { formatDateTime } from './logic';
+import { formatDateTime, hasHubPermission, shortTechId } from './logic';
 import {
   HubEmpty, HubError, HubPager, MetaRow, confirmWithReason,
 } from './shared';
@@ -24,6 +24,7 @@ function deploymentTitle(deployment: HubDeployment): string {
 }
 
 export function DeploymentsPanel({ identity }: { identity: Identity }) {
+  const canWrite = hasHubPermission(identity.groups, 'hub:deployment:delete');
   const [engine, setEngine] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -153,10 +154,11 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
                 }}>
                 <CodeOutlined aria-hidden />
               </IconBtn>
+              {canWrite && (
               <IconBtn label={tr('common.deleteb1cb')} danger
                 onClick={() => deleteDeployment(deployment)}>
                 <DeleteOutlined aria-hidden />
-              </IconBtn>
+              </IconBtn>)}
             </span>
           </div>
         ))}
@@ -180,11 +182,12 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
                   onClick={() => { void openResource(detail); }}>
                   XML
                 </Button>
+                {canWrite && (
                 <Button size="small" danger
                   icon={<DeleteOutlined aria-hidden />}
                   onClick={() => deleteDeployment(detail)}>
                   {tr('common.deleteb1cb')}
-                </Button>
+                </Button>)}
               </span>
             </div>
             <MetaRow label={tr('common.running')}>{detail.runningInstances ?? 0}</MetaRow>
@@ -198,7 +201,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
                   </span>
                 </span>
                 {definition.suspended && <Tag color="gold">{tr('common.suspended')}</Tag>}
-                {detail.engine === 'bpmn' && (
+                {canWrite && detail.engine === 'bpmn' && (
                   <IconBtn
                     label={definition.suspended ? 'Activate' : 'Suspend'}
                     onClick={() => {
@@ -233,7 +236,7 @@ export function DeploymentsPanel({ identity }: { identity: Identity }) {
             )}
             <details className="hub-tech">
               <summary>{tr('hub.deploymentID')}</summary>
-              <code>{detail.id}</code>
+              <code>{shortTechId(detail.id)}</code>
             </details>
           </div>
         )}
