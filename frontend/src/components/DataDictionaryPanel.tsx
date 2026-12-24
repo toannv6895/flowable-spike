@@ -152,6 +152,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
 
   return (
     <div data-region="data-dictionary.panel" className="db-layout">
+      <div className="db-rail">
       <DefinitionList
         title={tr('dataDictionary.dictionaries')}
         items={definitions.map((d) => ({
@@ -166,6 +167,45 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
         onCreate={createNew}
         onRefresh={() => void load(selectedKey ?? undefined)}
       />
+        <section className="card">
+          <div className="db-toolbar">
+            <h2>{tr('common.validate')}</h2>
+            <span className="db-spacer" />
+            <Btn variant="secondary" onClick={() => void validate()}
+              disabled={!selectedKey || !validateTypeDef}>
+              {tr('common.validate')}
+            </Btn>
+          </div>
+          {!selectedKey ? (
+            <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.validateNeedsDeploy')}</p>
+          ) : (
+            <>
+              <div className="db-rail-form">
+                <SelectField label={tr('common.type')}
+                  value={validateType || activeType?.name || ''}
+                  aria-label={tr('common.type')}
+                  onChange={(e) => { setValidateType(e.target.value); setValidateResult(null); }}>
+                  {types.map((t) => (
+                    <option key={t.name} value={t.name}>{t.name}</option>
+                  ))}
+                </SelectField>
+              </div>
+              {(validateTypeDef?.fields ?? []).length > 0 && (
+                <div className="db-rail-form-2" style={{ marginTop: 10 }}>
+                  {(validateTypeDef?.fields ?? []).map((f) => (
+                    <TextField key={f.name}
+                      label={`${f.labels?.vi || f.name}${f.required ? ' *' : ''}`}
+                      aria-label={f.name}
+                      value={validateValues[f.name] ?? ''}
+                      onChange={(e) => setValidateValues((v) => ({ ...v, [f.name]: e.target.value }))} />
+                  ))}
+                </div>
+              )}
+              {validateResult && <pre style={{ marginTop: 12 }}>{validateResult}</pre>}
+            </>
+          )}
+        </section>
+      </div>
       <div className="db-main">
         {error && (
           <InlineError error={error} onRetry={() => void load()}
@@ -195,13 +235,13 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
             <>
               <div className="db-form-grid-2">
                 <div>
-                  <TextField label={tr('common.key')} required value={draft.key}
+                  <TextField label={tr('common.key')} required value={draft.key} title={draft.key}
                     aria-label={tr('common.key')}
                     placeholder="donHang"
                     onChange={(e) => patch((d) => ({ ...d, key: e.target.value }))} />
                   {showIssues && <FieldError issues={issues} path="key" />}
                 </div>
-                <TextField label={tr('dataBuilder.displayName')} value={draft.name ?? ''}
+                <TextField label={tr('dataBuilder.displayName')} value={draft.name ?? ''} title={draft.name ?? ''}
                   aria-label={tr('dataBuilder.displayName')}
                   placeholder={tr('dataBuilder.dictionaryNamePlaceholder')}
                   onChange={(e) => patch((d) => ({ ...d, name: e.target.value }))} />
@@ -262,13 +302,13 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
                         <table className="db-table">
                           <thead>
                             <tr>
-                              <th style={{ width: '16%' }}>{tr('dataBuilder.field')}</th>
-                              <th style={{ width: '16%' }}>{tr('common.label')}</th>
-                              <th style={{ width: '14%' }}>{tr('common.type')}</th>
-                              <th className="db-cell-center" style={{ width: '8%' }}>{tr('common.required')}</th>
-                              <th style={{ width: '11%' }}>{tr('dataBuilder.defaultValue')}</th>
-                              <th style={{ width: '15%' }}>{tr('dataBuilder.relation')}</th>
-                              <th style={{ width: '13%' }}>{tr('dataBuilder.pattern')}</th>
+                              <th style={{ width: '19.5%' }}>{tr('dataBuilder.field')}</th>
+                              <th style={{ width: '23.5%' }}>{tr('common.label')}</th>
+                              <th style={{ width: '12%' }}>{tr('common.type')}</th>
+                              <th className="db-cell-center" style={{ width: '6%' }}>{tr('common.required')}</th>
+                              <th style={{ width: '9%' }}>{tr('dataBuilder.defaultValue')}</th>
+                              <th style={{ width: '12%' }}>{tr('dataBuilder.relation')}</th>
+                              <th style={{ width: '11%' }}>{tr('dataBuilder.pattern')}</th>
                               <th aria-label={tr('common.delete')} />
                             </tr>
                           </thead>
@@ -281,13 +321,13 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
                                 <tr key={fi} className={rowError ? 'db-row-error' : undefined}>
                                   <td>
                                     <TextField aria-label={`${tr('dataBuilder.field')} ${fi + 1}`}
-                                      value={f.name} placeholder="tenTruong"
+                                      value={f.name} title={f.name} placeholder="tenTruong"
                                       onChange={(e) => patchField(fi, (x) => ({ ...x, name: e.target.value }))} />
                                     {showIssues && <FieldError issues={issues} path={`${base}.name`} />}
                                   </td>
                                   <td>
                                     <TextField aria-label={`${tr('common.label')} ${fi + 1}`}
-                                      value={f.labels?.vi ?? ''}
+                                      value={f.labels?.vi ?? ''} title={f.labels?.vi ?? ''}
                                       onChange={(e) => patchField(fi, (x) => ({
                                         ...x,
                                         labels: { ...(x.labels ?? {}), vi: e.target.value },
@@ -295,7 +335,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
                                   </td>
                                   <td>
                                     <SelectField aria-label={`${tr('common.type')} ${fi + 1}`}
-                                      value={f.typeRef}
+                                      value={f.typeRef} title={f.typeRef}
                                       onChange={(e) => patchField(fi, (x) => ({ ...x, typeRef: e.target.value }))}>
                                       {!typeOptions.includes(f.typeRef) && f.typeRef && (
                                         <option value={f.typeRef}>{f.typeRef}</option>
@@ -311,12 +351,12 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
                                   </td>
                                   <td>
                                     <TextField aria-label={`${tr('dataBuilder.defaultValue')} ${fi + 1}`}
-                                      value={f.defaultExpression ?? ''} placeholder="—"
+                                      value={f.defaultExpression ?? ''} title={f.defaultExpression ?? ''} placeholder="—"
                                       onChange={(e) => patchField(fi, (x) => ({ ...x, defaultExpression: e.target.value }))} />
                                   </td>
                                   <td>
                                     <SelectField aria-label={`${tr('dataBuilder.relation')} ${fi + 1}`}
-                                      value={f.referenceType ?? ''}
+                                      value={f.referenceType ?? ''} title={f.referenceType ?? ''}
                                       onChange={(e) => patchField(fi, (x) => ({
                                         ...x, referenceType: e.target.value || null,
                                       }))}>
@@ -332,7 +372,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
                                   </td>
                                   <td>
                                     <TextField aria-label={`${tr('dataBuilder.pattern')} ${fi + 1}`}
-                                      value={f.pattern ?? ''} placeholder="—"
+                                      value={f.pattern ?? ''} title={f.pattern ?? ''} placeholder="—"
                                       onChange={(e) => patchField(fi, (x) => ({ ...x, pattern: e.target.value }))} />
                                     {showIssues && <FieldError issues={issues} path={`${base}.pattern`} />}
                                   </td>
@@ -437,44 +477,6 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
           )}
         </section>
 
-        <section className="card">
-          <div className="db-toolbar">
-            <h2>{tr('common.validate')}</h2>
-            <span className="db-spacer" />
-            <Btn variant="secondary" onClick={() => void validate()}
-              disabled={!selectedKey || !validateTypeDef}>
-              {tr('common.validate')}
-            </Btn>
-          </div>
-          {!selectedKey ? (
-            <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.validateNeedsDeploy')}</p>
-          ) : (
-            <>
-              <div className="db-form-grid-2">
-                <SelectField label={tr('common.type')}
-                  value={validateType || activeType?.name || ''}
-                  aria-label={tr('common.type')}
-                  onChange={(e) => { setValidateType(e.target.value); setValidateResult(null); }}>
-                  {types.map((t) => (
-                    <option key={t.name} value={t.name}>{t.name}</option>
-                  ))}
-                </SelectField>
-              </div>
-              {(validateTypeDef?.fields ?? []).length > 0 && (
-                <div className="db-form-grid" style={{ marginTop: 10 }}>
-                  {(validateTypeDef?.fields ?? []).map((f) => (
-                    <TextField key={f.name}
-                      label={`${f.labels?.vi || f.name}${f.required ? ' *' : ''}`}
-                      aria-label={f.name}
-                      value={validateValues[f.name] ?? ''}
-                      onChange={(e) => setValidateValues((v) => ({ ...v, [f.name]: e.target.value }))} />
-                  ))}
-                </div>
-              )}
-              {validateResult && <pre style={{ marginTop: 12 }}>{validateResult}</pre>}
-            </>
-          )}
-        </section>
       </div>
     </div>
   );

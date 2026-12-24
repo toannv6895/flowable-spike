@@ -1998,6 +1998,15 @@ button.hub-chip{cursor:pointer}
 }
 /* Governance: summary diff, version select không cắt, tab mobile */
 .gov-diff-controls { flex-wrap: wrap; }
+.gov-empty {
+  border: 1px dashed var(--border, var(--ds-border-mid)); border-radius: 8px;
+  background: var(--ds-surface-2); color: var(--ds-text-muted);
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  text-align: center; padding: 28px 20px;
+}
+.gov-empty .anticon { font-size: 26px; color: var(--ds-primary); }
+.gov-empty strong { color: var(--ds-text); font-size: 15px; }
+.gov-empty p { margin: 0; max-width: 460px; }
 .gov-model-select { flex: 1 1 220px; min-width: 0; }
 .gov-version-select { flex: 1 1 230px; min-width: 0; }
 .gov-diff-summary { display: flex; flex-direction: column; gap: 10px; }

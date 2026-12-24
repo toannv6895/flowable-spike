@@ -2,11 +2,33 @@
    Chỉ token --ds-*, không hex. */
 .db-layout {
   display: grid;
-  grid-template-columns: 296px minmax(0, 1fr);
+  grid-template-columns: 336px minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
-@media (max-width: 1100px) { .db-layout { grid-template-columns: 1fr; } }
+.db-layout .card { padding: 16px; }
+/* Cột trái: danh sách + thẻ phụ (kiểm tra / tự hoàn thành / bản ghi)
+   xếp dọc, dính theo viewport và tự cuộn — một mục hay nhiều mục đều
+   không để khoảng trắng dưới danh sách, thẻ phụ thấy ngay không chờ
+   cuộn qua hết cột phải. */
+.db-rail {
+  position: sticky; top: 12px;
+  display: flex; flex-direction: column; gap: 14px;
+  max-height: calc(100dvh - 132px);
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; padding-right: 2px; min-width: 0;
+}
+.db-rail .db-list { max-height: min(320px, 38dvh); }
+.db-rail .db-table { min-width: 0; }
+.db-rail-form { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.db-rail-form-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.db-rail .db-table td code { white-space: nowrap; }
+.db-rail-search { flex: 1 1 150px; margin: 0; min-width: 0; }
+@media (max-width: 1100px) {
+  .db-layout { grid-template-columns: 1fr; }
+  .db-rail { position: static; max-height: none; overflow: visible; }
+  .db-rail .db-list { max-height: 320px; }
+}
 .db-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .db-spacer { flex: 1; }
 .db-hint { color: var(--ds-text-muted); font-size: var(--ds-font-sm); margin: 8px 0 0; }
@@ -56,10 +78,10 @@
 .db-empty-search { text-align: center; padding: 14px 0; }
 
 /* Đầu builder + tab */
-.db-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.db-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .db-head-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .db-head-title h2 {
-  margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px;
+  margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .db-dirty {
   font-size: var(--ds-font-xs); font-weight: 700; color: var(--ds-warning);
@@ -79,13 +101,13 @@
 .db-tab-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-danger-fill); }
 
 /* Form lưới */
-.db-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
-.db-form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.db-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; }
+.db-form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
 @media (max-width: 900px) {
   .db-form-grid, .db-form-grid-2 { grid-template-columns: 1fr; }
 }
 .db-section-title {
-  display: flex; align-items: center; gap: 8px; margin: 16px 0 8px;
+  display: flex; align-items: center; gap: 8px; margin: 14px 0 8px;
   font-size: var(--ds-font-md); font-weight: 700;
 }
 .db-section-title:first-child { margin-top: 0; }
@@ -96,13 +118,16 @@
 .db-table th {
   text-align: left; font-size: var(--ds-font-xs); font-weight: 700;
   color: var(--ds-text-muted); text-transform: uppercase; letter-spacing: .02em;
-  padding: 7px 8px; background: var(--ds-surface-2);
+  padding: 6px 8px; background: var(--ds-surface-2);
   border-bottom: 1px solid var(--ds-border-subtle); white-space: nowrap;
 }
-.db-table td { padding: 5px 6px; border-bottom: 1px solid var(--ds-border-subtle); vertical-align: middle; }
+.db-table td { padding: 4px 6px; overflow-wrap: anywhere; border-bottom: 1px solid var(--ds-border-subtle); vertical-align: middle; }
 .db-table tbody tr:last-child td { border-bottom: 0; }
 .db-table tbody tr:hover { background: var(--ds-primary-tint); }
 .db-table input, .db-table select { width: 100%; box-sizing: border-box; }
+.db-table input.ds-text-field, .db-table select.ds-select-field {
+  min-height: 32px; padding: 4px 6px; font-size: var(--ds-font-sm);
+}
 .db-cell-center { text-align: center; }
 .db-cell-narrow { width: 64px; }
 .db-cell-action { width: 40px; text-align: center; }
@@ -117,7 +142,7 @@
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
   border: 1px solid var(--ds-border-subtle); border-radius: 999px;
   background: var(--ds-surface); color: var(--ds-text); font: inherit;
-  font-weight: 600; cursor: pointer; max-width: 260px;
+  font-weight: 600; cursor: pointer; max-width: 300px;
 }
 .db-type-chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-type-chip:hover { border-color: var(--ds-primary); }
@@ -145,7 +170,7 @@
 .db-kv span { white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 .db-kv b { color: var(--ds-text-muted); font-weight: 600; }
 .db-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.db-toolbar h2 { margin: 0; }
+.db-toolbar h2 { margin: 0; font-size: var(--ds-font-md); }
 .db-grow { flex: 1; min-width: 180px; }
 .db-pager { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ds-text-muted); font-size: var(--ds-font-sm); }
 .db-required-mark { color: var(--ds-danger); font-weight: 700; }
@@ -153,3 +178,17 @@
 .db-instance-ext { width: 150px; white-space: nowrap; }
 .db-instance-ver { width: 44px; white-space: nowrap; }
 .db-row-actions { display: flex; gap: 2px; flex-wrap: nowrap; justify-content: flex-end; }
+
+/* Bản ghi trong cột trái: hàng gọn thay bảng rộng */
+.db-instance-list { display: flex; flex-direction: column; }
+.db-instance-row { padding: 8px 2px; border-bottom: 1px solid var(--ds-border-subtle); }
+.db-instance-row:last-child { border-bottom: 0; }
+.db-instance-head { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+.db-instance-head code {
+  font-weight: 700; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.db-rail .db-kv {
+  gap: 2px 10px; font-size: var(--ds-font-sm);
+}
+.db-rail .db-kv span { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

@@ -234,6 +234,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
 
   return (
     <div data-region="data-objects.panel" className="db-layout">
+      <div className="db-rail">
       <DefinitionList
         title={tr('dataObject.dataObjects')}
         items={definitions.map((d) => ({
@@ -250,6 +251,188 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
         onCreate={createNew}
         onRefresh={() => void load(selectedKey ?? undefined)}
       />
+        <section className="card">
+          <div className="db-toolbar">
+            <h2>{tr('common.instances')}{selected ? ` · ${selected.name || selected.key}` : ''}</h2>
+            {page && <span className="db-count">{page.total}</span>}
+            <span className="db-spacer" />
+            <div className="db-search db-rail-search">
+              <SearchOutlined aria-hidden className="db-search-icon" />
+              <TextField style={{ paddingLeft: 30 }} placeholder={tr('dataObject.searchInstances')}
+                aria-label={tr('dataObject.searchInstances')} value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && selectedKey) {
+                    setPageIndex(0);
+                    void loadInstances(selectedKey, query, 0);
+                  }
+                }} />
+            </div>
+            <IconBtn label={tr('common.search')} disabled={!selectedKey}
+              onClick={() => { setPageIndex(0); void loadInstances(selectedKey, query, 0); }}>
+              <SearchOutlined />
+            </IconBtn>
+          </div>
+          {!selected && <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.instancesNeedDeploy')}</p>}
+          {selected && page && page.items.length === 0 && (
+            <p className="db-hint" style={{ margin: 0 }}>{tr('common.noInstancesYet')}</p>
+          )}
+          {selected && page && page.items.length > 0 && (
+            <div className="db-instance-list">
+              {page.items.map((instance, index) => (
+                <div className="db-instance-row" key={instance.id ?? index}>
+                  <div className="db-instance-head">
+                    <code title={String(instance.externalId ?? instance.id ?? '')}>
+                      {instance.externalId ?? instance.id ?? '—'}
+                    </code>
+                    <span className="badge">v{instance.version}</span>
+                    <span className="db-spacer" />
+                    <div className="db-row-actions">
+                      <IconBtn label={tr('dataBuilder.editNamed', [`${instance.externalId ?? ''} #${instance.id ?? index}`])}
+                        onClick={() => resetInstanceForm(instance)}>
+                        <EditOutlined />
+                      </IconBtn>
+                      <IconBtn label={tr('dataBuilder.deleteNamed', [`${instance.externalId ?? ''} #${instance.id ?? index}`])} danger
+                        onClick={() => void removeInstance(instance)}>
+                        <DeleteOutlined />
+                      </IconBtn>
+                    </div>
+                  </div>
+                  <div className="db-kv">
+                    {Object.entries(instance.data ?? {}).slice(0, 6).map(([k, v]) => (
+                      <span key={k} title={`${k}: ${instanceValueToText(v)}`}>
+                        <b>{fields.find((f) => f.name === k)?.labels?.vi || k}</b> {instanceValueToText(v)}
+                      </span>
+                    ))}
+                    {Object.keys(instance.data ?? {}).length > 6 && (
+                      <span>+{Object.keys(instance.data ?? {}).length - 6}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {selected && page && page.total > PAGE_SIZE && (
+            <div className="db-pager">
+              <span>{tr('dataBuilder.pageOf', [page.page + 1, Math.ceil(page.total / PAGE_SIZE)])}</span>
+              <span className="db-spacer" />
+              <IconBtn label={tr('common.previousPage')} disabled={pageIndex === 0}
+                onClick={() => setPageIndex(pageIndex - 1)}><LeftOutlined /></IconBtn>
+              <IconBtn label={tr('common.trangSau')}
+                disabled={(pageIndex + 1) * PAGE_SIZE >= page.total}
+                onClick={() => setPageIndex(pageIndex + 1)}><RightOutlined /></IconBtn>
+            </div>
+          )}
+        </section>
+
+        <section className="card">
+          <div className="db-toolbar">
+            <h2>{editing
+              ? tr('dataBuilder.editInstance', [editing.externalId ?? editing.id])
+              : tr('dataObject.createInstance')}</h2>
+            <span className="db-spacer" />
+            {editing && (
+              <IconBtn label={tr('dataObject.cancelEditing')}
+                onClick={() => resetInstanceForm(null)}><CloseOutlined /></IconBtn>
+            )}
+            <Btn variant="secondary" onClick={() => void saveInstance()} disabled={!selected}>
+              {editing ? tr('common.save') : tr('common.create')}
+            </Btn>
+          </div>
+          {!selected ? (
+            <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.instancesNeedDeploy')}</p>
+          ) : (
+            <>
+              {fields.length > 0 ? (
+                <div className="db-rail-form-2">
+                  {fields.map((f) => (
+                    f.typeRef === 'boolean' ? (
+                      <SelectField key={f.name}
+                        label={`${f.labels?.vi || f.name}${f.required ? ' *' : ''}`}
+                        aria-label={f.name}
+                        value={instanceValues[f.name] ?? ''}
+                        onChange={(e) => setInstanceValues((v) => ({ ...v, [f.name]: e.target.value }))}>
+                        <option value="">—</option>
+                        <option value="true">{tr('dataBuilder.yes')}</option>
+                        <option value="false">{tr('dataBuilder.no')}</option>
+                      </SelectField>
+                    ) : (
+                      <TextField key={f.name}
+                        label={`${f.labels?.vi || f.name}${f.required ? ' *' : ''}`}
+                        aria-label={f.name}
+                        type={f.typeRef === 'date' ? 'date'
+                          : ['integer', 'long', 'double', 'decimal', 'float'].includes(f.typeRef)
+                            ? 'number' : 'text'}
+                        value={instanceValues[f.name] ?? ''}
+                        onChange={(e) => setInstanceValues((v) => ({ ...v, [f.name]: e.target.value }))} />
+                    )
+                  ))}
+                </div>
+              ) : (
+                <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.instanceNoFields')}</p>
+              )}
+              <div className="db-section-title">{tr('dataBuilder.extraFields')}</div>
+              <div className="db-table-wrap">
+                <table className="db-table" style={{ minWidth: 520 }}>
+                  <thead><tr>
+                    <th>{tr('dataBuilder.field')}</th>
+                    <th>{tr('common.value')}</th>
+                    <th aria-label={tr('common.delete')} />
+                  </tr></thead>
+                  <tbody>
+                    {extraValues.map((extra, i) => (
+                      <tr key={i}>
+                        <td>
+                          <TextField aria-label={`${tr('dataBuilder.field')} ${i + 1}`}
+                            value={extra.name}
+                            onChange={(e) => setExtraValues((rows) => rows.map((r, ri) =>
+                              (ri === i ? { ...r, name: e.target.value } : r)))} />
+                        </td>
+                        <td>
+                          <TextField aria-label={`${tr('common.value')} ${i + 1}`}
+                            value={extra.value}
+                            onChange={(e) => setExtraValues((rows) => rows.map((r, ri) =>
+                              (ri === i ? { ...r, value: e.target.value } : r)))} />
+                        </td>
+                        <td className="db-cell-action">
+                          <DeleteRowBtn label={tr('dataBuilder.deleteField', [extra.name || i + 1])}
+                            onClick={() => setExtraValues((rows) => rows.filter((_, ri) => ri !== i))} />
+                        </td>
+                      </tr>
+                    ))}
+                    {extraValues.length === 0 && (
+                      <tr><td colSpan={3} className="db-table-empty">{tr('dataBuilder.noExtraFields')}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="db-table-foot">
+                <AddRowBtn label={tr('dataBuilder.addField')} onClick={() =>
+                  setExtraValues((rows) => [...rows, { name: '', value: '' }])} />
+              </div>
+
+              <div className="db-section-title">{tr('dataObject.lookup')}</div>
+              <div className="db-toolbar" style={{ margin: 0 }}>
+                <div className="db-grow">
+                  <TextField placeholder={tr('dataObject.extID')}
+                    aria-label={tr('dataObject.externalID')} value={lookupId}
+                    onChange={(e) => setLookupId(e.target.value)} />
+                </div>
+                <Btn variant="secondary" onClick={() => void lookup()} disabled={!lookupId}>
+                  {tr('dataObject.lookup')}
+                </Btn>
+              </div>
+              {lookupResult && (
+                <div className="db-kv" style={{ marginTop: 10 }}>
+                  {Object.entries(lookupResult).map(([k, v]) => (
+                    <span key={k}><b>{k}</b> {instanceValueToText(v)}</span>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
       <div className="db-main">
         {error && (
           <InlineError error={error} onRetry={() => void load()}
@@ -279,12 +462,12 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
             <>
               <div className="db-form-grid">
                 <div>
-                  <TextField label={tr('common.key')} required value={draft.key}
+                  <TextField label={tr('common.key')} required value={draft.key} title={draft.key}
                     aria-label={tr('common.key')} placeholder="donHang"
                     onChange={(e) => patch((d) => ({ ...d, key: e.target.value }))} />
                   {showIssues && <FieldError issues={issues} path="key" />}
                 </div>
-                <TextField label={tr('dataBuilder.displayName')} value={draft.name ?? ''}
+                <TextField label={tr('dataBuilder.displayName')} value={draft.name ?? ''} title={draft.name ?? ''}
                   aria-label={tr('dataBuilder.displayName')}
                   placeholder={tr('dataBuilder.dataObjectNamePlaceholder')}
                   onChange={(e) => patch((d) => ({ ...d, name: e.target.value }))} />
@@ -299,6 +482,8 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
                 </SelectField>
                 <div>
                   <SelectField label={tr('dataBuilder.dictionary')}
+                    title={dictionaries.find((d) => d.key === draft.dictionaryKey)?.name
+                      || draft.dictionaryKey || ''}
                     value={draft.dictionaryKey ?? ''}
                     aria-label={tr('dataBuilder.dictionary')}
                     onChange={(e) => patch((d) => ({
@@ -401,8 +586,8 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
                       <tbody>
                         {fields.map((f) => (
                           <tr key={f.name}>
-                            <td><code>{f.name}</code></td>
-                            <td>{f.labels?.vi || '—'}</td>
+                            <td><code title={f.name}>{f.name}</code></td>
+                            <td title={f.labels?.vi || undefined}>{f.labels?.vi || '—'}</td>
                             <td>{f.typeRef}</td>
                             <td className="db-cell-center">
                               {f.required
@@ -438,7 +623,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
                       <tr key={i}>
                         <td>
                           <TextField aria-label={`${tr('dataBuilder.field')} ${i + 1}`}
-                            value={m.name} placeholder="ma"
+                            value={m.name} title={m.name} placeholder="ma"
                             onChange={(e) => patch((d) => ({
                               ...d,
                               fieldMappings: d.fieldMappings.map((x, xi) =>
@@ -448,7 +633,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
                         </td>
                         <td>
                           <TextField aria-label={`${tr('dataBuilder.mappingPath')} ${i + 1}`}
-                            value={m.path} placeholder="id"
+                            value={m.path} title={m.path} placeholder="id"
                             onChange={(e) => patch((d) => ({
                               ...d,
                               fieldMappings: d.fieldMappings.map((x, xi) =>
@@ -548,196 +733,6 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
           )}
         </section>
 
-        <section className="card">
-          <div className="db-toolbar">
-            <h2>{tr('common.instances')}{selected ? ` · ${selected.name || selected.key}` : ''}</h2>
-            {page && <span className="db-count">{page.total}</span>}
-            <span className="db-spacer" />
-            <div className="db-search" style={{ margin: 0, width: 240 }}>
-              <SearchOutlined aria-hidden className="db-search-icon" />
-              <TextField style={{ paddingLeft: 30 }} placeholder={tr('dataObject.searchInstances')}
-                aria-label={tr('dataObject.searchInstances')} value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && selectedKey) {
-                    setPageIndex(0);
-                    void loadInstances(selectedKey, query, 0);
-                  }
-                }} />
-            </div>
-            <IconBtn label={tr('common.search')} disabled={!selectedKey}
-              onClick={() => { setPageIndex(0); void loadInstances(selectedKey, query, 0); }}>
-              <SearchOutlined />
-            </IconBtn>
-          </div>
-          {!selected && <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.instancesNeedDeploy')}</p>}
-          {selected && page && page.items.length === 0 && (
-            <p className="db-hint" style={{ margin: 0 }}>{tr('common.noInstancesYet')}</p>
-          )}
-          {selected && page && page.items.length > 0 && (
-            <div className="db-table-wrap">
-              <table className="db-table" style={{ minWidth: 640 }}>
-                <thead><tr>
-                  <th className="db-instance-ext">{tr('dataObject.extID')}</th>
-                  <th>{tr('dataObject.data')}</th>
-                  <th className="db-instance-ver">v</th>
-                  <th aria-label={tr('common.edit')} />
-                </tr></thead>
-                <tbody>
-                  {page.items.map((instance, index) => (
-                    <tr key={instance.id ?? index}>
-                      <td className="db-instance-ext"><code>{instance.externalId ?? instance.id ?? '—'}</code></td>
-                      <td>
-                        <div className="db-kv">
-                          {Object.entries(instance.data ?? {}).slice(0, 6).map(([k, v]) => (
-                            <span key={k} title={`${k}: ${instanceValueToText(v)}`}>
-                              <b>{fields.find((f) => f.name === k)?.labels?.vi || k}</b> {instanceValueToText(v)}
-                            </span>
-                          ))}
-                          {Object.keys(instance.data ?? {}).length > 6 && (
-                            <span>+{Object.keys(instance.data ?? {}).length - 6}</span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="db-instance-ver">v{instance.version}</td>
-                      <td className="db-cell-action">
-                        <div className="db-row-actions">
-                          <IconBtn label={tr('dataBuilder.editNamed', [`${instance.externalId ?? ''} #${instance.id ?? index}`])}
-                            onClick={() => resetInstanceForm(instance)}>
-                            <EditOutlined />
-                          </IconBtn>
-                          <IconBtn label={tr('dataBuilder.deleteNamed', [`${instance.externalId ?? ''} #${instance.id ?? index}`])} danger
-                            onClick={() => void removeInstance(instance)}>
-                            <DeleteOutlined />
-                          </IconBtn>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {selected && page && page.total > PAGE_SIZE && (
-            <div className="db-pager">
-              <span>{tr('dataBuilder.pageOf', [page.page + 1, Math.ceil(page.total / PAGE_SIZE)])}</span>
-              <span className="db-spacer" />
-              <IconBtn label={tr('common.previousPage')} disabled={pageIndex === 0}
-                onClick={() => setPageIndex(pageIndex - 1)}><LeftOutlined /></IconBtn>
-              <IconBtn label={tr('common.trangSau')}
-                disabled={(pageIndex + 1) * PAGE_SIZE >= page.total}
-                onClick={() => setPageIndex(pageIndex + 1)}><RightOutlined /></IconBtn>
-            </div>
-          )}
-        </section>
-
-        <section className="card">
-          <div className="db-toolbar">
-            <h2>{editing
-              ? tr('dataBuilder.editInstance', [editing.externalId ?? editing.id])
-              : tr('dataObject.createInstance')}</h2>
-            <span className="db-spacer" />
-            {editing && (
-              <IconBtn label={tr('dataObject.cancelEditing')}
-                onClick={() => resetInstanceForm(null)}><CloseOutlined /></IconBtn>
-            )}
-            <Btn variant="secondary" onClick={() => void saveInstance()} disabled={!selected}>
-              {editing ? tr('common.save') : tr('common.create')}
-            </Btn>
-          </div>
-          {!selected ? (
-            <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.instancesNeedDeploy')}</p>
-          ) : (
-            <>
-              {fields.length > 0 ? (
-                <div className="db-form-grid">
-                  {fields.map((f) => (
-                    f.typeRef === 'boolean' ? (
-                      <SelectField key={f.name}
-                        label={`${f.labels?.vi || f.name}${f.required ? ' *' : ''}`}
-                        aria-label={f.name}
-                        value={instanceValues[f.name] ?? ''}
-                        onChange={(e) => setInstanceValues((v) => ({ ...v, [f.name]: e.target.value }))}>
-                        <option value="">—</option>
-                        <option value="true">{tr('dataBuilder.yes')}</option>
-                        <option value="false">{tr('dataBuilder.no')}</option>
-                      </SelectField>
-                    ) : (
-                      <TextField key={f.name}
-                        label={`${f.labels?.vi || f.name}${f.required ? ' *' : ''}`}
-                        aria-label={f.name}
-                        type={f.typeRef === 'date' ? 'date'
-                          : ['integer', 'long', 'double', 'decimal', 'float'].includes(f.typeRef)
-                            ? 'number' : 'text'}
-                        value={instanceValues[f.name] ?? ''}
-                        onChange={(e) => setInstanceValues((v) => ({ ...v, [f.name]: e.target.value }))} />
-                    )
-                  ))}
-                </div>
-              ) : (
-                <p className="db-hint" style={{ margin: 0 }}>{tr('dataBuilder.instanceNoFields')}</p>
-              )}
-              <div className="db-section-title">{tr('dataBuilder.extraFields')}</div>
-              <div className="db-table-wrap">
-                <table className="db-table" style={{ minWidth: 520 }}>
-                  <thead><tr>
-                    <th>{tr('dataBuilder.field')}</th>
-                    <th>{tr('common.value')}</th>
-                    <th aria-label={tr('common.delete')} />
-                  </tr></thead>
-                  <tbody>
-                    {extraValues.map((extra, i) => (
-                      <tr key={i}>
-                        <td>
-                          <TextField aria-label={`${tr('dataBuilder.field')} ${i + 1}`}
-                            value={extra.name}
-                            onChange={(e) => setExtraValues((rows) => rows.map((r, ri) =>
-                              (ri === i ? { ...r, name: e.target.value } : r)))} />
-                        </td>
-                        <td>
-                          <TextField aria-label={`${tr('common.value')} ${i + 1}`}
-                            value={extra.value}
-                            onChange={(e) => setExtraValues((rows) => rows.map((r, ri) =>
-                              (ri === i ? { ...r, value: e.target.value } : r)))} />
-                        </td>
-                        <td className="db-cell-action">
-                          <DeleteRowBtn label={tr('dataBuilder.deleteField', [extra.name || i + 1])}
-                            onClick={() => setExtraValues((rows) => rows.filter((_, ri) => ri !== i))} />
-                        </td>
-                      </tr>
-                    ))}
-                    {extraValues.length === 0 && (
-                      <tr><td colSpan={3} className="db-table-empty">{tr('dataBuilder.noExtraFields')}</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              <div className="db-table-foot">
-                <AddRowBtn label={tr('dataBuilder.addField')} onClick={() =>
-                  setExtraValues((rows) => [...rows, { name: '', value: '' }])} />
-              </div>
-
-              <div className="db-section-title">{tr('dataObject.lookup')}</div>
-              <div className="db-toolbar" style={{ margin: 0 }}>
-                <div className="db-grow">
-                  <TextField placeholder={tr('dataObject.extID')}
-                    aria-label={tr('dataObject.externalID')} value={lookupId}
-                    onChange={(e) => setLookupId(e.target.value)} />
-                </div>
-                <Btn variant="secondary" onClick={() => void lookup()} disabled={!lookupId}>
-                  {tr('dataObject.lookup')}
-                </Btn>
-              </div>
-              {lookupResult && (
-                <div className="db-kv" style={{ marginTop: 10 }}>
-                  {Object.entries(lookupResult).map(([k, v]) => (
-                    <span key={k}><b>{k}</b> {instanceValueToText(v)}</span>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </section>
       </div>
     </div>
   );
