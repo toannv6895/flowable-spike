@@ -10,7 +10,7 @@ import { describeError } from '../../formspike/api';
 import { IconBtn, toastError, toastSuccess, RefreshBtn } from '../ui';
 import { cachedBlobUrl, saveBlob } from '../documents/blob';
 import { HubContentItem, hubApi } from './api';
-import { formatBytes, formatDateTime, typeLabel } from './logic';
+import { formatBytes, formatDateTime, hasHubPermission, shortTechId, typeLabel } from './logic';
 import {
   HubEmpty, HubError, HubPager, MetaRow, confirmWithReason,
 } from './shared';
@@ -25,6 +25,7 @@ const SCOPE_OPTIONS = [
 ];
 
 export function ContentPanel({ identity }: { identity: Identity }) {
+  const canWrite = hasHubPermission(identity.groups, 'hub:content:delete');
   const [query, setQuery] = useState('');
   const [scopeType, setScopeType] = useState('');
   const [mimeType, setMimeType] = useState('');
@@ -139,9 +140,10 @@ export function ContentPanel({ identity }: { identity: Identity }) {
               <IconBtn label={tr('common.download')} onClick={() => { void download(item); }}>
                 <DownloadOutlined aria-hidden />
               </IconBtn>
+              {canWrite && (
               <IconBtn label={tr('common.deleteb1cb')} danger onClick={() => deleteItem(item)}>
                 <DeleteOutlined aria-hidden />
-              </IconBtn>
+              </IconBtn>)}
             </span>
           </div>
         ))}
@@ -177,11 +179,12 @@ export function ContentPanel({ identity }: { identity: Identity }) {
                   onClick={() => { void download(detail); }}>
                   {tr('common.download')}
                 </Button>
+                {canWrite && (
                 <Button size="small" danger
                   icon={<DeleteOutlined aria-hidden />}
                   onClick={() => deleteItem(detail)}>
                   {tr('common.deleteb1cb')}
-                </Button>
+                </Button>)}
               </span>
             </div>
             {previewUrl && (
@@ -226,8 +229,8 @@ export function ContentPanel({ identity }: { identity: Identity }) {
             )}
             <details className="hub-tech">
               <summary>{tr('hub.contentID')}</summary>
-              <code>{detail.id}</code>
-              {detail.definitionId && <code>{detail.definitionId}</code>}
+              <code>{shortTechId(detail.id)}</code>
+              {detail.definitionId && <code>{shortTechId(detail.definitionId)}</code>}
             </details>
           </div>
         )}

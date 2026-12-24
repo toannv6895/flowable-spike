@@ -110,6 +110,8 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
     && batchSize >= 1 && batchSize <= 500;
   const canExecute = hasHubPermission(identity.groups,
     EXECUTE_PERMISSION);
+  const canWrite = hasHubPermission(identity.groups,
+    'hub:instance:housekeeping:update');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -308,6 +310,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
         <label>
           {tr('housekeeping.retention')}
           <InputNumber min={0} max={9999} value={retentionDays}
+            disabled={!canWrite}
             status={retentionValid ? undefined : 'error'}
             aria-label={tr('housekeeping.retention')}
             aria-invalid={!retentionValid}
@@ -326,20 +329,22 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
         </label>
         <label>
           {tr('housekeeping.schedule')}
-          <Switch checked={scheduleEnabled}
+          <Switch checked={scheduleEnabled} disabled={!canWrite}
             aria-label={tr('housekeeping.schedule')}
             onChange={setScheduleEnabled} />
         </label>
-        <Button icon={<SaveOutlined />} loading={busy}
-          disabled={!retentionValid}
-          onClick={() => void saveConfig()}>
-          {tr('common.save')}
-        </Button>
-        <Button icon={<PlayCircleOutlined />} loading={busy}
-          disabled={!retentionValid}
-          onClick={() => void dryRun()}>
-          {tr('housekeeping.dryRun')}
-        </Button>
+        {canWrite && (
+          <Button icon={<SaveOutlined />} loading={busy}
+            disabled={!retentionValid}
+            onClick={() => void saveConfig()}>
+            {tr('common.save')}
+          </Button>)}
+        {canWrite && (
+          <Button icon={<PlayCircleOutlined />} loading={busy}
+            disabled={!retentionValid}
+            onClick={() => void dryRun()}>
+            {tr('housekeeping.dryRun')}
+          </Button>)}
         {canExecute && (
           <span className="housekeeping-danger">
             <Button danger icon={<PlayCircleOutlined />} loading={busy}

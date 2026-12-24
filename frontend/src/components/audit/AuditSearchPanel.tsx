@@ -21,7 +21,7 @@ import {
   scopeLabel, toggleChipValue, topBuckets,
 } from './auditSearchLogic';
 import { HubEmpty } from '../hub/shared';
-import { hasHubPermission } from '../hub/logic';
+import { hasHubPermission, shortTechId } from '../hub/logic';
 import { Btn, Chip } from '../../ui';
 const OUTCOME_KEYS: Record<string, MessageKey> = {
   SUCCESS: 'audit.outcomeSuccess',
@@ -415,14 +415,14 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
                 {selected.resourceId && (
                   <div className="hub-tech-row">
                     <span className="muted">{tr('audit.resource')}</span>
-                    <code>{selected.resourceId}</code>
+                    <code>{shortTechId(selected.resourceId)}</code>
                   </div>
                 )}
                 {selected.scopeId
                   && selected.scopeId !== selected.resourceId && (
                   <div className="hub-tech-row">
                     <span className="muted">{tr('audit.scope')}</span>
-                    <code>{selected.scopeId}</code>
+                    <code>{shortTechId(selected.scopeId)}</code>
                   </div>
                 )}
                 {selected.correlationId
@@ -432,7 +432,7 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
                     <span className="muted">
                       {tr('audit.correlation')}
                     </span>
-                    <code>{selected.correlationId}</code>
+                    <code>{shortTechId(selected.correlationId)}</code>
                   </div>
                 )}
               </details>

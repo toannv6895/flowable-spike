@@ -78,8 +78,29 @@ const AREA_GROUPS: Record<AppArea, string[]> = {
     'access-modeling-write'],
   work: ['admin', 'access-forms'],
   hub: ['admin', 'access-hub', 'access-hub-readonly'],
-  inspect: ['admin', 'access-inspect', 'access-hub'],
+  // Backend Inspect read: access-inspect/access-design/admin.
+  inspect: ['admin', 'access-inspect', 'access-design', 'access-hub'],
 };
+
+/** Ghi Inspect (backend InspectAccessControl): access-inspect/admin;
+ * access-design một mình là chỉ đọc. Permission mịn tương đương. */
+export function canWriteInspectGroups(groups: string): boolean {
+  const set = new Set((groups ?? '').split(',')
+    .map((g) => g.trim()).filter(Boolean));
+  return set.has('admin') || set.has('access-inspect')
+    || set.has('inspect:instance:update')
+    || set.has('inspect:*:*') || set.has('inspect:*');
+}
+
+/** Ghi Design/Org (backend RbacSurfaceGate DESIGN write):
+ * access-modeling-write/admin; access-design một mình là chỉ đọc. */
+export function canWriteDesignGroups(groups: string): boolean {
+  const set = new Set((groups ?? '').split(',')
+    .map((g) => g.trim()).filter(Boolean));
+  return set.has('admin') || set.has('access-modeling-write')
+    || set.has('design:model:update')
+    || set.has('design:*:*') || set.has('design:*');
+}
 
 export function legacyAreaAllowed(
   identity: Identity, area: AppArea,

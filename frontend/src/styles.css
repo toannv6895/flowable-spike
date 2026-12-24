@@ -5708,6 +5708,28 @@ section[data-region="sla.failed-signals"]{padding-block:12px}
 .lifecycle-empty-state{min-height:calc(100dvh - 300px);display:flex;
   flex-direction:column;align-items:center;justify-content:center;gap:10px}
 
+/* UI9B cụm D: contrast disabled/placeholder, Inspect tỉ lệ,
+   Hub mã kỹ thuật gọn. Lớp chung, token --ds-*. */
+body .ant-btn:disabled,body .ant-btn.ant-btn-disabled{
+  color:var(--ds-placeholder);opacity:1}
+body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
+  color:var(--ds-placeholder)}
+.inspect-tools-card{padding:10px 12px}
+.inspect-skip-form{display:grid;gap:8px;
+  grid-template-columns:minmax(220px,1fr) minmax(220px,1fr)}
+.inspect-skip-form>*{min-width:0}
+.inspect-skip-form textarea{grid-column:1/-1}
+.inspect-skip-form .ds-btn,.inspect-skip-form button{
+  justify-self:start;align-self:start;min-width:160px}
+.inspect-diagram-viewport{min-height:176px}
+.hub-tech-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hub-tech code{color:var(--ds-text-muted)}
+@media (max-width:900px){
+  .inspect-skip-form{grid-template-columns:minmax(0,1fr)}
+  .inspect-diagram-viewport{min-height:220px}
+}
+
+.hub-var-form .ant-select{min-width:128px;flex:0 0 128px}
 /* ===== RBAC feature-centric + pending approval (2026-12-24) =====
    Thẻ chờ duyệt toàn chiều rộng trên grid; feature view roles/
    subjects/picker/preview; mobile ma trận không cắt cột. */
