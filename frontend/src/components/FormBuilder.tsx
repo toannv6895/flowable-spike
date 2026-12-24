@@ -4216,10 +4216,21 @@ function CanvasMock({ component, locale, currentUser }: {
       );
     case 'select': case 'multiSelect': case 'userPicker': case 'person':
     case 'groupOfPeople': case 'dataObjectSelect': case 'serviceModelSelect':
-      return <span data-mock className="builder-mock mock-input">{placeholder} ▾</span>;
+      return (
+        <span data-mock className="builder-mock mock-input mock-select">
+          <span className="mock-input-value">{placeholder}</span>
+          <span className="mock-input-suffix" aria-hidden>▾</span>
+        </span>
+      );
     case 'textarea': case 'richText':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
-    case 'date': return <span data-mock className="builder-mock mock-input">{placeholder} ▦</span>;
+    case 'date':
+      return (
+        <span data-mock className="builder-mock mock-input mock-select">
+          <span className="mock-input-value">{placeholder}</span>
+          <span className="mock-input-suffix" aria-hidden>▦</span>
+        </span>
+      );
     case 'number': case 'slider':
       return <span data-mock className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;
     case 'password': return <span data-mock className="builder-mock mock-input">••••••••</span>;
