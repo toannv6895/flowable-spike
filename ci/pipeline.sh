@@ -245,7 +245,7 @@ stage arch-gate arch_gate || finish 1
 # ---------- backend package ----------
 backend_package() {
   cd "$SRC" || exit 2
-  "$MVN" -B -T "$MVN_THREADS" -pl app -am package -DskipTests
+  "$MVN" -B -T "$MVN_THREADS" -pl app -am package -DskipTests || return 1
   ls -lh app/target/*.jar
 }
 stage backend-package backend_package || finish 1
@@ -255,8 +255,8 @@ if [ -f "$SRC/frontend/package.json" ]; then
   frontend_build() {
     cd "$SRC/frontend" || exit 2
     command -v npm >/dev/null || { echo "BLOCKED npm missing (set NODE_HOME)"; exit 2; }
-    npm ci --no-audit --no-fund
-    npm run build
+    npm ci --no-audit --no-fund || return 1
+    npm run build || return 1
     ls -lh dist/index.html
   }
   stage frontend-build frontend_build || finish $?
@@ -302,7 +302,7 @@ json.dump(rel, open(f"{stage}/release.json", "w"), indent=2)
 json.dump(rel, open(f"{work}/release.json", "w"), indent=2)
 print(json.dumps(rel, indent=2))
 PY
-  (cd "$stage_dir" && find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+  (cd "$stage_dir" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
   local bundle="$WORK_DIR/artifacts/flowable-$RELEASE_ID.tgz"
   tar -czf "$bundle" -C "$stage_dir" .
   (cd "$WORK_DIR/artifacts" && sha256sum "$(basename "$bundle")" > "$(basename "$bundle").sha256")
@@ -315,16 +315,21 @@ BUNDLE="$(cat "$WORK_DIR/artifacts/latest-bundle.txt")"
 
 # ---------- artifact verify (checksum + contents, release-critical) ----------
 artifact_verify() {
-  set -e
-  (cd "$(dirname "$BUNDLE")" && sha256sum -c "$(basename "$BUNDLE").sha256")
+  # explicit rc checks throughout: bash suppresses set -e inside a
+  # function called from a tested context (stage ... || finish), so
+  # set -e here would silently pass a checksum mismatch.
+  (cd "$(dirname "$BUNDLE")" && sha256sum -c "$(basename "$BUNDLE").sha256") \
+    || { echo "FAIL bundle sidecar checksum"; return 1; }
   local tmp; tmp="$(mktemp -d)"
-  tar -xzf "$BUNDLE" -C "$tmp"
-  (cd "$tmp" && sha256sum -c SHA256SUMS)
+  tar -xzf "$BUNDLE" -C "$tmp" || { echo "FAIL bundle extract"; return 1; }
+  (cd "$tmp" && sha256sum -c SHA256SUMS) \
+    || { echo "FAIL inner SHA256SUMS mismatch"; rm -rf "$tmp"; return 1; }
   [ -s "$tmp/app.jar" ] || { echo "FAIL bundle app.jar missing/empty"; exit 1; }
   [ -f "$tmp/release.json" ] || { echo "FAIL bundle release.json missing"; exit 1; }
   if [ "$TEST_TIER" = "release" ]; then
     [ -f "$tmp/frontend/index.html" ] || { echo "FAIL release bundle frontend/index.html missing"; exit 1; }
-    python3 -c "import json,sys; d=json.load(open('$tmp/release.json')); assert d.get('test_tier')=='release', d; print('release.json tier=release ok')"
+        python3 -c "import json,sys; d=json.load(open('$tmp/release.json')); assert d.get('test_tier')=='release', d; print('release.json tier=release ok')" \
+      || { echo "FAIL release.json tier != release"; rm -rf "$tmp"; return 1; }
   fi
   rm -rf "$tmp"
   echo "artifact-verify PASS bundle=$(basename "$BUNDLE")"
@@ -340,9 +345,8 @@ if [ "$DEPLOY" = "1" ]; then
   stage deploy-staging deploy_stage || finish 1
   if [ "$ROLLBACK_DRILL" = "1" ]; then
     rollback_drill() {
-      set -e
-      "$CI_DIR/deploy-staging.sh" deploy "$BUNDLE" "$RELEASE_ID-drill"
-      "$CI_DIR/deploy-staging.sh" rollback "$RELEASE_ID"
+      "$CI_DIR/deploy-staging.sh" deploy "$BUNDLE" "$RELEASE_ID-drill" || return 1
+      "$CI_DIR/deploy-staging.sh" rollback "$RELEASE_ID" || return 1
       "$CI_DIR/deploy-staging.sh" status
     }
     stage rollback-drill rollback_drill || finish 1
