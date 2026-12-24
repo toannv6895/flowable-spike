@@ -252,7 +252,10 @@ export function groupCatalog(catalog: PermissionDef[]):
   const byModule = new Map<string, Map<string,
     Record<string, PermissionDef>>>();
   for (const def of catalog) {
-    const [module, resource, action] = def.key.split(':');
+    const parts = def.key.split(':');
+    const module = parts[0];
+    const action = parts.at(-1);
+    const resource = parts.slice(1, -1).join(':');
     if (!module || !resource || !action) continue;
     if (!byModule.has(module)) byModule.set(module, new Map());
     const resources = byModule.get(module)!;
@@ -263,7 +266,7 @@ export function groupCatalog(catalog: PermissionDef[]):
     .map(([module, resources]) => ({
       module,
       actions: [...new Set([...resources.values()]
-        .flatMap((r) => Object.keys(r)))].sort(),
+        .flatMap((r) => Object.keys(r)))].sort(compareActions),
       resources: [...resources.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([resource, permissions]) => ({ resource, permissions })),
@@ -759,6 +762,19 @@ const PERM_LABELS: Record<string, [string, string]> = {
   deployment: ['Triển khai', 'Deployment'], job: ['Việc chờ', 'Job'],
   instance: ['Phiên chạy', 'Instance'], index: ['Chỉ mục', 'Index'],
   variable: ['Biến', 'Variable'], comment: ['Bình luận', 'Comment'],
+  access: ['Truy cập', 'Access'], batch: ['Lô', 'Batch'],
+  definition: ['Định nghĩa', 'Definition'],
+  incident: ['Sự cố', 'Incident'], system: ['Hệ thống', 'System'],
+  org: ['Tổ chức', 'Organization'], user: ['Người dùng', 'User'],
+  group: ['Nhóm', 'Group'], oauth: ['OAuth', 'OAuth'],
+  'tenant-variable': ['Biến tổ chức', 'Tenant variable'],
+  git: ['Git', 'Git'], housekeeping: ['Dọn dữ liệu', 'Housekeeping'],
+  workpool: ['Hàng việc', 'Work pool'], backfill: ['Bổ sung', 'Backfill'],
+  complete: ['Hoàn thành', 'Complete'], move: ['Chuyển', 'Move'],
+  rebuild: ['Dựng lại', 'Rebuild'], reschedule: ['Đổi lịch', 'Reschedule'],
+  retry: ['Thử lại', 'Retry'], activate: ['Kích hoạt', 'Activate'],
+  migrate: ['Chuyển đổi', 'Migrate'], suspend: ['Tạm dừng', 'Suspend'],
+  terminate: ['Kết thúc', 'Terminate'],
   create: ['Tạo', 'Create'], delete: ['Xoá', 'Delete'],
   update: ['Sửa', 'Update'], view: ['Xem', 'View'],
   export: ['Xuất', 'Export'], import: ['Nhập', 'Import'],
@@ -768,7 +784,36 @@ const PERM_LABELS: Record<string, [string, string]> = {
   write: ['Ghi', 'Write'], manage: ['Quản lý', 'Manage'],
 };
 export function permLabel(value: string, locale: string): string {
+  if (value === '*') return locale.startsWith('en') ? 'All' : 'Tất cả';
+  if (value.includes(':')) {
+    return value.split(':')
+      .map((part) => permLabel(part, locale)).join(' · ');
+  }
   const hit = PERM_LABELS[value];
   if (!hit) return value;
   return locale.startsWith('en') ? hit[1] : hit[0];
+}
+
+/** Thứ tự hành động cố định để cột thẳng hàng, quét dọc được. */
+const ACTION_ORDER = ['view', 'read', 'create', 'update', 'write',
+  'delete', 'export', 'import', 'publish', 'approve', 'execute',
+  'assign', 'manage', 'admin'];
+export function compareActions(a: string, b: string): number {
+  const ia = ACTION_ORDER.indexOf(a); const ib = ACTION_ORDER.indexOf(b);
+  if (ia >= 0 || ib >= 0) {
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  }
+  return a.localeCompare(b);
+}
+
+/** Nhãn quyền đọc được; khóa registry chỉ ở title/aria. */
+export function permissionLabel(key: string, locale: string): string {
+  const parts = key.split(':');
+  if (parts.length < 3) return key;
+  if (parts.slice(1).every((part) => part === '*')) {
+    return `${permLabel(parts[0], locale)} · ${
+      locale.startsWith('en') ? 'All permissions' : 'Tất cả quyền'}`;
+  }
+  return parts.map((part) => part.split('-')
+    .map((word) => permLabel(word, locale)).join(' ')).join(' · ');
 }

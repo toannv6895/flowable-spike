@@ -5952,3 +5952,41 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
   .form-builder-root .builder-layout>.scroll-cue-wrap>.scroll-cue.builder-properties{
     min-height:max(240px,calc(100dvh - 176px))}
 }
+
+/* UI Gate desktop Vai trò/chờ duyệt 2026-12-24: thẻ duyệt gọn,
+   danh sách vai một nhịp, ma trận một bảng cột thẳng hàng. */
+.hub-rbac-pending{margin:0 0 12px}
+.hub-rbac-pending-head{margin:0 0 6px}
+.hub-rbac-pending-card{padding:12px 14px;gap:8px;border-left:3px solid var(--ds-warning,var(--ds-border-mid))}
+.hub-rbac-pending-card-head strong{font-size:15px}
+.hub-rbac-pending-grant{margin:0;font-size:13px;line-height:1.45}
+.hub-rbac-pending-actions{margin-top:2px}
+.hub-rbac-pending-actions .ant-btn{min-width:104px;height:32px}
+.hub-rbac-grid{grid-template-columns:252px minmax(0,1fr);gap:16px}
+.hub-rbac-list{padding:4px}
+.hub-rbac-row{min-height:52px;padding:7px 8px;gap:6px;flex-wrap:nowrap}
+.hub-rbac-row .hub-row-main{flex:1 1 auto}
+.hub-rbac-row .ant-tag{margin-inline-end:0;flex:0 0 auto}
+.hub-rbac-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.hub-rbac-name-text{margin:0;font-size:18px;line-height:32px;font-weight:650}
+.hub-rbac-desc-text{margin:0 0 12px;font-size:13px}
+.hub-rbac-legend-items{display:inline-flex;flex-wrap:wrap;gap:12px;align-items:center}
+.hub-rbac-catalog{table-layout:fixed;min-width:760px}
+.hub-rbac-catalog th:first-child{width:190px;min-width:190px}
+.hub-rbac-catalog th:not(:first-child),.hub-rbac-catalog td{width:82px}
+.hub-rbac-catalog tbody tr:hover th,.hub-rbac-catalog tbody tr:hover td{background:var(--surface-2,var(--ds-surface-2))}
+.hub-rbac-catalog .hub-rbac-module th,.hub-rbac-catalog .hub-rbac-module td{background:var(--surface-2,#eef4f5)}
+.hub-rbac-na{color:var(--ds-text-muted)}
+.hub-rbac-cell{width:42px;height:30px;border-radius:7px}
+.hub-rbac-cell:focus-visible{outline:2px solid var(--ds-primary);outline-offset:2px}
+.hub-rbac-pending-card{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px}
+.hub-rbac-pending-card-head,.hub-rbac-pending-card .hub-chips,.hub-rbac-pending-grant{grid-column:1}
+.hub-rbac-pending-actions{grid-column:2;grid-row:1/span 3;align-self:center;margin-top:0}
+.hub-rbac-module-table{margin-bottom:10px}
+.hub-rbac-catalog{width:max-content;min-width:100%}
+.hub-rbac-catalog{width:100%;min-width:640px}
+.hub-rbac-col-resource{width:180px}
+.hub-rbac-col-action{width:76px}
+.hub-rbac-catalog th:first-child{width:180px;min-width:180px}
+.hub-rbac-catalog th:not(:first-child),.hub-rbac-catalog td{width:76px}
+.hub-rbac-catalog th:last-child,.hub-rbac-catalog td:last-child{width:auto}
