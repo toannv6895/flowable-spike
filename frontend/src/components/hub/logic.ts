@@ -4,13 +4,20 @@ import { DS_PRIMARY } from '../../designSystem';
 // action khả dụng theo loại instance/job. Test ở logic.test.ts.
 
 export const HUB_SECTIONS = [
-  'instances', 'jobs', 'deployments', 'content', 'indexes',
+  'instances', 'health', 'jobs', 'incidents', 'deployments',
+  'content', 'indexes', 'tenant-variables', 'panels',
   'identity', 'audit', 'logs', 'housekeeping', 'security',
 ] as const;
 
 export type HubSection = typeof HUB_SECTIONS[number];
 
 export const HUB_SECTION_LABELS: Record<HubSection, string> = {
+  get health() { return tr('hub.sectionHealth'); },
+  get incidents() { return tr('hub.sectionIncidents'); },
+  get 'tenant-variables'() {
+    return tr('hub.sectionTenantVariables');
+  },
+  get panels() { return tr('hub.sectionPanels'); },
   get instances() { return tr('hub.sectionInstances'); },
   get jobs() { return tr('hub.sectionJobs'); },
   get deployments() { return tr('hub.sectionDeployments'); },
@@ -68,6 +75,11 @@ export function hasHubPermission(groups: string,
 /** Read-only Hub role: xem được, mọi thao tác ghi bị backend chặn. */
 /** Read permission per Hub section, mirroring HubAccessControl. */
 export const HUB_SECTION_PERMISSIONS: Record<HubSection, string> = {
+  health: 'hub:system:read',
+  incidents: 'hub:incident:read',
+  'tenant-variables': 'hub:tenant-variable:read',
+  // Panel con kiểm riêng hub:panel:<panel>:read trong visible.
+  panels: 'hub:panel:decisions:read',
   instances: 'hub:instance:work:read',
   jobs: 'hub:job:read',
   deployments: 'hub:deployment:read',
@@ -89,6 +101,12 @@ export function visibleHubSections(groups: string): HubSection[] {
   return HUB_SECTIONS.filter((section) => {
     // Bảo mật (OAuth/bí mật): reader chỉ-đọc không vào được,
     // khớp gate backend hub:oauth:*/hub:secret:* (write-side).
+    if (section === 'panels') {
+      return ['decisions', 'master-data', 'form-instances',
+        'action-instances', 'sequence-values', 'sla-audit']
+        .some((panel) => hasHubPermission(
+          groups, `hub:panel:${panel}:read`));
+    }
     if (section === 'security') {
       return canSeeSecurityPanel(groups, 'oauth')
         || canSeeSecurityPanel(groups, 'secret');
@@ -158,7 +176,7 @@ export function hubHash(section: HubSection): string {
 }
 
 export function parseHubHash(hash: string): HubSection | null {
-  const match = /^#\/hub\/([a-z]+)$/.exec(hash ?? '');
+  const match = /^#\/hub\/([a-z-]+)$/.exec(hash ?? '');
   return match && (HUB_SECTIONS as readonly string[])
     .includes(match[1]) ? match[1] as HubSection : null;
 }

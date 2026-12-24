@@ -21,6 +21,8 @@ import com.example.spike.engineshared.api.EngineDefinitionReader;
 import com.example.spike.engineshared.api.ErrorCodes;
 import com.example.spike.engineshared.api.EngineException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.example.spike.design.api.VersionedModelException;
 import org.springframework.stereotype.Service;
 import com.example.spike.audit.api.AuditTrail;
@@ -360,5 +362,182 @@ public class InspectTestService {
                         + result.get("passed") + " failed="
                         + result.get("failed"));
         return result;
+    }
+
+    /**
+     * Bulk run [own-decision]: at most 20 keys, sequential, one
+     * result per requested key; an unknown/foreign key is its own
+     * error item and never sinks the bulk. Test instances are
+     * cleaned by the runtime exactly as single runs.
+     */
+    public Map<String, Object> bulkRunTestModels(
+            HeaderAccessService.Identity identity,
+            List<String> keys) {
+        String tenant = identity.effectiveTenant();
+        if (keys == null || keys.isEmpty()
+                || keys.size() > InspectConstants.BULK_RUN_CAP) {
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "test.bulk-run", identity.userId(),
+                    InspectConstants.RES_TEST, null,
+                    AuditDefaults.FAILURE,
+                    "keys=" + (keys == null ? 0 : keys.size()));
+            throw InspectException.invalid(
+                    "keys must contain 1 to "
+                    + InspectConstants.BULK_RUN_CAP + " test models");
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        int passed = 0;
+        int failed = 0;
+        int errors = 0;
+        for (String key : keys) {
+            try {
+                Map<String, Object> result = testModels.run(tenant,
+                        identity.userId(), identity.groups(), key);
+                boolean ok = "passed".equals(result.get("status"));
+                if (ok) {
+                    passed++;
+                } else {
+                    failed++;
+                }
+                items.add(InspectInstanceService.map(
+                        "key", key,
+                        "status", result.get("status"),
+                        "passed", result.get("passed"),
+                        "failed", result.get("failed"),
+                        "skipped", result.get("skipped"),
+                        "tests", result.get("tests")));
+            } catch (RuntimeException e) {
+                errors++;
+                items.add(InspectInstanceService.map(
+                        "key", key, "status", "error",
+                        "error", e instanceof VersionedModelException
+                                && ((VersionedModelException) e)
+                                        .getStatus() == 404
+                                ? "Test model not found"
+                                : "Test model could not be run"));
+            }
+        }
+        audit.record(tenant, AuditDefaults.INSPECT, "test.bulk-run",
+                identity.userId(), InspectConstants.RES_TEST, null,
+                AuditDefaults.SUCCESS,
+                "keys=" + keys.size() + " passed=" + passed
+                        + " failed=" + failed + " errors=" + errors);
+        return InspectInstanceService.map("items", items,
+                "total", items.size(), "passed", passed,
+                "failed", failed, "errors", errors);
+    }
+
+    /** Export one test model as a versioned document [own-decision]. */
+    public Map<String, Object> exportTestModel(
+            HeaderAccessService.Identity identity, String key) {
+        String tenant = identity.effectiveTenant();
+        TestModels.TestModelView model = testModels.list(tenant)
+                .stream().filter(m -> key != null
+                        && key.equals(m.key()))
+                .findFirst().orElseThrow(() ->
+                        InspectException.notFound("Test model"));
+        ObjectNode document = model.content().isObject()
+                ? (ObjectNode) model.content().deepCopy()
+                : new ObjectMapper().createObjectNode();
+        document.put("schemaVersion",
+                InspectConstants.TEST_MODEL_SCHEMA_VERSION);
+        document.put("key", model.key());
+        document.put("name", model.name());
+        // No tenant/instance identity travels with the document.
+        document.remove("tenantId");
+        document.remove("tenant");
+        document.remove("id");
+        return new ObjectMapper().convertValue(document, Map.class);
+    }
+
+    /**
+     * Import a test-model document [own-decision]: schema/size/
+     * assertion ceilings validated before any save, existing key
+     * with overwrite=false is 409, import never runs a test or
+     * starts an instance.
+     */
+    public Map<String, Object> importTestModel(
+            HeaderAccessService.Identity identity, JsonNode document,
+            boolean overwrite) {
+        String tenant = identity.effectiveTenant();
+        try {
+            if (document == null || !document.isObject()) {
+                throw InspectException.invalid(
+                        "document must be a JSON object");
+            }
+            String serialised = document.toString();
+            if (serialised.getBytes(java.nio.charset.StandardCharsets
+                    .UTF_8).length
+                    > InspectConstants.IMPORT_MAX_BYTES) {
+                throw InspectException.invalid(
+                        "document exceeds 256KB");
+            }
+            int schema = document.path("schemaVersion").asInt(-1);
+            if (schema != InspectConstants
+                    .TEST_MODEL_SCHEMA_VERSION) {
+                throw InspectException.invalid(
+                        "Unsupported schemaVersion: "
+                        + document.path("schemaVersion"));
+            }
+            String key = document.path("key").asText(null);
+            if (key == null
+                    || !key.matches("[A-Za-z][A-Za-z0-9_-]*")) {
+                throw InspectException.invalid(
+                        "document key is missing or invalid");
+            }
+            if (countAssertions(document)
+                    > InspectConstants.IMPORT_MAX_ASSERTIONS) {
+                throw InspectException.invalid(
+                        "document exceeds 200 assertions");
+            }
+            ObjectNode content = (ObjectNode) document.deepCopy();
+            content.remove("schemaVersion");
+            content.remove("tenantId");
+            content.remove("tenant");
+            content.remove("id");
+            TestModels.TestModelView saved;
+            try {
+                saved = testModels.save(tenant, key, content,
+                        overwrite);
+            } catch (VersionedModelException e) {
+                throw new InspectException(e.getErrorCode(),
+                        e.getStatus(), e.getMessage());
+            }
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "test.import", identity.userId(),
+                    InspectConstants.RES_TEST, key,
+                    AuditDefaults.SUCCESS,
+                    "overwrite=" + overwrite + " version="
+                            + saved.version());
+            return InspectInstanceService.map("key", saved.key(),
+                    "name", saved.name(),
+                    "version", saved.version(),
+                    "imported", true);
+        } catch (InspectException e) {
+            audit.record(tenant, AuditDefaults.INSPECT,
+                    "test.import", identity.userId(),
+                    InspectConstants.RES_TEST, null,
+                    AuditDefaults.FAILURE, "error=" + e.getMessage());
+            throw e;
+        }
+    }
+
+    private static int countAssertions(JsonNode document) {
+        int count = 0;
+        JsonNode tests = document.path("tests");
+        if (tests.isArray()) {
+            for (JsonNode test : tests) {
+                count += test.path("assertions").size();
+                for (JsonNode step : test.path("steps")) {
+                    for (JsonNode action : step.path("actions")) {
+                        if (action.path("type").asText("")
+                                .startsWith("assert")) {
+                            count++;
+                        }
+                    }
+                }
+            }
+        }
+        return count;
     }
 }

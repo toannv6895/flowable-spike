@@ -1,10 +1,17 @@
-# GD6 integrator merge onto cc89737 (2026-12-24): builder/
-# Excel/report-print/template, migrations renumbered
-# V47-V49 -> V50-V52 (main took V47 comment/V48 oauth/
-# V49 governance). Baseline = main 1033 + GD6 delta exact:
-# cross 1061, recordstore->recordmodel 56->83,
+# GD6 integrator merge onto 0cdb711 (2026-12-24): migrations
+# renumbered V50-V52 -> V53-V55 (main took V50 inspect/
+# V51 hub). Baseline = main + GD6 delta exact: cross
+# 1047->1075, recordstore->recordmodel 56->83,
 # recordstore->expression 13->14, apiSurfaceRecordstore
-# 31/109->47/151, kernel 118->122. Re-measured, no buffer.
+# 31/109->47/151, kernel 122->126. Re-measured, no buffer.
+# Inspect/Hub parity integrator (2026-12-24) onto main
+# 0620d87: merge ih-inspect 672dfa18 + ih-hub e49cbf05 +
+# ih-ui 58eaba72; migrations renumbered V47->V50 (inspect),
+# V48->V51 (hub) as main already had V47/V48/V49. Baseline
+# additive exact, re-measured by ArchitectureRatchetTest:
+# crossModuleImports 1033+9+5=1047, moduleEdges 191+1=192
+# (hub->masterdata), kernelImports 119->122 (ApiHeaders in
+# new inspect/hub controllers). No other metric moved.
 # Hub integrator merge 4/4 (2026-12-24): hub-multienv
 # e453ca0 onto revoke+dns-pin+gitlab merges; migration
 # renumbered V48->V49. Baseline additive exact:
@@ -16,6 +23,21 @@
 # (V46 data access + V47 comment rich on main). Baseline
 # additive exact: crossModuleImports 1009+1=1010,
 # serviceregistry->secrets 11->12, apiSurfaceSecrets 9/35.
+# Inspect parity ih-inspect (2026-12-24, ADR-0007): recording /
+# breakpoint before-after / fast-forward / skip-mock / bulk-export-
+# import / local variables / event subscriptions / form debugger.
+# No new module/edge/pair: inspect->audit 5->9, inspect->design
+# 1->2, inspect->testmodel 1->2, inspect->web 3->5,
+# testmodel->design 12->13, crossModuleImports 1009->1018,
+# kernelImports 118->119 (ApiHeaders in recording controller).
+# Measured exact, no buffer.
+# Inspect/Hub parity ih-hub (2026-12-24, architect contract
+# §3): one new surface->platform edge hub->masterdata=2
+# (MasterData panel read-only), hub->web 15->18 (new parity
+# controllers/services identity), crossModuleImports
+# 1009->1014, moduleEdges 191->192, kernelImports 118->121
+# (ApiHeaders in 3 new controllers). Re-measured exact by
+# arch-gate; integrator to review baseline diff.
 # Parity ledger backend slice 2 (2026-12-24, ADR-0006): W2-GEN-5
 # stale delete refresh via new driven port
 # content.api.ContentIndexRefreshPort (content owner, search
@@ -467,8 +489,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1061
-metric.moduleEdges=191
+metric.crossModuleImports=1075
+metric.moduleEdges=192
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -476,7 +498,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=122
+metric.kernelImports=126
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -681,22 +703,23 @@ edge.hub->eventregistry=1
 edge.hub->form=1
 edge.hub->history=4
 edge.hub->identity=3
+edge.hub->masterdata=2
 edge.hub->search=1
 edge.hub->secrets=2
 edge.hub->security=2
 edge.hub->sla=1
-edge.hub->web=15
+edge.hub->web=18
 edge.identity->audit=8
 edge.identity->org=9
 edge.identity->secrets=18
 edge.identity->web=28
-edge.inspect->audit=5
+edge.inspect->audit=9
 edge.inspect->bpmn=1
 edge.inspect->cmmn=2
-edge.inspect->design=1
+edge.inspect->design=2
 edge.inspect->engineshared=4
-edge.inspect->testmodel=1
-edge.inspect->web=3
+edge.inspect->testmodel=2
+edge.inspect->web=5
 edge.masterdata->security=1
 edge.notification->assignment=1
 edge.notification->content=2
@@ -745,7 +768,7 @@ edge.sla->org=6
 edge.sla->web=1
 edge.testmodel->bpmn=1
 edge.testmodel->cmmn=1
-edge.testmodel->design=12
+edge.testmodel->design=13
 edge.testmodel->dmn=1
 edge.testmodel->form=1
 edge.usermodel->design=12

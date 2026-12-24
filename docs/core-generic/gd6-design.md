@@ -64,9 +64,9 @@ integrator giữ (architect-rules §9).
 
 | Số | Đội | Bảng |
 |---|---|---|
-| V50 | C | `record_excel_job`, `record_excel_import_row` (hoặc gộp một bảng job + kết quả dòng JSONB — đội C chốt trong diff, tên bảng giữ tiền tố `record_excel_`) |
-| V51 | B | `record_report_definition`, `record_print_template` |
-| V52 | D | `record_template_install` |
+| V53 | C | `record_excel_job`, `record_excel_import_row` (hoặc gộp một bảng job + kết quả dòng JSONB — đội C chốt trong diff, tên bảng giữ tiền tố `record_excel_`) |
+| V54 | B | `record_report_definition`, `record_print_template` |
+| V55 | D | `record_template_install` |
 | — | A | không migration |
 
 Số đã phân bổ không đội nào dùng hộ; đội không cần migration thì số
@@ -314,7 +314,7 @@ Backend `com.example.spike.recordstore`:
   `JdbcExcelJobRepository`.
 - `http/`: `RecordExcelController` + hằng số vào `ApiPaths.java`
   hiện có của recordstore (đội C sở hữu file này ở GĐ6).
-- Migration `V50__record_excel_job.sql`.
+- Migration `V53__record_excel_job.sql`.
 Frontend: `frontend/src/components/recordexcel/`
 (`ExcelExportPanel.tsx`, `ExcelImportPanel.tsx`, `excelLogic.ts` +
 test), `frontend/src/api/recordExcel.ts`.
@@ -330,7 +330,7 @@ Backend:
   `JdbcPrintTemplateRepository`.
 - `http/`: `RecordReportController`, `RecordPrintController`,
   `ReportApiPaths.java` (file hằng số riêng).
-- Migration `V51__record_report_print.sql`.
+- Migration `V54__record_report_print.sql`.
 Frontend: `frontend/src/components/recordreports/`
 (`ReportBuilderPanel.tsx`, `ReportRunPanel.tsx`,
 `PrintTemplateBuilderPanel.tsx`, `PrintRecordView.tsx`,
@@ -353,7 +353,7 @@ Backend:
 - `src/main/resources/record-templates/mini-management/…`,
   `record-templates/leave-request/…` (JSON định nghĩa/hành động/
   chính sách/báo cáo/mẫu in/dữ liệu mẫu).
-- Migration `V52__record_template_install.sql`.
+- Migration `V55__record_template_install.sql`.
 Frontend: `frontend/src/components/recordtemplates/`
 (`TemplateGalleryPanel.tsx`, `TemplateInstallPanel.tsx`,
 `templateLogic.ts` + test), `frontend/src/api/recordTemplates.ts`.
@@ -385,9 +385,9 @@ cùng mốc. Architect ở `~/work/gd6-architect`
 | Đội | Sở hữu độc quyền | Không chạm |
 |---|---|---|
 | A builder | `frontend/src/components/recordbuilder/**`, `frontend/src/api/recordBuilder.ts` | backend mọi module; `App.tsx`/`DesignShell.tsx` (integrator gắn route) |
-| B báo cáo/in | recordstore `api/Report*`, `api/Print*`, `application/RecordReport*`, `application/RecordPrint*`, `infrastructure/JdbcReport*`, `infrastructure/JdbcPrint*`, `http/RecordReport*`, `http/RecordPrint*`, `http/ReportApiPaths.java`, V51, `frontend/src/components/recordreports/**`, `frontend/src/api/recordReports.ts` | `ApiPaths.java` recordstore (của C), thư mục đội khác |
-| C Excel | recordstore `api/Excel*`, `api/RecordExcelService.java`, `application/*Excel*`, `infrastructure/Poi*`, `infrastructure/JdbcExcel*`, `http/RecordExcelController.java`, `http/ApiPaths.java`, V50, `frontend/src/components/recordexcel/**`, `frontend/src/api/recordExcel.ts` | pom (integrator thêm poi), thư mục đội khác |
-| D template | recordstore `api/*Template*`, `application/*Template*`, `infrastructure/*Template*`, `http/RecordTemplateController.java`, `http/TemplateApiPaths.java`, `resources/record-templates/**`, V52, `frontend/src/components/recordtemplates/**`, `frontend/src/api/recordTemplates.ts`, adapter masterdata §6 (chỉ file adapter mới trong masterdata) | `MasterDataServiceImpl` hiện có ngoài điểm adapter đã thỏa thuận integrator |
+| B báo cáo/in | recordstore `api/Report*`, `api/Print*`, `application/RecordReport*`, `application/RecordPrint*`, `infrastructure/JdbcReport*`, `infrastructure/JdbcPrint*`, `http/RecordReport*`, `http/RecordPrint*`, `http/ReportApiPaths.java`, V54, `frontend/src/components/recordreports/**`, `frontend/src/api/recordReports.ts` | `ApiPaths.java` recordstore (của C), thư mục đội khác |
+| C Excel | recordstore `api/Excel*`, `api/RecordExcelService.java`, `application/*Excel*`, `infrastructure/Poi*`, `infrastructure/JdbcExcel*`, `http/RecordExcelController.java`, `http/ApiPaths.java`, V53, `frontend/src/components/recordexcel/**`, `frontend/src/api/recordExcel.ts` | pom (integrator thêm poi), thư mục đội khác |
+| D template | recordstore `api/*Template*`, `application/*Template*`, `infrastructure/*Template*`, `http/RecordTemplateController.java`, `http/TemplateApiPaths.java`, `resources/record-templates/**`, V55, `frontend/src/components/recordtemplates/**`, `frontend/src/api/recordTemplates.ts`, adapter masterdata §6 (chỉ file adapter mới trong masterdata) | `MasterDataServiceImpl` hiện có ngoài điểm adapter đã thỏa thuận integrator |
 | Integrator | root pom, `modules/README.md`, `tools/arch/*` + baseline, `App.tsx`, `DesignShell.tsx`, i18n dùng chung, `api/client.ts`, thứ tự merge, `arch-gate` | — |
 
 Quy tắc chạm file dùng chung: cần sửa file ngoài cụm của mình =

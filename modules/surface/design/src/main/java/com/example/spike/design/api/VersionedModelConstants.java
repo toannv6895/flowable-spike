@@ -84,8 +84,10 @@ public final class VersionedModelConstants {
             "equals", "notEquals", "contains", "greaterThan",
             "lessThan", "between", "matches", "exists", "notExists");
     public static final Set<String> TEST_ACTION_TYPES = Set.of(
-            "start", "setVariable", "completeTask", "assertVariable",
-            "assertState", "assertTaskExists", "assertOutput");
+            "start", "setVariable", "deleteVariable", "completeTask",
+            "manualActivation", "skipActivity", "trigger",
+            "assertVariable", "assertState", "assertTaskExists",
+            "assertOutput");
 
     private VersionedModelConstants() {
     }

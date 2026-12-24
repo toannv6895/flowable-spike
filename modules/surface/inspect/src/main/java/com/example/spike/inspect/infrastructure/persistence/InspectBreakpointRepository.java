@@ -16,7 +16,16 @@ public interface InspectBreakpointRepository
                     String tenantId, String scopeType, String scopeId,
                     String activityId);
 
+    Optional<InspectBreakpointEntity>
+            findByTenantIdAndScopeTypeAndScopeIdAndActivityIdAndPosition(
+                    String tenantId, String scopeType, String scopeId,
+                    String activityId, String position);
+
     void deleteByTenantIdAndScopeTypeAndScopeIdAndActivityId(
             String tenantId, String scopeType, String scopeId,
             String activityId);
+
+    void deleteByTenantIdAndScopeTypeAndScopeIdAndActivityIdAndPosition(
+            String tenantId, String scopeType, String scopeId,
+            String activityId, String position);
 }

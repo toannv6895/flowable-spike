@@ -46,7 +46,7 @@ public class RecordPrintService {
     private static final Logger LOG =
             LoggerFactory.getLogger(RecordPrintService.class);
 
-    /** Lưu trữ mẫu in (V51), một draft + một published. */
+    /** Lưu trữ mẫu in (V54), một draft + một published. */
     public interface PrintTemplateRepository {
         Optional<PrintTemplateDefinition> findDraft(String tenantId,
                                                     String key);

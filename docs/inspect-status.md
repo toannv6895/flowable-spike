@@ -205,3 +205,100 @@ không redeploy AWS trong batch này.
   tab waiting/details/timeline, mobile overflow 0, EN đủ nhãn;
   **pageerror 0**. Ảnh `docs/evidence-inspect/` 01–09 (xem
   `bao-cao-test-browser.md` từng ảnh).
+
+
+## Lát ih-inspect 2026-12-24 — recording/breakpoint/skip/bulk/form debugger
+
+Base `a650c2c`, branch `ih-inspect-20261224`, hợp đồng architect
+đóng băng §2 + ADR-0007. Demo Inspect 403 [observed]; tính năng
+[docs], chi tiết hợp đồng [own-decision]. Không mục nào
+observed-demo. Backend only; UI là lát ih-ui riêng.
+
+### Done
+
+- **Recording test / Current Test** [docs]: `POST/GET/DELETE
+  /api/inspect/recordings[/{id}]`, `POST /{id}/finish`,
+  `POST /{id}/actions`. Start test-run instance hoặc attach
+  instance test-run đang chạy; verb ghi Inspect
+  (variables/trigger/step/skip) tự append step; action
+  `completeTask`/`manualActivation` thực hiện trên engine thật
+  rồi ghi step. Finish materialise test model qua
+  `testmodel.api.TestModels.save` (key trùng 409, không ghi đè
+  lặng), replay action mới `manualActivation|skipActivity|
+  trigger|deleteVariable` trên engine thật, assertion state +
+  biến cuối không nhạy cảm. V50 `inspect_recording` (integrator renumber V47->V50: main đã có V47 comment/V48 oauth/V49 governance) steps jsonb.
+- **Breakpoint before/after + fast-forward** [docs concept,
+  own-decision semantics]: `position` mặc định `before` = hành vi
+  cũ; `after` hit khi activity vừa hoàn thành trên verb dời
+  execution, response ghi giới hạn synchronous. `step
+  action=fast-forward` execute async job từng cái tới breakpoint
+  hit / instance kết thúc / trần 50, không bao giờ bắn timer,
+  trả `{executed,stoppedReason,cap}`; process đang pause được
+  re-pause. `executed` đếm job chính verb execute (async executor
+  luôn bật có thể chạy job trước).
+- **Skip/mock service task** [docs]: `POST
+  .../skip-activity {activityId,mockVariables,reason}` BPMN
+  service task đang current, đúng một outgoing flow vô điều
+  kiện; set mock rồi move execution bằng change-state API thật,
+  audit `activity.skip` + reason + tên biến mock. CMMN / không
+  current / flow mơ hồ / engine từ chối = 422, execution không
+  di chuyển, mock rollback.
+- **Bulk/export/import test model** [own-decision]:
+  `POST /test-models/bulk-run` trần 20 key, lỗi từng mục riêng;
+  `GET /test-models/{key}/export` `schemaVersion:1`, không mang
+  tenant/id gốc; `POST /test-models/import` validate
+  schema/256KB/200 assertion, trùng key + overwrite=false 409,
+  không chạy test khi import.
+- **Local variables + event subscriptions** [own-decision]:
+  `GET .../variables?scope=instance|local&executionId=`, POST
+  variables thêm `scope,executionId` (mặc định instance = cũ);
+  local chỉ BPMN execution thuộc instance, execution lạ/tenant
+  khác 404, ghi local không rò instance scope (detail instance
+  scope = biến root execution). `GET .../event-subscriptions`
+  signal/message/timer/CMMN listener thật, instance kết thúc
+  list rỗng.
+- **Form debugger** [own-decision, ADR-0007]: `POST
+  .../form-debug {taskId?,payload,expression?,apply}` dry-run
+  diff + evaluate trong scope payload đã merge không persist
+  (read gate); `apply=true` ghi biến qua write-gate + audit +
+  recording. Biến nhạy cảm mask + ngoài evaluate scope.
+- Gate giữ nguyên: đọc access-inspect/design/admin, ghi
+  access-inspect/admin + `spike.inspect.write-enabled`; identity
+  rỗng 403, tenant khác 404, audit INSPECT SUCCESS+FAILURE cho
+  verb ghi mới. Không module/cạnh surface mới; baseline đo lại
+  trong ADR-0007.
+
+### Partial / giới hạn ghi thẳng
+
+- **Record trực tiếp từ Work UI: partial.** Cần cạnh
+  `work<->inspect` = đổi luật + ADR riêng (ADR-0007). Complete
+  task/manual activation qua recording actions verb thì ghi +
+  replay được; thao tác làm trong Work không tự vào recording.
+- **Form schema validation: partial.** Inspect không phải
+  consumer `form.api` (PORT_CONSUMERS); response
+  `validationAvailable:false`, chỉ kiểm tên biến + diff/evaluate.
+- Breakpoint synchronous vẫn không dừng được (OSS không hook);
+  CMMN pause/signal/message giữ nguyên giới hạn cũ. Evaluate giữ
+  tập an toàn, không bean/method.
+- Biến nhạy cảm actor tự nhập trong recording được lưu để replay
+  (mask mọi bề mặt đọc/audit); test model export có thể chứa
+  giá trị đó — dùng `secret://` cho credential thật (ADR-0007).
+
+### Verify
+
+- `InspectParity20261224Test` 5/5: recording completeTask +
+  manualActivation materialise/replay passed, sensitive mask,
+  finish-twice/duplicate 409, cancel cleanup; skip/mock thật +
+  guard 400/403/404/422; breakpoint after hit + pause,
+  fast-forward chain + timer không bị bắn + event
+  subscriptions; local variables hai scope + foreign execution
+  404; form debugger dry-run/apply + designer apply 403;
+  bulk/export/import trần + per-item error + cross-tenant 404;
+  persona rỗng/work/designer theo qa-matrix.
+- Regression Inspect cũ + mới: 20/20 PASS
+  (InspectBackend/DevRound1/DevRound2/Wave1/Wave1b/Parity).
+- `tools/arch/arch-gate` PASS (ratchet + dependency + index).
+- Migration (lát V47, integrator renumber V50) trên PostgreSQL 17 cô lập: DB trống chạy
+  V1→V47 (số gốc của lát) không lỗi, schema recording jsonb + breakpoint position
+  default `before`, before+after cùng activity insert được;
+  container xoá sau test. Stack chung 8080/5173 không restart.

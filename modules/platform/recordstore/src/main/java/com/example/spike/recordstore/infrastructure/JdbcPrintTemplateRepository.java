@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Lưu mẫu in JDBC thuần trên {@code record_print_template}
- * (Flyway V51, chỉ profile postgres), cùng mẫu định nghĩa
+ * (Flyway V54, chỉ profile postgres), cùng mẫu định nghĩa
  * báo cáo/chính sách: cột trạng thái/version/hash là nguồn sự
  * thật, {@code definition_json} là nội dung đóng băng.
  */

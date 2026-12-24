@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Lưu định nghĩa báo cáo JDBC thuần trên {@code
- * record_report_definition} (Flyway V51, chỉ profile postgres),
+ * record_report_definition} (Flyway V54, chỉ profile postgres),
  * cùng mẫu {@code data_access_policy}: cột là nguồn sự thật cho
  * trạng thái/version/hash, {@code definition_json} là nội dung.
  */

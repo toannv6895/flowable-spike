@@ -8,7 +8,7 @@ import com.example.spike.recordstore.api.TemplateInstallResult;
 
 /**
  * Lịch sử + claim cài template theo (tenant, templateKey, version,
- * hậu tố nhân bản) — bảng {@code record_template_install} (V52).
+ * hậu tố nhân bản) — bảng {@code record_template_install} (V55).
  * Claim là hàng rào đua publish/cài song song: đúng một lần cài
  * giữ claim tại một thời điểm, lần còn lại nhận IN_PROGRESS thay
  * vì ghi đè lẫn nhau.

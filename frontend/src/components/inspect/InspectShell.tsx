@@ -27,6 +27,10 @@ import { friendlyError } from '../errorText';
 import { TabScrollCue } from '../ui';
 import { CanonicalIcon } from '../../icons';
 import { Btn, IconBtn as DsIconBtn, TextField } from '../../ui';
+import {
+  InstanceToolsPanel, RecordingPanel, TestModelTools,
+} from './ParityPanels';
+import { GlobalCommandSearch } from '../hub/ParityPanels';
 // Inspect: list + chạy thử/bộ kiểm thử bên trái; chi tiết phiên là
 // lưới diagram (căn giữa, fit-to-view, zoom/pan/fullscreen/minimap)
 // + panel ngữ cảnh phải dùng hết không gian (tab Biến / Cây thực
@@ -852,9 +856,17 @@ export function InspectShell({ identity }: { identity: Identity }) {
         </div>
         </>
         )}
+        <TestModelTools identity={identity} testModels={testModels} />
+        <RecordingPanel identity={identity} definitions={definitions}
+          onOpen={(type, id) => void openDetail(
+            { type, id }, 'push')} />
       </aside>
 
       <main className="inspect-main">
+        <div className="inspect-actions"
+          style={{ justifyContent: 'flex-end' }}>
+          <GlobalCommandSearch identity={identity} />
+        </div>
         {error && (
           <div className="inspect-error inspect-toast" role="alert">
             <span>{error}</span>
@@ -1072,6 +1084,9 @@ export function InspectShell({ identity }: { identity: Identity }) {
               </div>
             </section>
 
+            <InstanceToolsPanel identity={identity} detail={detail}
+              onRefresh={() => void openDetail(
+                { type: detail.type, id: detail.id }, 'none')} />
             <div className="inspect-detail-grid" style={{ alignItems: 'start' }}>
               <section className="inspect-card inspect-diagram-card" style={{ height: 'auto' }}
                 ref={diagramCardRef}
@@ -1232,20 +1247,42 @@ export function InspectShell({ identity }: { identity: Identity }) {
                       {!finished
                         && (breakpointIds.has(nodeMenu.element.id)
                           || nodeMenu.element.state !== 'completed') && (
-                      <Btn variant="secondary" type="button" role="menuitem"
-                       
-                        onClick={() => void act(() => (
-                          breakpointIds.has(nodeMenu.element.id)
-                            ? inspectApi.removeBreakpoint(identity,
-                              detail.type, detail.id,
-                              nodeMenu.element.id)
-                            : inspectApi.addBreakpoint(identity,
-                              detail.type, detail.id,
-                              nodeMenu.element.id)))}>
-                        {breakpointIds.has(nodeMenu.element.id)
-                          ? tr('inspect.removeBreakpoint')
-                          : tr('inspect.addBreakpoint')}
-                      </Btn>
+                        breakpointIds.has(nodeMenu.element.id) ? (
+                          <Btn variant="secondary" type="button"
+                            role="menuitem"
+                            onClick={() => void act(() =>
+                              inspectApi.removeBreakpoint(identity,
+                                detail.type, detail.id,
+                                nodeMenu.element.id))}>
+                            {tr('inspect.removeBreakpoint')}
+                            {' · '}
+                            {detail.breakpoints.find(
+                              (b) => b.activityId
+                                === nodeMenu.element.id)?.position
+                              === 'after'
+                              ? tr('inspect.breakpointAfter')
+                              : tr('inspect.breakpointBefore')}
+                          </Btn>
+                        ) : (
+                          <>
+                            <Btn variant="secondary" type="button"
+                              role="menuitem"
+                              onClick={() => void act(() =>
+                                inspectApi.addBreakpoint(identity,
+                                  detail.type, detail.id,
+                                  nodeMenu.element.id, 'before'))}>
+                              {tr('inspect.breakpointBefore')}
+                            </Btn>
+                            <Btn variant="secondary" type="button"
+                              role="menuitem"
+                              onClick={() => void act(() =>
+                                inspectApi.addBreakpoint(identity,
+                                  detail.type, detail.id,
+                                  nodeMenu.element.id, 'after'))}>
+                              {tr('inspect.breakpointAfter')}
+                            </Btn>
+                          </>
+                        )
                       )}
                       {!finished
                         && nodeMenu.element.state === 'current' && (() => {

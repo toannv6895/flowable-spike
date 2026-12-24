@@ -19,7 +19,7 @@ import jakarta.persistence.UniqueConstraint;
         uniqueConstraints = @UniqueConstraint(
                 name = "uq_inspect_breakpoint",
                 columnNames = {"tenant_id", "scope_type", "scope_id",
-                        "activity_id"}))
+                        "activity_id", "position"}))
 public class InspectBreakpointEntity {
 
     @Id
@@ -38,6 +38,10 @@ public class InspectBreakpointEntity {
     @Column(name = "activity_id", nullable = false, length = 255)
     private String activityId;
 
+    /** before|after (V50); legacy rows default to before. */
+    @Column(name = "position", nullable = false, length = 16)
+    private String position = "before";
+
     @Column(name = "created_by", length = 255)
     private String createdBy;
 
@@ -50,11 +54,19 @@ public class InspectBreakpointEntity {
     public InspectBreakpointEntity(String id, String tenantId,
             String scopeType, String scopeId, String activityId,
             String createdBy, Instant createdAt) {
+        this(id, tenantId, scopeType, scopeId, activityId, "before",
+                createdBy, createdAt);
+    }
+
+    public InspectBreakpointEntity(String id, String tenantId,
+            String scopeType, String scopeId, String activityId,
+            String position, String createdBy, Instant createdAt) {
         this.id = id;
         this.tenantId = tenantId;
         this.scopeType = scopeType;
         this.scopeId = scopeId;
         this.activityId = activityId;
+        this.position = position == null ? "before" : position;
         this.createdBy = createdBy;
         this.createdAt = createdAt;
     }
@@ -64,6 +76,9 @@ public class InspectBreakpointEntity {
     public String getScopeType() { return scopeType; }
     public String getScopeId() { return scopeId; }
     public String getActivityId() { return activityId; }
+    public String getPosition() {
+        return position == null ? "before" : position;
+    }
     public String getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
 }

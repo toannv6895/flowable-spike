@@ -171,7 +171,7 @@ class ExcelGatePgTest {
                     "V46__data_access_policy.sql",
                     "V42__external_call_journal.sql",
                     "V40__event_delivery_relay.sql",
-                    "V50__record_excel_job.sql")) {
+                    "V53__record_excel_job.sql")) {
                 st.execute(Files.readString(migrations.resolve(file)));
             }
         }
