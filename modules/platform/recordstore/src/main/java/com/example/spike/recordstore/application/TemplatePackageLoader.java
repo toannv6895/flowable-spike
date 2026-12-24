@@ -14,6 +14,7 @@ import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.DataActionDefinition;
 import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.RecordApprovalBinding;
 import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.api.TemplateErrorCodes;
 import tools.jackson.core.type.TypeReference;
@@ -46,6 +47,9 @@ public class TemplatePackageLoader {
     public static final String PRINT_TEMPLATES = "print-templates.json";
     public static final String SAMPLE = "sample.json";
     public static final String DEFINITIONS = "definitions.json";
+    public static final String SURFACE_ACCESS =
+            "surface-access.json";
+    public static final String APPROVALS = "approvals.json";
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -79,13 +83,22 @@ public class TemplatePackageLoader {
                 });
         List<TemplatePackage.ScreenDefinition> screens =
                 screens(files);
+        List<TemplatePackage.SurfaceAccess> surfaceAccess =
+                convertList(files, SURFACE_ACCESS,
+                        new TypeReference<
+                                List<TemplatePackage.SurfaceAccess>>() {
+                        });
+        List<RecordApprovalBinding> approvals = convertList(files,
+                APPROVALS, new TypeReference<
+                        List<RecordApprovalBinding>>() {
+                        });
         TemplatePackage pkg = new TemplatePackage(key, version,
                 stringMap(manifest.get("labels")),
                 stringMap(manifest.get("descriptions")),
                 stringMap(manifest.get("domainLabels")),
                 workspaceApp(manifest),
                 topoSort(types), actions, grants, reports, prints,
-                sample, screens);
+                sample, screens, surfaceAccess, approvals);
         validate(pkg);
         return pkg;
     }
@@ -181,7 +194,8 @@ public class TemplatePackageLoader {
                     type.dictionaryKey(), fields,
                     type.safeAllowedGroups(), type.initialStatus(),
                     type.contentHash(), type.safeLabels(),
-                    type.safeTransitions(), type.safeLockedStatuses()));
+                    type.safeTransitions(), type.safeConstraints(),
+                    type.safeLockedStatuses()));
         }
         return out;
     }
@@ -420,6 +434,50 @@ public class TemplatePackageLoader {
             }
         }
         validateScreens(pkg, typeKeys, actionKeys);
+        validateSurfaceAccess(pkg);
+    }
+
+    /**
+     * Khai báo bề mặt là yêu cầu cấp quyền khi cài: group duy
+     * nhất, permission cụ thể dạng module:resource:action, không
+     * wildcard — gói không bao giờ tự cấp quyền quản trị hay mẫu
+     * rộng; permission có thật trong registry hay không do impl
+     * RBAC kiểm fail-closed lúc preview/cài.
+     */
+    private void validateSurfaceAccess(TemplatePackage pkg) {
+        if (pkg.surfaceAccess().size()
+                > TemplateLimits.MAX_SURFACE_ACCESS_PER_PACKAGE) {
+            throw invalid("Gói vượt trần khai báo bề mặt cho phép");
+        }
+        Set<String> groups = new HashSet<>();
+        java.util.regex.Pattern permission =
+                java.util.regex.Pattern.compile(
+                        "[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*){2,3}");
+        for (TemplatePackage.SurfaceAccess access
+                : pkg.surfaceAccess()) {
+            String group = access.group();
+            if (group == null || group.isBlank()
+                    || !groups.add(group.trim())) {
+                throw invalid("Khai báo bề mặt thiếu/trùng group");
+            }
+            if (access.permissions().isEmpty()
+                    || access.permissions().size()
+                            > TemplateLimits.MAX_SURFACE_PERMISSIONS) {
+                throw invalid("Khai báo bề mặt của group " + group
+                        + " phải có 1.."
+                        + TemplateLimits.MAX_SURFACE_PERMISSIONS
+                        + " permission");
+            }
+            Set<String> seen = new HashSet<>();
+            for (String key : access.permissions()) {
+                if (key == null
+                        || !permission.matcher(key).matches()
+                        || !seen.add(key)) {
+                    throw invalid("Permission bề mặt không hợp lệ: "
+                            + key);
+                }
+            }
+        }
     }
 
     /**

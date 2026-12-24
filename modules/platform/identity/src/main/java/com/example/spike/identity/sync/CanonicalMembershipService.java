@@ -215,6 +215,20 @@ public class CanonicalMembershipService
                 .map(CanonicalMembershipService::toView).orElse(null);
     }
 
+    @Override
+    public GroupView findGroupIncludingInactive(String tenantId,
+                                                String kind,
+                                                String groupKey) {
+        String tenant = tenantId == null || tenantId.isBlank()
+                ? "default" : tenantId;
+        if (groupKey == null || groupKey.isBlank()) {
+            return null;
+        }
+        return groups.findByTenantIdAndKindAndGroupKey(tenant, kind,
+                        groupKey.trim())
+                .map(CanonicalMembershipService::toView).orElse(null);
+    }
+
     /** All active canonical group/role definitions of the tenant. */
     @Override
     public List<GroupView> listGroups(String tenantId) {
@@ -231,6 +245,32 @@ public class CanonicalMembershipService
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
+    public boolean ensureGroup(String tenantId, String groupKey,
+                               String displayName) {
+        String tenant = tenantOf(tenantId);
+        String key = groupKey == null ? "" : groupKey.trim();
+        if (key.isBlank()) {
+            return false;
+        }
+        var existing = groups
+                .findByTenantIdAndKindAndGroupKey(tenant,
+                        CanonicalGroup.KIND_GROUP, key);
+        if (existing.isPresent()) {
+            return existing.get().isActive();
+        }
+        CanonicalGroup group = new CanonicalGroup();
+        group.setTenantId(tenant);
+        group.setKind(CanonicalGroup.KIND_GROUP);
+        group.setGroupKey(key);
+        group.setSource("template");
+        group.setDisplayName(displayName == null
+                || displayName.isBlank() ? key : displayName.trim());
+        group.setActive(true);
+        groups.save(group);
+        return true;
+    }
+
     public boolean groupExists(String tenantId, String groupKey) {
         String tenant = tenantId == null || tenantId.isBlank()
                 ? "default" : tenantId;

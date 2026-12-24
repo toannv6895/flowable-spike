@@ -41,6 +41,7 @@ import {
   SLA_FILTER_OPTIONS, SlaStatusFilter,
 } from './sla/slaIndicator';
 import { TaskDetailPanel } from './TaskDetailPanel';
+import { NotificationInbox } from './NotificationInbox';
 import { cueTabBar, EditorLoading, InlineError, Pager, ScrollCue, TabScrollCue, tabsMoreProps, toastError, toastSuccess, toastWarning } from './ui';
 import {
   Btn, Chip, IconBtn as DsIconBtn, SelectField, TextField,
@@ -991,7 +992,10 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
         )}
         {section === 'home' && workSections.includes('home') && (
           <section className="card" style={{ marginBottom: 16 }}>
-            <h2>{tr('common.home')}</h2>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <h2>{tr('common.home')}</h2>
+              <NotificationInbox identity={identity} />
+            </div>
             <div className="work-report-grid">
               {workSections.includes('tasks') && (
               <Btn variant="ghost" className="work-report-card"
@@ -1571,13 +1575,6 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                         formValuesRef.current = values;
                       }}
                       onFormPresence={setTaskHasForm}
-                      noFormHint={isCompletedTask(detailTask)
-                        ? tr('work.noFormHint')
-                        : isUnassignedTask(detailTask)
-                          ? tr('work.noFormClaimHint')
-                          : detailTask.delegationState === 'PENDING'
-                            ? tr('work.noFormResolveHint')
-                            : tr('work.noFormCompleteHint')}
                       summary={[
                         ...(detailTask.assignee ? [{
                           label: tr('common.assignee'),

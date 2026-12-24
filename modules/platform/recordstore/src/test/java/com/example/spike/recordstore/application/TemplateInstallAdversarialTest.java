@@ -194,7 +194,7 @@ class TemplateInstallAdversarialTest {
 
     @Test
     void loaderLoadsBothPackagesBusinessBlind() {
-        assertEquals(2, leave.types().size());
+        assertEquals(3, leave.types().size());
         assertEquals(6, mini.types().size());
         // Loại đích tham chiếu/dòng con đứng trước loại trỏ tới.
         List<String> miniKeys = mini.types().stream()
@@ -203,7 +203,7 @@ class TemplateInstallAdversarialTest {
                 < miniKeys.indexOf("document_line"));
         assertTrue(miniKeys.indexOf("document_line")
                 < miniKeys.indexOf("document"));
-        assertEquals(2, leave.actions().size());
+        assertEquals(7, leave.actions().size());
         assertTrue(leave.types().get(0).safeFields().stream()
                 .anyMatch(f -> f.movement() != null),
                 "movement phai song qua loader: " + leave.types().get(0).safeFields());
@@ -228,7 +228,7 @@ class TemplateInstallAdversarialTest {
         assertEquals(actionPublishes, actionRepo.publishCount);
         assertEquals(policyPublishes, policyRepo.publishCount);
         // Dữ liệu mẫu replay theo clientId, không nhân đôi.
-        assertEquals(2, store.created.size());
+        assertEquals(3, store.created.size());
     }
 
     @Test
@@ -541,12 +541,12 @@ class TemplateInstallAdversarialTest {
                 .anyMatch(sc -> sc.schemaJson().contains(
                         "\"printTemplateKey\""
                                 + ":\"leave_request_print_v2\"")));
-        assertEquals(4, store.created.size());
+        assertEquals(6, store.created.size());
         TemplateInstallResult recloned = full.install(admin,
                 leaveScreens, options("_v2"));
         assertEquals(TemplateInstallResult.Status.ALREADY_INSTALLED,
                 recloned.status(), recloned.steps().toString());
-        assertEquals(4, store.created.size());
+        assertEquals(6, store.created.size());
     }
 
     @Test
@@ -629,14 +629,16 @@ class TemplateInstallAdversarialTest {
         reportRepo.drafts.put("tenant-a|leave_days_by_unit",
                 new ReportDefinition("tenant-a", "leave_days_by_unit",
                         3, ReportDefinition.Status.DRAFT,
-                        Map.of("vi", "Ngày phép theo đơn vị",
+                        Map.of("vi", "Ngày phép theo đơn vị (đã duyệt)",
                                 "en", "Leave days by unit"),
                         "leave_request", "orgUnit",
                         List.of(new ReportDefinition.Measure("sum",
                                         "days", Map.of()),
                                 new ReportDefinition.Measure("count",
                                         null, Map.of())),
-                        null, null, null, "bar", null));
+                        Map.of("op", "eq", "field", "status",
+                                "value", "APPROVED"),
+                        null, null, "bar", null));
         printRepo.drafts.put("tenant-a|leave_request_print",
                 new PrintTemplateDefinition("tenant-a",
                         "leave_request_print", 2,
@@ -651,8 +653,10 @@ class TemplateInstallAdversarialTest {
                 options(""));
         assertEquals(TemplateInstallResult.Status.INSTALLED,
                 result.status(), result.steps().toString());
-        assertEquals(0, reportRepo.saveCount);
-        assertEquals(0, printRepo.saveCount);
+        // Chỉ báo cáo/mẫu in thứ hai của gói được lưu mới; draft
+        // trùng nội dung ở trên publish nguyên trạng.
+        assertEquals(1, reportRepo.saveCount);
+        assertEquals(1, printRepo.saveCount);
         assertEquals(3, reportRepo.published
                 .get("tenant-a|leave_days_by_unit").version());
         assertEquals(2, printRepo.published
@@ -696,8 +700,8 @@ class TemplateInstallAdversarialTest {
                 .get("tenant-a|leave_request_print"));
         assertEquals(reportPublishes, reportRepo.publishCount);
         assertEquals(printPublishes, printRepo.publishCount);
-        assertEquals(0, reportRepo.saveCount - 1);
-        assertEquals(0, printRepo.saveCount - 1);
+        assertEquals(2, reportRepo.saveCount);
+        assertEquals(2, printRepo.saveCount);
     }
 
 
@@ -748,7 +752,7 @@ class TemplateInstallAdversarialTest {
                 options(""));
         assertEquals(TemplateInstallResult.Status.INSTALLED,
                 second.status(), second.steps().toString());
-        assertEquals(2, store.created.size());
+        assertEquals(3, store.created.size());
     }
 
     @Test
@@ -1153,7 +1157,8 @@ class TemplateInstallAdversarialTest {
                     draft.dictionaryKey(), draft.safeFields(),
                     draft.safeAllowedGroups(), draft.initialStatus(),
                     "hash-" + typeKey, draft.safeLabels(),
-                    draft.safeTransitions(), draft.safeLockedStatuses());
+                    draft.safeTransitions(), draft.safeConstraints(),
+                    draft.safeLockedStatuses());
             published.put(tenantId + "|" + typeKey, done);
             return done;
         }

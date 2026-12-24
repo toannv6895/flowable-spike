@@ -323,6 +323,8 @@ public class OrgDirectoryService {
         user.setDisplayName(request.displayName() == null || request.displayName().isBlank()
                 ? userId : request.displayName().trim());
         user.setEmail(blankToNull(request.email()));
+        user.setEmployeeId(resolveEmployeeId(t, userId,
+                request.employeeId()));
         user.setOrgUnitId(resolveOrgUnitId(t, request.orgUnitId(), request.orgUnitCode()));
         user.setManagerUserId(resolveUserManager(t, userId, request.managerUserId()));
         user.setActive(request.active() == null || request.active());
@@ -341,6 +343,10 @@ public class OrgDirectoryService {
         }
         if (request.email() != null) {
             user.setEmail(blankToNull(request.email()));
+        }
+        if (request.employeeId() != null) {
+            user.setEmployeeId(resolveEmployeeId(t, user.getUserId(),
+                    request.employeeId()));
         }
         if (request.orgUnitId() != null || request.orgUnitCode() != null) {
             user.setOrgUnitId(resolveOrgUnitId(t, request.orgUnitId(), request.orgUnitCode()));
@@ -377,6 +383,31 @@ public class OrgDirectoryService {
         }
         userPositions.deleteByTenantIdAndUserId(t, user.getUserId());
         users.delete(user);
+    }
+
+    /**
+     * Mã nhân viên overlay: trống = gỡ gắn; một mã chỉ gắn một
+     * tài khoản trong tenant (hai tài khoản cùng mã là mạo danh
+     * trong data policy tự phục vụ).
+     */
+    private String resolveEmployeeId(String tenant, String userId,
+                                     String employeeId) {
+        String cleaned = blankToNull(employeeId);
+        if (cleaned == null) {
+            return null;
+        }
+        if (cleaned.length() > 128) {
+            throw OrgException.invalid(
+                    "employeeId tối đa 128 ký tự");
+        }
+        users.findByTenantIdAndEmployeeId(tenant, cleaned)
+                .filter(other -> !other.getUserId().equals(userId))
+                .ifPresent(other -> {
+                    throw OrgException.conflict("employeeId "
+                            + cleaned + " đã gắn tài khoản "
+                            + other.getUserId());
+                });
+        return cleaned;
     }
 
     /** Manager must exist, not be the user, and not close a reporting cycle. */
@@ -818,7 +849,8 @@ public class OrgDirectoryService {
         return new UserView(user.getId(), user.getTenantId(), user.getUserId(),
                 user.getDisplayName(), user.getDisplayName(), user.getEmail(),
                 user.getOrgUnitId(), unit == null ? null : unit.getCode(), user.getManagerUserId(),
-                codes, primary, level, limit, user.isActive());
+                codes, primary, level, limit, user.isActive(),
+                user.getEmployeeId());
     }
 
     private DelegateView delegateView(DelegateRule rule, Instant now) {

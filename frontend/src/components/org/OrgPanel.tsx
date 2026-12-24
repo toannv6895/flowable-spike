@@ -416,6 +416,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
         { name: 'unitId', label: tr('common.unit'), type: 'select', options: unitOptions },
         { name: 'positionCode', label: tr('common.position893e'), type: 'select', options: positionOptions },
         { name: 'managerUserId', label: tr('org.manager'), type: 'select', options: userOptions },
+        { name: 'employeeId', label: tr('org.employeeId'), type: 'text' },
       ];
       case 'delegates': return [
         { name: 'delegatorUserId', label: tr('common.user'), type: 'select', options: userOptions, required: true },
@@ -548,7 +549,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
       });
       else if (view === 'users') openForm('users', null, {
         id: '', name: '', email: '', unitId: selectedUnitId,
-        positionCode: '', managerUserId: '',
+        positionCode: '', managerUserId: '', employeeId: '',
       });
       else openForm('delegates', null, {
         delegatorUserId: '', delegateUserId: '', scope: 'ALL',
@@ -739,7 +740,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                           onAction={() => openForm('users', null, {
                             id: '', name: '', email: '',
                             unitId: selectedUnit.id, positionCode: '',
-                            managerUserId: '',
+                            managerUserId: '', employeeId: '',
                           })} />
                       )}
                     </div>
@@ -787,7 +788,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
             <section className="card org-table-card">
               <table aria-label={tr('common.users')}>
                 <thead><tr>
-                  <th>{tr('common.user')}</th><th>{tr('common.email')}</th><th>{tr('common.unit')}</th><th>{tr('common.position893e')}</th>
+                  <th>{tr('common.user')}</th><th>{tr('org.employeeId')}</th><th>{tr('common.email')}</th><th>{tr('common.unit')}</th><th>{tr('common.position893e')}</th>
                   <th>{tr('org.manager')}</th><th aria-label={tr('common.actions')} />
                 </tr></thead>
                 <tbody>
@@ -797,6 +798,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                           <span aria-hidden className={`status-dot ${u.active === false ? 'new' : 'clean'}`} />{' '}
                           <strong>{u.name}</strong> <code>{u.id}</code>
                         </td>
+                        <td>{u.employeeId ? <code>{u.employeeId}</code> : <span className="muted">—</span>}</td>
                         <td className="muted">{u.email ?? '—'}</td>
                         <td>{unitName(u.unitId)}</td>
                         <td>{positionName(u.positionCode)}</td>
@@ -806,6 +808,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                             id: u.id, name: u.name, email: u.email ?? '',
                             unitId: u.unitId ?? '', positionCode: u.positionCode ?? '',
                             managerUserId: u.managerUserId ?? '',
+                            employeeId: u.employeeId ?? '',
                           }))}</td>
                       </tr>
                     ))}

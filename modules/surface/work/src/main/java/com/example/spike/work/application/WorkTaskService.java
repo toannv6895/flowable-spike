@@ -138,6 +138,15 @@ public class WorkTaskService {
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
 
+    /** Đồng bộ việc duyệt bản ghi trước khi liệt kê (tuỳ chọn). */
+    private RecordApprovalWorkService recordApprovals;
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setRecordApprovals(RecordApprovalWorkService service) {
+        this.recordApprovals = service;
+    }
+
     public WorkTaskService(TaskService taskService, CmmnTaskService cmmnTaskService,
                            FormTasks formTaskService,
                            SlaWorkQuery slaWorkQuery,
@@ -256,6 +265,13 @@ public class WorkTaskService {
         userGroups = effectiveGroups(tenant, userId, userGroups);
         String wanted = normalizeFilter(filter);
         validateSortSla(sort, slaFilter);
+        if (recordApprovals != null) {
+            try {
+                recordApprovals.syncTenant(tenant);
+            } catch (RuntimeException ignored) {
+                // Đồng bộ duyệt không được chặn hộp thư Work.
+            }
+        }
         String needle = query == null || query.isBlank()
                 ? null : query.trim().toLowerCase();
 
@@ -2085,6 +2101,13 @@ public class WorkTaskService {
                 return view;
             }
             case "complete" -> {
+                if (recordApprovals != null
+                        && recordApprovals.isApprovalTask(taskId)) {
+                    throw new WorkException(ErrorCodes.TASK_INVALID,
+                            409, "Việc duyệt bản ghi phải quyết định "
+                                    + "Duyệt/Từ chối trong chi tiết "
+                                    + "đơn, không Hoàn thành thường");
+                }
                 boolean delegationPending = task.getDelegationState() != null
                         && "PENDING".equals(task.getDelegationState().name());
                 if (isUnassigned(task) && !delegationPending) {

@@ -66,7 +66,12 @@ public class OrgSubjectAttributes implements SubjectAttributes {
             Map<String, String> extension =
                     extensionAttributes(profile.scimExtensionJson());
             putIfPresent(out, "region", extension.get("region"));
-            String employeeId = extension.get("employeeId");
+            // Overlay tổ chức (trường employeeId trên hồ sơ org,
+            // gán được từ UI) thắng thuộc tính SCIM extension.
+            String employeeId = profile.employeeId();
+            if (employeeId == null || employeeId.isBlank()) {
+                employeeId = extension.get("employeeId");
+            }
             if (employeeId == null) {
                 employeeId = extension.get("employeeNumber");
             }

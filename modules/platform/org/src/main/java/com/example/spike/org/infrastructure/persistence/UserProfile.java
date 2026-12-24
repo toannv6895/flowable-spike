@@ -37,6 +37,15 @@ public class UserProfile {
     @Column
     private String email;
 
+    /**
+     * Mã nhân viên nghiệp vụ gắn với tài khoản (overlay tổ chức,
+     * HR fix A 2026-12-24): nguồn {@code subjectAttr.employeeId}
+     * cho data policy tự phục vụ. Duy nhất theo tenant khi có giá
+     * trị; đồng bộ IdP không ghi đè khi DTO không mang giá trị.
+     */
+    @Column(name = "employee_id", length = 128)
+    private String employeeId;
+
     @Column(name = "org_unit_id")
     private Long orgUnitId;
 
@@ -93,6 +102,8 @@ public class UserProfile {
     public String getDisplayName() { return displayName; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
     public String getEmail() { return email; }
+    public String getEmployeeId() { return employeeId; }
+    public void setEmployeeId(String employeeId) { this.employeeId = employeeId; }
     public void setEmail(String email) { this.email = email; }
     public Long getOrgUnitId() { return orgUnitId; }
     public void setOrgUnitId(Long orgUnitId) { this.orgUnitId = orgUnitId; }
