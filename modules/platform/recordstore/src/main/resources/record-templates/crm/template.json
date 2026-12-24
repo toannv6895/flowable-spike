@@ -1,0 +1,30 @@
+{
+  "templateKey": "crm",
+  "version": 1,
+  "labels": {
+    "vi": "CRM",
+    "en": "CRM"
+  },
+  "descriptions": {
+    "vi": "Khách hàng, liên hệ, cơ hội theo giai đoạn, hoạt động chăm sóc, pipeline theo chi nhánh/phụ trách/giai đoạn, phân quyền theo chi nhánh",
+    "en": "Customers, contacts, staged opportunities, care activities, pipeline by branch/owner/stage, branch-scoped access"
+  },
+  "domainLabels": {
+    "vi": "Kinh doanh",
+    "en": "Sales"
+  },
+  "workspace": {
+    "key": "crm",
+    "labels": {
+      "vi": "CRM",
+      "en": "CRM"
+    }
+  },
+  "app": {
+    "key": "crmApp",
+    "labels": {
+      "vi": "CRM",
+      "en": "CRM"
+    }
+  }
+}

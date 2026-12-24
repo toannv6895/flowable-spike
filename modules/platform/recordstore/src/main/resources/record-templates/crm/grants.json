@@ -1,0 +1,139 @@
+[
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crm_customer",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"branch\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crm_contact",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"branch\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crm_opportunity",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"branch\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "qualify_opportunity",
+      "win_opportunity"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crm_activity",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"branch\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "complete_activity"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crm_customer",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crm_contact",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crm_opportunity",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "qualify_opportunity",
+      "win_opportunity",
+      "reopen_opportunity"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crm_activity",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "complete_activity"
+    ]
+  }
+]

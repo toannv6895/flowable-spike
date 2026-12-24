@@ -1,0 +1,135 @@
+[
+  {
+    "sampleKey": "cust-hcm",
+    "typeKey": "crm_customer",
+    "businessKey": "KH-001",
+    "data": {
+      "code": "KH-001",
+      "name": "Công ty mẫu phía Nam",
+      "industry": "Bán lẻ",
+      "branch": "HCM",
+      "owner": "sales-hcm-1"
+    }
+  },
+  {
+    "sampleKey": "cust-hn",
+    "typeKey": "crm_customer",
+    "businessKey": "KH-002",
+    "data": {
+      "code": "KH-002",
+      "name": "Công ty mẫu phía Bắc",
+      "industry": "Tài chính",
+      "branch": "HN",
+      "owner": "sales-hn-1"
+    }
+  },
+  {
+    "sampleKey": "cust-hcm-2",
+    "typeKey": "crm_customer",
+    "businessKey": "KH-003",
+    "data": {
+      "code": "KH-003",
+      "name": "Bệnh viện mẫu",
+      "industry": "Y tế",
+      "branch": "HCM",
+      "owner": "sales-hcm-2"
+    }
+  },
+  {
+    "sampleKey": "contact-hcm",
+    "typeKey": "crm_contact",
+    "businessKey": "LH-001",
+    "data": {
+      "customer": "$sample:cust-hcm",
+      "fullName": "Nguyễn Văn Mẫu",
+      "jobTitle": "Giám đốc CNTT",
+      "branch": "HCM",
+      "owner": "sales-hcm-1"
+    }
+  },
+  {
+    "sampleKey": "contact-hn",
+    "typeKey": "crm_contact",
+    "businessKey": "LH-002",
+    "data": {
+      "customer": "$sample:cust-hn",
+      "fullName": "Trần Thị Mẫu",
+      "jobTitle": "Trưởng phòng Mua hàng",
+      "branch": "HN",
+      "owner": "sales-hn-1"
+    }
+  },
+  {
+    "sampleKey": "opp-hcm",
+    "typeKey": "crm_opportunity",
+    "businessKey": "CH-001",
+    "data": {
+      "code": "CH-001",
+      "name": "Triển khai CRM cho khối bán lẻ",
+      "customer": "$sample:cust-hcm",
+      "contact": "$sample:contact-hcm",
+      "amount": "450000000",
+      "probability": "60",
+      "expectedClose": "2027-01-15",
+      "branch": "HCM",
+      "owner": "sales-hcm-1"
+    }
+  },
+  {
+    "sampleKey": "opp-hn",
+    "typeKey": "crm_opportunity",
+    "businessKey": "CH-002",
+    "data": {
+      "code": "CH-002",
+      "name": "Nâng cấp hệ thống phê duyệt",
+      "customer": "$sample:cust-hn",
+      "contact": "$sample:contact-hn",
+      "amount": "2800000000",
+      "probability": "25",
+      "expectedClose": "2027-02-28",
+      "branch": "HN",
+      "owner": "sales-hn-1"
+    }
+  },
+  {
+    "sampleKey": "opp-hcm-2",
+    "typeKey": "crm_opportunity",
+    "businessKey": "CH-003",
+    "data": {
+      "code": "CH-003",
+      "name": "Hồ sơ bệnh án điện tử",
+      "customer": "$sample:cust-hcm-2",
+      "amount": "5600000000",
+      "probability": "10",
+      "expectedClose": "2027-03-31",
+      "branch": "HCM",
+      "owner": "sales-hcm-2"
+    }
+  },
+  {
+    "sampleKey": "act-hcm",
+    "typeKey": "crm_activity",
+    "data": {
+      "subject": "Gọi xác nhận báo giá",
+      "kind": "CALL",
+      "customer": "$sample:cust-hcm",
+      "opportunity": "$sample:opp-hcm",
+      "dueOn": "2027-01-05",
+      "branch": "HCM",
+      "owner": "sales-hcm-1"
+    }
+  },
+  {
+    "sampleKey": "act-hn",
+    "typeKey": "crm_activity",
+    "data": {
+      "subject": "Họp demo với Ban CNTT",
+      "kind": "MEETING",
+      "customer": "$sample:cust-hn",
+      "opportunity": "$sample:opp-hn",
+      "dueOn": "2027-01-08",
+      "branch": "HN",
+      "owner": "sales-hn-1"
+    }
+  }
+]

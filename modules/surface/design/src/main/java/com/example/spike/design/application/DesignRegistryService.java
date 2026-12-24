@@ -314,6 +314,98 @@ public class DesignRegistryService {
     }
 
     /**
+     * Tạo workspace/app đích của gói template nếu chưa có
+     * (idempotent, không đổi tên bản đã có). App đã thuộc
+     * workspace khác là xung đột tường minh: cài template không
+     * được cướp app của workspace khác.
+     */
+    @Transactional
+    public void ensureWorkspaceApp(String tenantId,
+                                   String workspaceKey,
+                                   String workspaceName,
+                                   String appKey, String appName,
+                                   String user) {
+        String tenant = tenant(tenantId);
+        Instant now = Instant.now();
+        if (workspaces
+                .findFirstByTenantIdAndWorkspaceKeyOrderByVersionDesc(
+                        tenant, workspaceKey)
+                .isEmpty()) {
+            workspaces.save(new DesignWorkspaceEntity(tenant,
+                    workspaceKey,
+                    workspaceName == null || workspaceName.isBlank()
+                            ? workspaceKey : workspaceName,
+                    null, 1, now));
+        }
+        var existingApp = apps
+                .findFirstByTenantIdAndAppKeyOrderByVersionDesc(
+                        tenant, appKey);
+        if (existingApp.isPresent()) {
+            if (!existingApp.get().getWorkspaceKey()
+                    .equals(workspaceKey)) {
+                throw new DesignException(ErrorCodes.CONFLICT, 409,
+                        "App '" + appKey + "' đã thuộc workspace '"
+                                + existingApp.get()
+                                        .getWorkspaceKey()
+                                + "'; không chuyển app khi cài "
+                                + "template");
+            }
+            return;
+        }
+        apps.save(new DesignAppEntity(tenant, workspaceKey, appKey,
+                appName == null || appName.isBlank() ? appKey
+                        : appName,
+                null, 1, now));
+    }
+
+    /**
+     * Đăng ký model vào đúng workspace/app (idempotent): đã đúng
+     * chỗ thì không ghi; đang ở app khác (vd app mẫu mặc định do
+     * {@link #ensureModel} đăng ký khi deploy) thì chuyển tại chỗ
+     * không bump version registry, giữ nguyên starred/lockedBy.
+     * Workspace/app không tồn tại hoặc app không thuộc workspace
+     * là lỗi tường minh, không đăng ký mồ côi.
+     */
+    @Transactional
+    public void assignModelToApp(String tenantId, String type,
+                                 String key, String workspaceKey,
+                                 String appKey, String user) {
+        String tenant = tenant(tenantId);
+        if (!ModelTypes.isKnown(type) || key == null
+                || key.isBlank()) {
+            return;
+        }
+        getWorkspace(tenant, workspaceKey);
+        Object appWorkspace = getApp(tenant, appKey)
+                .get(DesignFields.WORKSPACE_KEY);
+        if (!workspaceKey.equals(appWorkspace)) {
+            throw new DesignException(ErrorCodes.CONFLICT, 409,
+                    "App '" + appKey + "' không thuộc workspace '"
+                            + workspaceKey + "'");
+        }
+        var existing = models
+                .findFirstByTenantIdAndModelTypeAndModelKeyOrderByVersionDesc(
+                        tenant, type, key);
+        if (existing.isPresent()) {
+            DesignModelEntity row = existing.get();
+            if (!workspaceKey.equals(row.getWorkspaceKey())
+                    || !appKey.equals(row.getAppKey())) {
+                row.setWorkspaceKey(workspaceKey);
+                row.setAppKey(appKey);
+                row.setUpdatedBy(user);
+                row.setUpdatedAt(Instant.now());
+                models.save(row);
+            }
+            return;
+        }
+        DesignModelEntity saved = new DesignModelEntity(tenant,
+                workspaceKey, appKey, type, key, key, null, key,
+                null, 1, Instant.now());
+        saved.setUpdatedBy(user);
+        models.save(saved);
+    }
+
+    /**
      * Removes every registry version of a model whose owning definition
      * was deleted, so Design Home/Recent and Ctrl+K stop listing a ghost
      * (finding form-page-qa-runtime-2, style guide 7.2: the delete

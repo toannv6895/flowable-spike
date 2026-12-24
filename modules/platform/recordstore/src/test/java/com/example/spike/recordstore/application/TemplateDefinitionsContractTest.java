@@ -37,9 +37,9 @@ class TemplateDefinitionsContractTest {
     private static final Set<String> EXISTING_TYPES = Set.of(
             "heading", "text", "number", "date", "textarea", "hidden",
             "datatable", "kpi", "scopeDetail", "masterDetail", "list",
-            "chart", "button", "actionButton", "work-action");
+            "chart", "button", "actionButton", "work-action", "record");
     private static final Set<String> PAGE_ONLY = Set.of(
-            "datatable", "kpi", "scopeDetail");
+            "datatable", "kpi", "scopeDetail", "record");
     private static final Set<String> EVENT_KINDS = Set.of(
             "script", "assign", "service", "event", "createInstance",
             "navigation", "reload", "recordAction");
@@ -54,6 +54,11 @@ class TemplateDefinitionsContractTest {
     @Test
     void leaveRequestDefinitionsMatchPackage() throws Exception {
         checkPackage("leave-request", 2, 2);
+    }
+
+    @Test
+    void crmDefinitionsMatchPackage() throws Exception {
+        checkPackage("crm", 4, 4);
     }
 
     @Test

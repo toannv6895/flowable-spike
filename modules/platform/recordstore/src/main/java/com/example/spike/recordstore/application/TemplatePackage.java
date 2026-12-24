@@ -19,6 +19,7 @@ public record TemplatePackage(String templateKey, int version,
                               Map<String, String> labels,
                               Map<String, String> descriptions,
                               Map<String, String> domainLabels,
+                              WorkspaceApp workspaceApp,
                               List<RecordTypeDefinition> types,
                               List<DataActionDefinition> actions,
                               List<DataGrant> grants,
@@ -26,6 +27,58 @@ public record TemplatePackage(String templateKey, int version,
                               List<NamedDefinition> printTemplates,
                               List<SampleRow> sampleRows,
                               List<ScreenDefinition> screens) {
+
+    /**
+     * Workspace/app đích của màn hình trong gói (manifest
+     * {@code workspace}/{@code app}): khi cài, Biểu mẫu/Trang mẫu
+     * của gói được đăng ký vào đúng workspace/app này thay vì app
+     * mẫu mặc định của tenant. Gói cũ không khai thì {@code null}
+     * và hành vi cũ giữ nguyên. Tên hiển thị lấy nhãn {@code vi},
+     * thiếu thì {@code en}, thiếu nữa thì mã.
+     */
+    public record WorkspaceApp(String workspaceKey,
+                               Map<String, String> workspaceLabels,
+                               String appKey,
+                               Map<String, String> appLabels) {
+        public WorkspaceApp {
+            workspaceLabels = workspaceLabels == null ? Map.of()
+                    : Map.copyOf(workspaceLabels);
+            appLabels = appLabels == null ? Map.of()
+                    : Map.copyOf(appLabels);
+        }
+
+        public String workspaceName() {
+            return displayName(workspaceLabels, workspaceKey);
+        }
+
+        public String appName() {
+            return displayName(appLabels, appKey);
+        }
+
+        private static String displayName(
+                Map<String, String> labels, String key) {
+            String name = labels.getOrDefault("vi",
+                    labels.get("en"));
+            return name == null || name.isBlank() ? key : name;
+        }
+    }
+
+    /** Constructor tương thích gói cũ chưa khai workspace/app. */
+    public TemplatePackage(String templateKey, int version,
+                           Map<String, String> labels,
+                           Map<String, String> descriptions,
+                           Map<String, String> domainLabels,
+                           List<RecordTypeDefinition> types,
+                           List<DataActionDefinition> actions,
+                           List<DataGrant> grants,
+                           List<NamedDefinition> reports,
+                           List<NamedDefinition> printTemplates,
+                           List<SampleRow> sampleRows,
+                           List<ScreenDefinition> screens) {
+        this(templateKey, version, labels, descriptions,
+                domainLabels, null, types, actions, grants, reports,
+                printTemplates, sampleRows, screens);
+    }
 
     /** Định nghĩa báo cáo/mẫu in đóng gói: khoá + nhãn + thân JSON. */
     public record NamedDefinition(String key,

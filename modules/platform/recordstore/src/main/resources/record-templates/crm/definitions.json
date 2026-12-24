@@ -1,0 +1,1585 @@
+{
+  "contractVersion": 1,
+  "definitions": [
+    {
+      "key": "crmCustomerPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Khách hàng",
+        "en": "Customers"
+      },
+      "schema": {
+        "key": "crmCustomerPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Khách hàng",
+          "en": "Customers"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "custHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Khách hàng",
+              "en": "Customers"
+            }
+          },
+          {
+            "id": "custTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách khách hàng",
+              "en": "Customer list"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "custDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "custHistory"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "custTimeline"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_customer",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "name",
+                  "label": {
+                    "vi": "Tên khách hàng",
+                    "en": "Name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "industry",
+                  "label": {
+                    "vi": "Ngành",
+                    "en": "Industry"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "owner",
+                  "label": {
+                    "vi": "Phụ trách",
+                    "en": "Owner"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "cellType": "badge",
+                  "filterable": true,
+                  "sortable": true
+                }
+              ],
+              "searchFields": [
+                "code",
+                "name",
+                "phone",
+                "email",
+                "branch",
+                "owner"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedCustomerId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "custDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết khách hàng",
+              "en": "Customer detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "crm_customer",
+              "recordIdVariable": "selectedCustomerId",
+              "mode": "view",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "taxCode"
+                },
+                {
+                  "name": "phone"
+                },
+                {
+                  "name": "email"
+                },
+                {
+                  "name": "industry"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "owner"
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "custTimeline",
+            "type": "record",
+            "label": {
+              "vi": "Dòng thời gian",
+              "en": "Timeline"
+            },
+            "recordBinding": {
+              "view": "timeline",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "selectedCustomerId",
+              "limit": 50,
+              "statusLabels": {
+                "NEW": {
+                  "vi": "Mới",
+                  "en": "New"
+                },
+                "QUALIFIED": {
+                  "vi": "Đã xác nhận",
+                  "en": "Qualified"
+                },
+                "PROPOSAL": {
+                  "vi": "Báo giá",
+                  "en": "Proposal"
+                },
+                "NEGOTIATION": {
+                  "vi": "Đàm phán",
+                  "en": "Negotiation"
+                },
+                "WON": {
+                  "vi": "Thắng",
+                  "en": "Won"
+                },
+                "LOST": {
+                  "vi": "Thua",
+                  "en": "Lost"
+                },
+                "OPEN": {
+                  "vi": "Đang mở",
+                  "en": "Open"
+                },
+                "DONE": {
+                  "vi": "Hoàn thành",
+                  "en": "Done"
+                },
+                "CANCELLED": {
+                  "vi": "Đã huỷ",
+                  "en": "Cancelled"
+                }
+              },
+              "sources": [
+                {
+                  "typeKey": "crm_activity",
+                  "referenceField": "customer",
+                  "titleField": "subject",
+                  "dateField": "dueOn",
+                  "label": {
+                    "vi": "Hoạt động",
+                    "en": "Activity"
+                  }
+                },
+                {
+                  "typeKey": "crm_opportunity",
+                  "referenceField": "customer",
+                  "titleField": "name",
+                  "dateField": "expectedClose",
+                  "label": {
+                    "vi": "Cơ hội",
+                    "en": "Opportunity"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "custPrint",
+            "type": "button",
+            "label": {
+              "vi": "In khách hàng",
+              "en": "Print customer"
+            },
+            "printTemplateKey": "crm_customer_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "crm_customer",
+              "recordIdVariable": "selectedCustomerId"
+            }
+          },
+          {
+            "id": "pipelineBranchChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Pipeline theo chi nhánh",
+              "en": "Pipeline by branch"
+            },
+            "reportKey": "crm_pipeline_by_branch",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "crm_opportunity"
+            }
+          },
+          {
+            "id": "custHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "crm_customer",
+              "recordIdVariable": "selectedCustomerId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "crmOpportunityPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Cơ hội",
+        "en": "Opportunities"
+      },
+      "schema": {
+        "key": "crmOpportunityPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Cơ hội",
+          "en": "Opportunities"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "oppHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Cơ hội",
+              "en": "Opportunities"
+            }
+          },
+          {
+            "id": "oppTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách cơ hội",
+              "en": "Opportunity list"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "name",
+                  "label": {
+                    "vi": "Tên cơ hội",
+                    "en": "Name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "customer",
+                  "label": {
+                    "vi": "Khách hàng",
+                    "en": "Customer"
+                  }
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Giá trị",
+                    "en": "Amount"
+                  },
+                  "cellType": "currency",
+                  "sortable": true
+                },
+                {
+                  "name": "probability",
+                  "label": {
+                    "vi": "Xác suất %",
+                    "en": "Probability %"
+                  },
+                  "cellType": "number",
+                  "sortable": true
+                },
+                {
+                  "name": "expectedClose",
+                  "label": {
+                    "vi": "Ngày chốt dự kiến",
+                    "en": "Expected close"
+                  },
+                  "cellType": "localDate",
+                  "sortable": true
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "owner",
+                  "label": {
+                    "vi": "Phụ trách",
+                    "en": "Owner"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "cellType": "badge",
+                  "filterable": true,
+                  "sortable": true
+                }
+              ],
+              "searchFields": [
+                "code",
+                "name",
+                "branch",
+                "owner"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedOpportunityId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "oppDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết cơ hội",
+              "en": "Opportunity detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "selectedOpportunityId",
+              "mode": "view",
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "customer"
+                },
+                {
+                  "name": "contact"
+                },
+                {
+                  "name": "amount"
+                },
+                {
+                  "name": "probability"
+                },
+                {
+                  "name": "expectedClose"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "owner"
+                },
+                {
+                  "name": "lossReason"
+                }
+              ]
+            }
+          },
+          {
+            "id": "oppQualify",
+            "type": "actionButton",
+            "label": {
+              "vi": "Xác nhận nhu cầu",
+              "en": "Qualify"
+            },
+            "actionKey": "qualify_opportunity",
+            "variant": "primary",
+            "span": 4,
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "selectedOpportunityId"
+            }
+          },
+          {
+            "id": "oppWin",
+            "type": "actionButton",
+            "label": {
+              "vi": "Thắng",
+              "en": "Win"
+            },
+            "actionKey": "win_opportunity",
+            "variant": "primary",
+            "span": 4,
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "selectedOpportunityId"
+            },
+            "confirm": {
+              "title": {
+                "vi": "Thắng cơ hội",
+                "en": "Win opportunity"
+              },
+              "message": {
+                "vi": "Cơ hội chuyển sang Thắng; giá trị phải lớn hơn 0.",
+                "en": "The opportunity moves to Won; amount must be greater than 0."
+              }
+            }
+          },
+          {
+            "id": "oppReopen",
+            "type": "actionButton",
+            "label": {
+              "vi": "Mở lại",
+              "en": "Reopen"
+            },
+            "actionKey": "reopen_opportunity",
+            "variant": "primary",
+            "span": 4,
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "selectedOpportunityId"
+            }
+          },
+          {
+            "id": "oppPrint",
+            "type": "button",
+            "label": {
+              "vi": "In cơ hội",
+              "en": "Print opportunity"
+            },
+            "printTemplateKey": "crm_opportunity_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "selectedOpportunityId"
+            }
+          },
+          {
+            "id": "pipelineStageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Pipeline theo giai đoạn",
+              "en": "Pipeline by stage"
+            },
+            "reportKey": "crm_pipeline_by_stage",
+            "span": 6,
+            "recordBinding": {
+              "typeKey": "crm_opportunity"
+            }
+          },
+          {
+            "id": "oppHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "selectedOpportunityId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "crmPipelinePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Pipeline",
+        "en": "Pipeline"
+      },
+      "schema": {
+        "key": "crmPipelinePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Pipeline",
+          "en": "Pipeline"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "pipelineHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Pipeline",
+              "en": "Pipeline"
+            }
+          },
+          {
+            "id": "pipelineBoard",
+            "type": "record",
+            "label": {
+              "vi": "Cơ hội",
+              "en": "Opportunities"
+            },
+            "recordBinding": {
+              "view": "kanban",
+              "typeKey": "crm_opportunity",
+              "titleField": "name",
+              "cardFields": [
+                "amount",
+                "owner",
+                "expectedClose"
+              ],
+              "sumField": "amount",
+              "statusOrder": [
+                "NEW",
+                "QUALIFIED",
+                "PROPOSAL",
+                "NEGOTIATION",
+                "WON",
+                "LOST"
+              ],
+              "statusLabels": {
+                "NEW": {
+                  "vi": "Mới",
+                  "en": "New"
+                },
+                "QUALIFIED": {
+                  "vi": "Đã xác nhận",
+                  "en": "Qualified"
+                },
+                "PROPOSAL": {
+                  "vi": "Báo giá",
+                  "en": "Proposal"
+                },
+                "NEGOTIATION": {
+                  "vi": "Đàm phán",
+                  "en": "Negotiation"
+                },
+                "WON": {
+                  "vi": "Thắng",
+                  "en": "Won"
+                },
+                "LOST": {
+                  "vi": "Thua",
+                  "en": "Lost"
+                },
+                "OPEN": {
+                  "vi": "Đang mở",
+                  "en": "Open"
+                },
+                "DONE": {
+                  "vi": "Hoàn thành",
+                  "en": "Done"
+                },
+                "CANCELLED": {
+                  "vi": "Đã huỷ",
+                  "en": "Cancelled"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "crmActivityPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Hoạt động",
+        "en": "Activities"
+      },
+      "schema": {
+        "key": "crmActivityPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Hoạt động",
+          "en": "Activities"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "actHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Hoạt động",
+              "en": "Activities"
+            }
+          },
+          {
+            "id": "actTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách hoạt động",
+              "en": "Activity list"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "actDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "actHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_activity",
+              "columns": [
+                {
+                  "name": "subject",
+                  "label": {
+                    "vi": "Nội dung",
+                    "en": "Subject"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "kind",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Kind"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "customer",
+                  "label": {
+                    "vi": "Khách hàng",
+                    "en": "Customer"
+                  }
+                },
+                {
+                  "name": "opportunity",
+                  "label": {
+                    "vi": "Cơ hội",
+                    "en": "Opportunity"
+                  }
+                },
+                {
+                  "name": "dueOn",
+                  "label": {
+                    "vi": "Hạn",
+                    "en": "Due"
+                  },
+                  "cellType": "localDate",
+                  "sortable": true
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "owner",
+                  "label": {
+                    "vi": "Phụ trách",
+                    "en": "Owner"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "cellType": "badge",
+                  "filterable": true,
+                  "sortable": true
+                }
+              ],
+              "searchFields": [
+                "subject",
+                "branch",
+                "owner"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedActivityId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "actDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết hoạt động",
+              "en": "Activity detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "crm_activity",
+              "recordIdVariable": "selectedActivityId",
+              "mode": "view",
+              "fields": [
+                {
+                  "name": "subject"
+                },
+                {
+                  "name": "kind"
+                },
+                {
+                  "name": "customer"
+                },
+                {
+                  "name": "opportunity"
+                },
+                {
+                  "name": "dueOn"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "owner"
+                }
+              ]
+            }
+          },
+          {
+            "id": "actComplete",
+            "type": "actionButton",
+            "label": {
+              "vi": "Hoàn thành",
+              "en": "Complete"
+            },
+            "actionKey": "complete_activity",
+            "variant": "primary",
+            "span": 4,
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "actTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "actDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "actHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_activity",
+              "recordIdVariable": "selectedActivityId"
+            }
+          },
+          {
+            "id": "actHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "crm_activity",
+              "recordIdVariable": "selectedActivityId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "crmCustomerForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Khách hàng",
+        "en": "Customer"
+      },
+      "schema": {
+        "key": "crmCustomerForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": "",
+            "variable": "recordId"
+          },
+          {
+            "id": "custCode",
+            "type": "text",
+            "label": {
+              "vi": "Mã",
+              "en": "Code"
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true,
+            "validations": [
+              {
+                "type": "pattern",
+                "pattern": "^KH-[0-9]+$",
+                "message": {
+                  "vi": "Mã dạng KH-001",
+                  "en": "Code like KH-001"
+                }
+              }
+            ]
+          },
+          {
+            "id": "custName",
+            "type": "text",
+            "label": {
+              "vi": "Tên khách hàng",
+              "en": "Name"
+            },
+            "variable": "name",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "field": "name"
+            },
+            "required": true
+          },
+          {
+            "id": "custTaxCode",
+            "type": "text",
+            "label": {
+              "vi": "Mã số thuế",
+              "en": "Tax code"
+            },
+            "variable": "taxCode",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "field": "taxCode"
+            }
+          },
+          {
+            "id": "custPhone",
+            "type": "text",
+            "label": {
+              "vi": "Điện thoại",
+              "en": "Phone"
+            },
+            "variable": "phone",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "field": "phone"
+            }
+          },
+          {
+            "id": "custEmail",
+            "type": "text",
+            "label": {
+              "vi": "Email",
+              "en": "Email"
+            },
+            "variable": "email",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "field": "email"
+            }
+          },
+          {
+            "id": "custIndustry",
+            "type": "text",
+            "label": {
+              "vi": "Ngành",
+              "en": "Industry"
+            },
+            "variable": "industry",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "field": "industry"
+            }
+          },
+          {
+            "id": "custBranch",
+            "type": "text",
+            "label": {
+              "vi": "Chi nhánh",
+              "en": "Branch"
+            },
+            "variable": "branch",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "field": "branch"
+            },
+            "required": true
+          },
+          {
+            "id": "custOwner",
+            "type": "text",
+            "label": {
+              "vi": "Phụ trách",
+              "en": "Owner"
+            },
+            "variable": "owner",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "field": "owner"
+            }
+          },
+          {
+            "id": "custNote",
+            "type": "textarea",
+            "label": {
+              "vi": "Ghi chú",
+              "en": "Note"
+            },
+            "variable": "note",
+            "span": 12,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "field": "note"
+            }
+          },
+          {
+            "id": "custPrintForm",
+            "type": "button",
+            "label": {
+              "vi": "In khách hàng",
+              "en": "Print customer"
+            },
+            "printTemplateKey": "crm_customer_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "custHistoryForm",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "crm_customer",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "crmOpportunityForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Cơ hội",
+        "en": "Opportunity"
+      },
+      "schema": {
+        "key": "crmOpportunityForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Cơ hội",
+          "en": "Opportunity"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": "",
+            "variable": "recordId"
+          },
+          {
+            "id": "oppCode",
+            "type": "text",
+            "label": {
+              "vi": "Mã",
+              "en": "Code"
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "code"
+            },
+            "required": true,
+            "validations": [
+              {
+                "type": "pattern",
+                "pattern": "^CH-[0-9]+$",
+                "message": {
+                  "vi": "Mã dạng CH-001",
+                  "en": "Code like CH-001"
+                }
+              }
+            ]
+          },
+          {
+            "id": "oppName",
+            "type": "text",
+            "label": {
+              "vi": "Tên cơ hội",
+              "en": "Name"
+            },
+            "variable": "name",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "name"
+            },
+            "required": true
+          },
+          {
+            "id": "oppCustomer",
+            "type": "text",
+            "label": {
+              "vi": "Khách hàng",
+              "en": "Customer"
+            },
+            "variable": "customer",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "customer"
+            },
+            "disabled": true
+          },
+          {
+            "id": "oppContact",
+            "type": "text",
+            "label": {
+              "vi": "Liên hệ",
+              "en": "Contact"
+            },
+            "variable": "contact",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "contact"
+            },
+            "disabled": true
+          },
+          {
+            "id": "oppAmount",
+            "type": "number",
+            "label": {
+              "vi": "Giá trị",
+              "en": "Amount"
+            },
+            "variable": "amount",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "amount"
+            }
+          },
+          {
+            "id": "oppProbability",
+            "type": "number",
+            "label": {
+              "vi": "Xác suất %",
+              "en": "Probability %"
+            },
+            "variable": "probability",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "probability"
+            }
+          },
+          {
+            "id": "oppExpectedClose",
+            "type": "date",
+            "label": {
+              "vi": "Ngày chốt dự kiến",
+              "en": "Expected close"
+            },
+            "variable": "expectedClose",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "expectedClose"
+            }
+          },
+          {
+            "id": "oppBranch",
+            "type": "text",
+            "label": {
+              "vi": "Chi nhánh",
+              "en": "Branch"
+            },
+            "variable": "branch",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "branch"
+            },
+            "required": true
+          },
+          {
+            "id": "oppOwner",
+            "type": "text",
+            "label": {
+              "vi": "Phụ trách",
+              "en": "Owner"
+            },
+            "variable": "owner",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "owner"
+            }
+          },
+          {
+            "id": "oppLossReason",
+            "type": "textarea",
+            "label": {
+              "vi": "Lý do thua",
+              "en": "Loss reason"
+            },
+            "variable": "lossReason",
+            "span": 12,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "field": "lossReason"
+            }
+          },
+          {
+            "id": "oppQualifyForm",
+            "type": "actionButton",
+            "label": {
+              "vi": "Xác nhận nhu cầu",
+              "en": "Qualify"
+            },
+            "actionKey": "qualify_opportunity",
+            "variant": "primary",
+            "span": 4,
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppHistoryForm"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "oppWinForm",
+            "type": "actionButton",
+            "label": {
+              "vi": "Thắng",
+              "en": "Win"
+            },
+            "actionKey": "win_opportunity",
+            "variant": "primary",
+            "span": 4,
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "oppHistoryForm"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "oppHistoryForm",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "crm_opportunity",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "crmActivityForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Hoạt động",
+        "en": "Activity"
+      },
+      "schema": {
+        "key": "crmActivityForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Hoạt động",
+          "en": "Activity"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": "",
+            "variable": "recordId"
+          },
+          {
+            "id": "actSubject",
+            "type": "text",
+            "label": {
+              "vi": "Nội dung",
+              "en": "Subject"
+            },
+            "variable": "subject",
+            "span": 12,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_activity",
+              "recordIdVariable": "recordId",
+              "field": "subject"
+            },
+            "required": true
+          },
+          {
+            "id": "actKind",
+            "type": "text",
+            "label": {
+              "vi": "Loại",
+              "en": "Kind"
+            },
+            "variable": "kind",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_activity",
+              "recordIdVariable": "recordId",
+              "field": "kind"
+            }
+          },
+          {
+            "id": "actCustomer",
+            "type": "text",
+            "label": {
+              "vi": "Khách hàng",
+              "en": "Customer"
+            },
+            "variable": "customer",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_activity",
+              "recordIdVariable": "recordId",
+              "field": "customer"
+            },
+            "disabled": true
+          },
+          {
+            "id": "actOpportunity",
+            "type": "text",
+            "label": {
+              "vi": "Cơ hội",
+              "en": "Opportunity"
+            },
+            "variable": "opportunity",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_activity",
+              "recordIdVariable": "recordId",
+              "field": "opportunity"
+            },
+            "disabled": true
+          },
+          {
+            "id": "actDueOn",
+            "type": "date",
+            "label": {
+              "vi": "Hạn",
+              "en": "Due"
+            },
+            "variable": "dueOn",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_activity",
+              "recordIdVariable": "recordId",
+              "field": "dueOn"
+            }
+          },
+          {
+            "id": "actBranch",
+            "type": "text",
+            "label": {
+              "vi": "Chi nhánh",
+              "en": "Branch"
+            },
+            "variable": "branch",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_activity",
+              "recordIdVariable": "recordId",
+              "field": "branch"
+            },
+            "required": true
+          },
+          {
+            "id": "actOwner",
+            "type": "text",
+            "label": {
+              "vi": "Phụ trách",
+              "en": "Owner"
+            },
+            "variable": "owner",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "crm_activity",
+              "recordIdVariable": "recordId",
+              "field": "owner"
+            }
+          },
+          {
+            "id": "actCompleteForm",
+            "type": "actionButton",
+            "label": {
+              "vi": "Hoàn thành",
+              "en": "Complete"
+            },
+            "actionKey": "complete_activity",
+            "variant": "primary",
+            "span": 4,
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "actHistoryForm"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "crm_activity",
+              "recordIdVariable": "recordId"
+            }
+          },
+          {
+            "id": "actHistoryForm",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "crm_activity",
+              "recordIdVariable": "recordId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "note": "Trang mẫu/Biểu mẫu CRM dựng bằng element hiện có + recordBinding/valueSource; Pipeline dùng kanban theo giai đoạn, Khách hàng có dòng thời gian hoạt động + cơ hội. Workspace/app đích khai trong template.json (crm/crmApp), không rơi vào app mẫu mặc định.",
+  "status": "runtime"
+}

@@ -1,0 +1,41 @@
+[
+  {
+    "key": "crm_customer_print",
+    "labels": {
+      "vi": "In khách hàng",
+      "en": "Print customer"
+    },
+    "definition": {
+      "typeKey": "crm_customer",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "name",
+        "industry",
+        "branch",
+        "owner"
+      ]
+    }
+  },
+  {
+    "key": "crm_opportunity_print",
+    "labels": {
+      "vi": "In cơ hội",
+      "en": "Print opportunity"
+    },
+    "definition": {
+      "typeKey": "crm_opportunity",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "name",
+        "customer",
+        "amount",
+        "probability",
+        "expectedClose",
+        "branch",
+        "owner"
+      ]
+    }
+  }
+]

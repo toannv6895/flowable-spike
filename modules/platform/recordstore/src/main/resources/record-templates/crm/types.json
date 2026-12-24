@@ -1,0 +1,534 @@
+[
+  {
+    "typeKey": "crm_customer",
+    "labels": {
+      "vi": "Khách hàng",
+      "en": "Customer"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên khách hàng",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "taxCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã số thuế",
+          "en": "Tax code"
+        },
+        "unique": true,
+        "indexed": true,
+        "sensitive": true
+      },
+      {
+        "name": "phone",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điện thoại",
+          "en": "Phone"
+        },
+        "sensitive": true,
+        "searchable": true
+      },
+      {
+        "name": "email",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Email",
+          "en": "Email"
+        },
+        "sensitive": true,
+        "searchable": true
+      },
+      {
+        "name": "industry",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ngành",
+          "en": "Industry"
+        },
+        "indexed": true
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "note",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Ghi chú",
+          "en": "Note"
+        },
+        "sensitive": true
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "crm_contact",
+    "labels": {
+      "vi": "Liên hệ",
+      "en": "Contact"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crm_customer",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "fullName",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Họ tên",
+          "en": "Full name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "jobTitle",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chức danh",
+          "en": "Job title"
+        }
+      },
+      {
+        "name": "email",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Email",
+          "en": "Email"
+        },
+        "sensitive": true,
+        "searchable": true
+      },
+      {
+        "name": "phone",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Điện thoại",
+          "en": "Phone"
+        },
+        "sensitive": true,
+        "searchable": true
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "indexed": true
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "crm_opportunity",
+    "labels": {
+      "vi": "Cơ hội",
+      "en": "Opportunity"
+    },
+    "initialStatus": "NEW",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã",
+          "en": "Code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Tên cơ hội",
+          "en": "Name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crm_customer",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "contact",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Liên hệ",
+          "en": "Contact"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crm_contact",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Giá trị",
+          "en": "Amount"
+        },
+        "aggregatable": true,
+        "searchable": true
+      },
+      {
+        "name": "probability",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Xác suất %",
+          "en": "Probability %"
+        }
+      },
+      {
+        "name": "expectedClose",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày chốt dự kiến",
+          "en": "Expected close"
+        },
+        "indexed": true
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "lossReason",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Lý do thua",
+          "en": "Loss reason"
+        }
+      }
+    ],
+    "transitions": [
+      {
+        "name": "qualify",
+        "fromStatuses": [
+          "NEW"
+        ],
+        "toStatus": "QUALIFIED",
+        "labels": {
+          "vi": "Xác nhận nhu cầu",
+          "en": "Qualify"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "propose",
+        "fromStatuses": [
+          "QUALIFIED"
+        ],
+        "toStatus": "PROPOSAL",
+        "guardExpression": "amount > 0",
+        "labels": {
+          "vi": "Báo giá",
+          "en": "Propose"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "negotiate",
+        "fromStatuses": [
+          "PROPOSAL"
+        ],
+        "toStatus": "NEGOTIATION",
+        "labels": {
+          "vi": "Đàm phán",
+          "en": "Negotiate"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "win",
+        "fromStatuses": [
+          "NEW",
+          "QUALIFIED",
+          "PROPOSAL",
+          "NEGOTIATION"
+        ],
+        "toStatus": "WON",
+        "guardExpression": "amount > 0",
+        "labels": {
+          "vi": "Thắng",
+          "en": "Win"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "lose",
+        "fromStatuses": [
+          "NEW",
+          "QUALIFIED",
+          "PROPOSAL",
+          "NEGOTIATION"
+        ],
+        "toStatus": "LOST",
+        "labels": {
+          "vi": "Thua",
+          "en": "Lose"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "reopen",
+        "fromStatuses": [
+          "WON",
+          "LOST"
+        ],
+        "toStatus": "NEGOTIATION",
+        "labels": {
+          "vi": "Mở lại",
+          "en": "Reopen"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "crm_activity",
+    "labels": {
+      "vi": "Hoạt động",
+      "en": "Activity"
+    },
+    "initialStatus": "OPEN",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "admin"
+    ],
+    "fields": [
+      {
+        "name": "subject",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nội dung",
+          "en": "Subject"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "kind",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Loại",
+          "en": "Kind"
+        },
+        "indexed": true
+      },
+      {
+        "name": "customer",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Khách hàng",
+          "en": "Customer"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crm_customer",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "opportunity",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Cơ hội",
+          "en": "Opportunity"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "crm_opportunity",
+          "onDelete": "BLOCK"
+        }
+      },
+      {
+        "name": "dueOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Hạn",
+          "en": "Due"
+        },
+        "indexed": true
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "owner",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Phụ trách",
+          "en": "Owner"
+        },
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "complete",
+        "fromStatuses": [
+          "OPEN"
+        ],
+        "toStatus": "DONE",
+        "labels": {
+          "vi": "Hoàn thành",
+          "en": "Complete"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "OPEN"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      }
+    ]
+  }
+]

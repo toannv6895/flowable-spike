@@ -1,0 +1,82 @@
+[
+  {
+    "key": "crm_pipeline_by_branch",
+    "labels": {
+      "vi": "Pipeline theo chi nhánh",
+      "en": "Pipeline by branch"
+    },
+    "definition": {
+      "sourceTypeKey": "crm_opportunity",
+      "groupByField": "branch",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "crm_pipeline_by_owner",
+    "labels": {
+      "vi": "Pipeline theo phụ trách",
+      "en": "Pipeline by owner"
+    },
+    "definition": {
+      "sourceTypeKey": "crm_opportunity",
+      "groupByField": "owner",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "crm_pipeline_by_stage",
+    "labels": {
+      "vi": "Pipeline theo giai đoạn",
+      "en": "Pipeline by stage"
+    },
+    "definition": {
+      "sourceTypeKey": "crm_opportunity",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "crm_activity_by_branch",
+    "labels": {
+      "vi": "Hoạt động theo chi nhánh",
+      "en": "Activities by branch"
+    },
+    "definition": {
+      "sourceTypeKey": "crm_activity",
+      "groupByField": "branch",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  }
+]
