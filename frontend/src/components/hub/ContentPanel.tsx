@@ -120,7 +120,7 @@ export function ContentPanel({ identity }: { identity: Identity }) {
       <HubError error={error} />
       <div className="hub-list" aria-busy={loading}>
         {items.map((item) => (
-          <div key={item.id} className="hub-row">
+          <div key={item.id} className="hub-row" data-row="true">
             <FileOutlined aria-hidden />
             <Btn variant="ghost" type="button" className="hub-row-main"
               onClick={() => { void openDetail(item); }}>

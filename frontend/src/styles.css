@@ -3960,20 +3960,20 @@ body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
    .primary cũ) để không quay lại cao 25px kiểu UA mặc định.
    Không dùng selector button toàn cục: stepper/menu/chip có thang
    riêng (24/28) sẽ vỡ. antd button giữ token riêng. */
-.identity-admin button:not(.btn):not(.icon-btn):not([class*="ant-"]){
+.identity-admin button:not(.btn):not(.ds-btn):not(.icon-btn):not([class*="ant-"]){
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
   min-height:var(--ds-control-h);padding:5px 12px;box-sizing:border-box;
   border-radius:var(--ds-radius);border:1px solid var(--border);
   background:var(--ds-surface);color:var(--text);font:inherit;
   font-size:var(--ds-font);font-weight:600;line-height:20px;cursor:pointer}
-.identity-admin button:not(.btn):not(.icon-btn):not([class*="ant-"]):hover:not(:disabled){
+.identity-admin button:not(.btn):not(.ds-btn):not(.icon-btn):not([class*="ant-"]):hover:not(:disabled){
   border-color:var(--ds-primary);color:var(--ds-primary)}
-.identity-admin button.primary:not(.btn){
+.identity-admin button.primary:not(.btn):not(.ds-btn){
   background:var(--ds-primary);border-color:var(--ds-primary);color:var(--ds-surface)}
-.identity-admin button.primary:not(.btn):hover:not(:disabled){
+.identity-admin button.primary:not(.btn):not(.ds-btn):hover:not(:disabled){
   background:var(--ds-primary-hover);border-color:var(--ds-primary-hover);
   color:var(--ds-surface)}
-.identity-admin button:not(.btn):not(.icon-btn):disabled{
+.identity-admin button:not(.btn):not(.ds-btn):not(.icon-btn):disabled{
   opacity:.45;cursor:not-allowed}
 /* Checkbox Danh tính: label là wrapper chạm 28 như panel editor. */
 .identity-admin-check{min-height:var(--ds-control-h-sm)}
@@ -5591,3 +5591,9 @@ body .ant-tabs-extra-content{flex:0 0 auto}
 .environment-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .environment-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }
 .brand { display: flex; align-items: center; gap: 10px; }
+
+/* ui9 inspect/hub: checkbox cùng hàng select Identity, bảng kiểm toán hẹp không cuộn ngang */
+.identity-admin-row .ds-checkbox-field{align-self:end;padding-bottom:7px}
+.identity-admin-row .ds-checkbox{align-items:center}
+.identity-admin-side table{width:100%;table-layout:fixed}
+.identity-admin-side th,.identity-admin-side td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

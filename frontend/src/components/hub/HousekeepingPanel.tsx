@@ -3,7 +3,7 @@ import { DS_TOKENS } from '../../designSystem';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ClearOutlined, PlayCircleOutlined,
-  SaveOutlined, StopOutlined, ThunderboltOutlined,
+  SaveOutlined, StopOutlined,
 } from '@ant-design/icons';
 import {
   Button, Input, InputNumber, Modal, Radio, Select, Steps, Switch,
@@ -342,7 +342,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
         </Button>
         {canExecute && (
           <span className="housekeeping-danger">
-            <Button danger icon={<ThunderboltOutlined />} loading={busy}
+            <Button danger icon={<PlayCircleOutlined />} loading={busy}
               onClick={openWizard}>
               {tr('housekeeping.wizard')}
             </Button>
@@ -402,7 +402,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
       <ScrollCue className="hub-list housekeeping-runs" total={runsTotal}>
         <div>
           {runs.map((runRow) => (
-            <div key={runRow.id} className="hub-row">
+            <div key={runRow.id} className="hub-row" data-row="true">
               <span className="hub-row-main">
                 <strong>
                   {runRow.name

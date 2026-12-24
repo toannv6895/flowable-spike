@@ -15,7 +15,8 @@ import {
   HubEnvironment, SsoMode,
   ssoError, subdomainError,
 } from './rbacLogic';
-import { HubError } from './shared';
+import { hubApiPending } from './logic';
+import { HubEmpty, HubError } from './shared';
 
 // Hub → Môi trường: subdomain của tenant + cấu hình SSO.
 // API thật /api/identity/admin/environments qua adapter hubApi.
@@ -30,6 +31,7 @@ export function EnvironmentPanel({ identity, canWrite }: {
   const [saved, setSaved] = useState<HubEnvironment | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [check, setCheck] = useState<CheckState>('idle');
@@ -49,7 +51,9 @@ export function EnvironmentPanel({ identity, canWrite }: {
       .catch((loadError) => {
         if (cancelled) return;
         setLoading(false);
-        setError(describeError(loadError));
+        setError(hubApiPending(loadError)
+          ? null : describeError(loadError));
+        setUnavailable(hubApiPending(loadError));
       });
     return () => { cancelled = true; };
   }, [identity, nonce]);
@@ -59,6 +63,9 @@ export function EnvironmentPanel({ identity, canWrite }: {
       <section className="hub-panel" aria-label={tr('hub.sectionEnvironment')}>
         <HubError error={error} />
         {loading && <Skeleton active paragraph={{ rows: 5 }} />}
+        {!loading && unavailable && (
+          <HubEmpty text={tr('common.unavailable')} />
+        )}
       </section>
     );
   }

@@ -111,7 +111,7 @@ export function RecordingPanel({ identity, definitions, onOpen }: {
             options={definitions.map((d) => ({
               value: `${d.type}:${d.key}`, label: d.name,
             }))} />
-          <Btn variant="primary" onClick={start}>
+          <Btn variant="secondary" onClick={start}>
             <PlayCircleOutlined aria-hidden />{' '}
             {tr('inspect.recordingStart')}
           </Btn>
@@ -435,7 +435,7 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
                 placeholder={tr('inspect.mockVariables')}
                 aria-label={tr('inspect.mockVariables')}
                 onChange={(e) => setMock(e.target.value)} />
-              <Btn variant="primary"
+              <Btn variant="secondary"
                 disabled={!activityId || !reason.trim()}
                 onClick={skip}>
                 {tr('inspect.skipActivity')}

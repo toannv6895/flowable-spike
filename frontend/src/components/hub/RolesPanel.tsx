@@ -13,7 +13,7 @@ import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { IconBtn, RefreshBtn, toastError, toastSuccess } from '../ui';
 import { RbacDecision, hubApi } from './api';
-import { formatDateTime, groupLabel } from './logic';
+import { formatDateTime, groupLabel, hubApiPending } from './logic';
 import {
   HubRole, PermissionDef, PublishApproval, RoleVersion,
   approvalState, cycleGrant,
@@ -53,6 +53,7 @@ export function RolesPanel({ identity, canWrite }: {
   const [catalog, setCatalog] = useState<PermissionDef[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [query, setQuery] = useState('');
   const [permQuery, setPermQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -87,14 +88,18 @@ export function RolesPanel({ identity, canWrite }: {
     ]).then(([loaded, permissions]) => {
       if (cancelled) return;
       setRoles(loaded); setCatalog(permissions);
-      setError(null); setLoading(false);
+      setError(null); setUnavailable(false); setLoading(false);
       setSimPermission((prev) => prev
         || permissions.find((p) => p.key === 'work:case:view')?.key
         || permissions[0]?.key || '');
     }).catch((loadError) => {
       if (cancelled) return;
       setLoading(false); setRoles([]);
-      setError(describeError(loadError));
+      if (hubApiPending(loadError)) {
+        setUnavailable(true); setError(null);
+      } else {
+        setUnavailable(false); setError(describeError(loadError));
+      }
     });
     hubApi.orgUsers(identity)
       .then((loaded) => { if (!cancelled) setOrgUsers(loaded); })
@@ -356,7 +361,8 @@ export function RolesPanel({ identity, canWrite }: {
             : tr('hub.roleLevelRead')}
         </Tag>
         {canWrite && (
-          <Button type="primary" icon={<PlusOutlined aria-hidden />}
+          <Button type="primary" data-primary="true" disabled={unavailable}
+            icon={<PlusOutlined aria-hidden />}
             onClick={() => setCreating(true)}>
             {tr('hub.roleCreate')}
           </Button>
@@ -365,14 +371,18 @@ export function RolesPanel({ identity, canWrite }: {
           onClick={() => setNonce((n) => n + 1)} />
       </div>
       <HubError error={error} />
+      {unavailable && !loading && (
+        <HubEmpty text={tr('common.unavailable')} />
+      )}
       {loading ? (
         <Skeleton active paragraph={{ rows: 5 }} />
-      ) : (
+      ) : unavailable ? null : (
         <div className="hub-rbac-grid">
           <div className="hub-rbac-list" role="listbox"
             aria-label={tr('hub.securityRoles')}>
             {rows.map((role) => (
               <div key={role.id}
+                data-row="true"
                 className={`hub-row hub-rbac-row${
                   role.id === selectedId ? ' selected' : ''}`}>
                 <button type="button" className="hub-row-main"
@@ -407,7 +417,7 @@ export function RolesPanel({ identity, canWrite }: {
                 {role.system && <Tag>{tr('hub.roleSystem')}</Tag>}
               </div>
             ))}
-            {rows.length === 0 && !error && (
+            {rows.length === 0 && !error && !unavailable && (
               <HubEmpty text={tr('hub.roleEmpty')} />
             )}
           </div>
