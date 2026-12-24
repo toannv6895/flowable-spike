@@ -12,6 +12,7 @@ import com.example.spike.engineshared.api.ProblemIds;
 import com.example.spike.engineshared.api.ValidationProblem;
 import com.example.spike.engineshared.api.ExpressionSyntaxChecker;
 import com.example.spike.engineshared.api.JsonNodes;
+import com.example.spike.engineshared.api.SrReferenceKeys;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -412,7 +413,14 @@ final class BpmnGraphRules {
         return false;
     }
 
-    /** sr:service / sr:reference extension inside this element only. */
+    /**
+     * sr:service / sr:reference extension inside this element only.
+     * INT-REV-RUNTIME-6: local name alone is not enough — a
+     * vendor:reference (or form:/sla:reference) is not an sr
+     * extension and must not lend the task a decision/service
+     * implementation. Recognition is the runtime's own rule
+     * ({@link SrReferenceKeys#isSrElement}).
+     */
     static boolean hasServiceExtension(BpmnValidationContext ctx, org.w3c.dom.Element element) {
         for (org.w3c.dom.Element extensions
                 : XmlDom.children(element, "extensionElements")) {
@@ -420,7 +428,10 @@ final class BpmnGraphRules {
             for (int i = 0; i < children.getLength(); i++) {
                 if (children.item(i) instanceof org.w3c.dom.Element child
                         && Set.of("service", "reference").contains(
-                                child.getLocalName())) {
+                                child.getLocalName())
+                        && SrReferenceKeys.isSrElement(
+                                child.getNamespaceURI(),
+                                child.getPrefix())) {
                     return true;
                 }
             }

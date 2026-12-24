@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.example.spike.content.api.ContentIndexRefreshPort;
 import com.example.spike.content.api.ContentQuery;
 import com.example.spike.engineshared.api.EngineDefinitionReader;
 import com.example.spike.search.api.SearchConstants;
@@ -77,7 +78,7 @@ import com.example.spike.security.api.AbacAccess;
  */
 @Service
 public class SearchIndexingService implements SearchIndexing,
-        SearchIndexAdmin {
+        SearchIndexAdmin, ContentIndexRefreshPort {
 
     private static final Logger log =
             LoggerFactory.getLogger(SearchIndexingService.class);
@@ -190,6 +191,24 @@ public class SearchIndexingService implements SearchIndexing,
     public void scheduleRefresh(String type, String itemId,
                                 String hintStatus) {
         scheduleRefresh(null, type, itemId, hintStatus);
+    }
+
+    /**
+     * W2-GEN-5 stale half: content deleted task documents (content
+     * or Hub API); refresh each task row after commit so the deleted
+     * document names leave the searchable text. Same after-commit
+     * contract as every Work hook.
+     */
+    @Override
+    public void taskDocumentsDeleted(String tenantId,
+                                     java.util.Collection<String> taskIds) {
+        if (taskIds == null) {
+            return;
+        }
+        for (String taskId : taskIds) {
+            scheduleRefresh(tenantId, SearchConstants.TYPE_TASK,
+                    taskId, null);
+        }
     }
 
     public void scheduleRefresh(String tenantHint, String type,

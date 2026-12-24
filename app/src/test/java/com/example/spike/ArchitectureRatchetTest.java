@@ -394,6 +394,11 @@ class ArchitectureRatchetTest {
                     Set.of("content", "form")),
             Map.entry("com.example.spike.content.api.LegacyFormFilePort",
                     Set.of("content", "form")),
+            // W2-GEN-5 stale half (ADR-0006): driven port owned by
+            // content, adapter in search; content -> search would
+            // cycle with search -> content (ContentQuery).
+            Map.entry("com.example.spike.content.api.ContentIndexRefreshPort",
+                    Set.of("content", "search")),
             Map.entry("com.example.spike.content.api.TemplateUsagePort",
                     Set.of("content", "design")),
             Map.entry("com.example.spike.content.api.ContentFileService",
@@ -646,9 +651,12 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.engineshared.api.SrReference",
                     Set.of("engineshared", "assignment", "audit",
                             "decisionservice", "notification")),
+            // INT-REV-RUNTIME-6 (ADR-0006): bpmn joins for the one
+            // sr recognition rule (SrReferenceKeys.isSrElement),
+            // symmetric with SlaReferenceSyntax; syntax only.
             Map.entry("com.example.spike.engineshared.api.SrReferenceKeys",
                     Set.of("engineshared", "audit", "decisionservice",
-                            "notification")),
+                            "notification", "bpmn")),
             Map.entry("com.example.spike.identity.api.CanonicalMembership",
                     Set.of("identity", "assignment", "content", "history",
                             "hub", "search", "work")),

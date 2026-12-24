@@ -238,8 +238,10 @@ final class CmmnNodeReferenceRules {
             // decision 2026-12-22, MRR-245 blank=block; the
             // draft-default warning residual is retired).
             // MRR-323: a decisionTask without a decision
-            // reference blocks the same way (MRR-253); only the
-            // case reference keeps the draft warning.
+            // reference blocks the same way (MRR-253); only a
+            // MISSING case reference (no key chosen yet) keeps
+            // the draft warning. A present-but-ghost case key is
+            // not a draft: it blocks (MRR-247, checkExists).
             boolean missingBlocks = ProblemIds
                     .CMMN_PROCESS_REFERENCE_MISSING.equals(missingId)
                     || ProblemIds.CMMN_DECISION_REFERENCE_MISSING

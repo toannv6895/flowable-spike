@@ -67,6 +67,30 @@ public final class SrReferenceKeys {
     public static final String VAR_DUPLICATE_FOUND = "duplicateFound";
     public static final String VAR_DUPLICATE_IDS = "duplicateIds";
 
+    /**
+     * The one sr-extension recognition rule (INT-REV-RUNTIME-6),
+     * mirroring {@link SlaReferenceSyntax}: an extension element is
+     * ours when its prefix is the canonical {@code sr}, or any prefix
+     * bound to a namespace ending {@code /sr}, {@code :sr} or
+     * {@code /service-registry} (the seed/editor URIs). A vendor
+     * prefix bound to a vendor namespace is not an sr extension,
+     * however its local name reads. Runtime ({@link SrReference})
+     * and authoring validation share this method so validate and
+     * runtime can never disagree about which element is ours.
+     * Only engineshared (owner), bpmn and the existing
+     * SrReferenceKeys consumers may reference this class
+     * (ADR-0006); ArchitectureRatchetTest enforces the allowlist.
+     */
+    public static boolean isSrElement(String namespace, String prefix) {
+        if (PREFIX.equals(prefix)) {
+            return true;
+        }
+        return namespace != null && (namespace.equals(NAMESPACE)
+                || namespace.endsWith("/sr")
+                || namespace.endsWith(":sr")
+                || namespace.endsWith("/service-registry"));
+    }
+
     private SrReferenceKeys() {
     }
 }

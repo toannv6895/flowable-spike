@@ -815,10 +815,12 @@ class ModelingHttpTest {
                 "CMMN_TIMER_EXPRESSION_MISSING",
                 "CMMN_HUMAN_TASK_ASSIGNEE_MISSING",
                 "MODELING_XML_ID_MISMATCH");
-        // Case reference gaps are warnings; missing process
+        // A MISSING case reference (no key chosen yet) is a
+        // draft warning (MRR-323 note); missing process
         // (IDREF37) and decision (MRR-323) references are
         // errors, as are structure and the case-id mismatch
-        // (deploy/start would not find the case).
+        // (deploy/start would not find the case). A present
+        // but ghost case key blocks instead (MRR-247).
         for (JsonNode problem : problems) {
             String id = problem.path("id").asString();
             if ("CMMN_CASE_REFERENCE_MISSING".equals(id)) {
@@ -1371,7 +1373,9 @@ class ModelingHttpTest {
         for (JsonNode problem : problems) {
             // Form/SLA/process/decision gaps and missing XML
             // block deploy, so they are validate errors too
-            // (§7.1, IDREF37, MRR-323); case/page gaps warn.
+            // (§7.1, IDREF37, MRR-323). A present-but-ghost
+            // case key blocks too (MRR-247); only a missing
+            // case reference and case-view page gaps warn.
             String id = problem.path("id").asString();
             assertThat(problem.path("severity").asString()).isEqualTo(
                     id.equals("CMMN_SENTRY_CONDITION_INVALID")

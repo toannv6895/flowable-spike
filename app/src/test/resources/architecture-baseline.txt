@@ -1,3 +1,13 @@
+# Parity ledger backend slice 2 (2026-12-24, ADR-0006): W2-GEN-5
+# stale delete refresh via new driven port
+# content.api.ContentIndexRefreshPort (content owner, search
+# adapter; content->search would cycle with search->content
+# ContentQuery): apiSurfaceContentClasses 11->12, members flat,
+# edge.search->content 1->2. INT-REV-RUNTIME-6: bpmn joins
+# SrReferenceKeys consumers for isSrElement (one recognition
+# rule): edge.bpmn->engineshared 98->99,
+# apiSurfaceEnginesharedPublicMembers 342->343.
+# crossModuleImports 1007->1009. No new module/edge/pair.
 # GD5 data authorization merged onto SLA main: apiSurfaceRecordstore 23/85->31/109, recordstore->recordmodel 35->56, cross 986->1007, kernel 115->118, domainFramework 8->11. Architect-reviewed stage contract, exact.
 # SLA 4-slice integrator merge (2026-12-24, hardening c18c036 +
 # shadow 51f0230 + requeue-ui 592d2a2 + alo 1a54838, merged onto
@@ -421,7 +431,7 @@
 # consumers. Delta measured exact on base 2962998, applied
 # to merged main; arch-gate re-measures, no buffer.
 metric.modules=41
-metric.crossModuleImports=1007
+metric.crossModuleImports=1009
 metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -433,7 +443,7 @@ metric.apiOwnInfrastructureImports=0
 metric.kernelImports=118
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
-metric.apiSurfaceContentClasses=11
+metric.apiSurfaceContentClasses=12
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
@@ -518,7 +528,7 @@ metric.apiSurfaceDmnClasses=4
 metric.apiSurfaceDmnPublicMembers=0
 metric.frameworkApiDmn=1
 metric.apiSurfaceEnginesharedClasses=42
-metric.apiSurfaceEnginesharedPublicMembers=342
+metric.apiSurfaceEnginesharedPublicMembers=343
 metric.frameworkApiEngineshared=26
 metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=4
@@ -540,7 +550,7 @@ edge.assignment->org=2
 edge.assignment->web=1
 edge.audit->engineshared=3
 edge.bpmn->dmn=1
-edge.bpmn->engineshared=98
+edge.bpmn->engineshared=99
 edge.businessapimodel->action=1
 edge.businessapimodel->bpmn=1
 edge.businessapimodel->cmmn=1
@@ -676,7 +686,7 @@ edge.recordmodel->expression=12
 edge.recordstore->expression=13
 edge.recordstore->recordmodel=56
 edge.search->assignment=1
-edge.search->content=1
+edge.search->content=2
 edge.search->engineshared=3
 edge.search->form=1
 edge.search->identity=1
