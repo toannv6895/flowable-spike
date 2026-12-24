@@ -240,12 +240,14 @@ export function SlaOverviewPanel({ identity }: { identity: Identity }) {
                 className="sla9o-row"
                 aria-label={`${tr('common.open')}: ${scopeLabel(item.scopeType)}${name ? ` · ${name}` : ''}`}>
                 <span className="sla9o-main">
-                  <span className="sla9o-title">
+                  <span className="sla9o-title"
+                    title={`${scopeLabel(item.scopeType)}${name ? ` · ${name}` : ''}`}>
                     <strong>{scopeLabel(item.scopeType)}</strong>
                     {name && <span> · {name}</span>}
                   </span>
                   {(assignee || why) && (
-                    <span className="sla9o-sub">
+                    <span className="sla9o-sub"
+                      title={`${assignee}${assignee && why ? ' · ' : ''}${why}`}>
                       {assignee}
                       {assignee && why ? ' · ' : ''}
                       {why}

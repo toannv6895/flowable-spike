@@ -1,9 +1,9 @@
 import { t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
-import { Drawer, Input, Modal, Select, Space } from 'antd';
+import { Button, Drawer, Input, Modal, Select, Space } from 'antd';
 import {
   BarChartOutlined, CopyOutlined, DeleteOutlined, EditOutlined,
-  StarFilled, StarOutlined,
+  SearchOutlined, StarFilled, StarOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../api/types';
 import { identityHeaders } from '../formspike/api';
@@ -208,6 +208,10 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
           <div className="row dashboard-widget-filters">
             <Input.Search size="small" placeholder={tr('common.filter')}
               aria-label={tr('common.filter')}
+              enterButton={(
+                <Button size="small" aria-label={tr('common.search')}
+                  icon={<SearchOutlined aria-hidden />} />
+              )}
               onSearch={setKeyword} allowClear />
             <Select size="small" placeholder={tr('common.sort')}
               aria-label={tr('common.sort')} allowClear

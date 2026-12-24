@@ -44,6 +44,15 @@ describe('multilevelLogic', () => {
     }))).toBe('Thẩm định');
     expect(clockDisplayName(clock({ id: '9f2c-uuid', level: 'STAGE' })))
       .toBe('Giai đoạn');
+    // displayName thô dạng step:<uuid> từ API: chỉ còn nhãn cấp.
+    expect(clockDisplayName(clock({
+      level: 'STEP',
+      displayName: 'step:ddb2d8ab-ff2e-11f1-a15e-024286b2a110',
+    }))).toBe('Bước');
+    expect(clockDisplayName(clock({
+      level: 'STEP',
+      displayName: 'Thẩm định ddb2d8ab-ff2e-11f1-a15e-024286b2a110',
+    }))).toBe('Thẩm định');
   });
 
   it('tones breached/deadline-passed danger, paused/goal warning', () => {

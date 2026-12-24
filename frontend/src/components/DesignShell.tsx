@@ -1002,8 +1002,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
                         : entry.kind === 'app' ? <LayoutOutlined /> : <AppstoreOutlined />}
                     </span>
                     <span className="design-recent-main">
-                      <strong>{entry.label}</strong>
-                      <span>{recentSubLabel(entry)}</span>
+                      <strong title={entry.label}>{entry.label}</strong>
+                      <span title={recentSubLabel(entry)}>
+                        {recentSubLabel(entry)}</span>
                     </span>
                     <RightOutlined aria-hidden />
                   </Btn>
@@ -1035,7 +1036,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                         <span className="design-recent-icon" aria-hidden>
                           <AppstoreOutlined /></span>
                         <span className="design-recent-main">
-                          <strong>{w.name}</strong>
+                          <strong title={w.name}>{w.name}</strong>
                           <span>{apps.filter(
                             (a) => a.workspaceKey === w.key).length}
                             {' '}{tr('design.application').toLowerCase()}</span>
@@ -1059,8 +1060,10 @@ export function DesignShell({ identity, utility, onUtilityChange,
                         <span className="design-recent-icon" aria-hidden>
                           <LayoutOutlined /></span>
                         <span className="design-recent-main">
-                          <strong>{a.name}</strong>
-                          <span>{workspaces.find(
+                          <strong title={a.name}>{a.name}</strong>
+                          <span title={workspaces.find(
+                            (w) => w.key === a.workspaceKey)?.name
+                            ?? a.workspaceKey}>{workspaces.find(
                             (w) => w.key === a.workspaceKey)?.name
                             ?? a.workspaceKey}</span>
                         </span>

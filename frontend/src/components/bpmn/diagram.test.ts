@@ -139,11 +139,11 @@ describe('context pad không che node + nhãn VI', () => {
 });
 
 describe('mobile panel/minimap trong viewport (BpmnEditor local CSS)', () => {
-  it('minimap neo đầu canvas, panel chọn node là bottom sheet', async () => {
+  it('mobile ẩn minimap che canvas, panel chọn node là bottom sheet', async () => {
     const { readFileSync } = await import('node:fs');
     const editor = readFileSync(
       new URL('./BpmnEditor.tsx', import.meta.url), 'utf8');
-    expect(editor).toContain('.bpmn-editor .bpmn-minimap{display:block;top:8px');
+    expect(editor).toContain('.bpmn-editor .bpmn-canvas-wrap .bpmn-minimap{display:none}');
     expect(editor).toContain(
       '.bpmn-editor .bpmn-properties-selected{position:fixed');
     expect(editor).toContain('max-height:42dvh');

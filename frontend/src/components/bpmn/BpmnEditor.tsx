@@ -151,8 +151,9 @@ const PALETTE_GLYPH: Record<BpmnNodeType, React.ReactNode> = {
 
 /**
  * CSS cục bộ BPMN editor (không chạm styles.css dùng chung):
- * context pad nằm trên node thay vì đè node; mobile minimap neo
- * đầu canvas + panel cấu hình thành bottom sheet trong viewport
+ * context pad nằm trên node thay vì đè node; mobile ẩn minimap
+ * (canvas hẹp, fit-to-view đã trọn sơ đồ — minimap chỉ che nội
+ * dung) + panel cấu hình thành bottom sheet trong viewport
  * khi có node/flow được chọn (trước đây cả hai dưới fold).
  */
 const BPMN_LOCAL_CSS = `
@@ -161,8 +162,7 @@ const BPMN_LOCAL_CSS = `
   max-width:min(92vw,440px);z-index:7}
 .bpmn-editor .bpmn-properties-close{display:none}
 @media (max-width:640px){
-  .bpmn-editor .bpmn-minimap{display:block;top:8px;right:8px;
-    bottom:auto;width:104px;height:70px;z-index:6}
+  .bpmn-editor .bpmn-canvas-wrap .bpmn-minimap{display:none}
   .bpmn-editor .bpmn-diff-panel{width:min(300px,calc(100% - 16px));
     right:8px;top:8px}
   .bpmn-editor .bpmn-canvas-wrap-diff .bpmn-minimap{display:none}

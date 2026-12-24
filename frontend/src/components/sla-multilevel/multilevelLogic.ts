@@ -64,9 +64,19 @@ export const deadlinePassed = (clock: SlaClock, now = new Date()): boolean =>
   || (at(clock.deadlineAt) != null && at(clock.deadlineAt)! <= now.getTime()
     && clock.state.toUpperCase() !== 'COMPLETED');
 
-/** Tên hiển thị: tên thật → tên definition → nhãn cấp. Không UUID. */
+/** Tên hiển thị: tên thật → tên definition → nhãn cấp. Không UUID:
+ * API có thể trả displayName dạng "step:<uuid>" — bỏ UUID + tiền tố
+ * phạm vi, giữ phần chữ đọc được nếu có, không thì nhãn cấp. */
+const UUID_RE =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 export function clockDisplayName(clock: SlaClock): string {
-  return clock.displayName?.trim() || levelLabel(clock.level);
+  const raw = clock.displayName?.trim() ?? '';
+  if (!raw) return levelLabel(clock.level);
+  if (!UUID_RE.test(raw)) return raw;
+  const cleaned = raw.replace(UUID_RE, '')
+    .replace(/^(step|case|stage|process|task)[:/]\s*/i, '')
+    .replace(/^[\s:·-]+|[\s:·-]+$/g, '').trim();
+  return cleaned || levelLabel(clock.level);
 }
 
 export const clockRun = (clock: SlaClock): number | null =>

@@ -245,7 +245,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
       : goalPassed(clock) || canResume(clock)
         ? 'var(--ds-warning)' : undefined;
     return (
-      <article key={clock.id} className="sla9-clock"
+      <article key={clock.id} className="sla9-clock" data-row="sla.clock"
         style={{ borderLeftColor: accent }}>
         <div className="sla9-clock-head">
           <span className="sla9-clock-id">

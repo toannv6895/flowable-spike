@@ -228,7 +228,7 @@ describe('UI-army round4 editor shell/discoverability/glyph/panel', () => {
     const block = css.slice(css.indexOf('UI-army round4 editor'));
     expect(block).toContain('.app:has(.design-editor-chrome) .topbar');
     expect(block).toContain('min-height:44px');
-    expect(block).toContain('.modeling-toolbar{margin-bottom:6px}');
+    expect(block).toContain('.modeling-toolbar{margin-bottom:8px}');
     expect(block).toContain('.builder-topbar');
     expect(block).toContain('.toolbar-run-btn.active');
   });
