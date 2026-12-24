@@ -167,6 +167,27 @@ export interface RecordListConfig {
   showTotal?: boolean;
   selectable: RecordSelectable;
   excelMode?: ExcelMode;
+  /** Lọc cố định đã giải giá trị (recordBinding.filter): trường
+   *  bằng giá trị; value rỗng = chưa chọn bản ghi neo, bảng trống. */
+  fixedFilter?: { field: string; value: string };
+  /** Nhãn trạng thái theo locale từ recordBinding.statusLabels. */
+  statusLabels?: Record<string, import('./schema').LocalizedText>;
+}
+
+/** Giải recordBinding.filter theo biến form hiện tại. */
+export function resolveRecordListFilter(
+  binding: RecordBinding | undefined,
+  values: Record<string, unknown>,
+): { field: string; value: string } | undefined {
+  const filter = binding?.filter;
+  if (!filter?.field?.trim()) return undefined;
+  const fromVariable = filter.valueVariable?.trim()
+    ? values[filter.valueVariable.trim()] : undefined;
+  const value = typeof fromVariable === 'string'
+    ? fromVariable.trim()
+    : typeof fromVariable === 'number' ? String(fromVariable)
+      : (filter.value ?? '').trim();
+  return { field: filter.field.trim(), value };
 }
 
 export function effectiveRecordListConfig(
@@ -186,6 +207,7 @@ export function effectiveRecordListConfig(
     selectable: binding?.selectable ?? component.selectable
       ?? (selectionVariable ? 'single' : 'none'),
     excelMode: component.excelMode,
+    statusLabels: binding?.statusLabels,
   };
 }
 

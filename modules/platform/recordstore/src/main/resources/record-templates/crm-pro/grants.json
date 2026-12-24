@@ -1,0 +1,552 @@
+[
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_branch",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_branch",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_team",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_team",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_customer",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_customer",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_contact",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_contact",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_lead",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_lead_contact",
+      "crmpro_lead_qualify",
+      "crmpro_lead_disqualify",
+      "crmpro_lead_convert"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_lead",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_lead_contact",
+      "crmpro_lead_qualify",
+      "crmpro_lead_disqualify",
+      "crmpro_lead_convert"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_opportunity",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_opp_qualify",
+      "crmpro_opp_propose",
+      "crmpro_opp_negotiate",
+      "crmpro_opp_win",
+      "crmpro_opp_lose",
+      "crmpro_opp_reopen",
+      "crmpro_opp_followup"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_opportunity",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_opp_qualify",
+      "crmpro_opp_propose",
+      "crmpro_opp_negotiate",
+      "crmpro_opp_win",
+      "crmpro_opp_lose",
+      "crmpro_opp_reopen",
+      "crmpro_opp_followup"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_product",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_product",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_quote_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_quote_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_quote",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_quote_submit",
+      "crmpro_quote_approve",
+      "crmpro_quote_reject",
+      "crmpro_quote_send",
+      "crmpro_quote_accept",
+      "crmpro_quote_new_version"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_quote",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_quote_submit",
+      "crmpro_quote_approve",
+      "crmpro_quote_reject",
+      "crmpro_quote_send",
+      "crmpro_quote_accept",
+      "crmpro_quote_new_version"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_contract",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_contract_submit",
+      "crmpro_contract_approve",
+      "crmpro_contract_activate",
+      "crmpro_contract_terminate",
+      "crmpro_contract_renewal_reminder"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_contract",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_contract_submit",
+      "crmpro_contract_approve",
+      "crmpro_contract_activate",
+      "crmpro_contract_terminate",
+      "crmpro_contract_renewal_reminder"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_contract_addendum",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_contract_addendum",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_order_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_order_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_order",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_order_confirm",
+      "crmpro_order_deliver",
+      "crmpro_order_delivered",
+      "crmpro_order_invoice"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_order",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_order_confirm",
+      "crmpro_order_deliver",
+      "crmpro_order_delivered",
+      "crmpro_order_invoice"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_activity",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_activity_start",
+      "crmpro_activity_complete",
+      "crmpro_activity_cancel"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_activity",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "crmpro_activity_start",
+      "crmpro_activity_complete",
+      "crmpro_activity_cancel"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "crmpro_attachment",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"branch\", \"cmp\": \"eq\", \"subjectAttr\": \"orgUnit\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "crmpro_attachment",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  }
+]

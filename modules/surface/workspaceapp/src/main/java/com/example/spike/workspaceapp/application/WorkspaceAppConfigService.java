@@ -126,6 +126,83 @@ public class WorkspaceAppConfigService {
         saveConfig(tenant, appKey, snapshot);
     }
 
+    /**
+     * Gắn Trang mẫu của gói template vào app đích: chưa có cấu
+     * hình thì tạo cấu hình bật với trang này; đã có thì chỉ thêm
+     * trang còn thiếu, giữ nguyên enabled/url/access người dùng
+     * đã cấu hình. Cài lại không nhân bản mount.
+     */
+    @Transactional
+    public void ensurePageMount(String tenantId, String appKey,
+                                String pageKey,
+                                Map<String, String> labels) {
+        String tenant = tenant(tenantId);
+        DesignApps.AppRef app = requireApp(tenant, appKey);
+        requirePageExists(tenant, pageKey);
+        String labelVi = labels == null ? pageKey
+                : orDefault(labels.get(WorkspaceAppFields.VI), pageKey);
+        String labelEn = labels == null ? labelVi
+                : orDefault(labels.get(WorkspaceAppFields.EN), labelVi);
+        var existing = configs.findByTenantIdAndAppKey(tenant, appKey);
+        Instant now = Instant.now();
+        if (existing.isEmpty()) {
+            String urlSegment = slug(appKey);
+            requireUrlSegment(urlSegment, "urlSegment");
+            configs.findByTenantIdAndUrlSegment(tenant, urlSegment)
+                    .filter(other -> !other.getAppKey().equals(appKey))
+                    .ifPresent(other -> {
+                        throw new WorkspaceAppException(
+                                ErrorCodes.URL_CONFLICT, 409,
+                                "urlSegment '" + urlSegment
+                                        + "' is already used by app '"
+                                        + other.getAppKey()
+                                        + "' in this tenant");
+                    });
+            configs.save(new WorkspaceAppConfigEntity(tenant,
+                    app.workspaceKey(), appKey, true, urlSegment,
+                    WorkspaceAppDefaults.DEFAULT_ICON,
+                    WorkspaceAppDefaults.DEFAULT_THEME,
+                    WorkspaceAppDefaults.DEFAULT_ORDER,
+                    codec.encodeStrings(List.of()),
+                    codec.encodeStrings(List.of()),
+                    codec.encodePages(List.of(
+                            new WorkspaceAppPageMount(pageKey,
+                                    slug(pageKey), labelVi, labelEn,
+                                    WorkspaceAppDefaults.ORDER_STEP,
+                                    List.of()))),
+                    1, now));
+            return;
+        }
+        WorkspaceAppConfigEntity config = existing.get();
+        List<WorkspaceAppPageMount> pages = new ArrayList<>(
+                codec.decodePages(config.getPagesJson()));
+        if (pages.stream().anyMatch(m -> m.pageKey().equals(pageKey))) {
+            return;
+        }
+        String baseUrl = slug(pageKey);
+        String urlSegment = baseUrl;
+        int suffix = 2;
+        while (true) {
+            String candidate = urlSegment;
+            if (pages.stream().noneMatch(
+                    m -> m.urlSegment().equals(candidate))) {
+                break;
+            }
+            urlSegment = baseUrl + "-" + suffix++;
+        }
+        int order = pages.stream().mapToInt(WorkspaceAppPageMount::order)
+                .max().orElse(0) + WorkspaceAppDefaults.ORDER_STEP;
+        pages.add(new WorkspaceAppPageMount(pageKey, urlSegment,
+                labelVi, labelEn, order, List.of()));
+        config.update(config.getWorkspaceKey(), config.isEnabled(),
+                config.getUrlSegment(), config.getIcon(),
+                config.getTheme(), config.getSortOrder(),
+                config.getUsersAccessJson(),
+                config.getGroupsAccessJson(),
+                codec.encodePages(codec.sorted(pages)), now);
+        configs.save(config);
+    }
+
     // --- validation / parsing ---
 
     private List<WorkspaceAppPageMount> parsePages(String tenant, JsonNode node) {

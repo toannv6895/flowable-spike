@@ -2783,8 +2783,13 @@ public class JdbcRecordStore implements RecordStore {
             computed.requireEngineIfNeeded(parentDef);
             Map<String, List<Map<String, Object>>> children =
                     loadChildCollections(conn, actor, parentDef, parent.id());
-            Map<String, Object> computedValues =
-                    computed.compute(parentDef, before, children, actor);
+            Map<String, Object> computedValues = new LinkedHashMap<>(
+                    computed.compute(parentDef, before, children, actor));
+            // Gương rollup/movement của cha phải đi qua normalize
+            // như đường update thường; thiếu bước này normalize
+            // xoá gương khỏi data dù state rollup vẫn đúng.
+            computedValues.putAll(
+                    systemFieldValues(parentDef, before, before));
             data = DataNormalizer.normalize(parentDef, before,
                     computedValues);
         }

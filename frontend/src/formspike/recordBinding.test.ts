@@ -4,6 +4,7 @@ import {
   effectiveComputed, effectiveDefaultValue, effectiveRecordListConfig,
   inferValueSource, isRecordBindingComplete, isValueSourceReadOnly,
   recordTypeDesignHash, refreshOnMatches, resolveRecordId,
+  resolveRecordListFilter,
   selectedIdsFromValue, selectionValue, supportsRecordBinding,
   valueSourcePatch,
 } from './recordBinding';
@@ -64,6 +65,25 @@ describe('recordBinding field-first', () => {
       .toBe('fixed');
     expect(resolveRecordId(binding, {})).toBe('');
     expect(resolveRecordId(undefined, { orderId: 'a' })).toBe('');
+  });
+
+  it('resolveRecordListFilter: biến neo, giá trị tĩnh, chưa chọn', () => {
+    const binding = {
+      view: 'list' as const, typeKey: 'contact',
+      filter: { field: 'customer', valueVariable: 'selectedCustomerId' },
+    };
+    expect(resolveRecordListFilter(binding,
+      { selectedCustomerId: ' cust-1 ' }))
+      .toEqual({ field: 'customer', value: 'cust-1' });
+    expect(resolveRecordListFilter(binding, {}))
+      .toEqual({ field: 'customer', value: '' });
+    expect(resolveRecordListFilter({
+      view: 'list', typeKey: 'contact',
+      filter: { field: 'branch', value: 'HCM' },
+    }, {})).toEqual({ field: 'branch', value: 'HCM' });
+    expect(resolveRecordListFilter(
+      { view: 'list', typeKey: 'contact' }, {})).toBeUndefined();
+    expect(resolveRecordListFilter(undefined, {})).toBeUndefined();
   });
 
   it('lối mở nhanh loại bản ghi mã hoá key', () => {

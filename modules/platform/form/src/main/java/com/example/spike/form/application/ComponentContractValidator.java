@@ -310,7 +310,7 @@ public class ComponentContractValidator {
                     "selectable", "fields", "mode", "limit", "inputs",
                     "actionKey", "reportKey", "printTemplateKey",
                     "statusOrder", "statusLabels", "titleField",
-                    "cardFields", "sumField", "sources");
+                    "cardFields", "sumField", "sources", "filter");
     private static final java.util.Set<String> RECORD_EVENT_KEYS =
             java.util.Set.of("onRowSelect", "onActionDone",
                     "onRecordSaved");
@@ -484,7 +484,28 @@ public class ComponentContractValidator {
             validateRecordIdSource(binding, "recordBinding", problems);
         }
         if ("timeline".equals(view)) {
-            JsonNode sources = binding.get("sources");
+            JsonNode filter = binding.get("filter");
+        if (filter != null && !filter.isNull()) {
+            if (!filter.isObject()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component recordBinding filter must be an "
+                                + "object {field, valueVariable}"));
+            } else {
+                rejectUnknownKeys(filter,
+                        java.util.Set.of("field", "valueVariable",
+                                "value"),
+                        "recordBinding filter", problems);
+                if (isBlank(text(filter, "field"))
+                        || (isBlank(text(filter, "valueVariable"))
+                                && !filter.hasNonNull("value"))) {
+                    problems.add(problem(
+                            ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component recordBinding filter requires "
+                                    + "field and valueVariable/value"));
+                }
+            }
+        }
+        JsonNode sources = binding.get("sources");
             if (sources == null || !sources.isArray()
                     || sources.isEmpty()) {
                 problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,

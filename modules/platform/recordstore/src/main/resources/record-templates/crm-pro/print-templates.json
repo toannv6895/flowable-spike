@@ -1,0 +1,101 @@
+[
+  {
+    "key": "crmpro_quote_print",
+    "labels": {
+      "vi": "In báo giá",
+      "en": "Print quote"
+    },
+    "definition": {
+      "typeKey": "crmpro_quote",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "customer",
+        "contact",
+        "versionNo",
+        "issuedOn",
+        "validUntil",
+        "currency",
+        "subtotalAmount",
+        "discountPercent",
+        "taxAmount",
+        "totalAmount",
+        "paymentTerms",
+        "branch",
+        "owner"
+      ]
+    }
+  },
+  {
+    "key": "crmpro_contract_print",
+    "labels": {
+      "vi": "In hợp đồng",
+      "en": "Print contract"
+    },
+    "definition": {
+      "typeKey": "crmpro_contract",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "name",
+        "customer",
+        "contact",
+        "valueAmount",
+        "currency",
+        "signedOn",
+        "startOn",
+        "endOn",
+        "paymentTerms",
+        "branch",
+        "owner"
+      ]
+    }
+  },
+  {
+    "key": "crmpro_order_print",
+    "labels": {
+      "vi": "In đơn hàng",
+      "en": "Print order"
+    },
+    "definition": {
+      "typeKey": "crmpro_order",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "customer",
+        "contract",
+        "orderedOn",
+        "deliveryDueOn",
+        "subtotalAmount",
+        "taxAmount",
+        "totalAmount",
+        "branch",
+        "owner"
+      ]
+    }
+  },
+  {
+    "key": "crmpro_customer_print",
+    "labels": {
+      "vi": "In khách hàng",
+      "en": "Print customer"
+    },
+    "definition": {
+      "typeKey": "crmpro_customer",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "name",
+        "customerKind",
+        "taxCode",
+        "industry",
+        "segment",
+        "branch",
+        "team",
+        "owner",
+        "phone",
+        "email"
+      ]
+    }
+  }
+]

@@ -22,6 +22,7 @@ import com.example.spike.recordmodel.api.RecordDefinitionService;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.DataAccessPolicy;
+import com.example.spike.recordstore.api.DataActionCommand;
 import com.example.spike.recordstore.api.DataActionDefinition;
 import com.example.spike.recordstore.api.DataGrant;
 import com.example.spike.recordstore.api.PrintTemplateDefinition;
@@ -1687,8 +1688,90 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                 DataActionDefinition.Status.DRAFT, new java.util.TreeMap<>(action.safeLabels()),
                 action.safeCallerGroups().stream().sorted().toList(),
                 action.targetTypeKey(), action.safeInputs(),
-                action.safeSteps(), null, action.sod());
+                action.safeSteps().stream()
+                        .map(TemplateInstallExecutor::normalizeStep)
+                        .toList(),
+                null, action.sod());
         return mapper.writeValueAsString(normalized);
+    }
+
+    /**
+     * Thứ tự khóa trong map giá trị trường không mang nghĩa; bản
+     * đọc lại từ DB có thể khác thứ tự bản trong gói nên canonical
+     * hoá phải sắp xếp, nếu không cài lại báo conflict giả.
+     */
+    private static DataActionCommand.Step normalizeStep(
+            DataActionCommand.Step step) {
+        return switch (step) {
+            case DataActionCommand.Step.CreateStep c ->
+                    new DataActionCommand.Step.CreateStep(c.stepId(),
+                            c.when(), c.typeKey(), c.parentId(),
+                            c.parentStepId(), c.businessKey(),
+                            c.externalId(),
+                            sortedFieldValues(c.fieldValues()));
+            case DataActionCommand.Step.UpdateStep u ->
+                    new DataActionCommand.Step.UpdateStep(u.stepId(),
+                            u.when(), u.typeKey(), u.targetId(),
+                            sortedFieldValues(u.fieldValues()));
+            case DataActionCommand.Step.ForEachStep f ->
+                    new DataActionCommand.Step.ForEachStep(f.stepId(),
+                            f.when(), f.source(),
+                            normalizeStep(f.inner()));
+            case DataActionCommand.Step.AppendMovementStep a ->
+                    new DataActionCommand.Step.AppendMovementStep(
+                            a.stepId(), a.when(), a.targetKind(),
+                            a.typeKey(), a.targetId(),
+                            a.referenceField(),
+                            normalizeFieldValue(a.businessKey()),
+                            a.onMissing(),
+                            sortedFieldValues(a.createFields()),
+                            sortedFieldValues(a.deltas()),
+                            normalizeFieldValue(a.reason()),
+                            a.guardOverride(), a.movementKind());
+            case DataActionCommand.Step.ReverseMovementsStep r ->
+                    new DataActionCommand.Step.ReverseMovementsStep(
+                            r.stepId(), r.when(), r.allowEmpty(),
+                            normalizeFieldValue(r.reason()),
+                            r.guardOverride());
+            default -> step;
+        };
+    }
+
+    private static java.util.Map<String, DataActionCommand.FieldValue>
+            sortedFieldValues(
+                    java.util.Map<String, DataActionCommand.FieldValue> values) {
+        java.util.Map<String, DataActionCommand.FieldValue> out =
+                new java.util.TreeMap<>();
+        if (values != null) {
+            values.forEach((key, value) -> out.put(key,
+                    normalizeFieldValue(value)));
+        }
+        return out;
+    }
+
+    private static DataActionCommand.FieldValue normalizeFieldValue(
+            DataActionCommand.FieldValue value) {
+        if (value instanceof DataActionCommand.FieldValue.Literal literal) {
+            return new DataActionCommand.FieldValue.Literal(
+                    normalizeLiteral(literal.value()));
+        }
+        return value;
+    }
+
+    private static Object normalizeLiteral(Object value) {
+        if (value instanceof java.util.Map<?, ?> map) {
+            java.util.Map<String, Object> out =
+                    new java.util.TreeMap<>();
+            map.forEach((key, item) -> out.put(String.valueOf(key),
+                    normalizeLiteral(item)));
+            return out;
+        }
+        if (value instanceof java.util.List<?> list) {
+            return list.stream()
+                    .map(TemplateInstallExecutor::normalizeLiteral)
+                    .toList();
+        }
+        return value;
     }
 
     private String canonicalGrant(DataGrant grant) {

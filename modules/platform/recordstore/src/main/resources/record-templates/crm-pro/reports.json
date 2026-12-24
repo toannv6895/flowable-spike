@@ -1,0 +1,378 @@
+[
+  {
+    "key": "crmpro_pipeline_by_stage",
+    "labels": {
+      "vi": "Pipeline theo giai đoạn",
+      "en": "Pipeline by stage"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_opportunity",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "SUM",
+          "field": "weightedAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "in",
+        "field": "status",
+        "value": [
+          "NEW",
+          "QUALIFIED",
+          "PROPOSAL",
+          "NEGOTIATION"
+        ]
+      }
+    }
+  },
+  {
+    "key": "crmpro_pipeline_by_branch",
+    "labels": {
+      "vi": "Pipeline theo chi nhánh",
+      "en": "Pipeline by branch"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_opportunity",
+      "groupByField": "branch",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "SUM",
+          "field": "weightedAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "in",
+        "field": "status",
+        "value": [
+          "NEW",
+          "QUALIFIED",
+          "PROPOSAL",
+          "NEGOTIATION"
+        ]
+      }
+    }
+  },
+  {
+    "key": "crmpro_pipeline_by_owner",
+    "labels": {
+      "vi": "Pipeline theo phụ trách",
+      "en": "Pipeline by owner"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_opportunity",
+      "groupByField": "owner",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "SUM",
+          "field": "weightedAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "in",
+        "field": "status",
+        "value": [
+          "NEW",
+          "QUALIFIED",
+          "PROPOSAL",
+          "NEGOTIATION"
+        ]
+      }
+    }
+  },
+  {
+    "key": "crmpro_forecast_weighted_owner",
+    "labels": {
+      "vi": "Dự báo trọng số theo phụ trách",
+      "en": "Weighted forecast by owner"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_opportunity",
+      "groupByField": "owner",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "weightedAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "in",
+        "field": "status",
+        "value": [
+          "NEW",
+          "QUALIFIED",
+          "PROPOSAL",
+          "NEGOTIATION"
+        ]
+      }
+    }
+  },
+  {
+    "key": "crmpro_win_loss_by_owner",
+    "labels": {
+      "vi": "Thắng/thua theo phụ trách",
+      "en": "Win/loss by owner"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_opportunity",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "in",
+        "field": "status",
+        "value": [
+          "WON",
+          "LOST"
+        ]
+      }
+    }
+  },
+  {
+    "key": "crmpro_win_loss_reason",
+    "labels": {
+      "vi": "Lý do thua",
+      "en": "Loss reasons"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_opportunity",
+      "groupByField": "lossReason",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "eq",
+        "field": "status",
+        "value": "LOST"
+      }
+    }
+  },
+  {
+    "key": "crmpro_contract_expiring_branch",
+    "labels": {
+      "vi": "Hợp đồng hiệu lực theo chi nhánh",
+      "en": "Active contracts by branch"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_contract",
+      "groupByField": "branch",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "valueAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "eq",
+        "field": "status",
+        "value": "ACTIVE"
+      }
+    }
+  },
+  {
+    "key": "crmpro_contract_by_status",
+    "labels": {
+      "vi": "Hợp đồng theo trạng thái",
+      "en": "Contracts by status"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_contract",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "valueAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "crmpro_quote_by_status",
+    "labels": {
+      "vi": "Báo giá theo trạng thái",
+      "en": "Quotes by status"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_quote",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "crmpro_lead_by_source",
+    "labels": {
+      "vi": "Tiềm năng theo nguồn",
+      "en": "Leads by source"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_lead",
+      "groupByField": "sourceChannel",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "estimatedValue"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "crmpro_lead_by_status",
+    "labels": {
+      "vi": "Tiềm năng theo trạng thái",
+      "en": "Leads by status"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_lead",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "crmpro_activity_by_kind",
+    "labels": {
+      "vi": "Hoạt động theo loại",
+      "en": "Activities by kind"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_activity",
+      "groupByField": "kind",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "in",
+        "field": "status",
+        "value": [
+          "OPEN",
+          "IN_PROGRESS"
+        ]
+      }
+    }
+  },
+  {
+    "key": "crmpro_activity_by_owner",
+    "labels": {
+      "vi": "Hoạt động mở theo phụ trách",
+      "en": "Open activities by owner"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_activity",
+      "groupByField": "owner",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "in",
+        "field": "status",
+        "value": [
+          "OPEN",
+          "IN_PROGRESS"
+        ]
+      }
+    }
+  },
+  {
+    "key": "crmpro_order_by_branch",
+    "labels": {
+      "vi": "Đơn hàng theo chi nhánh",
+      "en": "Orders by branch"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_order",
+      "groupByField": "branch",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "crmpro_customer_by_segment",
+    "labels": {
+      "vi": "Khách theo phân khúc",
+      "en": "Customers by segment"
+    },
+    "definition": {
+      "sourceTypeKey": "crmpro_customer",
+      "groupByField": "segment",
+      "measures": [
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  }
+]

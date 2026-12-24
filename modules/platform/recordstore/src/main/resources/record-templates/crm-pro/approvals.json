@@ -1,0 +1,85 @@
+[
+  {
+    "bindingKey": "crmpro_quote_approval",
+    "labels": {
+      "vi": "Duyệt báo giá",
+      "en": "Quote approval"
+    },
+    "typeKey": "crmpro_quote",
+    "pendingStatuses": [
+      "PENDING_APPROVAL"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "branch",
+    "approveActionKey": "crmpro_quote_approve",
+    "rejectTransition": "reject",
+    "approvedStatuses": [
+      "APPROVED",
+      "SENT",
+      "ACCEPTED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "EXPIRED",
+      "SUPERSEDED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "customer",
+      "versionNo",
+      "validUntil",
+      "totalAmount",
+      "branch",
+      "owner",
+      "status"
+    ]
+  },
+  {
+    "bindingKey": "crmpro_contract_approval",
+    "labels": {
+      "vi": "Duyệt hợp đồng",
+      "en": "Contract approval"
+    },
+    "typeKey": "crmpro_contract",
+    "pendingStatuses": [
+      "PENDING_APPROVAL"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "branch",
+    "approveActionKey": "crmpro_contract_approve",
+    "rejectTransition": "reject",
+    "approvedStatuses": [
+      "APPROVED",
+      "ACTIVE"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "TERMINATED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "name",
+      "customer",
+      "valueAmount",
+      "startOn",
+      "endOn",
+      "branch",
+      "owner",
+      "status"
+    ]
+  }
+]

@@ -163,6 +163,10 @@ export function RecordListPanel({ identity, initialTypeKey,
           searchFilterForFields(definition, config?.searchFields,
             appliedKeyword, includeSensitive),
           statusFilter(status),
+          config?.fixedFilter
+            ? { op: 'eq', field: config.fixedFilter.field,
+                value: config.fixedFilter.value }
+            : null,
           columnValueFilters(definition,
             JSON.parse(columnFilterKey) as Record<string, string>,
             includeSensitive));
@@ -218,7 +222,8 @@ export function RecordListPanel({ identity, initialTypeKey,
     }
   }, [identity, definition, typeKey, appliedKeyword, status,
     sortField, ascending, page, pageSize, config?.searchFields,
-    columnFilterKey, s]);
+    columnFilterKey, config?.fixedFilter?.field,
+    config?.fixedFilter?.value, s]);
 
   useEffect(() => { void load(); }, [load, reloadKey]);
 
@@ -268,9 +273,11 @@ export function RecordListPanel({ identity, initialTypeKey,
     }
   };
 
+  const statusLabel = (value: string | null) =>
+    value ? resolveLabel(config?.statusLabels?.[value], locale) || value : value;
   const cellValue = (row: RecordView, column: ConfiguredListColumn) => {
     if (column.name === 'status') {
-      return <StatusChip status={row.status} />;
+      return <StatusChip status={statusLabel(row.status)} />;
     }
     const field = fieldOf(column.name);
     const raw = row.data[column.name];
@@ -379,7 +386,7 @@ export function RecordListPanel({ identity, initialTypeKey,
           {statuses.map((value) => (
             <Chip key={value} active={status === value}
               onClick={() => { setStatus(value); setPage(1); }}>
-              {value}
+              {statusLabel(value)}
             </Chip>
           ))}
         </div>
@@ -450,7 +457,7 @@ export function RecordListPanel({ identity, initialTypeKey,
                                 <option value="">{s('all')}</option>
                                 {statuses.map((value) => (
                                   <option key={value} value={value}>
-                                    {value}
+                                    {statusLabel(value)}
                                   </option>
                                 ))}
                               </select>
@@ -563,7 +570,7 @@ export function RecordListPanel({ identity, initialTypeKey,
                           </td>
                         ))}
                         <td style={tdStyle}>
-                          <StatusChip status={row.status} /></td>
+                          <StatusChip status={statusLabel(row.status)} /></td>
                         <td style={tdStyle}>
                           {formatDateTime(row.updatedAt)}</td>
                       </tr>

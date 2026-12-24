@@ -556,6 +556,10 @@ export interface RecordBinding {
   sumField?: string;
   /** view timeline: các nguồn hợp nhất quanh bản ghi neo. */
   sources?: RecordTimelineSource[];
+  /** view list: lọc cố định theo bản ghi neo (vd tab 360) — trường
+   *  của loại này bằng giá trị biến form (id bản ghi đang chọn)
+   *  hoặc giá trị tĩnh; biến rỗng thì bảng trống trung tính. */
+  filter?: { field: string; valueVariable?: string; value?: string };
 }
 
 /** Móc nối element bản ghi: chuỗi FormAction như onChange (reload

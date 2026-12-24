@@ -1147,10 +1147,13 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         private void createStep(DataActionCommand.Step.CreateStep step,
                                 Object item, int index,
                                 UUID parentOverride) {
-            UUID parentId = parentOverride != null ? parentOverride
-                    : step.parentStepId() != null
-                            ? createdByStep.get(step.parentStepId()).id()
-                            : step.parentId();
+            // Cha khai tường minh (parentStepId/parentId) thắng cha
+            // mặc định là phần tử forEach: nhân dòng con sang cha
+            // đích mới thay vì tạo dòng con của từng dòng nguồn.
+            UUID parentId = step.parentStepId() != null
+                    ? createdByStep.get(step.parentStepId()).id()
+                    : step.parentId() != null ? step.parentId()
+                            : parentOverride;
             UUID clientId = index < 0
                     ? DataActionPayloads.deterministicCreateId(actor,
                             command, step.stepId())
@@ -1745,11 +1748,18 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 default -> null;
             };
             boolean present = switch (item) {
+                // Trường đã định nghĩa nhưng vắng giá trị = null
+                // tường minh (dòng nguồn thiếu trường tuỳ chọn vẫn
+                // nhân được); trường không định nghĩa mới là lỗi.
                 case RecordView view -> view.data()
                         .containsKey(ref.fieldName())
                         || Set.of("id", "status", "rowVersion",
                                 "parentId", "lineNo")
-                                .contains(ref.fieldName());
+                                .contains(ref.fieldName())
+                        || store.definition(actor, view.typeKey())
+                                .map(def -> def.field(
+                                        ref.fieldName()) != null)
+                                .orElse(false);
                 case Map<?, ?> map -> map.containsKey(ref.fieldName());
                 case null, default -> false;
             };
@@ -1846,6 +1856,15 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             Map<String, Object> record = new LinkedHashMap<>();
             RecordTypeDefinition definition = store.definition(actor,
                     current.typeKey()).orElse(null);
+            // Trường đã định nghĩa nhưng vắng giá trị = null tường
+            // minh trong $record (như trường reference ở dưới):
+            // biểu thức sao chép trường tuỳ chọn không vỡ vì
+            // trường chưa có giá trị; trường lạ vẫn lỗi.
+            if (definition != null) {
+                for (FieldDef field : definition.safeFields()) {
+                    record.put(field.name(), null);
+                }
+            }
             for (Map.Entry<String, Object> entry
                     : current.data().entrySet()) {
                 Object value = entry.getValue();

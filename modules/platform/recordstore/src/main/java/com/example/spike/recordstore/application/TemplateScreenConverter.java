@@ -53,7 +53,19 @@ final class TemplateScreenConverter {
             "href", "columns", "confirm", "events", "excelMode",
             "recordBinding", "valueSource", "actionKey", "reportKey",
             "printTemplateKey", "variable", "required", "disabled",
-            "validations");
+            "validations",
+            // Container + input cấu hình giàu của element hiện có
+            // (tabs/panel/accordion/wizard/modal/subform/splitter,
+            // lookup/select/currency/dateRange/file...): mang nguyên
+            // trạng, validator form/page kiểm hình dạng lúc publish.
+            "tabs", "tabConfig", "sections", "steps", "components",
+            "datasource", "lookup", "currency", "dateRange", "masked",
+            "tagbox", "treeSelect", "accept", "maxSize", "multiple",
+            "maxFiles", "minFiles", "previewType", "placeholder",
+            "tooltip", "description", "visibleWhen",
+            "permissionGroups", "repeat", "grid", "src", "fileIds",
+            "height", "imageFit", "previewable", "detailComponents",
+            "triggerLabel", "offset");
 
     /** Field giàu trong recordBinding được mang sang nguyên trạng. */
     private static final List<String> BINDING_FIELDS = List.of(
@@ -65,7 +77,10 @@ final class TemplateScreenConverter {
             // hợp nhất mang nguyên trạng, validator form/page kiểm
             // hình dạng lúc publish.
             "titleField", "cardFields", "sumField", "statusOrder",
-            "statusLabels", "sources");
+            "statusLabels", "sources",
+            // Bảng liên quan lọc theo bản ghi neo (vd tab 360):
+            // {field, valueVariable} mang nguyên trạng.
+            "filter");
 
     private static final Set<String> BINDING_KEYS = Set.of(
             "view", "typeKey", "recordIdVariable", "recordId", "field",
@@ -73,7 +88,7 @@ final class TemplateScreenConverter {
             "showTotal", "selectable", "fields", "mode", "limit",
             "inputs", "actionKey", "reportKey", "printTemplateKey",
             "titleField", "cardFields", "sumField", "statusOrder",
-            "statusLabels", "sources");
+            "statusLabels", "sources", "filter");
 
     private static final Set<String> VALUE_SOURCE_KEYS = Set.of(
             "kind", "value", "variable", "expression", "typeKey",
@@ -227,6 +242,15 @@ final class TemplateScreenConverter {
                         binding));
                 out.add(record);
             }
+            case "tabs", "panel", "accordion", "wizard", "modal",
+                    "subform", "splitter" -> {
+                if (hasBinding) {
+                    throw invalid("Màn hình " + screenKey
+                            + ": container " + type
+                            + " không mang recordBinding");
+                }
+                out.add(container(screenKey, component, type));
+            }
             default -> {
                 if (hasBinding) {
                     throw invalid("Màn hình " + screenKey
@@ -237,6 +261,58 @@ final class TemplateScreenConverter {
                 out.add(input(component, type));
             }
         }
+    }
+
+    /**
+     * Container element hiện có: component con chuyển đệ quy cùng
+     * luật (kể cả bảng/chi tiết/nút mang recordBinding trong tab),
+     * nhãn/khoá tab/mục giữ nguyên; key lạ trong tab/mục bị chặn
+     * như key lạ cấp element.
+     */
+    private ObjectNode container(String screenKey, JsonNode component,
+                                 String type) {
+        ObjectNode out = base(component, type);
+        for (String field : List.of("tabConfig", "triggerLabel",
+                "variable", "required", "disabled", "repeat", "grid",
+                "detailComponents")) {
+            if (component.hasNonNull(field)) {
+                out.set(field, component.get(field).deepCopy());
+            }
+        }
+        if (component.hasNonNull("components")) {
+            ArrayNode children = out.putArray("components");
+            for (JsonNode child : component.get("components")) {
+                convertComponent(screenKey, child, children);
+            }
+        }
+        for (String groupField : List.of("tabs", "sections", "steps")) {
+            if (!component.hasNonNull(groupField)) {
+                continue;
+            }
+            ArrayNode groups = out.putArray(groupField);
+            for (JsonNode group : component.get(groupField)) {
+                checkKeys(screenKey, group, Set.of("key", "label",
+                        "components", "badgeText", "badgeVariable",
+                        "permissionGroups", "closable", "visibleWhen",
+                        "enabledWhen", "disabled"),
+                        groupField + "[]");
+                ObjectNode groupOut = mapper.createObjectNode();
+                for (String field : List.of("key", "label", "badgeText",
+                        "badgeVariable", "permissionGroups", "closable",
+                        "visibleWhen", "enabledWhen", "disabled")) {
+                    if (group.hasNonNull(field)) {
+                        groupOut.set(field,
+                                group.get(field).deepCopy());
+                    }
+                }
+                ArrayNode children = groupOut.putArray("components");
+                for (JsonNode child : group.path("components")) {
+                    convertComponent(screenKey, child, children);
+                }
+                groups.add(groupOut);
+            }
+        }
+        return out;
     }
 
     /** excelMode ở lại trên bảng; giá trị lạ chặn ngay tại loader. */
@@ -315,7 +391,9 @@ final class TemplateScreenConverter {
         out.put("type", type);
         for (String field : List.of("label", "span", "variant",
                 "chartType", "href", "columns", "confirm", "events",
-                "excelMode", "valueSource")) {
+                "excelMode", "valueSource", "placeholder", "tooltip",
+                "description", "visibleWhen", "permissionGroups",
+                "offset")) {
             if (component.hasNonNull(field)) {
                 out.set(field, component.get(field).deepCopy());
             }
@@ -323,11 +401,19 @@ final class TemplateScreenConverter {
         return out;
     }
 
-    /** Input field thật: giữ biến + regex + nguồn giá trị. */
+    /**
+     * Input field thật: giữ biến + regex + nguồn giá trị + cấu hình
+     * riêng của element hiện có (datasource lookup/select, currency,
+     * dateRange, file...) nguyên trạng cho validator/runtime.
+     */
     private ObjectNode input(JsonNode component, String type) {
         ObjectNode out = base(component, type);
         for (String field : List.of("variable", "required",
-                "disabled", "validations")) {
+                "disabled", "validations", "datasource", "lookup",
+                "currency", "dateRange", "masked", "tagbox",
+                "treeSelect", "accept", "maxSize", "multiple",
+                "maxFiles", "minFiles", "previewType", "src",
+                "fileIds", "height", "imageFit", "previewable")) {
             if (component.hasNonNull(field)) {
                 out.set(field, component.get(field).deepCopy());
             }
