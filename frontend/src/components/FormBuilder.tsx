@@ -21,6 +21,9 @@ import {
 } from '@ant-design/icons';
 import { Drawer } from 'antd';
 import {
+  QueryBuilderPropertyEditor, RichTextPropertyEditor, WizardPropertyEditor,
+} from './elements/P0ePropertyEditors';
+import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
   Hint, InlineError, ScrollCue, useToastNotice,
 } from './ui';
@@ -1774,6 +1777,16 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
         || component.type === 'accordion') && (
         <SectionsEditor component={component} variables={variables} onPatch={onPatch} />
       )}
+      {component.type === 'wizard' && (
+        <WizardPropertyEditor component={component} locale={locale}
+          onPatch={onPatch} />
+      )}
+      {component.type === 'richText' && (
+        <RichTextPropertyEditor component={component} onPatch={onPatch} />
+      )}
+      {component.type === 'queryBuilder' && (
+        <QueryBuilderPropertyEditor component={component} onPatch={onPatch} />
+      )}
       {component.type === 'modal' && (
         <div className="grid-2">
           <div className="field">
@@ -3178,6 +3191,21 @@ function SectionsEditor({ component, variables, onPatch }: {
         {/* ui-3: điều kiện từng mục — runtime đã tôn trọng
             visibleWhen/enabledWhen/disabled, editor sửa được tại đây. */}
         <div style={{ marginLeft: 12 }}>
+          {component.type === 'wizard' && (
+            <div className="field">
+              <label>{tr('element.stepDescription')}</label>
+              <TextField aria-label={tr('element.stepDescription')}
+                value={localizedValue(section.description, 'vi')}
+                onChange={(event) => setSections(sections.map((t, i) =>
+                  i === index ? {
+                    ...t,
+                    description: event.target.value
+                      ? withLocalizedValue(t.description, 'vi',
+                          event.target.value)
+                      : undefined,
+                  } : t))} />
+            </div>
+          )}
           <ConditionEditor
             title={`${noun} ${index + 1} — ${tr('formBuilder.showWhen')}`}
             hint={tr('formBuilder.hintVisibleWhen')} condition={section.visibleWhen}
@@ -4217,8 +4245,23 @@ function CanvasMock({ component, locale, currentUser }: {
     case 'select': case 'multiSelect': case 'userPicker': case 'person':
     case 'groupOfPeople': case 'dataObjectSelect': case 'serviceModelSelect':
       return <span data-mock className="builder-mock mock-input">{placeholder} ▾</span>;
-    case 'textarea': case 'richText':
+    case 'textarea':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
+    case 'richText':
+      return (
+        <span data-mock className="builder-mock mock-textarea"
+          style={{ justifyContent: 'flex-start', gap: 10 }}>
+          <b>B</b><i>I</i><u>U</u><span>{placeholder}</span>
+        </span>
+      );
+    case 'queryBuilder':
+      return (
+        <span data-mock className="builder-mock mock-textarea">
+          {(component.queryBuilder?.fields ?? []).slice(0, 3).map((f) =>
+            resolveLabel(f.label, locale) || f.name).join(' · ')
+            || placeholder}
+        </span>
+      );
     case 'date': return <span data-mock className="builder-mock mock-input">{placeholder} ▦</span>;
     case 'number': case 'slider':
       return <span data-mock className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;

@@ -18,6 +18,12 @@ public final class ComponentTypes {
     public static final String SUBFORM = "subform";
     /** Rich text editor; binds a variable holding an HTML string. */
     public static final String RICH_TEXT = "richText";
+    /**
+     * Condition builder; binds a variable holding the canonical AST
+     * {@code {combinator, not?, rules[]}} validated against the
+     * configured field/operator allowlist. Never raw SQL.
+     */
+    public static final String QUERY_BUILDER = "queryBuilder";
     /** Signature pad; binds a variable holding a PNG data URL string. */
     public static final String SIGNATURE = "signature";
     /** Display-only components: no variable, never required, nothing submitted. */
@@ -182,7 +188,7 @@ public final class ComponentTypes {
     public static final String RECORD = "record";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
-            RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
+            RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, QUERY_BUILDER, SIGNATURE,
             HEADING, LABEL, DIVIDER, IMAGE, BADGE, PROGRESS, PANEL, TABS,
             WIZARD, ACCORDION, MODAL, SLIDER, PASSWORD, CHECKBOX_GROUP, MULTI_SELECT,
             ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,

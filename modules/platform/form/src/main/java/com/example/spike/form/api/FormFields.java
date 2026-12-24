@@ -142,6 +142,10 @@ public final class FormFields {
     public static final String SORTS = "sorts";
     public static final String DIRECTION = "direction";
     public static final String DIR = "dir";
+    // p0e element config blocks (richText/queryBuilder/wizard)
+    public static final String RICH_TEXT = "richText";
+    public static final String QUERY_BUILDER = "queryBuilder";
+    public static final String WIZARD = "wizard";
     // Picker fields (person/userPicker/groupOfPeople)
     /** userPicker source: user | group | userGroup (default userGroup). */
     public static final String PICKER_KIND = "pickerKind";
