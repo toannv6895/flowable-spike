@@ -57,7 +57,7 @@ class RbacControllerTest {
         assertThatThrownBy(() -> controller.permissions("u1",
                 "tenant-a", "reader")).isInstanceOf(RbacException.class);
         assertThatThrownBy(() -> controller.saveDraft("u1", "tenant-a",
-                "reader", "sales", null))
+                "reader", "sales", null, null))
                 .isInstanceOf(RbacException.class);
         assertThatThrownBy(() -> controller.simulate("", "tenant-a",
                 "admin", null)).isInstanceOf(RbacException.class);
@@ -69,10 +69,11 @@ class RbacControllerTest {
                 List.of(new Grant("work:case:view", "allow",
                         Scope.tenant())));
         controller.saveDraft("admin-1", "tenant-a", "admin", "sales",
-                definition);
-        controller.publish("admin-1", "tenant-a", "admin", "sales");
+                definition, null);
+        controller.publish("admin-1", "tenant-a", "admin", "sales", null);
         controller.assign("admin-1", "tenant-a", "admin", "sales",
-                new AssignRequest("group", "sales-team", null));
+                new AssignRequest("group", "sales-team", null, null,
+                        null), null);
 
         var decision = controller.simulate("admin-1", "tenant-a",
                 "admin", new SimulateRequest("u1",
@@ -102,6 +103,63 @@ class RbacControllerTest {
                 .isInstanceOf(RbacException.class)
                 .extracting(e -> ((RbacException) e).getStatus())
                 .isEqualTo(400);
+    }
+
+    @Test
+    void sensitivePublishAndAssignRequireStepUp() {
+        java.util.List<String> stepUpActions =
+                new java.util.ArrayList<>();
+        controller.setStepUp(new com.example.spike.identity.api
+                .StepUpGuard() {
+            @Override
+            public void require(String tenant, String action,
+                    jakarta.servlet.http.HttpServletRequest request) {
+                stepUpActions.add(action);
+            }
+
+            @Override
+            public void require(String tenant, String action,
+                    jakarta.servlet.http.HttpServletRequest request,
+                    Double amount) {
+                stepUpActions.add(action);
+            }
+
+            @Override
+            public void requireStepUpPolicyChange(String tenant,
+                    jakarta.servlet.http.HttpServletRequest request) {
+            }
+
+            @Override
+            public java.util.Map<String, Object> status(String tenant,
+                    String action,
+                    jakarta.servlet.http.HttpServletRequest request) {
+                return java.util.Map.of();
+            }
+        });
+        // Publish thường: không step-up.
+        controller.saveDraft("admin-1", "tenant-a", "admin", "reader",
+                new RoleDefinition("Đọc", "", List.of(new Grant(
+                        "work:case:view", "allow", Scope.tenant()))),
+                null);
+        var published = controller.publish("admin-1", "tenant-a",
+                "admin", "reader", null);
+        assertThat(published.getStatusCode().value()).isEqualTo(200);
+        assertThat(stepUpActions).isEmpty();
+        // Publish nhạy cảm: step-up + 202 chờ duyệt hai người.
+        controller.saveDraft("admin-1", "tenant-a", "admin",
+                "secret-admin", new RoleDefinition("Secret", "",
+                        List.of(new Grant("hub:secret:write", "allow",
+                                Scope.tenant()))), null);
+        var pending = controller.publish("admin-1", "tenant-a",
+                "admin", "secret-admin", null);
+        assertThat(pending.getStatusCode().value()).isEqualTo(202);
+        assertThat(stepUpActions).containsExactly("rbac-admin");
+        // Gán role nhạy cảm cũng step-up.
+        controller.assign("admin-1", "tenant-a", "admin",
+                "secret-admin", new AssignRequest("group", "ops",
+                        null, null, null), null);
+        assertThat(stepUpActions)
+                .containsExactly("rbac-admin", "rbac-admin");
     }
 
     @Test

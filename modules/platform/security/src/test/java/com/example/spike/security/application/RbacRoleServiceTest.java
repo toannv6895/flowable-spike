@@ -3,6 +3,8 @@ package com.example.spike.security.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 
@@ -51,19 +53,40 @@ class RbacRoleServiceTest {
         return new Grant(permission, "allow", Scope.tenant());
     }
 
+    /** Publish qua duyệt hai người khi draft chạm permission nhạy cảm. */
+    private com.example.spike.security.api.RbacModels.RoleView
+            publishRole(String tenant, String actor, String role) {
+        var outcome = service.publish(tenant, actor, role);
+        return outcome.published() ? outcome.role()
+                : service.approvePublish(tenant, "approver-2",
+                        outcome.approval().id());
+    }
+
+    /** Gán kèm lý do + hạn cho user trực tiếp như lát 2 yêu cầu. */
+    private com.example.spike.security.api.RbacModels.AssignmentView
+            assignRole(String tenant, String actor, String role,
+                       String type, String subject, Scope scope) {
+        boolean direct = "user".equals(type);
+        return service.assign(tenant, actor, Set.of("admin"), role,
+                type, subject, scope,
+                direct ? Instant.now().plus(30, ChronoUnit.DAYS)
+                        : null,
+                direct ? "kiểm thử" : null);
+    }
+
     @Test
     void draftDoesNotGrantUntilPublishedAndHashFrozen() {
         var draft = service.saveDraft("tenant-a", "admin-1", "sales",
                 definition(allow("work:case:view")));
         assertThat(draft.status()).isEqualTo("draft");
         assertThat(draft.contentHash()).isNull();
-        service.assign("tenant-a", "admin-1", "sales", "group",
+        assignRole("tenant-a", "admin-1", "sales", "group",
                 "sales-team", Scope.tenant());
         assertThat(service.decide("tenant-a", "u1",
                 Set.of("sales-team"), "work:case:view", List.of())
                 .allowed()).isFalse();
 
-        var published = service.publish("tenant-a", "admin-1", "sales");
+        var published = publishRole("tenant-a", "admin-1", "sales");
         assertThat(published.status()).isEqualTo("published");
         assertThat(published.contentHash()).hasSize(64);
         assertThat(service.decide("tenant-a", "u1",
@@ -79,7 +102,7 @@ class RbacRoleServiceTest {
         assertThat(service.decide("tenant-a", "u1",
                 Set.of("sales-team"), "work:case:view", List.of())
                 .allowed()).isTrue();
-        var republished = service.publish("tenant-a", "admin-1",
+        var republished = publishRole("tenant-a", "admin-1",
                 "sales");
         assertThat(republished.version()).isEqualTo(2);
         assertThat(republished.contentHash())
@@ -96,8 +119,8 @@ class RbacRoleServiceTest {
     void retireStopsGrantsButKeepsAssignments() {
         service.saveDraft("tenant-a", "admin-1", "reader",
                 definition(allow("design:model:view")));
-        service.publish("tenant-a", "admin-1", "reader");
-        service.assign("tenant-a", "admin-1", "reader", "user", "u1",
+        publishRole("tenant-a", "admin-1", "reader");
+        assignRole("tenant-a", "admin-1", "reader", "user", "u1",
                 Scope.tenant());
         assertThat(service.decide("tenant-a", "u1", Set.of(),
                 "design:model:view", List.of()).allowed()).isTrue();
@@ -112,15 +135,15 @@ class RbacRoleServiceTest {
     void tenantIsolationEverywhere() {
         service.saveDraft("tenant-a", "admin-1", "sales",
                 definition(allow("work:case:view")));
-        service.publish("tenant-a", "admin-1", "sales");
-        service.assign("tenant-a", "admin-1", "sales", "user", "u1",
+        publishRole("tenant-a", "admin-1", "sales");
+        assignRole("tenant-a", "admin-1", "sales", "user", "u1",
                 Scope.tenant());
         assertThat(service.listRoles("tenant-b")).isEmpty();
         assertThatThrownBy(() -> service.getRole("tenant-b", "sales",
                 null)).isInstanceOf(RbacException.class)
                 .extracting(e -> ((RbacException) e).getStatus())
                 .isEqualTo(404);
-        assertThatThrownBy(() -> service.assign("tenant-b", "admin-2",
+        assertThatThrownBy(() -> assignRole("tenant-b", "admin-2",
                 "sales", "user", "u9", Scope.tenant()))
                 .isInstanceOf(RbacException.class);
         assertThat(service.decide("tenant-b", "u1", Set.of(),
@@ -146,8 +169,8 @@ class RbacRoleServiceTest {
         // Wildcard khớp registry thì hợp lệ.
         service.saveDraft("tenant-a", "admin-1", "hub-reader",
                 definition(allow("hub:*:read")));
-        service.publish("tenant-a", "admin-1", "hub-reader");
-        service.assign("tenant-a", "admin-1", "hub-reader", "user",
+        publishRole("tenant-a", "admin-1", "hub-reader");
+        assignRole("tenant-a", "admin-1", "hub-reader", "user",
                 "u1", Scope.tenant());
         assertThat(service.decide("tenant-a", "u1", Set.of(),
                 "hub:oauth:read", List.of()).allowed()).isTrue();
@@ -163,8 +186,8 @@ class RbacRoleServiceTest {
                         new Grant("work:case:delete", "allow",
                                 Scope.tenant()),
                         new Grant("work:case:delete", "deny", app)));
-        service.publish("tenant-a", "admin-1", "scoped");
-        service.assign("tenant-a", "admin-1", "scoped", "group",
+        publishRole("tenant-a", "admin-1", "scoped");
+        assignRole("tenant-a", "admin-1", "scoped", "group",
                 "ops", Scope.tenant());
         assertThat(service.decide("tenant-a", "u1", Set.of("ops"),
                 "work:case:delete", List.of()).allowed()).isTrue();
@@ -176,8 +199,8 @@ class RbacRoleServiceTest {
     void lastAdminGuardBlocksRetirePublishAndUnassign() {
         service.saveDraft("tenant-a", "admin-1", "tenant-admin",
                 definition(allow("identity:role:admin")));
-        service.publish("tenant-a", "admin-1", "tenant-admin");
-        var assignment = service.assign("tenant-a", "admin-1",
+        publishRole("tenant-a", "admin-1", "tenant-admin");
+        var assignment = assignRole("tenant-a", "admin-1",
                 "tenant-admin", "user", "root-1", Scope.tenant());
         assertThatThrownBy(() -> service.retire("tenant-a", "admin-1",
                 "tenant-admin")).isInstanceOf(RbacException.class)
@@ -188,10 +211,10 @@ class RbacRoleServiceTest {
                 .isInstanceOf(RbacException.class);
         service.saveDraft("tenant-a", "admin-1", "tenant-admin",
                 definition(allow("identity:role:view")));
-        assertThatThrownBy(() -> service.publish("tenant-a", "admin-1",
+        assertThatThrownBy(() -> publishRole("tenant-a", "admin-1",
                 "tenant-admin")).isInstanceOf(RbacException.class);
         // Thêm admin thứ hai thì bỏ gán đầu tiên được.
-        service.assign("tenant-a", "admin-1", "tenant-admin", "user",
+        assignRole("tenant-a", "admin-1", "tenant-admin", "user",
                 "root-2", Scope.tenant());
         service.unassign("tenant-a", "tenant-admin", assignment.id());
         assertThat(service.decide("tenant-a", "root-2", Set.of(),
@@ -202,8 +225,8 @@ class RbacRoleServiceTest {
     void shadowRecordsMismatchAndKeepsLegacyEffective() {
         service.saveDraft("tenant-a", "admin-1", "reader",
                 definition(allow("work:case:view")));
-        service.publish("tenant-a", "admin-1", "reader");
-        service.assign("tenant-a", "admin-1", "reader", "user", "u1",
+        publishRole("tenant-a", "admin-1", "reader");
+        assignRole("tenant-a", "admin-1", "reader", "user", "u1",
                 Scope.tenant());
         // RBAC allow nhưng enforce cũ deny: hiệu lực vẫn deny.
         var mismatch = service.shadowCompare("tenant-a", "u1",
@@ -226,10 +249,10 @@ class RbacRoleServiceTest {
         service.saveDraft("tenant-a", "admin-1", "reader",
                 definition(allow("work:case:view"),
                         allow("work:task:view")));
-        service.publish("tenant-a", "admin-1", "reader");
-        service.assign("tenant-a", "admin-1", "reader", "user", "u1",
+        publishRole("tenant-a", "admin-1", "reader");
+        assignRole("tenant-a", "admin-1", "reader", "user", "u1",
                 Scope.tenant());
-        assertThatThrownBy(() -> service.assign("tenant-a", "admin-1",
+        assertThatThrownBy(() -> assignRole("tenant-a", "admin-1",
                 "reader", "user", "u1", Scope.tenant()))
                 .isInstanceOf(RbacException.class)
                 .extracting(e -> ((RbacException) e).getStatus())

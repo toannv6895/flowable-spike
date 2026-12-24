@@ -181,7 +181,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 41 module, 229 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
+Tổng: 41 module, 232 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
 
 ```mermaid
 flowchart LR
@@ -349,6 +349,7 @@ flowchart LR
   recordstore --> audit
   recordstore --> expression
   recordstore --> kernel
+  recordstore --> org
   recordstore --> recordmodel
   search --> assignment
   search --> content
@@ -360,7 +361,9 @@ flowchart LR
   search --> web
   secrets --> kernel
   security --> assignment
+  security --> audit
   security --> engineshared
+  security --> identity
   security --> kernel
   security --> org
   security --> web
@@ -492,10 +495,10 @@ flowchart LR
 | `page` | `audit`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
 | `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
 | `recordmodel` | `datadictionary`, `expression`, `kernel` |
-| `recordstore` | `audit`, `expression`, `kernel`, `recordmodel` |
+| `recordstore` | `audit`, `expression`, `kernel`, `org`, `recordmodel` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
-| `security` | `assignment`, `engineshared`, `kernel`, `org`, `web` |
+| `security` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `org`, `web` |
 | `serviceregistry` | `engineshared`, `kernel`, `secrets`, `security`, `sla`, `web` |
 | `sla` | `assignment`, `audit`, `engineshared`, `kernel`, `notification`, `org`, `web` |
 | `web` | `kernel` |

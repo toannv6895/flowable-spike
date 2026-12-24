@@ -15,6 +15,10 @@ public class RbacException extends ApiException {
     public static final String ERR_INVALID = "RBAC_INVALID";
     public static final String ERR_CONFLICT = "RBAC_CONFLICT";
     public static final String ERR_LAST_ADMIN = "RBAC_LAST_ADMIN";
+    public static final String ERR_SOD_CONFLICT = "RBAC_SOD_CONFLICT";
+    public static final String ERR_SOD_DYNAMIC = "RBAC_SOD_DYNAMIC";
+    public static final String ERR_APPROVAL_REQUIRED =
+            "RBAC_APPROVAL_REQUIRED";
 
     public RbacException(String errorCode, int status, String message) {
         super(errorCode, status, message);
@@ -36,6 +40,16 @@ public class RbacException extends ApiException {
 
     public static RbacException conflict(String message) {
         return new RbacException(ERR_CONFLICT, 409, message);
+    }
+
+    /** SoD tĩnh: chủ thể đã giữ role xung đột với role sắp gán. */
+    public static RbacException sodConflict(String message) {
+        return new RbacException(ERR_SOD_CONFLICT, 409, message);
+    }
+
+    /** SoD động: tự gán/tự duyệt hành động nhạy cảm cho chính mình. */
+    public static RbacException sodDynamic(String message) {
+        return new RbacException(ERR_SOD_DYNAMIC, 403, message);
     }
 
     public static RbacException lastAdmin() {

@@ -24,6 +24,14 @@ public final class ApiPaths {
             "/system-roles/seed";
     public static final String SYSTEM_ROLES_ALLOWED_GROUPS =
             "/system-roles/allowed-groups";
+    public static final String SOD_RULES = "/sod-rules";
+    public static final String SOD_RULE = "/sod-rules/{ruleKey}";
+    public static final String PUBLISH_APPROVALS =
+            "/publish-approvals";
+    public static final String PUBLISH_APPROVAL_APPROVE =
+            "/publish-approvals/{approvalId}/approve";
+    public static final String PUBLISH_APPROVAL_REJECT =
+            "/publish-approvals/{approvalId}/reject";
 
     private ApiPaths() {
     }

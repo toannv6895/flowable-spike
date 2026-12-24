@@ -13,15 +13,18 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Component;
 
 import com.example.spike.security.api.RbacModels.AssignmentView;
+import com.example.spike.security.api.RbacModels.PublishApprovalView;
 import com.example.spike.security.api.RbacModels.RoleDefinition;
 import com.example.spike.security.api.RbacModels.Scope;
 import com.example.spike.security.api.RbacModels.ShadowDecisionView;
+import com.example.spike.security.api.RbacModels.SodRuleView;
 import com.example.spike.security.application.RbacStore;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * JDBC store cho RBAC nền (không JPA entity, như tenant secret
- * store): Flyway V58 sở hữu schema ở profile postgres,
+ * store): Flyway V58 + V59 (SoD/duyệt hai người/hạn gán) sở hữu
+ * schema ở profile postgres,
  * {@link RbacSchemaInitializer} tạo bảng khi Flyway tắt (dev H2).
  * Mọi câu lệnh đều kèm tenant_id.
  */
@@ -34,13 +37,28 @@ public class JdbcRbacStore implements RbacStore {
             + "updated_at, published_at";
     private static final String ASSIGNMENT_COLUMNS = "id, tenant_id, "
             + "role_key, subject_type, subject_id, scope_type, "
-            + "scope_key, created_by, created_at";
+            + "scope_key, created_by, created_at, expires_at, reason";
+    private static final String SOD_COLUMNS = "tenant_id, rule_key, "
+            + "left_role_key, right_role_key, reason, enabled, "
+            + "created_by, updated_by, created_at, updated_at";
+    private static final String APPROVAL_COLUMNS = "id, tenant_id, "
+            + "role_key, draft_version, content_hash, requested_by, "
+            + "status, decided_by, decision_reason, created_at, "
+            + "expires_at, decided_at";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public JdbcRbacStore(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Override
+    public void lockTenant(String tenantId) {
+        jdbc.query("select role_key from rbac_role "
+                + "where tenant_id = ? order by role_key, version "
+                + "for update", (rs, i) -> rs.getString(1),
+                tenantId);
     }
 
     @Override
@@ -168,17 +186,16 @@ public class JdbcRbacStore implements RbacStore {
     public long insertAssignment(String tenantId, String roleKey,
                                  String subjectType, String subjectId,
                                  Scope scope, String createdBy,
-                                 Instant now) {
+                                 Instant now, Instant expiresAt,
+                                 String reason) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement(
                     "insert into rbac_role_assignment (tenant_id, "
                             + "role_key, subject_type, subject_id, "
                             + "scope_type, scope_key, created_by, "
-                            + "created_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
-                    // Chỉ định cột id: PostgreSQL trả mọi cột khi
-                    // dùng RETURN_GENERATED_KEYS, getKey() sẽ lỗi
-                    // (H2 chỉ trả id nên test H2 không bắt được).
+                            + "created_at, expires_at, reason) "
+                            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] {"id"});
             statement.setString(1, tenantId);
             statement.setString(2, roleKey);
@@ -188,6 +205,8 @@ public class JdbcRbacStore implements RbacStore {
             statement.setString(6, scope.key());
             statement.setString(7, createdBy);
             statement.setTimestamp(8, timestamp(now));
+            statement.setTimestamp(9, timestamp(expiresAt));
+            statement.setString(10, reason);
             return statement;
         }, keys);
         Number key = keys.getKey();
@@ -240,6 +259,161 @@ public class JdbcRbacStore implements RbacStore {
                 tenantId, limit);
     }
 
+    @Override
+    public List<SodRuleView> listSodRules(String tenantId) {
+        return jdbc.query("select " + SOD_COLUMNS
+                + " from rbac_sod_rule where tenant_id = ? "
+                + "order by rule_key",
+                (rs, i) -> sodRule(rs), tenantId);
+    }
+
+    @Override
+    public Optional<SodRuleView> findSodRule(String tenantId,
+                                             String ruleKey) {
+        return jdbc.query("select " + SOD_COLUMNS
+                + " from rbac_sod_rule where tenant_id = ? "
+                + "and rule_key = ?",
+                (rs, i) -> sodRule(rs), tenantId, ruleKey)
+                .stream().findFirst();
+    }
+
+    @Override
+    public void upsertSodRule(SodRuleView rule) {
+        int updated = jdbc.update("update rbac_sod_rule set "
+                + "left_role_key = ?, right_role_key = ?, "
+                + "reason = ?, enabled = ?, updated_by = ?, "
+                + "updated_at = ? where tenant_id = ? "
+                + "and rule_key = ?",
+                rule.leftRoleKey(), rule.rightRoleKey(), rule.reason(),
+                rule.enabled(), rule.updatedBy(),
+                timestamp(rule.updatedAt()), rule.tenantId(),
+                rule.ruleKey());
+        if (updated == 0) {
+            jdbc.update("insert into rbac_sod_rule (" + SOD_COLUMNS
+                    + ") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    rule.tenantId(), rule.ruleKey(),
+                    rule.leftRoleKey(), rule.rightRoleKey(),
+                    rule.reason(), rule.enabled(), rule.createdBy(),
+                    rule.updatedBy(), timestamp(rule.createdAt()),
+                    timestamp(rule.updatedAt()));
+        }
+    }
+
+    @Override
+    public boolean deleteSodRule(String tenantId, String ruleKey) {
+        return jdbc.update("delete from rbac_sod_rule "
+                + "where tenant_id = ? and rule_key = ?",
+                tenantId, ruleKey) > 0;
+    }
+
+    @Override
+    public long insertPublishApproval(String tenantId, String roleKey,
+                                      int draftVersion,
+                                      String contentHash,
+                                      String requestedBy, Instant now,
+                                      Instant expiresAt) {
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(
+                    "insert into rbac_publish_approval (tenant_id, "
+                            + "role_key, draft_version, content_hash, "
+                            + "requested_by, status, created_at, "
+                            + "expires_at) "
+                            + "values (?, ?, ?, ?, ?, 'pending', ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS);
+            statement.setString(1, tenantId);
+            statement.setString(2, roleKey);
+            statement.setInt(3, draftVersion);
+            statement.setString(4, contentHash);
+            statement.setString(5, requestedBy);
+            statement.setTimestamp(6, timestamp(now));
+            statement.setTimestamp(7, timestamp(expiresAt));
+            return statement;
+        }, keys);
+        Number key = keys.getKey();
+        if (key == null) {
+            throw new IllegalStateException(
+                    "Không lấy được id yêu cầu duyệt");
+        }
+        return key.longValue();
+    }
+
+    @Override
+    public Optional<PublishApprovalView> findPublishApproval(
+            String tenantId, long id) {
+        return jdbc.query("select " + APPROVAL_COLUMNS
+                + " from rbac_publish_approval where tenant_id = ? "
+                + "and id = ?",
+                (rs, i) -> publishApproval(rs), tenantId, id)
+                .stream().findFirst();
+    }
+
+    @Override
+    public List<PublishApprovalView> listPublishApprovals(
+            String tenantId, String status) {
+        String sql = "select " + APPROVAL_COLUMNS
+                + " from rbac_publish_approval where tenant_id = ?"
+                + (status == null || status.isBlank()
+                        ? "" : " and status = ?")
+                + " order by id desc";
+        return status == null || status.isBlank()
+                ? jdbc.query(sql, (rs, i) -> publishApproval(rs),
+                        tenantId)
+                : jdbc.query(sql, (rs, i) -> publishApproval(rs),
+                        tenantId, status);
+    }
+
+    @Override
+    public boolean decidePublishApproval(String tenantId, long id,
+                                         String status,
+                                         String decidedBy,
+                                         String decisionReason,
+                                         Instant now) {
+        return jdbc.update("update rbac_publish_approval set "
+                + "status = ?, decided_by = ?, decision_reason = ?, "
+                + "decided_at = ? where tenant_id = ? and id = ? "
+                + "and status = 'pending'",
+                status, decidedBy, decisionReason, timestamp(now),
+                tenantId, id) > 0;
+    }
+
+    @Override
+    public void supersedePublishApprovals(String tenantId,
+                                          String roleKey,
+                                          Instant now) {
+        jdbc.update("update rbac_publish_approval set "
+                + "status = 'superseded', decided_at = ? "
+                + "where tenant_id = ? and role_key = ? "
+                + "and status = 'pending'",
+                timestamp(now), tenantId, roleKey);
+    }
+
+    private SodRuleView sodRule(java.sql.ResultSet rs)
+            throws java.sql.SQLException {
+        return new SodRuleView(rs.getString("tenant_id"),
+                rs.getString("rule_key"),
+                rs.getString("left_role_key"),
+                rs.getString("right_role_key"),
+                rs.getString("reason"), rs.getBoolean("enabled"),
+                rs.getString("created_by"), rs.getString("updated_by"),
+                instant(rs.getTimestamp("created_at")),
+                instant(rs.getTimestamp("updated_at")));
+    }
+
+    private PublishApprovalView publishApproval(java.sql.ResultSet rs)
+            throws java.sql.SQLException {
+        return new PublishApprovalView(rs.getLong("id"),
+                rs.getString("tenant_id"), rs.getString("role_key"),
+                rs.getInt("draft_version"),
+                rs.getString("content_hash"),
+                rs.getString("requested_by"), rs.getString("status"),
+                rs.getString("decided_by"),
+                rs.getString("decision_reason"),
+                instant(rs.getTimestamp("created_at")),
+                instant(rs.getTimestamp("expires_at")),
+                instant(rs.getTimestamp("decided_at")));
+    }
+
     private RoleRow roleRow(java.sql.ResultSet rs)
             throws java.sql.SQLException {
         return new RoleRow(rs.getString("tenant_id"),
@@ -261,7 +435,9 @@ public class JdbcRbacStore implements RbacStore {
                 new Scope(rs.getString("scope_type"),
                         rs.getString("scope_key")),
                 rs.getString("created_by"),
-                instant(rs.getTimestamp("created_at")));
+                instant(rs.getTimestamp("created_at")),
+                instant(rs.getTimestamp("expires_at")),
+                rs.getString("reason"));
     }
 
     private String writeDefinition(RoleDefinition definition) {
