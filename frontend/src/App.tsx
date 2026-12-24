@@ -144,6 +144,16 @@ export default function App() {
   // trong dropdown của nút Design, không còn thanh tab riêng.
   const [designView, setDesignView] = useState<UtilityView>('models');
   const visibleAreas = useVisibleAreas(identity);
+  // Route guard: khu vực hiện tại không còn trong menu (quyền
+  // hiệu lực không có Xem) thì chuyển về khu vực được phép đầu
+  // tiên thay vì để màn bị cấm.
+  useEffect(() => {
+    if (!visibleAreas[area]) {
+      const next = (['work', 'design', 'hub', 'inspect'] as const)
+        .find((candidate) => visibleAreas[candidate]);
+      if (next && next !== area) setArea(next);
+    }
+  }, [visibleAreas, area]);
   // Ctrl+K document hit: Work > Documents opens its drawer.
   const [pendingDocument, setPendingDocument] =
     useState<DocumentItem | null>(null);
