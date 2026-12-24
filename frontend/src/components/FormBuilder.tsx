@@ -100,8 +100,8 @@ import {
   ComponentValidation, FormAction, FORM_ACTION_KINDS, VALIDATION_TYPES,
   ATTACHMENT_ALLOW_DELETE, ATTACHMENT_PREVIEW_TYPES,
   AttachmentAllowDelete, AttachmentPreviewType, GalleryScopeType,
-  RecordBinding, PROPERTY_FIELD_TYPES, PropertyField,
-  PropertyFieldType, SplitterConfig,
+  FormTab, RecordBinding, PROPERTY_FIELD_TYPES, PropertyField,
+  PropertyFieldType, SplitterConfig, TabConfig,
 } from '../formspike/schema';
 import {
   componentClassName, componentCssStyle, isButtonComponent,
@@ -1986,6 +1986,9 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
       {component.type === 'panel' && (
         <Hint text={tr('formBuilder.theLabelIsThePanelTitleDrag')} />
       )}
+      {component.type === 'tabs' && (
+        <TabsConfigEditor component={component} onPatch={onPatch} />
+      )}
       {(component.type === 'tabs' || component.type === 'wizard'
         || component.type === 'accordion'
         || component.type === 'splitter') && (
@@ -3692,6 +3695,74 @@ function DatasourceFieldMapping({ datasource, setDatasource }: {
   );
 }
 
+/** Cấu hình tab container doanh nghiệp: vị trí/kiểu/lazy/đóng-thêm. */
+function TabsConfigEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const config = component.tabConfig ?? {};
+  const set = (patch: Partial<TabConfig>) =>
+    onPatch({ tabConfig: { ...config, ...patch } });
+  return (
+    <div className="field">
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="prop-tab-position">{tr('formBuilder.tabPosition')}</label>
+          <SelectField id="prop-tab-position" value={config.position ?? 'top'}
+            onChange={(event) => set({
+              position: event.target.value as TabConfig['position'],
+            })}>
+            <option value="top">top</option>
+            <option value="bottom">bottom</option>
+            <option value="left">left</option>
+            <option value="right">right</option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-tab-type">{tr('formBuilder.tabType')}</label>
+          <SelectField id="prop-tab-type" value={config.type ?? 'line'}
+            onChange={(event) => set({
+              type: event.target.value as TabConfig['type'],
+            })}>
+            <option value="line">line</option>
+            <option value="card">card</option>
+            <option value="editable-card">editable-card</option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-tab-default">{tr('formBuilder.tabDefaultKey')}</label>
+          <TextField id="prop-tab-default" value={config.defaultTabKey ?? ''}
+            onChange={(event) => set({
+              defaultTabKey: event.target.value || undefined,
+            })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-tab-active-var">{tr('formBuilder.tabActiveVariable')}</label>
+          <TextField id="prop-tab-active-var" value={config.activeVariable ?? ''}
+            onChange={(event) => set({
+              activeVariable: event.target.value || undefined,
+            })} />
+        </div>
+      </div>
+      <CheckboxField className="builder-check" label={tr('formBuilder.tabLazy')}
+        checked={Boolean(config.lazy)}
+        onChange={(event) => set({ lazy: event.target.checked || undefined })} />
+      <CheckboxField className="builder-check"
+        label={tr('formBuilder.tabDestroyInactive')}
+        checked={Boolean(config.destroyInactive)}
+        onChange={(event) => set({
+          destroyInactive: event.target.checked || undefined,
+        })} />
+      <CheckboxField className="builder-check" label={tr('formBuilder.tabClosable')}
+        checked={Boolean(config.closable)}
+        onChange={(event) => set({ closable: event.target.checked || undefined })} />
+      <CheckboxField className="builder-check" label={tr('formBuilder.tabAddable')}
+        checked={Boolean(config.addable)}
+        onChange={(event) => set({ addable: event.target.checked || undefined })} />
+    </div>
+  );
+}
+
 function SectionsEditor({ component, variables, onPatch }: {
   component: FormComponent;
   variables: string[];
@@ -3754,6 +3825,50 @@ function SectionsEditor({ component, variables, onPatch }: {
                   { disabled: event.target.checked || undefined });
                 if (patch) onPatch(patch);
               }} />
+          {component.type === 'tabs' && (
+            <div className="grid-2">
+              <div className="field">
+                <label>{tr('formBuilder.tabKey')}</label>
+                <TextField aria-label={tr('formBuilder.tabKey')}
+                  value={(section as FormTab).key ?? ''}
+                  onChange={(event) => {
+                    const patch = patchSection(component, index,
+                      { key: event.target.value || undefined });
+                    if (patch) onPatch(patch);
+                  }} />
+              </div>
+              <div className="field">
+                <label>{tr('formBuilder.tabBadgeVariable')}</label>
+                <TextField aria-label={tr('formBuilder.tabBadgeVariable')}
+                  value={(section as FormTab).badgeVariable ?? ''}
+                  onChange={(event) => {
+                    const patch = patchSection(component, index,
+                      { badgeVariable: event.target.value || undefined });
+                    if (patch) onPatch(patch);
+                  }} />
+              </div>
+              <div className="field">
+                <label>{tr('formBuilder.tabPermissionGroups')}</label>
+                <TextField aria-label={tr('formBuilder.tabPermissionGroups')}
+                  value={((section as FormTab).permissionGroups ?? []).join(', ')}
+                  onChange={(event) => {
+                    const groups = event.target.value.split(',')
+                      .map((group) => group.trim()).filter(Boolean);
+                    const patch = patchSection(component, index,
+                      { permissionGroups: groups.length ? groups : undefined });
+                    if (patch) onPatch(patch);
+                  }} />
+              </div>
+              <CheckboxField className="builder-check"
+                label={tr('formBuilder.tabClosable')}
+                checked={Boolean((section as FormTab).closable)}
+                onChange={(event) => {
+                  const patch = patchSection(component, index,
+                    { closable: event.target.checked || undefined });
+                  if (patch) onPatch(patch);
+                }} />
+            </div>
+          )}
         </div>
         </div>
       ))}

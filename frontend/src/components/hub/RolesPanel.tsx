@@ -2,7 +2,7 @@ import { t as tr, useLocale } from '../../i18n';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Button, Checkbox, Input, Modal, Popconfirm, Segmented, Select,
-  Skeleton, Tag,
+  Skeleton, Tag, Tooltip,
 } from 'antd';
 import {
   CheckOutlined, CloseOutlined, DeleteOutlined, EyeOutlined,
@@ -411,7 +411,8 @@ export function RolesPanel({ identity, canWrite }: {
       } else {
         await hubApi.rejectPublish(identity, approval.id,
           reason!.trim());
-        toastSuccess(tr('hub.approvalRejected'));
+        toastSuccess(tr(identity.user === approval.requestedBy
+          ? 'hub.approvalCancelled' : 'hub.approvalRejected'));
         setRejectTarget(null); setRejectReason('');
       }
       setNonce((n) => n + 1);
@@ -636,7 +637,9 @@ export function RolesPanel({ identity, canWrite }: {
                   onConfirm={() => {
                     void decideApproval(item, true);
                   }}>
-                  <span title={self ? tr('hub.approvalSelf') : undefined}>
+                  <Tooltip title={self
+                    ? tr('hub.approvalSelf') : undefined}>
+                    <span>
                     <Button type="primary" loading={busy}
                       disabled={self}
                       aria-label={self
@@ -645,13 +648,15 @@ export function RolesPanel({ identity, canWrite }: {
                         : tr('hub.approvalApprove')}>
                       {tr('hub.approvalApprove')}
                     </Button>
-                  </span>
+                    </span>
+                  </Tooltip>
                 </Popconfirm>
                 <Button danger loading={busy}
                   onClick={() => {
                     setRejectTarget(item); setRejectReason('');
                   }}>
-                  {tr('hub.approvalReject')}
+                  {self ? tr('hub.approvalCancelRequest')
+                    : tr('hub.approvalReject')}
                 </Button>
               </div>
             </article>
@@ -1703,8 +1708,12 @@ export function RolesPanel({ identity, canWrite }: {
       </Modal>
 
       <Modal open={Boolean(rejectTarget)} destroyOnHidden
-        title={tr('hub.approvalRejectTitle')}
-        okText={tr('hub.approvalReject')}
+        title={tr(rejectTarget
+          && identity.user === rejectTarget.requestedBy
+          ? 'hub.approvalCancelTitle' : 'hub.approvalRejectTitle')}
+        okText={tr(rejectTarget
+          && identity.user === rejectTarget.requestedBy
+          ? 'hub.approvalCancelRequest' : 'hub.approvalReject')}
         cancelText={tr('common.cancel')}
         confirmLoading={busy}
         okButtonProps={{

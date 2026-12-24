@@ -6353,6 +6353,21 @@ body .ant-select .ant-select-clear,
 body .ant-picker .ant-picker-clear{
   inset-inline-end:30px}
 
+/* ===== Approve button variant 2026-12-24 =====
+   Disabled primary không được trắng/xám như nút phụ: giữ tint
+   primary + chữ primary để còn nhận diện hành động chính đang
+   tắt (vd Phê duyệt khi tự yêu cầu, duyệt hai người). Danger
+   disabled tương tự giữ tint đỏ. Lý do disabled qua Tooltip. */
+body .ant-btn-primary:disabled,
+body .ant-btn-primary.ant-btn-disabled,
+.ui-btn.primary:disabled,.btn.primary:disabled{
+  color:var(--ds-primary);background:var(--ds-primary-tint-solid);
+  border-color:#b7d8e0;opacity:1;cursor:not-allowed}
+body .ant-btn-dangerous:disabled,
+body .ant-btn-dangerous.ant-btn-disabled{
+  color:var(--ds-danger);background:var(--ds-danger-bg,#fff5f5);
+  border-color:var(--ds-danger-border,#f0b4b4);
+  opacity:1;cursor:not-allowed}
 /* ===== Element convention MockControl 2026-12-24 =====
    Mock canvas dùng part flex riêng + hook data-ds-* như runtime:
    prefix neo đầu, clear/suffix/stepper neo cuối, handle trước label.
