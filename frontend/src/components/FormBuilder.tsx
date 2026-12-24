@@ -1038,15 +1038,15 @@ export function FormBuilder({
                 onPatch={patchSelected}
               />
             </>) : (
-              <div className="builder-properties-empty editor-empty-state">
-                <SettingOutlined aria-hidden className="editor-empty-icon" />
-                <p className="muted">{tr('formBuilder.selectAComponent')}</p>
-                {schema.components.length > 0 && (
-                  <Btn variant="secondary" size="sm" className="builder-mini" onClick={() => setSelectedId(schema.components[0].id)}>
-                    {tr('formBuilder.selectFirstComponent')}
-                  </Btn>
-                )}
-              </div>
+              <FormOverviewPanel
+                schema={schema}
+                isPage={isPage}
+                dirty={dirty}
+                onPatch={(patch) => applySchema({ ...schema, ...patch })}
+                onSelectFirst={schema.components.length > 0
+                  ? () => setSelectedId(schema.components[0].id)
+                  : undefined}
+              />
             )}
           </ScrollCue>
           )}
@@ -1245,6 +1245,109 @@ export function FormBuilder({
   );
 }
 
+
+/** Đếm thành phần đệ quy (kể cả trong khung/bảng/thẻ) cho tổng quan. */
+function countComponents(components: FormComponent[]): number {
+  return components.reduce((sum, component) => sum + 1
+    + countComponents(component.components ?? [])
+    + countComponents(component.detailComponents ?? [])
+    + sectionListOf(component).reduce(
+      (inner, section) => inner + countComponents(section.components), 0),
+  0);
+}
+
+/**
+ * Panel Thuộc tính khi chưa chọn thành phần (UI9C): hướng dẫn ngắn +
+ * thông tin chung sửa được thật (tên/mô tả/nhóm được xem/yêu thích)
+ * + trạng thái lưu/triển khai + số thành phần. Trước đây panel trống
+ * 60% màn hình chỉ với một câu nhắc chọn thành phần.
+ */
+function FormOverviewPanel({ schema, isPage, dirty, onPatch, onSelectFirst }: {
+  schema: FormSchema;
+  isPage: boolean;
+  dirty: boolean;
+  onPatch: (patch: Partial<FormSchema>) => void;
+  onSelectFirst?: () => void;
+}) {
+  return (
+    <div className="builder-overview">
+      <p className="muted builder-overview-hint">
+        {tr('formBuilder.overviewHint')}
+      </p>
+      {onSelectFirst && (
+        <Btn variant="secondary" size="sm" className="builder-mini"
+          onClick={onSelectFirst}>
+          {tr('formBuilder.selectFirstComponent')}
+        </Btn>
+      )}
+      <h4 className="builder-overview-title">
+        {tr(isPage ? 'formBuilder.pageOverview' : 'formBuilder.formOverview')}
+      </h4>
+      <div className="field">
+        <label htmlFor="overview-name">
+          {tr(isPage ? 'common.page' : 'formBuilder.formName')}
+        </label>
+        <TextField id="overview-name" value={singleTextValue(schema.name)}
+          onChange={(event) => onPatch({
+            name: withSingleText(event.target.value),
+          })} />
+      </div>
+      <div className="field">
+        <label htmlFor="overview-description">{tr('common.description')}</label>
+        <TextAreaField id="overview-description" rows={3}
+          value={singleTextValue(schema.description)}
+          onChange={(event) => onPatch({
+            description: event.target.value
+              ? withSingleText(event.target.value) : undefined,
+          })} />
+      </div>
+      <div className="field">
+        <label htmlFor="overview-groups">
+          {tr('formBuilder.allowedGroups')}
+          <Hint text={tr('formBuilder.allowedGroupsHint')} />
+        </label>
+        <TextField id="overview-groups"
+          value={(schema.allowedGroups ?? []).join(', ')}
+          placeholder="mua-hang, ke-toan"
+          onChange={(event) => onPatch({
+            allowedGroups: event.target.value.split(',')
+              .map((group) => group.trim()).filter(Boolean),
+          })} />
+      </div>
+      <CheckboxField className="builder-check"
+        label={tr('formBuilder.favorite')}
+        checked={Boolean(schema.favorite)}
+        onChange={(event) => onPatch({
+          favorite: event.target.checked || undefined,
+        })} />
+      <dl className="builder-overview-stats">
+        <div>
+          <dt>{tr('common.status')}</dt>
+          <dd>
+            <span aria-hidden className={`status-dot ${dirty ? 'dirty' : 'clean'}`} />
+            {' '}{tr(dirty
+              ? 'formBuilder.unsavedChanges' : 'formBuilder.savedState')}
+          </dd>
+        </div>
+        <div>
+          <dt>{tr('common.versions')}</dt>
+          <dd>{schema.version
+            ? `v${schema.version}` : tr('design.notDeployed')}</dd>
+        </div>
+        <div>
+          <dt>{tr('formBuilder.componentCount')}</dt>
+          <dd>{countComponents(schema.components)}</dd>
+        </div>
+        {!isPage && (
+          <div>
+            <dt>{tr('formBuilder.outcomeCount')}</dt>
+            <dd>{schema.outcomes.length}</dd>
+          </div>
+        )}
+      </dl>
+    </div>
+  );
+}
 
 /** work-action props: chọn action model theo key/tên (datalist). */
 function WorkActionProps({ identity, component, onPatch }: {
@@ -3999,23 +4102,54 @@ function CanvasMock({ component, locale, currentUser }: {
     }
     case 'image': case 'imageGallery': case 'documentGallery':
       return <span data-mock className="builder-mock mock-dashed">▣ {label}</span>;
-    case 'kpi':
-      // Canvas = runtime khi chưa có dữ liệu: empty state trung tính,
-      // không số giả (finding form-page-qa-ui-2, sổ tay §2/§5.9).
+    case 'kpi': {
+      // Datasource tĩnh: đếm/tổng thật từ items khai trong definition;
+      // nguồn động chưa tải thì empty state trung tính, không số giả.
+      const ds = component.pageDatasource;
+      const items = ds && ds.type === 'static'
+        ? ((ds as { options?: unknown[] }).options
+          ?? (ds as { items?: unknown[] }).items ?? [])
+        : null;
+      if (items) {
+        return (
+          <span data-mock className="builder-mock mock-empty-data">
+            <span className="mock-kpi">{items.length}</span>
+          </span>
+        );
+      }
       return (
         <span data-mock className="builder-mock mock-empty-data">
           <span className="mock-kpi">—</span>
           <span className="muted">{tr('common.noData')}</span>
         </span>
       );
-    case 'chart':
-      // Không vẽ cột giả không trục: cùng empty state với runtime.
+    }
+    case 'chart': {
+      // Dữ liệu tĩnh khai trong definition: vẽ cột thật có nhãn;
+      // không có data thì empty state như runtime.
+      const points = component.data ?? [];
+      if (points.length > 0) {
+        const max = Math.max(...points.map((point) => point.value), 1);
+        return (
+          <span data-mock className="builder-mock mock-chart">
+            {points.slice(0, 6).map((point, index) => (
+              <span key={index} className="mock-chart-col">
+                <i style={{ height: `${Math.max(12,
+                  Math.round((point.value / max) * 56))}px` }} />
+                <span>{canvasDisplayText(
+                  resolveLabel(point.label, locale), currentUser)}</span>
+              </span>
+            ))}
+          </span>
+        );
+      }
       return (
         <span data-mock className="builder-mock mock-empty-data">
           <span aria-hidden>▥</span>
           <span className="muted">{tr('form.noChartData')}</span>
         </span>
       );
+    }
     case 'record':
       return (
         <span data-mock className="builder-mock mock-empty-data">
@@ -4025,8 +4159,43 @@ function CanvasMock({ component, locale, currentUser }: {
       );
     case 'taskList': case 'processList': case 'caseList': case 'queryTable':
     case 'dataObjectTable': case 'serviceModelTable': case 'list':
-    case 'textList': case 'attachmentList': case 'datatable':
-      return <span data-mock className="builder-mock mock-table" aria-hidden><i /><i /><i /></span>;
+    case 'textList': case 'attachmentList': case 'datatable': {
+      // Bảng: tiêu đề cột thật từ definition + dòng dữ liệu tĩnh nếu
+      // có; nguồn động thì dòng skeleton dưới header (không bịa số).
+      const columns = (component.columns ?? []).slice(0, 5);
+      const ds = component.pageDatasource;
+      const rows = ds && ds.type === 'static'
+        ? (((ds as { options?: Record<string, unknown>[] }).options
+          ?? (ds as { items?: Record<string, unknown>[] }).items ?? [])
+          .slice(0, 3))
+        : [];
+      if (columns.length === 0) {
+        return <span data-mock className="builder-mock mock-table" aria-hidden><i /><i /><i /></span>;
+      }
+      return (
+        <span data-mock className="builder-mock mock-table-real">
+          <span className="mock-table-head">
+            {columns.map((column) => (
+              <span key={column.name}>{canvasDisplayText(
+                resolveLabel(column.label, locale), currentUser)}</span>
+            ))}
+          </span>
+          {rows.length > 0 ? rows.map((row, index) => (
+            <span key={index} className="mock-table-row">
+              {columns.map((column) => (
+                <span key={column.name}>
+                  {row[column.name] === undefined
+                    ? '—' : String(row[column.name])}
+                </span>
+              ))}
+            </span>
+          )) : [0, 1, 2].map((index) => (
+            <span key={index} className="mock-table-row mock-table-skeleton"
+              aria-hidden><i /></span>
+          ))}
+        </span>
+      );
+    }
     case 'subform': case 'panel': case 'tabs': case 'wizard':
     case 'accordion': case 'masterDetail':
       // Container: nội dung con lồng bên dưới là hình thật; mock lặp nhãn

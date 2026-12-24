@@ -585,6 +585,12 @@ export interface FormOutcome {
 export interface FormSchema {
   key: string;
   name: LocalizedText;
+  /** Mô tả ngắn của biểu mẫu/trang mẫu (panel Thuộc tính khi chưa
+   *  chọn thành phần); backend giữ nguyên trong definition JSON. */
+  description?: LocalizedText;
+  /** Nhóm được xem/dùng definition (rỗng/vắng = mọi nhóm có quyền
+   *  Design/Work tương ứng); sửa ở panel Thuộc tính tổng quan. */
+  allowedGroups?: string[];
   components: FormComponent[];
   outcomes: FormOutcome[];
   /**

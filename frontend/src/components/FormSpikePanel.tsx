@@ -56,14 +56,18 @@ export function FormSpikePanel({ identity, initialMode = 'run', formKey = LOAN_F
   // Preview duy nhất qua nút eye trong toolbar FormBuilder; không còn
   // section preview phía dưới editor (tránh duplicate layout).
   const initialForm: FormSchema = formKey === LOAN_FORM_KEY ? loanForm
-    : { ...loanForm, key: formKey, name: formKey };
+    : { ...loanForm, key: formKey, name: tr('formBuilder.newFormName') };
   // Fallback hardcode slaDefinitionsPage chỉ ở mode page (mở đúng page mẫu);
   // mode form/run không mang default SLA page theo (residue rò builder).
   const initialPage: UnifiedPageSchema = mode === 'page' && pageKey === SAMPLE_PAGE_KEY
     ? legacyPageToUnified(slaDefinitionsPage)
     : {
-        key: pageKey, name: pageKey, modelType: 'page', schemaVersion: 2,
-        components: [{ id: 'title', type: 'heading', label: pageKey }],
+        // Definition chưa có (404): giấy trắng trung tính, không hiện
+        // key thô làm tiêu đề (finding Page builder UI9B).
+        key: pageKey, name: tr('formBuilder.newPageName'),
+        modelType: 'page', schemaVersion: 2,
+        components: [{ id: 'title', type: 'heading',
+          label: tr('formBuilder.newPageName') }],
         outcomes: [],
       };
   const [formSchema, setFormSchema] = useState<FormSchema>(initialForm);

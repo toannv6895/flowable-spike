@@ -27,7 +27,7 @@ import {
   BPMN_CHOREOGRAPHY_TYPES, BPMN_CONVERSATION_TYPES, BPMN_DATA_TYPES,
   BPMN_END_TYPES, BPMN_NODE_TYPES, BPMN_START_TYPES, BpmnEdge, BpmnGraph,
   BpmnNode, BpmnNodeProps, BpmnNodeType, choreographyParticipants,
-  isBoundary, isContainer, isFlowContainer, nextBpmnId,
+  isBoundary, isContainer, isFlowContainer, nextBpmnId, nodeSize,
 } from './model';
 import { layoutBpmnGraph } from './layout';
 import {
@@ -76,7 +76,7 @@ function text(
 export function wrapLabelLines(
   value: string, maxWidth: number, size = 12, maxLines = 3,
 ): string[] {
-  const maxChars = Math.max(4, Math.floor(maxWidth / (size * 0.55)));
+  const maxChars = Math.max(4, Math.floor(maxWidth / (size * 0.62)));
   const words = String(value || '').trim().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const lines: string[] = [];
@@ -145,17 +145,20 @@ export function taskLabelBox(w: number, h: number, hasBottomMarker: boolean): {
   cx: number; cy: number; maxWidth: number; maxLines: number;
   iconRight: number; textLeft: number;
 } {
-  const gutter = 30;
-  const rightPad = 4;
-  const maxWidth = Math.max(40, w - gutter - rightPad);
-  const cx = gutter + (w - gutter - rightPad) / 2;
+  // UI9C: nhãn dùng gần trọn bề rộng node (pad 10px mỗi bên) thay
+  // gutter icon 30px — icon loại task chỉ chiếm góc trên-trái
+  // (y 7..25), khối nhãn căn giữa dọc nên dòng đầu của nhãn 4 dòng
+  // nằm dưới icon khi node cao >= 84 (nodeSize giãn theo nhãn).
+  // Node thấp giữ 3 dòng, marker đáy giữ 2 dòng + dịch lên.
+  const maxWidth = Math.max(40, w - 24);
+  const maxLines = hasBottomMarker ? 2 : (h >= 100 ? 5 : h >= 84 ? 4 : 3);
   return {
-    cx,
+    cx: w / 2,
     cy: h / 2 + (hasBottomMarker ? -6 : 4),
     maxWidth,
-    maxLines: hasBottomMarker ? 2 : 3,
+    maxLines,
     iconRight: 25,
-    textLeft: cx - maxWidth / 2,
+    textLeft: w / 2 - maxWidth / 2,
   };
 }
 
@@ -436,7 +439,7 @@ class Renderer extends BaseRenderer {
             fill: STROKE,
           });
         }
-        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 168, BPMN_LABEL_FONT, 3, false);
         break;
       }
       case 'dataObject': {
@@ -444,7 +447,7 @@ class Renderer extends BaseRenderer {
           d: `M 2 2 L ${w-14} 2 L ${w-2} 14 L ${w-2} ${h-2} L 2 ${h-2} Z`,
         });
         shapeEl(g, 'path', { d: `M ${w-14} 2 L ${w-14} 14 L ${w-2} 14`, fill: 'none' });
-        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 168, BPMN_LABEL_FONT, 3, false);
         if (props.dataState) text(g, `[${props.dataState}]`, w / 2, props.isCollection ? h - 26 : h - 20, 10);
         if (props.isCollection) collectionMarker(g, w, h);
         break;
@@ -468,7 +471,7 @@ class Renderer extends BaseRenderer {
         shapeEl(g, 'path', {
           d: `M 2 22 A ${w / 2 - 2} 9 0 0 0 ${w - 2} 22`, fill: 'none',
         });
-        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 168, BPMN_LABEL_FONT, 3, false);
         if (props.dataState) text(g, `[${props.dataState}]`, w / 2, h - 24, 10);
         if (props.isCollection) collectionMarker(g, w, h);
         break;
@@ -492,7 +495,7 @@ class Renderer extends BaseRenderer {
         shapeEl(g, 'path', {
           d: arrow, fill: el.type === 'dataOutput' ? STROKE : FILL,
         });
-        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 168, BPMN_LABEL_FONT, 3, false);
         if (props.dataState) text(g, `[${props.dataState}]`, w / 2, props.isCollection ? h - 26 : h - 20, 10);
         if (props.isCollection) collectionMarker(g, w, h);
         break;
@@ -502,7 +505,7 @@ class Renderer extends BaseRenderer {
           x: 0, y: 0, width: w, height: h, rx: 14, fill: 'none',
           'stroke-dasharray': '8 5 2 5',
         });
-        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 168, BPMN_LABEL_FONT, 3, false);
         break;
       }
       case 'choreographyTask':
@@ -611,7 +614,7 @@ class Renderer extends BaseRenderer {
           shapeEl(g, 'path', { d: `M ${w/2-6} ${h/2-6} L ${w/2+6} ${h/2+6} M ${w/2+6} ${h/2-6} L ${w/2-6} ${h/2+6}`, fill: 'none' });
         }
         shapeEl(g, 'path', { d: marker, fill: 'none', 'stroke-width': 2.5 });
-        wrappedText(g, label, w / 2, h + 14, 132, BPMN_LABEL_FONT, 2, false);
+        wrappedText(g, label, w / 2, h + 14, 168, BPMN_LABEL_FONT, 3, false);
         break;
       }
       case 'subProcess':
@@ -849,6 +852,12 @@ export function orthogonalWaypoints(source: any, target: any): Pt[] {
   }
   if (Math.abs(sc.y - tc.y) <= 4 && tc.x > sc.x) {
     return [{ x: source.x + source.width, y: sc.y }, { x: target.x, y: tc.y }];
+  }
+  // Hàng rắn (snake): target cùng hàng phía trái — đi thẳng từ mép
+  // trái source vào mép phải target, không vòng xuống đáy.
+  if (Math.abs(sc.y - tc.y) <= 4 && tc.x < sc.x) {
+    return [{ x: source.x, y: sc.y },
+      { x: target.x + target.width, y: tc.y }];
   }
   if (tc.x > sc.x) {
     const start = { x: source.x + source.width, y: sc.y };
@@ -1113,10 +1122,10 @@ export function createBpmnEditor(
     (a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3),
   );
   for (const node of sorted) {
-    const def = BPMN_NODE_TYPES[node.type];
+    const size = nodeSize(node);
     const shape = elementFactory.createShape({
       id: node.id, type: node.type, x: node.x, y: node.y,
-      width: node.w ?? def.w, height: node.h ?? def.h,
+      width: size.w, height: size.h,
       name: node.label, props: { ...node.props },
     });
     shapesById[node.id] = shape;
