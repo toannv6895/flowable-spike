@@ -350,6 +350,32 @@ public class DataActionDefinitionService {
                     checkType(actor, s.typeKey(), s.stepId(), issues);
                 }
             }
+            case DataActionCommand.Step.AppendMovementStep s -> {
+                if (s.typeKey() != null) {
+                    checkType(actor, s.typeKey(), s.stepId(), issues);
+                }
+                checkFieldValues(s.stepId(), s.deltas(), inputNames,
+                        issues);
+                checkFieldValues(s.stepId(), s.createFields(), inputNames,
+                        issues);
+                if (s.businessKey() != null) {
+                    checkFieldValues(s.stepId(),
+                            Map.of("businessKey", s.businessKey()),
+                            inputNames, issues);
+                }
+                if (s.reason() != null) {
+                    checkFieldValues(s.stepId(),
+                            Map.of("reason", s.reason()), inputNames,
+                            issues);
+                }
+            }
+            case DataActionCommand.Step.ReverseMovementsStep s -> {
+                if (s.reason() != null) {
+                    checkFieldValues(s.stepId(),
+                            Map.of("reason", s.reason()), inputNames,
+                            issues);
+                }
+            }
             case DataActionCommand.Step.ForEachStep s -> {
                 // Nối cụm A/B: nguồn mảng phải là đầu vào đã khai,
                 // bước trong kiểm như bước thường (loại đã publish,

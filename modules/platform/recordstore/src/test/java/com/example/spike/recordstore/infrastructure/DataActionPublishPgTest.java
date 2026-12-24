@@ -100,6 +100,7 @@ class DataActionPublishPgTest {
                     "V34__record_index_shape.sql",
                     "V35__record_change_log_transitioned.sql",
                     "V36__data_action_execution.sql",
+                    "V38__record_movement_rollup.sql",
                     "V37__data_action_definition.sql")) {
                 st.execute(Files.readString(migrations.resolve(file)));
             }

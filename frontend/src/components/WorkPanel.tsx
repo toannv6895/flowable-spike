@@ -838,11 +838,15 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       {/* Sidebar: desktop cột dọc, mobile một hàng cuộn ngang —
           TabScrollCue cho cue bóng mép CÓ ĐIỀU KIỆN theo scroll thật
           ở mobile (CSS round4 tắt cue + trả cuộn dọc ở desktop). */}
-      <TabScrollCue className="work-sidebar" label={tr('common.work')}>
+      {/* Tạo mới nằm NGOÀI vùng cuộn ngang của nav: mobile strip cuộn
+          dưới nút sticky cũ (đè tab Work/Việc), nay nút cố định một
+          cột riêng, nav cuộn trong phần còn lại — không chồng lấn. */}
+      <div className="work-sidebar-wrap">
         <Btn variant="secondary" className="work-create"
           onClick={() => setCreateOpen(true)}>
           <PlusOutlined aria-hidden /> {tr('work.createNew')}
         </Btn>
+      <TabScrollCue className="work-sidebar" label={tr('common.work')}>
         <div className="work-sidebar-searchrow">
           <Btn variant="ghost" className="work-nav"
             onClick={() => setSearchOpen(true)}>
@@ -915,6 +919,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             </Btn>
           ))}
       </TabScrollCue>
+      </div>
       <div className="work-main">
         <CreateNewModal identity={identity} locale={locale} open={createOpen}
           apps={apps} handlers={handlers}

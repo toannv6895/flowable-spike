@@ -131,6 +131,29 @@ public final class DefaultTypeChecker implements TypeChecker {
                     }
                     yield ExprType.DATETIME;
                 }
+                case "$balanceBefore", "$balanceAfter", "$delta" -> {
+                    if (!path.isEmpty()) {
+                        throw error(ErrorCodes.UNKNOWN_FIELD,
+                                ref.name() + " không có trường con");
+                    }
+                    yield ExprType.DECIMAL;
+                }
+                case "$target", "$source", "$item" -> {
+                    // Schema đang kiểm là loại của đích/nguồn/phần tử
+                    // trong ngữ cảnh đó (validator GĐ3 truyền đúng
+                    // schema), nên tra trường như $record.
+                    if (path.isEmpty()) {
+                        throw Values.typeError(ref.name()
+                                + " phải chỉ định trường, ví dụ "
+                                + ref.name() + ".amount");
+                    }
+                    if (path.size() > 2) {
+                        throw error(ErrorCodes.REFERENCE_TOO_DEEP,
+                                "Tham chiếu sâu hơn một cấp: " + ref.name()
+                                        + "." + String.join(".", path));
+                    }
+                    yield recordField(path);
+                }
                 default -> throw error(ErrorCodes.UNKNOWN_FIELD,
                         "Biến ngữ cảnh không tồn tại: " + ref.name());
             };

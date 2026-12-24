@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=606
+# total=611
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -261,9 +261,12 @@ GET /api/records/definitions/{key}
 GET /api/records/definitions/{key}/versions
 GET /api/records/{typeKey}/instances
 GET /api/records/{typeKey}/instances/{id}
+GET /api/records/{typeKey}/instances/{id}/balances
 GET /api/records/{typeKey}/instances/{id}/children/{childField}
 GET /api/records/{typeKey}/instances/{id}/history
+GET /api/records/{typeKey}/instances/{id}/movements
 GET /api/records/{typeKey}/instances/{id}/relations/{relationKey}
+GET /api/records/{typeKey}/instances/{id}/rollups/{field}/sources
 GET /api/reports
 GET /api/reports/{key}
 GET /api/search/index/rebuild/{jobId}
@@ -492,6 +495,8 @@ POST /api/records/definitions
 POST /api/records/definitions/{key}/dirty-check
 POST /api/records/definitions/{key}/publish
 POST /api/records/definitions/{key}/validate
+POST /api/records/reconciliation/findings/{findingId}/repair
+POST /api/records/reconciliation/runs
 POST /api/records/{typeKey}/aggregate
 POST /api/records/{typeKey}/instances
 POST /api/records/{typeKey}/instances/{id}/restore

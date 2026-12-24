@@ -63,7 +63,11 @@ public record DataActionCommand(String actionKey, int actionVersion,
             @JsonSubTypes.Type(value = Step.TransitionStep.class,
                     name = "transition"),
             @JsonSubTypes.Type(value = Step.ForEachStep.class,
-                    name = "forEach")})
+                    name = "forEach"),
+            @JsonSubTypes.Type(value = Step.AppendMovementStep.class,
+                    name = "appendMovement"),
+            @JsonSubTypes.Type(value = Step.ReverseMovementsStep.class,
+                    name = "reverseMovementsOf")})
     public sealed interface Step {
         String stepId();
 
@@ -116,6 +120,42 @@ public record DataActionCommand(String actionKey, int actionVersion,
         record ForEachStep(String stepId, String when,
                            ForEachSource source, Step inner)
                 implements Step {
+        }
+
+        /**
+         * Ghi biến động chỉ-ghi-thêm (GĐ3): đa trường trong
+         * {@code deltas} nguyên tử một đích; nằm trong forEach thì
+         * mọi phần tử là đa đích nguyên tử một lần gọi store
+         * (tiền-khoá chuẩn hoá, một phần tử hỏng rollback toàn bộ).
+         * {@code targetKind}: {@code self} (đích chính),
+         * {@code explicit} (typeKey+targetId), {@code reference}
+         * (referenceField trên đích chính), {@code key}
+         * (typeKey+businessKey, onMissing create = create-or-get),
+         * {@code item}/{@code itemReference} trong forEach.
+         * Delta là FieldValue decimal (chuỗi/BigDecimal, không
+         * float); biểu thức thấy {@code $record/$input/$item}.
+         * Chứng từ nguồn của biến động là đích chính của lệnh.
+         * {@code kind}: NORMAL (mặc định)/OPENING/ADJUSTMENT.
+         */
+        record AppendMovementStep(String stepId, String when,
+                                  String targetKind, String typeKey,
+                                  UUID targetId, String referenceField,
+                                  FieldValue businessKey, String onMissing,
+                                  Map<String, FieldValue> createFields,
+                                  Map<String, FieldValue> deltas,
+                                  FieldValue reason, boolean guardOverride,
+                                  String kind) implements Step {
+        }
+
+        /**
+         * Đảo mọi biến động NORMAL chưa đảo của đích chính (chứng
+         * từ nguồn), thứ tự ngược seq, nguyên tử. Không có gì để
+         * đảo = NOTHING_TO_REVERSE/ALREADY_REVERSED trừ khi
+         * {@code allowEmpty}.
+         */
+        record ReverseMovementsStep(String stepId, String when,
+                                    boolean allowEmpty, FieldValue reason,
+                                    boolean guardOverride) implements Step {
         }
     }
 

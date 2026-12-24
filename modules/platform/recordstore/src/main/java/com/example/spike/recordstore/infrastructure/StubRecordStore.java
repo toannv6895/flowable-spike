@@ -13,6 +13,7 @@ import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.AggregateQuery;
 import com.example.spike.recordstore.api.ChangeLogEntry;
 import com.example.spike.recordstore.api.ErrorCodes;
+import com.example.spike.recordstore.api.MovementApi;
 import com.example.spike.recordstore.api.RecordCommands;
 import com.example.spike.recordstore.api.RecordPage;
 import com.example.spike.recordstore.api.RecordQuery;
@@ -129,6 +130,72 @@ public class StubRecordStore implements RecordStore {
     @Override
     public List<ChangeLogEntry> history(ActorContext actor, UUID recordId,
                                         int limit) {
+        throw unavailable();
+    }
+
+    @Override
+    public List<MovementApi.MovementResult> appendMovements(
+            ActorContext actor,
+            List<MovementApi.AppendCommand> commands) {
+        throw unavailable();
+    }
+
+    @Override
+    public List<MovementApi.MovementResult> reverseMovementsOf(
+            ActorContext actor, MovementApi.ReverseCommand command) {
+        throw unavailable();
+    }
+
+    @Override
+    public MovementApi.MovementResult reverseMovement(
+            ActorContext actor, UUID movementId, String reason,
+            boolean guardOverride) {
+        throw unavailable();
+    }
+
+    @Override
+    public List<MovementApi.MovementEntry> movements(
+            ActorContext actor, String typeKey, UUID targetId,
+            String fieldKey, Long beforeSeq, int limit) {
+        throw unavailable();
+    }
+
+    @Override
+    public List<MovementApi.BalanceView> balances(
+            ActorContext actor, String typeKey, UUID targetId) {
+        throw unavailable();
+    }
+
+    @Override
+    public MovementApi.ReconciliationRun reconcile(
+            ActorContext actor, MovementApi.ScopeKind scopeKind,
+            String typeKey, String fieldKey) {
+        throw unavailable();
+    }
+
+    @Override
+    public MovementApi.Finding repairFinding(
+            ActorContext actor, UUID findingId,
+            MovementApi.RepairResolution resolution, String reason) {
+        throw unavailable();
+    }
+
+    @Override
+    public MovementApi.RollupExplanation rollupSources(
+            ActorContext actor, String typeKey, UUID targetId,
+            String fieldKey, int limit) {
+        throw unavailable();
+    }
+
+    @Override
+    public Optional<RecordView> findByBusinessKey(
+            ActorContext actor, String typeKey, String businessKey) {
+        throw unavailable();
+    }
+
+    @Override
+    public RecordView createOrGetByBusinessKey(
+            ActorContext actor, MovementApi.CreateOrGetCommand command) {
         throw unavailable();
     }
 }
