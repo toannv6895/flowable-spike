@@ -20,6 +20,10 @@
 -- admin tenant, ghi audit event_outbox_redaction); DELETE vẫn
 -- chặn tuyệt đối ở tầng ứng dụng, dọn giữ liệu là job vai riêng
 -- ở lát relay.
+-- Integrator GĐ4: chuỗi migration V39 outbox, V40 delivery/
+-- inbox/đăng ký, V41 chiếu, V42 journal. event_type thêm
+-- externalCall.confirmed/failed (sink journal F16) và
+-- actor_source 'system' cho sự kiện hệ thống sinh.
 
 create table event_outbox (
     id                 uuid primary key,  -- event_id, UUIDv7 sinh ở app
@@ -30,7 +34,9 @@ create table event_outbox (
                             'record.deleted', 'record.restored',
                             'record.transitioned',
                             'record.movement.appended',
-                            'record.rollup.changed')),
+                            'record.rollup.changed',
+                            'externalCall.confirmed',
+                            'externalCall.failed')),
     schema_version     int  not null default 1
                            check (schema_version >= 1),
     aggregate_type_key text,
@@ -43,7 +49,8 @@ create table event_outbox (
     actor_id           text not null,
     actor_source       text not null check (actor_source in
                            ('ui', 'api', 'process', 'automation',
-                            'schedule', 'agent', 'import', 'migration')),
+                            'schedule', 'agent', 'import', 'migration',
+                            'system')),
     payload            jsonb not null,
     payload_hash       text not null,  -- sha256: trên payload chuẩn hoá
     occurred_at        timestamptz not null,

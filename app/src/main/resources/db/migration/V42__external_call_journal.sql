@@ -1,8 +1,8 @@
 -- Core generic GĐ4 lát D (Dev D): journal gọi ngoài + UNKNOWN +
 -- đối soát. Thiết kế core-gd4-design/03, điều khoản QA đối kháng
 -- F3-F7/F12/F16/F17 (core-gd4-qa-gd5-design-20261224/01).
--- SỐ MIGRATION TẠM V39: integrator đánh số lại khi merge nếu lát
--- song song đã chiếm số; mã không tham chiếu số migration.
+-- Integrator GĐ4 đánh số V42 (chuỗi V39 outbox, V40 delivery/
+-- đăng ký, V41 chiếu, V42 journal).
 --
 -- Nguyên tắc: ý định ghi cùng giao dịch nghiệp vụ (PREPARED),
 -- CAS PREPARED->SENT một người thắng trước khi gửi (F4), timeout/
@@ -10,8 +10,12 @@
 -- khoá nghiệp vụ/idempotency key (F6), thân yêu cầu đóng băng mã
 -- hoá lưu cùng ý định + hash kiểm trước gửi (F7), replay trực
 -- tiếp cấm (F3, ép ở tầng dịch vụ), mọi chuyển trạng thái audit.
--- delivery_id chưa FK tới event_delivery (lát A chưa merge);
--- integrator thêm FK khi outbox vào main.
+-- delivery_id không FK tới event_delivery (quyết định integrator
+-- GĐ4): journal prepare trực tiếp từ executor không qua delivery
+-- vẫn hợp lệ; FK sẽ ép luồng delivery-trước chưa thi công và phá
+-- hợp đồng prepare hiện tại. Đối soát theo delivery_id vẫn qua
+-- unique; thêm FK là carry-over khi luồng externalCall qua relay
+-- đóng băng.
 create table external_call_journal (
     id              uuid primary key,  -- UUIDv7 sinh ở app
     tenant_id       text not null,

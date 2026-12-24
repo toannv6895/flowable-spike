@@ -73,3 +73,4 @@ recordstore	org.springframework:spring-core	compile	spring-web signatures expose
 sla	ch.qos.logback:logback-core	test	SlaPendingSignalTest uses ListAppender via inline FQCN, no import for the scanner
 sla	ch.qos.logback:logback-classic	test	SlaPendingSignalTest casts Logger via inline FQCN, no import for the scanner
 recordstore	org.postgresql:postgresql	test	PG integration test (DataActionExecutorPgTest) imports driver in test sources only; main sources use javax.sql.DataSource
+eventregistry	org.postgresql:postgresql	test	PG integration tests (EventOutboxRelayPgTest, EventConsumerRegistryPgTest) import driver in test sources only; main sources use JdbcTemplate/DataSource

@@ -33,7 +33,7 @@ import com.example.spike.kernel.error.ApiException;
  * PostgreSQL thật cho relay GĐ4 (T-OUT-01/02/04/05/07 + QA F1/F2/F3/
  * F8/F12): bỏ qua khi PG_TEST_URL chưa đặt, vd
  * PG_TEST_URL=jdbc:postgresql://127.0.0.1:18084/gd4b.
- * Schema riêng gd4b_test, migration V39 áp từ file thật.
+ * Schema riêng gd4b_test, migration V39+V40 áp từ file thật.
  * Kill tiến trình thật nằm ở EventRelayKillHarness (K1/K2/K3).
  */
 class EventOutboxRelayPgTest {
@@ -67,11 +67,16 @@ class EventOutboxRelayPgTest {
         ds.setUser(admin.getUser());
         ds.setPassword(admin.getPassword());
         ds.setCurrentSchema("gd4b_test");
-        Path migration = Path.of("../../../app/src/main/resources/db/"
-                + "migration/V39__event_outbox_relay.sql");
+        Path migrations = Path.of("../../../app/src/main/resources/db/"
+                + "migration");
         try (Connection conn = ds.getConnection();
              Statement st = conn.createStatement()) {
-            st.execute(Files.readString(migration));
+            for (String file : java.util.List.of(
+                    "V39__event_outbox.sql",
+                    "V40__event_delivery_relay.sql")) {
+                st.execute(Files.readString(
+                        migrations.resolve(file)));
+            }
             st.execute("create table relay_test_effect ("
                     + "event_id uuid primary key, note text)");
         }
@@ -106,11 +111,11 @@ class EventOutboxRelayPgTest {
                 insert into event_outbox (id, tenant_id, event_type,
                     aggregate_type_key, aggregate_id, aggregate_version,
                     correlation_id, actor_id, actor_source, payload,
-                    payload_hash, occurred_at)
+                    payload_hash, occurred_at, created_at)
                 values (?, ?, 'record.transitioned', 'leaveRequest',
                     ?, 1, ?, 'user-1', 'ui',
                     '{"toStatus":"APPROVED"}'::jsonb, 'sha256:test',
-                    now())
+                    now(), now())
                 """, eventId, tenant, UUID.randomUUID(),
                 UUID.randomUUID());
         jdbc.update("""

@@ -11,7 +11,10 @@ set -u
 cd "$(dirname "$0")/../.."
 CP="modules/platform/eventregistry/target/test-classes:modules/platform/eventregistry/target/classes:$(cat /tmp/gd4b-cp.txt)"
 MAIN=com.example.spike.eventregistry.relay.EventRelayKillHarness
-MIGRATION=app/src/main/resources/db/migration/V39__event_outbox_relay.sql
+cat app/src/main/resources/db/migration/V39__event_outbox.sql \
+  app/src/main/resources/db/migration/V40__event_delivery_relay.sql \
+  > /tmp/gd4-relay-migrations.sql
+MIGRATION=/tmp/gd4-relay-migrations.sql
 fail() { echo "KILL-TEST FAIL: $1"; exit 1; }
 
 echo "== setup: source commit, no relay (kill between commit/relay)"

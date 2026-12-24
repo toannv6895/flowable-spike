@@ -105,7 +105,8 @@ class EventOutboxPgTest {
                     "V35__record_change_log_transitioned.sql",
                     "V36__data_action_execution.sql",
                     "V38__record_movement_rollup.sql",
-                    "V39__event_outbox.sql")) {
+                    "V39__event_outbox.sql",
+                    "V40__event_delivery_relay.sql")) {
                 st.execute(Files.readString(migrations.resolve(file)));
             }
         }

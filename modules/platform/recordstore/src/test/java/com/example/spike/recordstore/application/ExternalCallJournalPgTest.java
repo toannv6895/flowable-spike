@@ -82,7 +82,7 @@ class ExternalCallJournalPgTest {
         ds.setPassword(admin.getPassword());
         ds.setCurrentSchema("gd4d_test");
         Path migration = Path.of("../../../app/src/main/resources"
-                + "/db/migration/V39__external_call_journal.sql");
+                + "/db/migration/V42__external_call_journal.sql");
         try (Connection conn = ds.getConnection();
              Statement st = conn.createStatement()) {
             st.execute(Files.readString(migration));

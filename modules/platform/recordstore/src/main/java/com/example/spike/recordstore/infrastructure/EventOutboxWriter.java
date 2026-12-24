@@ -328,6 +328,11 @@ final class EventOutboxWriter {
             ps.setObject(i, at);
             ps.executeUpdate();
         }
+        // Fan-out đăng ký tối thiểu cùng giao dịch nguồn
+        // (integrator GĐ4): delivery sinh cùng lúc với ý định,
+        // sửa đăng ký chỉ áp cho sự kiện sau.
+        EventFanOut.fanOut(conn, eventId, actor.tenantId(),
+                eventType, typeKey, aggregateId, now);
     }
 
     private static Map<String, Object> allowlisted(

@@ -91,7 +91,7 @@ class ProjectionPgTest {
             for (String file : List.of("V32__record_core.sql",
                     "V35__record_change_log_transitioned.sql",
                     "V38__record_movement_rollup.sql",
-                    "V39__record_projection.sql")) {
+                    "V41__record_projection.sql")) {
                 st.execute(Files.readString(migrations.resolve(file)));
             }
         }

@@ -16,7 +16,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
  * tools/qa/event-relay-kill-test.sh against a throwaway PostgreSQL.
  * Modes:
  * <ul>
- *   <li>{@code setup <migration.sql>} — fresh schema, apply V39,
+ *   <li>{@code setup <migration.sql>} — fresh schema, apply V39+V40,
  *       commit one intent+delivery (source commit), print ids. No
  *       relay runs: this is "killed between commit and relay".</li>
  *   <li>{@code send-hang} — claim with a 2s lease, run the consumer
@@ -86,11 +86,11 @@ public final class EventRelayKillHarness {
                 insert into event_outbox (id, tenant_id, event_type,
                     aggregate_type_key, aggregate_id, aggregate_version,
                     correlation_id, actor_id, actor_source, payload,
-                    payload_hash, occurred_at)
+                    payload_hash, occurred_at, created_at)
                 values (?, ?, 'record.transitioned', 'leaveRequest',
                     ?, 1, ?, 'user-1', 'ui',
                     '{"toStatus":"APPROVED"}'::jsonb, 'sha256:test',
-                    now())
+                    now(), now())
                 """, eventId, TENANT, UUID.randomUUID(),
                 UUID.randomUUID());
         jdbc.update("""
