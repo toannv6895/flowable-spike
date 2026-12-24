@@ -142,11 +142,19 @@ class Oracle:
         if row_version != self.version:
             return 409, "RECORD_VERSION_CONFLICT"
         if t is None or self.status not in t["fromStatuses"]:
-            return 400, "RECORD_INVALID_TRANSITION"
+            return 422, "RECORD_INVALID_TRANSITION"
         guard = self.domain["guard"].get(name)
         if guard is not None and not guard(self.data):
-            return 400, "RECORD_INVALID_TRANSITION"
+            return 422, "RECORD_INVALID_TRANSITION"
         return 200, None
+
+    def locked(self):
+        # ADR-0003 F-03: đích của một cạnh và không là nguồn cạnh nào
+        # = trạng thái cuối đã khoá vòng đời, sửa/xoá bị 409.
+        ts = self.domain["transitions"]
+        return (any(t["toStatus"] == self.status for t in ts)
+                and not any(self.status in t["fromStatuses"]
+                            for t in ts))
 
     def apply_transition(self, name):
         t = next(x for x in self.domain["transitions"]
@@ -201,7 +209,13 @@ def run_domain(domain, tenant, other_tenant, rng, ops=60):
             s, r = call("PUT", f"/api/records/{key}/instances/{rid}",
                         tenant, {"rowVersion": oracle.version,
                                  "data": new_data})
-            if s == 200 and r.get("rowVersion") == oracle.version + 1:
+            if oracle.locked():
+                if not (s == 409 and r.get("errorCode")
+                        == "RECORD_STATE_LOCKED"):
+                    mismatches += 1
+                    check(f"{label} update-locked#{i}", False,
+                          f"status={oracle.status} server {s} {r}")
+            elif s == 200 and r.get("rowVersion") == oracle.version + 1:
                 oracle.data = new_data
                 oracle.version += 1
             else:
@@ -223,8 +237,9 @@ def run_domain(domain, tenant, other_tenant, rng, ops=60):
                         tenant, {"rowVersion": oracle.version,
                                  "data": {**oracle.data,
                                           "status": "APPROVED"}})
-            if not (s == 400
-                    and r.get("errorCode") == "RECORD_STATUS_READ_ONLY"):
+            exp = ((409, "RECORD_STATE_LOCKED") if oracle.locked()
+                   else (400, "RECORD_STATUS_READ_ONLY"))
+            if not (s == exp[0] and r.get("errorCode") == exp[1]):
                 mismatches += 1
                 check(f"{label} status-qua-CRUD#{i}", False, f"{s} {r}")
         elif action == "cross_tenant":

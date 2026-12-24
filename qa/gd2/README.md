@@ -46,7 +46,27 @@ harness này (mở rộng, không nới kỳ vọng):
    một lần.
 4. Bước hỏng giữa chừng rollback toàn bộ, không change log/audit rác.
 
-## Finding mở (bằng chứng ở RESULTS-2026-12-24.md)
+## Trạng thái sau hợp nhất 2026-12-24 (integrator, cây merge A+B+C)
+
+- F-01 đóng: migration V35 duy nhất
+  `V35__record_change_log_transitioned.sql` (+ V36 execution);
+  transition trên PG thật PASS trong race harness.
+- F-02 đóng: create 100 trùng clientId = 201x1 + replay 200x99,
+  CREATED=1. F-03 đóng: replay chéo tenant 404 thống nhất.
+- Mã chốt: thua race duyệt đôi `RECORD_VERSION_CONFLICT` 409;
+  cạnh không áp dụng/guard chặn `RECORD_INVALID_TRANSITION` 422;
+  trạng thái cuối khoá vòng đời `RECORD_STATE_LOCKED` 409
+  (oracle differential/race đã cập nhật theo hợp đồng này).
+- Còn BLOCKED tường minh: deadlock executor lockAll nhiều đích
+  (chưa thi công), idempotency-key executor qua HTTP (chưa có
+  endpoint, cụm C; mức store đo ở DataActionExecutorPgTest),
+  appendMovement/số dư nguyên tử (GĐ3).
+- Chạy lại trên cây merge (app 18097 + PG 17 riêng, pool 50):
+  differential PASS 4/FAIL 0/BLOCKED 1, race PASS 19/FAIL 0/
+  BLOCKED 2. RESULTS-2026-12-24.md giữ nguyên làm bằng chứng
+  trước hợp nhất trên main 4686e1b.
+
+## Finding mở lúc đội C đo (bằng chứng ở RESULTS-2026-12-24.md)
 
 - F-01 (chặn GĐ2): constraint `record_change_log.op` (V32) thiếu
   `'transitioned'` — transition trên PG thật vỡ 23514, rollback sạch

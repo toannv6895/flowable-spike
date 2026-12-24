@@ -200,8 +200,8 @@ def guard_not_consume():
     assert s == 201, (s, r)
     rid = r["id"]
     s, r = transition(TENANT, "raceOrder", rid, "approve", 1)
-    check("guard chặn (total=0) -> 400 INVALID_TRANSITION",
-          s == 400 and r.get("errorCode") == "RECORD_INVALID_TRANSITION",
+    check("guard chặn (total=0) -> 422 INVALID_TRANSITION",
+          s == 422 and r.get("errorCode") == "RECORD_INVALID_TRANSITION",
           f"{s} {r}")
     s2, after = call("GET", f"/api/records/raceOrder/instances/{rid}",
                      TENANT)
@@ -277,8 +277,8 @@ def deadlock_probe():
           and all(x in (200, 409) for x in flat))
     blocked("deadlock executor nhiều bản ghi (lockAll id tăng dần + "
             "retry trần)",
-            "executor chưa có trên main 4686e1b; probe trên chỉ phủ "
-            "transition đơn bản ghi")
+            "executor lát B chưa thi công lockAll nhiều đích "
+            "(gd2-design §5); probe trên chỉ phủ transition đơn")
 
 
 def main():
@@ -298,7 +298,8 @@ def main():
                 "kỳ vọng đã mã hoá trong script này")
     blocked("idempotency-key executor hành động (100 trùng khoá, "
             "conflict 409, guard không tiêu khoá)",
-            "bảng execution chưa có trên main; kỳ vọng ở README qa/gd2")
+            "chưa có HTTP endpoint executor (cụm C); mức store đã "
+            "đo ở DataActionExecutorPgTest trên PG thật")
     _, fails, _ = summary("race/idempotency/tenant GĐ2")
     sys.exit(1 if fails else 0)
 

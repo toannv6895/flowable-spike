@@ -1,3 +1,11 @@
+# Integrator review 2026-12-24 (merge A gd1-close e897463 +
+# B gd2-executor 4d86709 + C gd2-race f3232d1 onto main 4686e1b):
+# delta below approved as measured exact on the merged tree
+# (arch-gate PASS: ratchet + DependencyGraph + check-index 224
+# edges). No new module, no new edge, bidirectionalPairs stays 0;
+# growth only on existing recordstore->expression/recordmodel
+# edges and the recordmodel/recordstore api surfaces named in the
+# slice-B checkpoint. A and C add no arch delta.
 # Core generic GĐ2 slice-B executor checkpoint (2026-12-24, team B,
 # ADR-0003): executor + execution/idempotency in recordstore (no new
 # module, trigger C4 avoided), lifecycle lock/callerGroups/guard
