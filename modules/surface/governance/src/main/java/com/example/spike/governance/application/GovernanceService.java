@@ -41,6 +41,7 @@ import com.example.spike.governance.infrastructure.persistence.GovRoleRepository
 import com.example.spike.engineshared.api.EngineAccess;
 import com.example.spike.audit.api.AuditDefaults;
 import com.example.spike.kernel.net.AddressScope;
+import com.example.spike.secrets.api.SecretRefs;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
@@ -626,6 +627,15 @@ public class GovernanceService implements GovernanceAccess {
             row.setGitSecretRef(validateGitSecretRef(
                     textOrNull(body, "gitSecretRef")));
         }
+        if (body != null && body.has("gitProvider")) {
+            row.setGitProvider(validateGitProvider(
+                    textOrNull(body, "gitProvider")));
+        }
+        if (body != null && body.has("gitBaseBranch")) {
+            String base = textOrNull(body, "gitBaseBranch");
+            row.setGitBaseBranch(base == null ? null
+                    : validateBranch(base));
+        }
         if (body != null && body.has("approverUsers")) {
             row.setApproverUsers(csvOrNull(body, "approverUsers"));
         }
@@ -705,6 +715,9 @@ public class GovernanceService implements GovernanceAccess {
                 : row.getGitBranch());
         // Only the reference is exposed, never a resolved value.
         view.put("gitSecretRef", row.getGitSecretRef());
+        view.put("gitProvider", row.getGitProvider());
+        view.put("gitBaseBranch", row.getGitBaseBranch() == null
+                ? "main" : row.getGitBaseBranch());
         view.put("approverUsers", splitCsv(row.getApproverUsers()));
         view.put("approverGroups", splitCsv(row.getApproverGroups()));
         view.put("updatedBy", row.getUpdatedBy());
@@ -992,23 +1005,97 @@ public class GovernanceService implements GovernanceAccess {
     }
 
     /**
-     * {@code gitSecretRef} grammar: {@code secret://<name>} only,
-     * where name is a single binding name. Direct backend
-     * references ({@code env/}, {@code vault/}, {@code aws/},
-     * {@code azure/} paths) are operator-side binding targets and
-     * are never accepted from a tenant-authored policy. The ref is
-     * validated, not resolved: credential injection is not wired.
+     * {@code gitSecretRef} grammar, one parser
+     * ({@link SecretRefs}): {@code secret://tenant/<name>}
+     * (tenant store) or {@code secret://<name>} (operator
+     * binding, no dot — a stored legacy ref with a dot now
+     * fails closed at execute instead of being silently
+     * reinterpreted). Direct backend references
+     * ({@code env/}, {@code vault/}, {@code aws/},
+     * {@code azure/}) are never accepted from a tenant-authored
+     * policy. Resolution happens only through the bound secret
+     * port under the allowlist conditions of design §4.2.
      */
     static String validateGitSecretRef(String ref) {
         if (ref == null) {
             return null;
         }
-        if (!ref.matches("secret://[A-Za-z0-9][A-Za-z0-9._-]*")) {
-            throw invalid("gitSecretRef must be secret://<name>; "
-                    + "plaintext credentials and direct env/store "
-                    + "paths are never stored");
+        if (SecretRefs.tenantStoreName(ref) == null
+                && SecretRefs.tenantName(ref) == null) {
+            throw invalid("gitSecretRef must be "
+                    + "secret://tenant/<name> or "
+                    + "secret://<name>; plaintext credentials "
+                    + "and direct env/store paths are never "
+                    + "stored");
         }
         return ref;
+    }
+
+    /**
+     * Pull-request provider: null/NONE (not configured) or
+     * GITHUB. Anything else — GITLAB included — is a 400
+     * unsupported, never a fake success (design §4.3).
+     */
+    static String validateGitProvider(String provider) {
+        if (provider == null) {
+            return null;
+        }
+        String value = provider.trim().toUpperCase(Locale.ROOT);
+        if (!value.equals("NONE") && !value.equals("GITHUB")) {
+            throw invalid("git provider '" + provider
+                    + "' is not supported");
+        }
+        return value;
+    }
+
+    /** Workspace resolution shared by governance sub-services. */
+    String workspaceOf(String tenant, String workspaceKey,
+                       String appKey) {
+        return packages.appWorkspace(tenant, appKey, workspaceKey);
+    }
+
+    /**
+     * Credential-bearing https (git transport with a resolved
+     * token, provider API) requires an exact operator allowlist
+     * entry in every profile, not only production: a tenant
+     * policy must never be able to aim a resolved credential at
+     * a host the operator did not name. Fail-closed when the
+     * allowlist is empty.
+     */
+    void requireAllowlistedHttps(ValidatedRemote remote) {
+        if (!gitHostAllowlisted(remote.host(), remote.port())) {
+            throw invalid("git remote host is not in the "
+                    + "operator allowlist (spike.governance"
+                    + ".git-remote-allowed-hosts); credential "
+                    + "injection is fail-closed without it");
+        }
+    }
+
+    /** Exact host:port entry in the operator git allowlist. */
+    boolean gitHostAllowlisted(String host, int port) {
+        return gitRemoteAllowedHosts.contains(host + ":" + port);
+    }
+
+    /** Allowlist entries (host:port) for the egress policy. */
+    java.util.List<String> gitAllowedHostEntries() {
+        return java.util.List.copyOf(gitRemoteAllowedHosts);
+    }
+
+    /** Content hash of an approval's snapshot. */
+    String approvalSnapshotHash(GovApprovalEntity row) {
+        return row.getSnapshotJson() == null ? null
+                : snapshotHash(readJson(row.getSnapshotJson()));
+    }
+
+    /**
+     * Traceability key of an approved snapshot, shared by the
+     * approval view and every promotion of that snapshot:
+     * {@code rev-<first 12 of the snapshot hash>}.
+     */
+    static String revisionKey(String snapshotHash) {
+        return snapshotHash == null ? null
+                : "rev-" + snapshotHash.substring(0,
+                        Math.min(12, snapshotHash.length()));
     }
 
     /**
@@ -1681,9 +1768,9 @@ public class GovernanceService implements GovernanceAccess {
                 .countByTenantIdAndApprovalId(r.getTenantId(),
                         r.getId()));
         if (withDiff) {
-            view.put("snapshotHash", r.getSnapshotJson() == null
-                    ? null
-                    : snapshotHash(readJson(r.getSnapshotJson())));
+            String hash = approvalSnapshotHash(r);
+            view.put("snapshotHash", hash);
+            view.put("revisionKey", revisionKey(hash));
         }
         if (withDiff) {
             view.put("comments", commentViews(r.getTenantId(),

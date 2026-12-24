@@ -1,3 +1,18 @@
+# Hub OAuth + git PR/multi-env merge checkpoint (2026-12-24,
+# integrator, hub-oauth-20261224 395a7e9 + hub-gitpr-20261224
+# 9a411b4 onto main 6d48088, ADR-0004): one BoundSecretPort/
+# BoundSecretResolver (OAuth slice stricter scope shape +
+# blank-value rejection from git slice), no new module, two
+# new surface->platform edges governance->secrets=3 and
+# governance->web=5, moduleEdges 189->191. crossModuleImports
+# 952 (main) +5 (OAuth) +18 (git) = 975, kernelImports 111,
+# apiSurfaceSecrets 8/32 (three new ports, OAuth surface).
+# Governance edges audit 4->8, design 7->11, engineshared
+# 5->7; eventregistry->secrets 9->10, hub->secrets 1->2,
+# hub->web 14->15, serviceregistry->secrets 9->11.
+# bidirectionalPairs stays 0. Re-measured by arch-gate on the
+# merged tree, no buffer. Slice checkpoints below kept as
+# history.
 # Core generic GD3 merge checkpoint (2026-12-24, integrator,
 # branch core-gd3b-rollup-reverse-reconcile 617ff59 on main
 # 2962998): rollup + movement reversal + reconciliation +
@@ -15,6 +30,21 @@
 # 5 -> 7 (Jackson on MovementDef/RollupDef). Measured exact by
 # ratchet on merged tree, no buffer. Architect review: surfaces
 # are the GD3 contract itself, no non-api/internal growth.
+# Hub git PR/multi-env slice 2 checkpoint (2026-12-24, branch
+# hub-gitpr-20261224 on main 2962998, ADR-0004): two new
+# surface->platform edges governance->secrets=3 (BoundSecretPort
+# + SecretContext in GitCredentialInjector, SecretRefs in
+# GovernanceService) and governance->web=5 (EgressGuard/
+# EgressPolicy/EgressTarget/HttpTransport/EgressBlockedException
+# in GitHubPullRequestClient); existing governance edges grow
+# audit 4->8, design 7->11, engineshared 5->7 (PR client +
+# environment service + claim/target helpers). crossModuleImports
+# 949->967, moduleEdges 189->191, bidirectionalPairs stays 0.
+# apiSurfaceSecrets 5/24 -> 6/25 (BoundSecretPort class+method;
+# BoundSecretPort joins secrets.api surface (integrator contract
+# commit pending at slice start; slice carries contract+impl,
+# integrator reconciles with slice 1 at merge). Measured exact
+# by arch-gate on this tree, no buffer.
 # Integrator merge A+B checkpoint (2026-12-24, merge
 # core-gd2a-publish-http-dryrun 56a8e7f + slice-B merge 49aeacd
 # on main aedc0b3): baseline re-measured on the merged tree.
@@ -332,8 +362,8 @@
 # consumers. Delta measured exact on base 2962998, applied
 # to merged main; arch-gate re-measures, no buffer.
 metric.modules=41
-metric.crossModuleImports=957
-metric.moduleEdges=189
+metric.crossModuleImports=975
+metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -527,9 +557,11 @@ edge.form->org=1
 edge.form->security=2
 edge.form->serviceregistry=2
 edge.form->web=8
-edge.governance->audit=4
-edge.governance->design=7
-edge.governance->engineshared=5
+edge.governance->audit=8
+edge.governance->design=11
+edge.governance->engineshared=7
+edge.governance->secrets=3
+edge.governance->web=5
 edge.history->audit=3
 edge.history->content=2
 edge.history->engineshared=2

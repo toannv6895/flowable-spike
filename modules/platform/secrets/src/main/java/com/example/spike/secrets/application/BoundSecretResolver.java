@@ -52,7 +52,8 @@ public class BoundSecretResolver implements BoundSecretPort {
             ResolvedSecret resolved = tenantStore == null ? null
                     : tenantStore.resolveBoundTenant(
                             context.tenantId(), storeName);
-            if (resolved == null) {
+            if (resolved == null || resolved.value() == null
+                    || resolved.value().isBlank()) {
                 throw new SecretNotFoundException();
             }
             return resolved;
@@ -68,7 +69,7 @@ public class BoundSecretResolver implements BoundSecretPort {
             // with the caller's context passed through unchanged.
             String value = legacy == null ? null
                     : legacy.resolveOrNull(context, secretRef);
-            if (value == null) {
+            if (value == null || value.isBlank()) {
                 throw new SecretNotFoundException();
             }
             return new ResolvedSecret(value,

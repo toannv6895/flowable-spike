@@ -8,6 +8,7 @@ import java.util.Base64;
 import com.example.spike.secrets.api.BoundSecretPort;
 import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretLookup;
+import com.example.spike.secrets.api.SecretRefs;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -142,5 +143,60 @@ class BoundSecretResolverTest {
                     .isInstanceOf(BoundSecretPort
                             .SecretNotFoundException.class);
         }
+    }
+
+    @Test
+    void governanceGitPurposeResolvesAndFailsGeneric() {
+        // Git slice cases on the unified resolver: exact
+        // GOVERNANCE_GIT destination resolves inside the tenant,
+        // cross-tenant / operator origin / missing destination
+        // are the same generic failure (no oracle).
+        SecretContext git = SecretContext.tenant("acme",
+                SecretContext.Purpose.GOVERNANCE_GIT,
+                SecretContext.Destination.of("https",
+                        "github.com", 443));
+        assertThat(bound.resolveBound(git,
+                "secret://tenant/erp-secret").value())
+                .isEqualTo("value-1");
+        for (SecretContext context : new SecretContext[] {
+                SecretContext.tenant("other",
+                        SecretContext.Purpose.GOVERNANCE_GIT,
+                        git.destination()),
+                SecretContext.operator(
+                        SecretContext.Purpose.GOVERNANCE_GIT,
+                        git.destination()),
+                SecretContext.tenant("acme",
+                        SecretContext.Purpose.GOVERNANCE_GIT,
+                        null)}) {
+            assertThatThrownBy(() -> bound.resolveBound(context,
+                    "secret://tenant/erp-secret"))
+                    .isInstanceOf(BoundSecretPort
+                            .SecretNotFoundException.class)
+                    .hasMessage("Secret not found for the "
+                            + "requested scope");
+        }
+        assertThatThrownBy(() -> bound.resolveBound(git,
+                "secret://tenant/../x"))
+                .isInstanceOf(BoundSecretPort
+                        .SecretNotFoundException.class);
+    }
+
+    @Test
+    void tenantStoreGrammarIsOneParser() {
+        assertThat(SecretRefs.tenantStoreName(
+                "secret://tenant/git.token-1"))
+                .isEqualTo("git.token-1");
+        assertThat(SecretRefs.tenantStoreName(
+                "secret://tenant/a..b")).isNull();
+        assertThat(SecretRefs.tenantStoreName(
+                "secret://tenant/a/b")).isNull();
+        assertThat(SecretRefs.tenantStoreName(
+                " secret://tenant/a")).isNull();
+        assertThat(SecretRefs.tenantStoreName(
+                "secret://tenant/a%20b")).isNull();
+        // Legacy tenant grammar never accepts a dot (the old
+        // governance regex divergence is closed).
+        assertThat(SecretRefs.tenantName("secret://git.token"))
+                .isNull();
     }
 }
