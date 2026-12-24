@@ -92,4 +92,102 @@ public interface RecordStore {
                           List<UUID> toIds);
 
     List<ChangeLogEntry> history(ActorContext actor, UUID recordId, int limit);
+
+    // ---- GĐ3: biến động / đảo ngược / đối soát / rollup ----
+
+    /**
+     * Ghi biến động đa đích/đa trường nguyên tử trong giao dịch của
+     * caller (executor) hoặc giao dịch riêng: tiền-khoá hàng đích +
+     * hàng số dư theo thứ tự chuẩn hoá, guard/biên kiểm dưới khoá,
+     * cập nhật có điều kiện + CHECK DB, gương cùng giao dịch.
+     */
+    default List<MovementApi.MovementResult> appendMovements(
+            ActorContext actor,
+            List<MovementApi.AppendCommand> commands) {
+        throw new UnsupportedOperationException(
+                "appendMovements cần kho bản ghi PostgreSQL");
+    }
+
+    /** Đảo ngược toàn tập biến động của chứng từ nguồn, nguyên tử. */
+    default List<MovementApi.MovementResult> reverseMovementsOf(
+            ActorContext actor, MovementApi.ReverseCommand command) {
+        throw new UnsupportedOperationException(
+                "reverseMovementsOf cần kho bản ghi PostgreSQL");
+    }
+
+    /** Đảo một dòng biến động đơn lẻ (điều chỉnh tay có kiểm soát). */
+    default MovementApi.MovementResult reverseMovement(
+            ActorContext actor, UUID movementId, String reason,
+            boolean guardOverride) {
+        throw new UnsupportedOperationException(
+                "reverseMovement cần kho bản ghi PostgreSQL");
+    }
+
+    /** Lịch sử biến động một đích, seq giảm dần, cursor keyset. */
+    default List<MovementApi.MovementEntry> movements(
+            ActorContext actor, String typeKey, UUID targetId,
+            String fieldKey, Long beforeSeq, int limit) {
+        throw new UnsupportedOperationException(
+                "movements cần kho bản ghi PostgreSQL");
+    }
+
+    /** Số dư + tổng delta + gương của mọi trường biến động một đích. */
+    default List<MovementApi.BalanceView> balances(
+            ActorContext actor, String typeKey, UUID targetId) {
+        throw new UnsupportedOperationException(
+                "balances cần kho bản ghi PostgreSQL");
+    }
+
+    /**
+     * Đối soát một (loại, trường): tổng delta vs balance_state vs
+     * gương + chuỗi before/after (biến động), hoặc tính lại từ
+     * nguồn vs rollup_state vs gương (rollup, tự sửa kèm finding).
+     * Chỉ admin tenant.
+     */
+    default MovementApi.ReconciliationRun reconcile(
+            ActorContext actor, MovementApi.ScopeKind scopeKind,
+            String typeKey, String fieldKey) {
+        throw new UnsupportedOperationException(
+                "reconcile cần kho bản ghi PostgreSQL");
+    }
+
+    /** Sửa một finding biến động theo đường người vận hành chọn. */
+    default MovementApi.Finding repairFinding(
+            ActorContext actor, UUID findingId,
+            MovementApi.RepairResolution resolution, String reason) {
+        throw new UnsupportedOperationException(
+                "repairFinding cần kho bản ghi PostgreSQL");
+    }
+
+    /** Giải thích rollup: nguồn đóng góp + giá trị từng nguồn. */
+    default MovementApi.RollupExplanation rollupSources(
+            ActorContext actor, String typeKey, UUID targetId,
+            String fieldKey, int limit) {
+        throw new UnsupportedOperationException(
+                "rollupSources cần kho bản ghi PostgreSQL");
+    }
+
+    /** Tra đích theo business_key trong tenant; ngoài quyền = rỗng. */
+    default Optional<RecordView> findByBusinessKey(
+            ActorContext actor, String typeKey, String businessKey) {
+        throw new UnsupportedOperationException(
+                "findByBusinessKey cần kho bản ghi PostgreSQL");
+    }
+
+    /**
+     * Tiền-khoá advisory các khoá create-or-get theo thứ tự chuẩn
+     * hoá trước pha khoá hàng (chống deadlock trộn đích theo khoá
+     * với đích có sẵn). Chỉ khoá trong giao dịch hiện tại, không
+     * tạo bản ghi.
+     */
+    default void lockBusinessKeys(ActorContext actor,
+            java.util.List<MovementApi.CreateOrGetCommand> commands) {
+    }
+
+    /** Đích create-or-get theo business_key, đua tạo phân xử bằng khoá. */
+    default RecordView createOrGetByBusinessKey(
+            ActorContext actor, MovementApi.CreateOrGetCommand command) {
+        throw new UnsupportedOperationException(
+                "createOrGetByBusinessKey cần kho bản ghi PostgreSQL");
+    }
 }

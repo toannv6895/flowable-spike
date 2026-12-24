@@ -84,7 +84,8 @@ public final class FieldTypes {
      * thuần đi chỉ mục biểu thức safe-cast, không chiếm slot.
      */
     public static boolean isPromoted(FieldDef field) {
-        return (field.aggregatable() || field.unique())
+        return (field.aggregatable() || field.unique()
+                || field.isMovement() || field.isRollup())
                 && storageKind(field) != StorageKind.OTHER
                 && field.effectiveKind() != FieldKind.CHILD_COLLECTION
                 && field.effectiveKind() != FieldKind.RELATION;

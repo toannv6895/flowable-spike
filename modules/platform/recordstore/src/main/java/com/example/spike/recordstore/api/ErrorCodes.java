@@ -42,6 +42,35 @@ public final class ErrorCodes {
     public static final String ACTION_LOCK_CONFLICT =
             "ACTION_LOCK_CONFLICT";
 
+    // ---- GĐ3: biến động / rollup / đảo ngược / đối soát ----
+    /** Guard số dư hoặc biên cứng chặn biến động. */
+    public static final String BALANCE_GUARD_VIOLATED =
+            "BALANCE_GUARD_VIOLATED";
+    public static final String BALANCE_OVERFLOW = "BALANCE_OVERFLOW";
+    public static final String BALANCE_NOT_ZERO = "BALANCE_NOT_ZERO";
+    public static final String MOVEMENT_DELTA_ZERO =
+            "MOVEMENT_DELTA_ZERO";
+    public static final String MOVEMENT_SCALE_EXCEEDED =
+            "MOVEMENT_SCALE_EXCEEDED";
+    public static final String MOVEMENT_TARGET_NOT_FOUND =
+            "MOVEMENT_TARGET_NOT_FOUND";
+    public static final String MOVEMENT_FIELD_READONLY =
+            "MOVEMENT_FIELD_READONLY";
+    public static final String ROLLUP_FIELD_READONLY =
+            "ROLLUP_FIELD_READONLY";
+    public static final String ALREADY_REVERSED = "ALREADY_REVERSED";
+    public static final String NOTHING_TO_REVERSE =
+            "NOTHING_TO_REVERSE";
+    public static final String REVERSAL_OF_REVERSAL =
+            "REVERSAL_OF_REVERSAL";
+    public static final String GUARD_OVERRIDE_FORBIDDEN =
+            "GUARD_OVERRIDE_FORBIDDEN";
+    public static final String SOURCE_HAS_MOVEMENTS =
+            "SOURCE_HAS_MOVEMENTS";
+    public static final String OPENING_NOT_FIRST = "OPENING_NOT_FIRST";
+    public static final String RECONCILIATION_FORBIDDEN =
+            "RECONCILIATION_FORBIDDEN";
+
     private ErrorCodes() {
     }
 }

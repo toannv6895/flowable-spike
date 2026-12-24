@@ -359,6 +359,8 @@ public class RecordDefinitionValidator implements DefinitionValidator {
         validateFlagCombinations(field, category, issues);
         validateConstraints(field, category, issues);
         validateExpressions(definition, dictionary, field, category, issues);
+        validateMovementRollup(definition, dictionary, field, category,
+                issues);
     }
 
     private void validateScalar(RecordTypeDefinition definition,
@@ -646,6 +648,414 @@ public class RecordDefinitionValidator implements DefinitionValidator {
         }
     }
 
+
+    /**
+     * GĐ3: mỗi trường số đúng một nguồn sự thật — movement (tổng
+     * biến động), rollup (tập nguồn), computed (biểu thức), thường
+     * (CRUD) loại trừ lẫn nhau; validator ép khi publish.
+     */
+    private void validateMovementRollup(RecordTypeDefinition definition,
+                                        DataDictionaryDefinition dictionary,
+                                        FieldDef field,
+                                        FieldTypes.Category category,
+                                        List<DefinitionIssue> issues) {
+        if (!field.isMovement() && !field.isRollup()) {
+            return;
+        }
+        String name = field.name();
+        if (field.isMovement() && field.isRollup()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + name
+                            + " không khai cả biến động và rollup: một "
+                            + "trường một nguồn sự thật, đối soát chéo "
+                            + "dùng hai trường riêng"));
+            return;
+        }
+        if (field.effectiveKind() != FieldKind.SCALAR
+                || category != FieldTypes.Category.NUMERIC) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + (field.isMovement() ? "biến động" : "rollup")
+                            + " " + name + " phải là trường số vô hướng"));
+        }
+        if (field.computed() || field.hasDefault()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + name
+                            + " không khai computed/mặc định: giá trị do "
+                            + "hệ thống duy trì, mở đầu khác 0 đi qua "
+                            + "biến động OPENING"));
+        }
+        if (field.required() || field.unique()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + name
+                            + " không khai required/unique: giá trị do "
+                            + "hệ thống duy trì"));
+        }
+        if (field.isMovement()) {
+            validateMovementDef(definition, dictionary, field, issues);
+        } else {
+            validateRollupDef(definition, dictionary, field, issues);
+        }
+    }
+
+    private void validateMovementDef(RecordTypeDefinition definition,
+                                     DataDictionaryDefinition dictionary,
+                                     FieldDef field,
+                                     List<DefinitionIssue> issues) {
+        FieldDef.MovementDef movement = field.movement();
+        String name = field.name();
+        if (movement.scale() == null || movement.scale() < 0
+                || movement.scale() > 10) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường biến động " + name
+                            + " phải khai scale 0..10 (số chữ số thập "
+                            + "phân tối đa của delta/số dư)"));
+        }
+        BigDecimal min = movement.minBalance() == null ? null
+                : parseBound(field, "minBalance", movement.minBalance(),
+                        issues);
+        BigDecimal max = movement.maxBalance() == null ? null
+                : parseBound(field, "maxBalance", movement.maxBalance(),
+                        issues);
+        if (min != null && min.compareTo(BigDecimal.ZERO) > 0) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "minBalance của trường " + name
+                            + " phải <= 0: số dư khởi tạo 0 phải hợp lệ"));
+        }
+        if (max != null && max.compareTo(BigDecimal.ZERO) < 0) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "maxBalance của trường " + name
+                            + " phải >= 0: số dư khởi tạo 0 phải hợp lệ"));
+        }
+        if (min != null && max != null && min.compareTo(max) > 0) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Trường " + name + " có minBalance lớn hơn maxBalance"));
+        }
+        if (movement.reversalGuard() != null
+                && !"enforce".equals(movement.reversalGuard())
+                && !"enforceWithOverride".equals(
+                        movement.reversalGuard())) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "reversalGuard của trường " + name
+                            + " chỉ nhận enforce/enforceWithOverride"));
+        }
+        if (movement.guard() != null && !movement.guard().isBlank()) {
+            checkBooleanExpression(definition, dictionary, field,
+                    "guard số dư", movement.guard(), issues);
+            checkGuardScope(definition, field, movement.guard(), issues);
+        }
+    }
+
+    private void validateRollupDef(RecordTypeDefinition definition,
+                                   DataDictionaryDefinition dictionary,
+                                   FieldDef field,
+                                   List<DefinitionIssue> issues) {
+        FieldDef.RollupDef rollup = field.rollup();
+        String name = field.name();
+        String kind = rollup.sourceKind();
+        if (!"inverseReference".equals(kind)
+                && !"childCollection".equals(kind)
+                && !"relation".equals(kind)) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Rollup " + name + " có sourceKind không hỗ trợ: "
+                            + kind + " (inverseReference/childCollection/"
+                            + "relation, một cấp quan hệ)"));
+            return;
+        }
+        if (rollup.sourceTypeKey() == null
+                || rollup.sourceTypeKey().isBlank()) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Rollup " + name + " phải khai sourceTypeKey"));
+            return;
+        }
+        String function = rollup.effectiveFunction();
+        if (!Set.of("count", "sum", "avg", "min", "max")
+                .contains(function)) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Rollup " + name + " có hàm không hỗ trợ: " + function
+                            + " (count/sum/avg/min/max)"));
+        }
+        if (!"count".equals(function)
+                && (rollup.sourceField() == null
+                        || rollup.sourceField().isBlank())) {
+            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                    "Rollup " + name + " hàm " + function
+                            + " phải khai sourceField"));
+        }
+        switch (kind) {
+            case "inverseReference" -> {
+                if (rollup.referenceField() == null
+                        || rollup.referenceField().isBlank()) {
+                    issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                            "Rollup " + name
+                                    + " nguồn inverseReference phải khai "
+                                    + "referenceField của bản ghi nguồn"));
+                }
+            }
+            case "childCollection" -> {
+                FieldDef child = definition.field(rollup.childField());
+                if (child == null
+                        || child.effectiveKind()
+                                != FieldKind.CHILD_COLLECTION
+                        || child.child() == null
+                        || !rollup.sourceTypeKey().equals(
+                                child.child().childTypeKey())) {
+                    issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                            "Rollup " + name
+                                    + " nguồn childCollection phải trỏ tập "
+                                    + "dòng con " + rollup.childField()
+                                    + " của chính loại này với loại con "
+                                    + rollup.sourceTypeKey()));
+                }
+            }
+            case "relation" -> {
+                FieldDef relation = definition.field(rollup.relationKey());
+                if (relation == null
+                        || relation.effectiveKind() != FieldKind.RELATION) {
+                    issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                            "Rollup " + name
+                                    + " nguồn relation phải trỏ trường quan "
+                                    + "hệ " + rollup.relationKey()
+                                    + " của chính loại này"));
+                }
+            }
+            default -> {
+            }
+        }
+        Optional<RecordTypeDefinition> source = requireTargetExists(
+                definition, field, rollup.sourceTypeKey(), issues);
+        if (source.isPresent()) {
+            validateRollupSourceField(field, source.get(), issues);
+        }
+        if (rollup.filter() != null && !rollup.filter().isBlank()) {
+            if (rollup.filter().contains("$now")) {
+                issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+                        "Filter rollup " + name
+                                + " không dùng $now: đóng góp không tự đổi "
+                                + "theo đồng hồ, vật chất hoá trạng thái "
+                                + "rồi lọc trên trạng thái"));
+            }
+            // Filter kiểm theo schema loại nguồn; chưa tra được nguồn
+            // thì parse vẫn phải sạch, type-check hoãn có cảnh báo.
+            RecordTypeDefinition schemaDef = source.orElse(definition);
+            checkBooleanExpression(schemaDef, dictionary, field,
+                    "filter rollup", rollup.filter(), issues);
+            if (source.isPresent()) {
+                for (List<String> path : filterFieldRefs(rollup.filter())) {
+                    FieldDef sourceField = source.get().field(path.get(0));
+                    if (sourceField != null
+                            && (sourceField.isMovement()
+                                    || sourceField.isRollup())) {
+                        issues.add(error(name,
+                                ErrorCodes.DEFINITION_INVALID,
+                                "Filter rollup " + name + " đọc trường "
+                                        + path.get(0)
+                                        + " là biến động/rollup của nguồn: "
+                                        + "cascade duy trì không hỗ trợ ở "
+                                        + "GĐ3"));
+                    }
+                }
+            }
+        }
+    }
+
+    private void validateRollupSourceField(
+            FieldDef field, RecordTypeDefinition source,
+            List<DefinitionIssue> issues) {
+        FieldDef.RollupDef rollup = field.rollup();
+        if ("inverseReference".equals(rollup.sourceKind())
+                && rollup.referenceField() != null) {
+            FieldDef reference = source.field(rollup.referenceField());
+            if (reference == null
+                    || reference.effectiveKind() != FieldKind.REFERENCE) {
+                issues.add(error(field.name(),
+                        ErrorCodes.DEFINITION_INVALID,
+                        "Rollup " + field.name() + ": trường "
+                                + rollup.referenceField() + " của loại "
+                                + rollup.sourceTypeKey()
+                                + " không phải reference trỏ về cha"));
+            }
+        }
+        if (rollup.sourceField() == null
+                || "count".equals(rollup.effectiveFunction())) {
+            return;
+        }
+        FieldDef sourceField = source.field(rollup.sourceField());
+        if (sourceField == null) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Rollup " + field.name() + ": loại nguồn "
+                            + rollup.sourceTypeKey() + " không có trường "
+                            + rollup.sourceField()));
+            return;
+        }
+        if (sourceField.isMovement() || sourceField.isRollup()) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Rollup " + field.name() + " không tổng hợp trên trường "
+                            + rollup.sourceField()
+                            + " là biến động/rollup của nguồn (một cấp, "
+                            + "không cascade ở GĐ3)"));
+        }
+    }
+
+    private List<List<String>> filterFieldRefs(String filter) {
+        ExpressionAst ast = tryParse(
+                com.example.spike.expression.api.ExpressionSource.of(
+                        filter, 2));
+        if (ast == null) {
+            return List.of();
+        }
+        List<List<String>> refs = new ArrayList<>(fieldRefs(ast));
+        collectSourceRefs(ast, refs);
+        return refs;
+    }
+
+    private void collectSourceRefs(ExpressionAst ast,
+                                   List<List<String>> refs) {
+        if (ast == null) {
+            return;
+        }
+        switch (ast) {
+            case ExpressionAst.ContextRef ref -> {
+                if ("$source".equals(ref.name()) && ref.path() != null
+                        && !ref.path().isEmpty()) {
+                    refs.add(ref.path());
+                }
+            }
+            case ExpressionAst.Unary unary ->
+                    collectSourceRefs(unary.operand(), refs);
+            case ExpressionAst.Binary binary -> {
+                collectSourceRefs(binary.left(), refs);
+                collectSourceRefs(binary.right(), refs);
+            }
+            case ExpressionAst.Conditional conditional -> {
+                collectSourceRefs(conditional.condition(), refs);
+                collectSourceRefs(conditional.whenTrue(), refs);
+                collectSourceRefs(conditional.whenFalse(), refs);
+            }
+            case ExpressionAst.Call call -> {
+                if (call.args() != null) {
+                    call.args().forEach(
+                            arg -> collectSourceRefs(arg, refs));
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    /**
+     * Phạm vi guard số dư (QA F4): guard chỉ đọc trường scalar của
+     * chính đích đã khoá ({@code $target.*}/{@code $record.*}/trường
+     * trần một đoạn) + {@code $balanceBefore/$balanceAfter/$delta}.
+     * Traversal qua reference ({@code $target.customer.creditLimit})
+     * đọc bản ghi ngoài tập tiền-khoá — hạn mức đổi giữa chừng làm
+     * guard đúng trên dữ liệu cũ; tổng hợp trên tập con không khoá
+     * và {@code $input} (rỗng ở tầng store) cùng lớp. Cấm tại
+     * publish thay vì để runtime fail-closed khó hiểu hoặc qua im
+     * lặng trên tập rỗng.
+     */
+    private void checkGuardScope(RecordTypeDefinition definition,
+                                 FieldDef field, String guard,
+                                 List<DefinitionIssue> issues) {
+        ExpressionAst ast = tryParse(
+                com.example.spike.expression.api.ExpressionSource.of(
+                        guard, 2));
+        if (ast == null) {
+            return;
+        }
+        List<String> violations = new ArrayList<>();
+        collectGuardViolations(ast, violations);
+        for (String violation : violations) {
+            issues.add(error(field.name(), ErrorCodes.DEFINITION_INVALID,
+                    "Guard số dư trường " + field.name() + " đọc "
+                            + violation + " ngoài đích đã khoá: guard"
+                            + " chỉ thấy trường của đích +"
+                            + " $balanceBefore/$balanceAfter/$delta;"
+                            + " đưa giá trị cần kiểm về trường của đích"
+                            + " hoặc biên cứng min/maxBalance"));
+        }
+    }
+
+    private void collectGuardViolations(ExpressionAst ast,
+                                        List<String> violations) {
+        if (ast == null) {
+            return;
+        }
+        switch (ast) {
+            case ExpressionAst.FieldRef ref -> {
+                if (ref.path() != null && ref.path().size() > 1) {
+                    violations.add(String.join(".", ref.path()));
+                }
+            }
+            case ExpressionAst.ContextRef ref -> {
+                if ("$input".equals(ref.name())) {
+                    violations.add("$input");
+                } else if (("$target".equals(ref.name())
+                        || "$record".equals(ref.name()))
+                        && ref.path() != null && ref.path().size() > 1) {
+                    violations.add(ref.name() + "."
+                            + String.join(".", ref.path()));
+                }
+            }
+            case ExpressionAst.Aggregate aggregate ->
+                    violations.add("tổng hợp " + aggregate.function()
+                            + "(" + aggregate.collection() + ")");
+            case ExpressionAst.Unary unary ->
+                    collectGuardViolations(unary.operand(), violations);
+            case ExpressionAst.Binary binary -> {
+                collectGuardViolations(binary.left(), violations);
+                collectGuardViolations(binary.right(), violations);
+            }
+            case ExpressionAst.Conditional conditional -> {
+                collectGuardViolations(conditional.condition(),
+                        violations);
+                collectGuardViolations(conditional.whenTrue(),
+                        violations);
+                collectGuardViolations(conditional.whenFalse(),
+                        violations);
+            }
+            case ExpressionAst.Call call -> {
+                if (call.args() != null) {
+                    call.args().forEach(arg ->
+                            collectGuardViolations(arg, violations));
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** Guard/filter phải parse + type-check ra BOOLEAN, fail-closed. */
+    private void checkBooleanExpression(RecordTypeDefinition schemaDef,
+                                        DataDictionaryDefinition dictionary,
+                                        FieldDef field, String label,
+                                        String expression,
+                                        List<DefinitionIssue> issues) {
+        if (parser == null || typeChecker == null) {
+            issues.add(error(field.name(), ErrorCodes.EXPRESSION_TYPE_ERROR,
+                    label + " của trường " + field.name()
+                            + " chưa type-check được vì máy biểu thức chưa "
+                            + "sẵn sàng: không publish chưa kiểm chứng"));
+            return;
+        }
+        try {
+            ExpressionAst ast = parser.parse(expression);
+            ExprType actual = typeChecker.check(ast,
+                    new RecordSchemaView(schemaDef, dictionary,
+                            key -> lookupTarget(schemaDef, key), true));
+            if (actual != ExprType.BOOLEAN) {
+                issues.add(error(field.name(),
+                        ErrorCodes.EXPRESSION_TYPE_ERROR,
+                        label + " của trường " + field.name()
+                                + " cho kiểu " + actual
+                                + " nhưng cần BOOLEAN chứng minh được"));
+            }
+        } catch (ExpressionException e) {
+            issues.add(error(field.name(), ErrorCodes.EXPRESSION_TYPE_ERROR,
+                    label + " của trường " + field.name()
+                            + " không hợp lệ: " + e.getMessage()));
+        }
+    }
+
     private void validateBudgets(RecordTypeDefinition definition,
                                  DataDictionaryDefinition dictionary,
                                  List<DefinitionIssue> issues) {
@@ -658,6 +1068,20 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                             + " trường indexed không promotion, trần là "
                             + MAX_INDEXED_NON_PROMOTED
                             + ": bỏ indexed hoặc chuyển sang aggregatable/unique (promotion)"));
+        }
+        long movementFields = definition.safeFields().stream()
+                .filter(f -> f != null && f.isMovement()).count();
+        if (movementFields > 8) {
+            issues.add(error(null, ErrorCodes.FIELD_LIMIT_EXCEEDED,
+                    "Có " + movementFields
+                            + " trường biến động, trần là 8 trường/loại"));
+        }
+        long rollupFields = definition.safeFields().stream()
+                .filter(f -> f != null && f.isRollup()).count();
+        if (rollupFields > 8) {
+            issues.add(error(null, ErrorCodes.FIELD_LIMIT_EXCEEDED,
+                    "Có " + rollupFields
+                            + " trường rollup, trần là 8 trường/loại"));
         }
         long searchable = definition.safeFields().stream()
                 .filter(f -> f != null && f.searchable())
