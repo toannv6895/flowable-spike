@@ -764,7 +764,7 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
           </span>
         )}
         {priority != null && priority !== '' && (
-          <span title={tr('work.priority')}>
+          <span className="work-priority-meta" title={tr('work.priority')}>
             <FlagOutlined aria-hidden />
             {' '}{tr('work.priorityLabel', [priorityLabel(priority)])}
           </span>

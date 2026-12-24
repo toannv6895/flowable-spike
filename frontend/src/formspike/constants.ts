@@ -236,6 +236,7 @@ export const CONTENT_QUERY_URL = '/api/content-api/query/content-items';
 export const DOC_LABELS = {
   get title() { return tr('documents.title'); },
   get upload() { return tr('documents.upload'); },
+  get uploadHint() { return tr('documents.uploadHint'); },
   get newFolder() { return tr('documents.newFolder'); },
   get downloadAll() { return tr('documents.downloadAll'); },
   get refresh() { return tr('documents.refresh'); },

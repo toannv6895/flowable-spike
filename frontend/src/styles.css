@@ -5597,3 +5597,71 @@ body .ant-tabs-extra-content{flex:0 0 auto}
 .identity-admin-row .ds-checkbox{align-items:center}
 .identity-admin-side table{width:100%;table-layout:fixed}
 .identity-admin-side th,.identity-admin-side td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ===== UI9 Work desktop 2026-12-24 (vòng 1) =====
+   Work/Tổng quan/SLA/Bình luận/Tài liệu/Tìm kiếm/Báo cáo, baseline
+   main 8e2c3c9, 38 trạng thái. Lớp chung, không sửa từng màn:
+   chip lọc Work một hàng cuộn ngang (trước wrap 3+2 xô layout),
+   meta Ưu tiên cùng khung control, sao/làm mới widget chỉ hiện
+   hover/focus (lặp mỗi thẻ là nhiễu), thanh biểu đồ có rãnh nền,
+   Bình luận composer neo đáy + empty căn giữa vùng danh sách,
+   Tài liệu hint lý do disabled, Tìm kiếm danh sách đúng bội số
+   chiều cao dòng (không cắt nửa dòng cuối), Báo cáo 6 thẻ một
+   hàng desktop rộng (trước 5+1 mồ côi), panel SLA lỗi gọn. */
+.work-list-filters{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+  scrollbar-width:none;padding-bottom:2px}
+.work-list-filters::-webkit-scrollbar{display:none}
+.work-list-filters .work-chip,.work-list-filters .ds-chip{flex:0 0 auto}
+.work-priority-meta{display:inline-flex;align-items:center;gap:6px;
+  height:32px;padding:0 10px;border:1px solid var(--border);
+  border-radius:8px;background:var(--surface);white-space:nowrap}
+.work-refresh{border:1px solid var(--border);border-radius:8px;
+  width:36px;height:36px;flex:0 0 36px}
+.dashboard-widget-actions{opacity:0;transition:opacity .15s ease}
+.dashboard-widget:hover .dashboard-widget-actions,
+.dashboard-widget:focus-within .dashboard-widget-actions{opacity:1}
+.dashboard-bar-track{flex:1 1 auto;height:14px;border-radius:4px;
+  background:var(--surface-2);overflow:hidden;min-width:60px}
+.dashboard-bar-fill{display:block;height:100%;border-radius:4px;
+  background:var(--ds-chart-1)}
+.comments-panel{height:100%;min-height:0}
+.comments-empty{flex:1 1 auto;justify-content:center}
+.comments-list{flex:1 1 auto;min-height:0;overflow-y:auto;
+  scrollbar-gutter:stable}
+.doc-upload-hint{font-size:12px;white-space:nowrap}
+.gsearch-results{max-height:366px;scroll-padding-bottom:12px}
+.gsearch-results .reports-item{min-height:61px}
+.reports-empty-cell{padding:18px 8px;text-align:center}
+section[data-region="sla.failed-signals"] .empty-state{padding:14px 16px}
+section[data-region="sla.failed-signals"] .empty-state .anticon{font-size:22px}
+@media (min-width:1100px){
+  .reports-cards{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .reports-cards .work-report-card{padding:12px;min-height:104px}
+  .reports-cards .work-report-card strong{font-size:22px}
+}
+@media (max-width:640px){
+  .doc-upload-hint{display:none}
+  .dashboard-widget-actions{opacity:1}
+}
+
+/* ===== UI9 Work desktop vòng 2 (2026-12-24) =====
+   Critic vòng 1: chip cuộn ngang ẩn chip active + cắt chip đầu,
+   capture Bình luận gãy vì Tất cả ngoài khung -> lưới chip 3+2
+   có chủ đích (Đang hoàn thành span 2), 4 chip thì 2x2. Selector
+   Tổng quan cắt tên dài -> rộng hơn. Panel SLA lỗi gọn thêm. */
+.work-list-filters{overflow:visible;padding-bottom:0}
+.tab-scroll-cue-inner.work-list-filters{display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;
+  overflow:visible}
+.tab-scroll-cue-inner.work-list-filters:has(>button:nth-child(4):last-child){
+  grid-template-columns:repeat(2,minmax(0,1fr))}
+.work-list-filters .ds-chip{width:100%;justify-content:center;
+  padding-inline:6px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.tab-scroll-cue-inner.work-list-filters:has(>button:nth-child(5))
+  >button:nth-child(4){grid-column:span 2}
+.tab-scroll-cue:has(>.work-list-filters)::before,.tab-scroll-cue:has(>.work-list-filters)::after{display:none}
+.dashboard-head-select{min-width:300px}
+section[data-region="sla.failed-signals"]{padding-block:12px}
+@media (max-width:900px){
+  .dashboard-head-select{min-width:0}
+}

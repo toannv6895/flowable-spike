@@ -639,7 +639,7 @@ export function CommentsPanel({
             )}
           </strong>
         )}
-        <span style={{ flex: '1 1 auto' }} />
+        {showHeading && <span style={{ flex: '1 1 auto' }} />}
         <span className="comments-status" role="status" style={{
           display: 'inline-flex', alignItems: 'center', gap: 6,
           flexShrink: 0, lineHeight: 1.4,

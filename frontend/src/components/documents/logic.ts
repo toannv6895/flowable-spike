@@ -47,6 +47,16 @@ export function hasPermission(
   return permission === 'document.view' || item.readOnly !== true;
 }
 
+/** UI9: tên thư mục đặc biệt/người tạo hệ thống hiện tiếng Việt,
+ *  không lộ Personal/Work/system trong locale VI. */
+export function docDisplayName(name?: string | null): string {
+  if (!name) return '—';
+  if (name === 'Personal') return tr('documents.scopePersonal');
+  if (name === 'Work') return tr('documents.scopeWork');
+  if (name === 'system') return tr('documents.creatorSystem');
+  return name;
+}
+
 export const canCreateIn = (folder: DocumentFolder | null | undefined): boolean =>
   !!folder && folder.readOnly !== true && hasPermission(folder, 'document.create');
 export const canDownload = (item: DocumentItem): boolean =>

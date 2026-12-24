@@ -261,12 +261,13 @@ export function SlaOverviewPanel({ identity }: { identity: Identity }) {
                         ? `${tr('work.overdue')} ${remainingLabel(-item.minutesRemaining)}`
                         : `${tr('work.due')}: ${remainingLabel(item.minutesRemaining)}`}
                     </span>)}
+                  {item.urgency > 0 && (
                   <span className={`sla9o-urgency${tone === 'danger' ? ' danger' : tone === 'warn' ? ' warning' : ''}`}
                     title={why
                       ? `${tr('sla.urgencyWhy')}: ${why}` : undefined}>
                     <FireOutlined aria-hidden />{' '}
                     {tr('sla.urgencyLabel', [item.urgency])}
-                  </span>
+                  </span>)}
                 </span>
               </a>
             );

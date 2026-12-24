@@ -22,6 +22,7 @@ import { DocumentDetailDrawer } from './DocumentDetailDrawer';
 import { ItemThumbnail } from './ItemThumbnail';
 import {
   buildBreadcrumb, buildSearchPayload, canCreateIn, canDelete, canDownload,
+  docDisplayName,
   canEdit, canMoveCopy, canNewVersion, destinationOptions,
   DOC_SEARCH_FILE_TYPES, DOC_SEARCH_SCOPES, EMPTY_SEARCH_FILTERS,
   formatDocDate, formatSize, hasActiveSearch, isFolder,
@@ -338,11 +339,14 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
               <Btn variant="ghost" type="button" className="doc-crumb"
                 disabled={index === breadcrumb.length - 1}
                 onClick={() => setCurrentId(entry.id)}>
-                {entry.name}
+                {docDisplayName(entry.name)}
               </Btn>
             </span>
           ))}
         </nav>
+        {!canCreate && !busy && (
+          <span className="muted doc-upload-hint">
+            {DOC_LABELS.uploadHint}</span>)}
         <span className="row doc-toolbar-actions">
           <IconBtn label={DOC_LABELS.upload} disabled={!canCreate || busy}
             onClick={() => uploadInputRef.current?.click()}>
@@ -503,7 +507,7 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
           }}>
           <span className="doc-name">
             <ItemThumbnail identity={identity} item={item} />
-            <span className="doc-name-text" title={item.name}>{item.name}</span>
+            <span className="doc-name-text" title={docDisplayName(item.name)}>{docDisplayName(item.name)}</span>
             {!isFolder(item) && versionLabel(item) && (
               <span className="badge">{versionLabel(item)}</span>
             )}
@@ -518,7 +522,7 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
             {isFolder(item) ? '—' : formatSize(item.size)}
           </span>
           <span className="doc-col-meta muted doc-ellipsis">
-            {item.createdBy ?? '—'}
+            {docDisplayName(item.createdBy)}
           </span>
           <span className="doc-col-meta muted">
             {formatDocDate(item.lastModified)}
