@@ -200,7 +200,7 @@ export const NAV_PERMISSIONS = {
     // không trả được; proxy là cặp content+batch mà reader/
     // hub-admin đều có (xem visibleHubSections).
     panels: ['hub:content:read'],
-    identity: ['hub:identity:read', 'identity:user:view'],
+    identity: ['hub:identity:read'],
     audit: ['hub:permission:audit:read', 'audit:log:view'],
     logs: ['hub:log:read'],
     housekeeping: ['hub:instance:housekeeping:read'],
@@ -335,7 +335,9 @@ export function visibleAreas(
   groups = '',
 ): Record<AppArea, boolean> {
   return {
-    design: visibleDesignViews(permissions).length > 0,
+    // Topbar Design chỉ mở khi thấy Models; quyền phụ trợ của
+    // Work (danh bạ/org/bản ghi) không kéo user Work sang Design.
+    design: visibleDesignViews(permissions).includes('models'),
     work: visibleWorkSections(permissions).length > 0,
     hub: visibleHubSections(permissions, groups).length > 0,
     inspect: hasPermission(permissions, 'inspect:instance:view'),

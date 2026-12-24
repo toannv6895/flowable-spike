@@ -44,6 +44,16 @@ describe('user ít quyền chỉ thấy đúng phần của mình', () => {
     expect(can(perms, 'workWrite')).toBe(false);
   });
 
+  it('quyền phụ trợ Work (danh bạ/org/bản ghi) không mở Design/Hub', () => {
+    const perms = set('work:task:view', 'work:case:view',
+      'identity:user:view', 'identity:group:view',
+      'identity:org:view', 'data:record:view',
+      'dashboard:dashboard:view');
+    expect(visibleAreas(perms)).toEqual({
+      design: false, work: true, hub: false, inspect: false,
+    });
+  });
+
   it('chỉ dashboard:view -> Work chỉ Tổng quan', () => {
     const perms = set('dashboard:dashboard:view');
     expect(visibleWorkSections(perms))
