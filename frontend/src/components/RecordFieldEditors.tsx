@@ -15,6 +15,7 @@ import {
   recordTypeDesignHash, valueSourcePatch,
 } from '../formspike/recordBinding';
 import { Btn, CheckboxField, SelectField, TextField } from '../ui';
+import { CanonicalIcon } from '../icons';
 
 // Editor field-first cho element Biểu mẫu/Trang mẫu (lát A2):
 // nguồn cập nhật giá trị + binding bản ghi là field thuộc tính của
@@ -73,7 +74,7 @@ function RecordTypeField({ identity, locale, value, listId, onChange }: {
             window.location.hash = recordTypeDesignHash(value.trim())
               .slice(1);
           }}>
-          {tr('formBuilder.openRecordType')} ↗
+          {tr('formBuilder.openRecordType')} <CanonicalIcon action="external" />
         </Btn>
       )}
     </div>

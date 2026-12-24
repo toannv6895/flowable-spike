@@ -917,9 +917,6 @@ export function InspectShell({ identity }: { identity: Identity }) {
             {!query && linkError && instances.length > 0 && (
               <span className="muted">{tr('inspect.linkGoneHint')}</span>
             )}
-            {!query && !linkError && (
-              <span className="muted">{tr('inspect.emptyHint')}</span>
-            )}
             {query ? (
               <Btn variant="secondary" type="button"
                 onClick={() => { setQuery(''); setPage(0); }}>
@@ -1418,30 +1415,9 @@ export function InspectShell({ identity }: { identity: Identity }) {
                         aria-label={tr('inspect.varFilter')}
                         onChange={(e) => setVarFilter(e.target.value)} />
                     )}
-                    {variables.length === 0
-                      ? (
-                        <table className="inspect-table inspect-var-grid">
-                          <thead>
-                            <tr>
-                              <th>{tr('inspect.name')}</th>
-                              <th>{tr('inspect.value')}</th>
-                              <th aria-label={tr('inspect.actions')} />
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td className="inspect-var-empty"
-                                colSpan={3} role="status">
-                                {tr('inspect.noVariables')}
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      )
-                      : (
-                        <table className="inspect-table" style={{
-                          width: '100%', tableLayout: 'fixed',
-                        }}>
+                    <table className="inspect-table inspect-var-grid" style={{
+                      width: '100%', tableLayout: 'fixed',
+                    }}>
                           <thead>
                             <tr>
                               <th style={{ width: narrow ? '34%' : undefined }}>
@@ -1452,6 +1428,17 @@ export function InspectShell({ identity }: { identity: Identity }) {
                             </tr>
                           </thead>
                           <tbody>
+                            {variables.length === 0 && (
+                              <tr>
+                                <td colSpan={3}
+                                  className="inspect-empty-cell inspect-var-empty">
+                                  <span className="empty-state"
+                                    role="status">
+                                    {tr('inspect.noVariables')}
+                                  </span>
+                                </td>
+                              </tr>
+                            )}
                             {variables.map((variable) => (
                               <tr key={variable.name}>
                                 <td className="inspect-var-name"
@@ -1552,8 +1539,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               </tr>
                             ))}
                           </tbody>
-                        </table>
-                      )}
+                    </table>
                     {canWrite && !finished && !suspended && (
                     <details className="inspect-var-tools">
                       <summary>{tr('inspect.addVariable')}</summary>
@@ -1714,7 +1700,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
                   <div className="inspect-context-body">
                     {waiting.length === 0 && otherJobs.length === 0
                       && exceptions.length === 0 && (
-                      <p className="muted">{tr('inspect.noWaiting')}</p>
+                      <div className="empty-state inspect-empty-in-grid"
+                        role="status">{tr('inspect.noWaiting')}</div>
                     )}
                     <ul className="inspect-waiting">
                       {waiting.map((event, index) => (

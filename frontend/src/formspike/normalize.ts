@@ -864,6 +864,16 @@ function normalizeUnifiedComponent(raw: unknown): FormComponent | null {
           ...(section.enabledWhen !== undefined
             ? { enabledWhen: section.enabledWhen } : {}),
           ...(section.disabled === true ? { disabled: true } : {}),
+          // Tab doanh nghiệp: giữ khóa/badge/quyền/đóng qua normalize,
+          // strip ở đây làm runtime mất cấu hình lặng lẽ.
+          ...(typeof section.key === 'string' ? { key: section.key } : {}),
+          ...(typeof section.badgeText === 'string'
+            ? { badgeText: section.badgeText } : {}),
+          ...(typeof section.badgeVariable === 'string'
+            ? { badgeVariable: section.badgeVariable } : {}),
+          ...(Array.isArray(section.permissionGroups)
+            ? { permissionGroups: section.permissionGroups } : {}),
+          ...(section.closable === true ? { closable: true } : {}),
           components: (Array.isArray(section.components) ? section.components : [])
             .map(normalizeUnifiedComponent)
             .filter((c): c is FormComponent => c !== null),

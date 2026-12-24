@@ -8,6 +8,11 @@ public final class ApiPaths {
     public static final String NEXT_WORK = "/tasks/next";
     public static final String TASK_DETAIL = "/tasks/{taskId}";
     public static final String TASK_ACTIONS = "/tasks/{taskId}/actions";
+    public static final String TASK_APPROVAL = "/tasks/{taskId}/approval";
+    public static final String TASK_APPROVAL_DECISION =
+            "/tasks/{taskId}/approval/{decision}";
+    public static final String RECORD_APPROVAL_SYNC =
+            "/record-approvals/sync";
     public static final String TASK_SUBTASKS = "/tasks/{taskId}/subtasks";
     public static final String TASK_WATCHERS = "/tasks/{taskId}/watchers";
     public static final String TASK_DOCUMENT_CONTENT = "/tasks/{taskId}/documents/{documentId}/content";

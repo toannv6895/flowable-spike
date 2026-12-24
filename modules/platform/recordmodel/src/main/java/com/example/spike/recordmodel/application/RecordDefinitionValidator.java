@@ -31,6 +31,7 @@ import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldSensitivity;
 import com.example.spike.recordmodel.api.FieldKind;
 import com.example.spike.recordmodel.api.RecordModelException;
+import com.example.spike.recordmodel.api.RecordConstraint;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordmodel.api.StateTransition;
 import com.example.spike.recordmodel.domain.CompatibilityClassifier;
@@ -214,6 +215,7 @@ public class RecordDefinitionValidator implements DefinitionValidator {
         }
         validateLabels(null, definition.safeLabels(), issues);
         validateTransitions(definition, dictionary, issues);
+        validateConstraints(definition, dictionary, issues);
         Set<String> locked = new HashSet<>();
         for (String status : definition.safeLockedStatuses()) {
             if (status == null
@@ -330,6 +332,127 @@ public class RecordDefinitionValidator implements DefinitionValidator {
             issues.add(error(null, ErrorCodes.EXPRESSION_TYPE_ERROR,
                     "Guard của transition " + t.name()
                             + " không hợp lệ: " + e.getMessage()));
+        }
+    }
+
+    /** Ràng buộc khai báo: hình dạng + trường/trạng thái phải có thật. */
+    private void validateConstraints(RecordTypeDefinition definition,
+                                     DataDictionaryDefinition dictionary,
+                                     List<DefinitionIssue> issues) {
+        Set<String> names = new HashSet<>();
+        for (RecordConstraint c : definition.safeConstraints()) {
+            if (c == null) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "constraints chứa ràng buộc trống"));
+                continue;
+            }
+            if (c.name() == null
+                    || !FIELD_NAME_PATTERN.matcher(c.name()).matches()) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "Tên ràng buộc không hợp lệ: " + c.name()));
+            } else if (!names.add(c.name())) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "Trùng tên ràng buộc " + c.name()));
+            }
+            validateLabels(c.name(), c.safeMessages(), issues);
+            switch (c.kind() == null ? "" : c.kind()) {
+                case RecordConstraint.EXPRESSION -> {
+                    if (c.expression() == null
+                            || c.expression().isBlank()) {
+                        issues.add(error(null,
+                                ErrorCodes.DEFINITION_INVALID,
+                                "Ràng buộc " + c.name()
+                                        + " phải khai expression"));
+                    } else {
+                        checkConstraintExpression(definition,
+                                dictionary, c, issues);
+                    }
+                }
+                case RecordConstraint.NO_OVERLAP,
+                        RecordConstraint.UNIQUE_WHEN -> {
+                    if (c.safeGroupFields().isEmpty()) {
+                        issues.add(error(null,
+                                ErrorCodes.DEFINITION_INVALID,
+                                "Ràng buộc " + c.name()
+                                        + " phải khai groupFields"));
+                    }
+                    for (String field : c.safeGroupFields()) {
+                        if (definition.field(field) == null) {
+                            issues.add(error(null,
+                                    ErrorCodes.DEFINITION_INVALID,
+                                    "Ràng buộc " + c.name()
+                                            + " trỏ trường không tồn tại: "
+                                            + field));
+                        }
+                    }
+                    if (c.safeStatuses().isEmpty()) {
+                        issues.add(error(null,
+                                ErrorCodes.DEFINITION_INVALID,
+                                "Ràng buộc " + c.name()
+                                        + " phải khai statuses"));
+                    }
+                    for (String status : c.safeStatuses()) {
+                        if (status == null || !STATUS_PATTERN
+                                .matcher(status.trim()).matches()) {
+                            issues.add(error(null,
+                                    ErrorCodes.DEFINITION_INVALID,
+                                    "Ràng buộc " + c.name()
+                                            + " có trạng thái không hợp lệ: "
+                                            + status));
+                        }
+                    }
+                    if (RecordConstraint.NO_OVERLAP.equals(c.kind())) {
+                        for (String field : List.of(
+                                String.valueOf(c.startField()),
+                                String.valueOf(c.endField()))) {
+                            FieldDef def = definition.field(field);
+                            if (def == null || FieldTypes.category(def,
+                                    dictionary)
+                                    != FieldTypes.Category.DATE) {
+                                issues.add(error(null,
+                                        ErrorCodes.DEFINITION_INVALID,
+                                        "Ràng buộc " + c.name()
+                                                + " cần startField/endField"
+                                                + " là trường ngày: "
+                                                + field));
+                            }
+                        }
+                    }
+                }
+                default -> issues.add(error(null,
+                        ErrorCodes.DEFINITION_INVALID,
+                        "Ràng buộc " + c.name() + " có kind không hỗ trợ: "
+                                + c.kind()
+                                + " (expression/noOverlap/uniqueWhen)"));
+            }
+        }
+    }
+
+    private void checkConstraintExpression(
+            RecordTypeDefinition definition,
+            DataDictionaryDefinition dictionary,
+            RecordConstraint c, List<DefinitionIssue> issues) {
+        if (parser == null || typeChecker == null) {
+            issues.add(error(null, ErrorCodes.EXPRESSION_TYPE_ERROR,
+                    "Ràng buộc " + c.name()
+                            + " chưa type-check được vì máy biểu thức"
+                            + " chưa sẵn sàng"));
+            return;
+        }
+        try {
+            ExpressionAst ast = parser.parse(c.expression());
+            ExprType actual = typeChecker.check(ast,
+                    new RecordSchemaView(definition, dictionary,
+                            key -> lookupTarget(definition, key), true));
+            if (actual != ExprType.BOOLEAN) {
+                issues.add(error(null, ErrorCodes.EXPRESSION_TYPE_ERROR,
+                        "Ràng buộc " + c.name() + " cho kiểu " + actual
+                                + " nhưng cần BOOLEAN chứng minh được"));
+            }
+        } catch (ExpressionException e) {
+            issues.add(error(null, ErrorCodes.EXPRESSION_TYPE_ERROR,
+                    "Ràng buộc " + c.name() + " không hợp lệ: "
+                            + e.getMessage()));
         }
     }
 

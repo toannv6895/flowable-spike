@@ -1,0 +1,37 @@
+[
+  {
+    "bindingKey": "document_approval",
+    "labels": {
+      "vi": "Duyệt chứng từ",
+      "en": "Document approval"
+    },
+    "typeKey": "document",
+    "pendingStatuses": [
+      "DRAFT"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "region",
+    "approveActionKey": "approve_document",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 72,
+    "atRiskHours": 8,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "region",
+      "totalAmount",
+      "status"
+    ]
+  }
+]

@@ -1223,7 +1223,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                     Operation.TRANSITION);
             RecordView view = store.transition(actor,
                     new RecordCommands.TransitionRecordCommand(current.id(),
-                            current.rowVersion(), step.transitionName()));
+                            current.rowVersion(), step.transitionName(),
+                            true));
             countWritten(step.stepId());
             transitions.add(new DataActionResult.TransitionRef(
                     view.typeKey(), view.id(), current.status(),
@@ -1547,21 +1548,51 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             if (gate == null) {
                 return;
             }
-            CompiledAccess access = accessFor(view.typeKey(),
-                    operation);
-            if (access == null) {
-                throw notFoundTarget();
-            }
-            if (access.admin()) {
-                return;
-            }
             Map<String, Object> row = JdbcProjectionService.rowMap(
                     view.typeKey(), view.status(), view.data(),
                     view.createdBy(), view.updatedBy(), view.id(),
                     actor.tenantId());
-            for (DataGrant grant : access.grants()) {
-                if (gate.rowMatches(actor, grant, row)) {
+            CompiledAccess access = accessFor(view.typeKey(),
+                    operation);
+            if (access != null) {
+                if (access.admin()) {
                     return;
+                }
+                for (DataGrant grant : access.grants()) {
+                    if (gate.rowMatches(actor, grant, row)) {
+                        return;
+                    }
+                }
+            }
+            // Suy quyền từ action grant (HR fix A 2026-12-24):
+            // grant chứa actionKey trên loại đích chính là đơn vị
+            // uỷ quyền của hành động — bước nội bộ đòi UPDATE trên
+            // chính hàng đích không bắt tác giả grant thêm UPDATE
+            // (grant UPDATE mở cả sửa trực tiếp ngoài hành động).
+            // Fail-closed: chỉ loại đích chính, chỉ khi hàng khớp
+            // predicate của grant mang action đó; loại khác (đích
+            // movement) vẫn cần operation tường minh của loại đó.
+            if (operation == Operation.UPDATE
+                    && view.typeKey().equals(command.targetTypeKey())) {
+                for (Operation base : List.of(Operation.READ,
+                        Operation.TRANSITION)) {
+                    CompiledAccess baseAccess = accessFor(
+                            view.typeKey(), base);
+                    if (baseAccess == null) {
+                        continue;
+                    }
+                    if (baseAccess.admin()) {
+                        return;
+                    }
+                    for (DataGrant grant : baseAccess.grants()) {
+                        if (grant.actions() != null
+                                && grant.actions().contains(
+                                        command.actionKey())
+                                && gate.rowMatches(actor, grant,
+                                        row)) {
+                            return;
+                        }
+                    }
                 }
             }
             throw notFoundTarget();
@@ -1839,6 +1870,73 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             record.put("rowVersion",
                     BigDecimal.valueOf(current.rowVersion()));
             record.put("id", current.id().toString());
+            // Reference một cấp nạp thành map như guard transition
+            // (F-04) để assert đọc được trường đích, vd trần theo
+            // lương của nhân viên được tham chiếu. Đọc qua store nên
+            // mặt nạ trường của actor vẫn áp: trường ẩn vắng mặt
+            // thành null tường minh, assert fail-closed thay vì
+            // thành oracle đọc dữ liệu ẩn.
+            if (definition != null) {
+                for (FieldDef field : definition.safeFields()) {
+                    if (field.effectiveKind()
+                            != com.example.spike.recordmodel.api
+                                    .FieldKind.REFERENCE
+                            || field.reference() == null) {
+                        continue;
+                    }
+                    Object raw = current.data().get(field.name());
+                    if (!(raw instanceof String text)
+                            || text.isBlank()) {
+                        record.put(field.name(), null);
+                        continue;
+                    }
+                    try {
+                        UUID refId = UUID.fromString(text.trim());
+                        RecordView refView = store.get(actor,
+                                field.reference().targetTypeKey(), refId)
+                                .orElse(null);
+                        if (refView == null) {
+                            record.put(field.name(), null);
+                            continue;
+                        }
+                        Map<String, Object> ref =
+                                new LinkedHashMap<>();
+                        RecordTypeDefinition refDef = store
+                                .definition(actor, refView.typeKey())
+                                .orElse(null);
+                        if (refDef != null) {
+                            for (FieldDef refField
+                                    : refDef.safeFields()) {
+                                ref.put(refField.name(), null);
+                            }
+                        }
+                        for (Map.Entry<String, Object> e
+                                : refView.data().entrySet()) {
+                            Object value = e.getValue();
+                            FieldDef refField = refDef == null ? null
+                                    : refDef.field(e.getKey());
+                            if (refField != null
+                                    && value instanceof String s
+                                    && refField.typeRef() != null
+                                    && NUMERIC_REFS.contains(refField
+                                            .typeRef().trim()
+                                            .toLowerCase())) {
+                                try {
+                                    value = new BigDecimal(s);
+                                } catch (NumberFormatException ignored) {
+                                    value = s;
+                                }
+                            }
+                            ref.put(e.getKey(), value);
+                        }
+                        ref.put("status", refView.status());
+                        ref.put("id", refView.id().toString());
+                        record.put(field.name(), ref);
+                    } catch (IllegalArgumentException badId) {
+                        record.put(field.name(), null);
+                    }
+                }
+            }
             return record;
         }
 

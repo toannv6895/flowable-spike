@@ -31,13 +31,29 @@ public interface OrgProfileSync {
                        String externalId, String source, String department,
                        String jobTitle, Instant lastSyncAt,
                        String scimExtensionJson, Instant createdAt,
-                       Instant updatedAt) {
+                       Instant updatedAt, String employeeId) {
+
+        /** Constructor cũ không employeeId (overlay mã nhân viên). */
+        public ProfileData(Long id, String tenantId, String userId,
+                           String displayName, String email, Long orgUnitId,
+                           String managerUserId, String managerOverrideUserId,
+                           Instant managerOverrideExpiresAt, boolean active,
+                           String externalId, String source, String department,
+                           String jobTitle, Instant lastSyncAt,
+                           String scimExtensionJson, Instant createdAt,
+                           Instant updatedAt) {
+            this(id, tenantId, userId, displayName, email, orgUnitId,
+                    managerUserId, managerOverrideUserId,
+                    managerOverrideExpiresAt, active, externalId, source,
+                    department, jobTitle, lastSyncAt, scimExtensionJson,
+                    createdAt, updatedAt, null);
+        }
 
         /** New unsaved profile with entity defaults (active=true). */
         public static ProfileData newProfile(String tenantId, String userId) {
             return new ProfileData(null, tenantId, userId, null, null, null,
                     null, null, null, true, null, null, null, null, null,
-                    null, null, null);
+                    null, null, null, null);
         }
 
         /** Override-aware manager, mirroring the entity getter. */
@@ -56,7 +72,7 @@ public interface OrgProfileSync {
                     managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, active, externalId, source,
                     department, jobTitle, lastSyncAt, scimExtensionJson,
-                    createdAt, updatedAt);
+                    createdAt, updatedAt, employeeId);
         }
 
         public ProfileData withEmail(String v) {
@@ -64,7 +80,7 @@ public interface OrgProfileSync {
                     orgUnitId, managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, active, externalId, source,
                     department, jobTitle, lastSyncAt, scimExtensionJson,
-                    createdAt, updatedAt);
+                    createdAt, updatedAt, employeeId);
         }
 
         public ProfileData withOrgUnitId(Long v) {
@@ -72,7 +88,7 @@ public interface OrgProfileSync {
                     v, managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, active, externalId, source,
                     department, jobTitle, lastSyncAt, scimExtensionJson,
-                    createdAt, updatedAt);
+                    createdAt, updatedAt, employeeId);
         }
 
         public ProfileData withManagerUserId(String v) {
@@ -80,7 +96,7 @@ public interface OrgProfileSync {
                     orgUnitId, v, managerOverrideUserId,
                     managerOverrideExpiresAt, active, externalId, source,
                     department, jobTitle, lastSyncAt, scimExtensionJson,
-                    createdAt, updatedAt);
+                    createdAt, updatedAt, employeeId);
         }
 
         public ProfileData withActive(boolean v) {
@@ -88,7 +104,7 @@ public interface OrgProfileSync {
                     orgUnitId, managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, v, externalId, source,
                     department, jobTitle, lastSyncAt, scimExtensionJson,
-                    createdAt, updatedAt);
+                    createdAt, updatedAt, employeeId);
         }
 
         public ProfileData withExternalId(String v) {
@@ -96,7 +112,7 @@ public interface OrgProfileSync {
                     orgUnitId, managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, active, v, source, department,
                     jobTitle, lastSyncAt, scimExtensionJson, createdAt,
-                    updatedAt);
+                    updatedAt, employeeId);
         }
 
         public ProfileData withSource(String v) {
@@ -104,7 +120,7 @@ public interface OrgProfileSync {
                     orgUnitId, managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, active, externalId, v,
                     department, jobTitle, lastSyncAt, scimExtensionJson,
-                    createdAt, updatedAt);
+                    createdAt, updatedAt, employeeId);
         }
 
         public ProfileData withDepartment(String v) {
@@ -112,7 +128,7 @@ public interface OrgProfileSync {
                     orgUnitId, managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, active, externalId, source, v,
                     jobTitle, lastSyncAt, scimExtensionJson, createdAt,
-                    updatedAt);
+                    updatedAt, employeeId);
         }
 
         public ProfileData withJobTitle(String v) {
@@ -120,7 +136,7 @@ public interface OrgProfileSync {
                     orgUnitId, managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, active, externalId, source,
                     department, v, lastSyncAt, scimExtensionJson, createdAt,
-                    updatedAt);
+                    updatedAt, employeeId);
         }
 
         public ProfileData withLastSyncAt(Instant v) {
@@ -128,7 +144,15 @@ public interface OrgProfileSync {
                     orgUnitId, managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, active, externalId, source,
                     department, jobTitle, v, scimExtensionJson, createdAt,
-                    updatedAt);
+                    updatedAt, employeeId);
+        }
+
+        public ProfileData withEmployeeId(String v) {
+            return new ProfileData(id, tenantId, userId, displayName, email,
+                    orgUnitId, managerUserId, managerOverrideUserId,
+                    managerOverrideExpiresAt, active, externalId, source,
+                    department, jobTitle, lastSyncAt, scimExtensionJson,
+                    createdAt, updatedAt, v);
         }
 
         public ProfileData withScimExtensionJson(String v) {
@@ -136,7 +160,7 @@ public interface OrgProfileSync {
                     orgUnitId, managerUserId, managerOverrideUserId,
                     managerOverrideExpiresAt, active, externalId, source,
                     department, jobTitle, lastSyncAt, v, createdAt,
-                    updatedAt);
+                    updatedAt, employeeId);
         }
     }
 

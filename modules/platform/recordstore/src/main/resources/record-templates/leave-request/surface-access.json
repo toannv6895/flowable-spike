@@ -1,0 +1,80 @@
+[
+  {
+    "group": "staff",
+    "labels": {
+      "vi": "Ngày phép — nhân viên",
+      "en": "Leave — staff"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "manager",
+    "labels": {
+      "vi": "Ngày phép — quản lý",
+      "en": "Leave — manager"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:task:complete",
+      "work:case:view",
+      "work:case:update",
+      "work:document:view",
+      "data:record:view",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "identity:user:view"
+    ]
+  },
+  {
+    "group": "hr",
+    "labels": {
+      "vi": "Ngày phép — nhân sự",
+      "en": "Leave — HR"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:case:update",
+      "work:document:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "identity:user:view",
+      "identity:group:view"
+    ]
+  },
+  {
+    "group": "payroll",
+    "labels": {
+      "vi": "Ngày phép — lương",
+      "en": "Leave — payroll"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "work:document:view",
+      "data:record:view",
+      "data:record:update",
+      "data:record:export",
+      "dashboard:dashboard:view",
+      "identity:org:view",
+      "identity:user:view"
+    ]
+  }
+]

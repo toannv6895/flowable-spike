@@ -3,7 +3,7 @@ import {
   memo, useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
-  Alert, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker,
+  Alert, Badge, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker,
   Divider, Empty, Form, Image, Input, InputNumber, Modal, Progress, Radio,
   Row, Select, Slider, Space, Steps, Switch, Tabs, Tag, Typography, theme,
 } from 'antd';
@@ -79,6 +79,9 @@ import {
 import {
   KEY_TARGET_TYPES, parseAssignmentTarget,
 } from './assignment/assignmentTarget';
+import {
+  resolveActiveTabKey, tabBadge, tabErrorCount, tabKey, tabPermitted,
+} from '../formspike/tabs';
 import {
   effectiveRecordListConfig, isValueSourceReadOnly, refreshOnMatches,
   resolveRecordId, selectionValue, supportsRecordBinding,
@@ -826,6 +829,112 @@ function WizardView(props: {
   );
 }
 
+/** Tab container doanh nghiệp: khóa ổn định, badge biến/lỗi validation,
+ *  ẩn theo nhóm quyền, lazy/keep-state, đóng/thêm (editable-card),
+ *  tab mặc định + biến active, vị trí/kiểu/cỡ. Overflow và phím mũi
+ *  tên do antd Tabs (more dropdown + roving tabindex). */
+function TabsView(props: {
+  ctx: Ctx; component: FormComponent; scope: Values;
+  prefix: (string | number)[] | null; disabled: boolean;
+  renderList: RenderList;
+}) {
+  const { ctx, component: c, scope } = props;
+  const config = c.tabConfig ?? {};
+  const [closed, setClosed] = useState<string[]>([]);
+  const [added, setAdded] = useState<{ key: string; label: string }[]>([]);
+  const visible = (c.tabs ?? [])
+    .map((tab, index) => ({ tab, key: tabKey(tab, index) }))
+    .filter(({ tab, key }) => !closed.includes(key)
+      && tabPermitted(tab, ctx.userGroups)
+      && isSectionVisible(tab, scope, ctx.identity.user, ctx.exprOptions));
+  const allKeys = [
+    ...visible.map(({ tab, key }) => ({ key, disabled: tab.disabled })),
+    ...added.map((tab) => ({ key: tab.key })),
+  ];
+  const [active, setActive] = useState<string | undefined>(() =>
+    resolveActiveTabKey(allKeys,
+      config.activeVariable ? scope[config.activeVariable] : undefined,
+      config.defaultTabKey));
+  const [visited, setVisited] = useState<string[]>(() => active ? [active] : []);
+  const activeKey = allKeys.some((tab) => tab.key === active)
+    ? active : resolveActiveTabKey(allKeys, undefined, config.defaultTabKey);
+  if (allKeys.length === 0) return null;
+  const editable = config.type === 'editable-card';
+  const open = (key: string) => {
+    setActive(key);
+    setVisited((prev) => prev.includes(key) ? prev : [...prev, key]);
+    if (config.activeVariable) {
+      ctx.setValues((prev) => ({ ...prev, [config.activeVariable as string]: key }));
+    }
+  };
+  const items = [
+    ...visible.map(({ tab, key }) => {
+      const errors = tabErrorCount(tab, ctx.errors);
+      const badge = tabBadge(tab, scope);
+      const label = resolveLabel(tab.label, ctx.locale);
+      return {
+        key,
+        disabled: tab.disabled === true,
+        closable: editable && (tab.closable ?? config.closable ?? false),
+        label: (
+          <span>
+            {label}
+            {errors > 0 ? (
+              <Badge count={errors} size="small" style={{ marginLeft: 6 }} />
+            ) : badge ? (
+              <Badge count={badge} size="small" color="var(--ds-primary, #0e7490)"
+                style={{ marginLeft: 6 }} />
+            ) : null}
+          </span>
+        ),
+        forceRender: config.lazy ? visited.includes(key) || key === activeKey : true,
+        destroyInactiveTabPane: config.destroyInactive === true,
+        children: props.renderList(tab.components, scope, props.prefix,
+          props.disabled || isSectionDisabled(tab, scope, ctx.exprOptions)),
+      };
+    }),
+    ...added.map((tab) => ({
+      key: tab.key,
+      closable: true,
+      label: tab.label,
+      forceRender: true,
+      destroyInactiveTabPane: config.destroyInactive === true,
+      children: null,
+    })),
+  ];
+  return (
+    <div className={componentClassName(c, 'flw-styled')}
+      style={componentCssStyle(c.style)}>
+      <Tabs
+        activeKey={activeKey}
+        onChange={open}
+        type={config.type ?? 'line'}
+        tabPosition={config.position ?? 'top'}
+        size={config.size ?? 'middle'}
+        centered={config.centered === true}
+        hideAdd={!editable || config.addable !== true}
+        onEdit={(targetKey, action) => {
+          if (action === 'add') {
+            const key = `tab-moi-${added.length + 1}-${Date.now()}`;
+            setAdded((prev) => [...prev, {
+              key, label: `${tr('formBuilder.tabSection')} ${allKeys.length + 1}`,
+            }]);
+            open(key);
+          } else if (typeof targetKey === 'string') {
+            setAdded((prev) => prev.filter((tab) => tab.key !== targetKey));
+            setClosed((prev) => [...prev, targetKey]);
+            if (activeKey === targetKey) {
+              const next = allKeys.find((tab) => tab.key !== targetKey);
+              if (next) open(next.key);
+            }
+          }
+        }}
+        items={items}
+      />
+    </div>
+  );
+}
+
 function ModalView(props: {
   ctx: Ctx; component: FormComponent; scope: Values;
   prefix: (string | number)[] | null; disabled: boolean;
@@ -1445,22 +1554,8 @@ function renderComponent(
         </Card>
       );
     case 'tabs':
-      return (
-        <div className={componentClassName(c, 'flw-styled')}
-          style={componentCssStyle(c.style)}>
-        <Tabs
-          items={(c.tabs ?? [])
-            .filter((tab) => isSectionVisible(tab, scope, ctx.identity.user, ctx.exprOptions))
-            .map((tab, index) => ({
-              key: String(index),
-              label: resolveLabel(tab.label, ctx.locale),
-              forceRender: true,
-              children: renderList(tab.components, scope, namePath,
-                disabledHere || isSectionDisabled(tab, scope, ctx.exprOptions)),
-            }))}
-        />
-        </div>
-      );
+      return <TabsView ctx={ctx} component={c} scope={scope}
+        prefix={namePath} disabled={disabledHere} renderList={renderList} />;
     case 'accordion':
       return (
         <div className={componentClassName(c, 'flw-styled')}
