@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   HubEnvironment, approvalState, cycleGrant, diffVersions,
   grantEffect, groupCatalog, menuVisibility, nonMatrixGrants,
-  isSensitivePermission, permLabel, removeGrant, roleNameError,
+  isSensitivePermission, permLabel, permissionLabel, removeGrant,
+  roleNameError,
   slugRoleKey, ssoError, subdomainError,
 } from './rbacLogic';
 
@@ -86,7 +87,7 @@ describe('lát 2: ma trận catalog thật', () => {
     ]);
     expect(groups.map((g) => g.module)).toEqual(['hub', 'work']);
     const work = groups[1];
-    expect(work.actions).toEqual(['update', 'view']);
+    expect(work.actions).toEqual(['view', 'update']);
     expect(work.resources.map((r) => r.resource))
       .toEqual(['case', 'task']);
   });
@@ -201,5 +202,11 @@ describe('ui9b hub: wildcard nhạy cảm + SSO đã cấu hình + nhãn quyền
     expect(permLabel('audit', 'vi')).toBe('Kiểm toán');
     expect(permLabel('export', 'en')).toBe('Export');
     expect(permLabel('khong-co', 'vi')).toBe('khong-co');
+    expect(permissionLabel('hub:secret:write', 'vi'))
+      .toBe('Hub · Bí mật · Ghi');
+    expect(permissionLabel('hub:*:*', 'vi'))
+      .toBe('Hub · Tất cả quyền');
+    expect(permissionLabel('hub:instance:housekeeping:execute', 'vi'))
+      .toBe('Hub · Phiên chạy · Dọn dữ liệu · Chạy');
   });
 });

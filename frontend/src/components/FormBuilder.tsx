@@ -1797,6 +1797,56 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
         <div className="field">
           <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.repeat')} checked={Boolean(component.repeat)} onChange={(event) => onPatch({ repeat: event.target.checked || undefined })} />
           <Hint text={tr('formBuilder.childComponentsEditDirectlyOnTheCanvas')} />
+          {component.repeat ? (<>
+            <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridDisplay')} checked={component.grid?.display === 'grid'} onChange={(event) => onPatch({ grid: { ...component.grid, display: event.target.checked ? 'grid' : undefined } })} />
+            {component.grid?.display === 'grid' ? (<>
+              <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.gridImportable')} checked={Boolean(component.grid?.importable)} onChange={(event) => onPatch({ grid: { ...component.grid, importable: event.target.checked || undefined } })} />
+              <div className="grid-2">
+                <div className="field">
+                  <label>{tr('formBuilder.gridMinRows')}</label>
+                  <TextField type="number" value={component.grid?.minRows ?? ''} onChange={(event) => onPatch({ grid: { ...component.grid, minRows: event.target.value ? Number(event.target.value) : undefined } })} />
+                </div>
+                <div className="field">
+                  <label>{tr('formBuilder.gridMaxRows')}</label>
+                  <TextField type="number" value={component.grid?.maxRows ?? ''} onChange={(event) => onPatch({ grid: { ...component.grid, maxRows: event.target.value ? Number(event.target.value) : undefined } })} />
+                </div>
+                <div className="field">
+                  <label>{tr('formBuilder.gridChildType')}</label>
+                  <TextField value={component.grid?.childTypeKey ?? ''} onChange={(event) => onPatch({ grid: { ...component.grid, childTypeKey: event.target.value || undefined } })} />
+                </div>
+                <div className="field">
+                  <label>{tr('formBuilder.gridChildParentField')}</label>
+                  <TextField value={component.grid?.childParentField ?? ''} onChange={(event) => onPatch({ grid: { ...component.grid, childParentField: event.target.value || undefined } })} />
+                </div>
+              </div>
+              <label>{tr('formBuilder.gridColumns')}</label>
+              {(component.components ?? []).filter((child) => child.variable).map((child) => {
+                const variable = child.variable as string;
+                const column = component.grid?.columns?.find((c) => c.variable === variable);
+                const patchColumn = (patch: Record<string, unknown>) => onPatch({
+                  grid: { ...component.grid, columns: [
+                    ...(component.grid?.columns ?? []).filter((c) => c.variable !== variable),
+                    { variable, ...column, ...patch },
+                  ] },
+                });
+                return (
+                  <div key={child.id} className="grid-2" style={{ alignItems: 'end' }}>
+                    <div className="field">
+                      <label>{variable} · {tr('formBuilder.gridColumnName')}</label>
+                      <TextField value={singleTextValue(column?.label ?? child.label)} onChange={(event) => patchColumn({ label: withSingleText(event.target.value) })} />
+                    </div>
+                    <div className="field">
+                      <label>{tr('formBuilder.gridColumnWidth')}</label>
+                      <TextField type="number" value={column?.width ?? ''} onChange={(event) => patchColumn({ width: event.target.value ? Number(event.target.value) : undefined })} />
+                    </div>
+                    {child.type === 'number' ? (
+                      <CheckboxField className="builder-check" label={tr('formBuilder.gridColumnTotal')} checked={Boolean(column?.total)} onChange={(event) => patchColumn({ total: event.target.checked || undefined })} />
+                    ) : null}
+                  </div>
+                );
+              })}
+            </>) : null}
+          </>) : null}
         </div>
       )}
       <div className="field">

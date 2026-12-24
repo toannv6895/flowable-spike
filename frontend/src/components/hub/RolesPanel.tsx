@@ -6,9 +6,8 @@ import {
 } from 'antd';
 import {
   CheckOutlined, CloseOutlined, DeleteOutlined, EyeOutlined,
-  HistoryOutlined, LockOutlined, PlusOutlined, RollbackOutlined,
+  LockOutlined, PlusOutlined, RollbackOutlined,
   SafetyCertificateOutlined, SaveOutlined, SearchOutlined,
-  TeamOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
@@ -22,7 +21,8 @@ import {
   RoleVersion, approvalDiff, approvalRemainingHours, approvalState,
   cycleGrant, diffVersions, featureChanges, grantEffect,
   groupCatalog, isSensitivePermission, menuVisibility,
-  nonMatrixGrants, permLabel, removeGrant, roleNameError, slugRoleKey,
+  nonMatrixGrants, permLabel, permissionLabel,
+  removeGrant, roleNameError, slugRoleKey,
 } from './rbacLogic';
 import { RbacMatrixPanel } from './RbacMatrixPanel';
 import { HubEmpty, HubError } from './shared';
@@ -539,8 +539,13 @@ export function RolesPanel({ identity, canWrite }: {
       </div>
       <div className="hub-rbac-pending-grid">
         {approvals.map((item) => {
-          const roleName = roles.find((r) => r.id === item.roleKey)
+          const rawRoleName = roles.find((r) => r.id === item.roleKey)
             ?.name ?? item.roleKey;
+          const roleName = rawRoleName
+            .replace(/^Tính năng:\s*/i, '')
+            .replace(/secret tenant/gi, 'bí mật tổ chức')
+            .replace(/\bsecret\b/gi, 'bí mật')
+            .replace(/\btenant\b/gi, 'tổ chức');
           const self = identity.user === item.requestedBy;
           const remaining = approvalRemainingHours(item.expiresAt);
           const diff = approvalDiffs[item.id];
@@ -548,6 +553,9 @@ export function RolesPanel({ identity, canWrite }: {
             <article key={item.id} className="hub-rbac-pending-card">
               <div className="hub-rbac-pending-card-head">
                 <strong>{roleName}</strong>
+                <Tag color="red">
+                  <LockOutlined aria-hidden /> {tr('hub.permSensitive')}
+                </Tag>
                 <Tag>{tr('hub.roleVersion', [item.draftVersion])}</Tag>
                 <span className="muted">
                   {tr('hub.approvalRequestedBy', [item.requestedBy])}
@@ -576,16 +584,18 @@ export function RolesPanel({ identity, canWrite }: {
                 )}
                 {diff?.added.map((g) => (
                   <span key={`+${g.permission}|${g.effect}`}
+                    title={g.permission}
                     className="hub-chip hub-chip-add">
-                    + {g.permission}
+                    + {permissionLabel(g.permission, locale)}
                     {g.effect === 'deny'
                       ? ` (${tr('hub.permDeny')})` : ''}
                   </span>
                 ))}
                 {diff?.removed.map((g) => (
                   <span key={`-${g.permission}|${g.effect}`}
+                    title={g.permission}
                     className="hub-chip hub-chip-remove">
-                    − {g.permission}
+                    − {permissionLabel(g.permission, locale)}
                     {g.effect === 'deny'
                       ? ` (${tr('hub.permDeny')})` : ''}
                   </span>
@@ -604,7 +614,7 @@ export function RolesPanel({ identity, canWrite }: {
                     className="muted hub-rbac-pending-grant">
                     {grant.effect === 'deny'
                       ? tr('hub.permDeny') : tr('hub.permAllow')}
-                    {' '}{grant.permission} →{' '}
+                    {' → '}
                     {grant.subjectType === 'group'
                       ? groupLabel(grant.subjectId)
                       : grant.subjectId}
@@ -626,9 +636,13 @@ export function RolesPanel({ identity, canWrite }: {
                   onConfirm={() => {
                     void decideApproval(item, true);
                   }}>
-                  <span>
+                  <span title={self ? tr('hub.approvalSelf') : undefined}>
                     <Button type="primary" loading={busy}
-                      disabled={self}>
+                      disabled={self}
+                      aria-label={self
+                        ? `${tr('hub.approvalApprove')}: ${
+                          tr('hub.approvalSelf')}`
+                        : tr('hub.approvalApprove')}>
                       {tr('hub.approvalApprove')}
                     </Button>
                   </span>
@@ -1002,12 +1016,8 @@ export function RolesPanel({ identity, canWrite }: {
               setFeatureKey(value); setPreview(null);
             }} />
         )}
-        <Tag color={canWrite ? 'blue' : 'default'}>
-          {canWrite ? tr('hub.roleLevelAdmin')
-            : tr('hub.roleLevelRead')}
-        </Tag>
         {canWrite && viewMode === 'role' && (
-          <Button type="primary" data-primary="true" disabled={unavailable}
+          <Button disabled={unavailable}
             icon={<PlusOutlined aria-hidden />}
             onClick={() => setCreating(true)}>
             {tr('hub.roleCreate')}
@@ -1045,15 +1055,11 @@ export function RolesPanel({ identity, canWrite }: {
                 <button type="button" className="hub-row-main"
                   aria-selected={role.id === selectedId}
                   onClick={() => select(role)}>
-                  <strong>
-                    <TeamOutlined aria-hidden /> {role.name}
-                  </strong>
+                  <strong>{role.name}</strong>
                   <span className="muted">
                     {tr('hub.roleMembers', [
                       role.userIds.length, role.groupIds.length,
                     ])}
-                    {' · '}
-                    {tr('hub.roleVersion', [role.version])}
                   </span>
                 </button>
                 {role.status !== 'published'
@@ -1067,9 +1073,9 @@ export function RolesPanel({ identity, canWrite }: {
                   && isSensitivePermission(g.permission,
                     catalog.length > 0
                       ? catalogSensitive : undefined)) && (
-                  <Tag color="red">
-                    <LockOutlined aria-hidden />{' '}
-                    {tr('hub.permSensitive')}
+                  <Tag color="red" title={tr('hub.permSensitive')}
+                    aria-label={tr('hub.permSensitive')}>
+                    <LockOutlined aria-hidden />
                   </Tag>
                 )}
                 {role.system && <Tag>{tr('hub.roleSystem')}</Tag>}
@@ -1083,13 +1089,16 @@ export function RolesPanel({ identity, canWrite }: {
           {draft && (
             <div className="hub-rbac-detail">
               <div className="hub-detail-head">
-                <Input className="hub-rbac-name" value={draft.name}
-                  disabled={locked}
-                  aria-label={tr('hub.roleName')}
-                  status={nameError ? 'error' : undefined}
-                  onChange={(event) => patchDraft({
-                    name: event.target.value,
-                  })} />
+                {locked ? (
+                  <h3 className="hub-rbac-name-text">{draft.name}</h3>
+                ) : (
+                  <Input className="hub-rbac-name" value={draft.name}
+                    aria-label={tr('hub.roleName')}
+                    status={nameError ? 'error' : undefined}
+                    onChange={(event) => patchDraft({
+                      name: event.target.value,
+                    })} />
+                )}
                 {statusTag(draft.status)}
                 <Tag>{tr('hub.rolePermCount', [
                   catalog.length > 0
@@ -1122,40 +1131,49 @@ export function RolesPanel({ identity, canWrite }: {
                   {tr('hub.roleNameTaken')}
                 </p>
               )}
-              <Input className="hub-rbac-desc"
-                value={draft.description ?? ''} disabled={locked}
-                aria-label={tr('hub.roleDescription')}
-                placeholder={tr('hub.roleDescription')}
-                onChange={(event) => patchDraft({
-                  description: event.target.value,
-                })} />
+              {locked ? (
+                draft.description && (
+                  <p className="hub-rbac-desc-text muted">
+                    {draft.description}
+                  </p>
+                )
+              ) : (
+                <Input className="hub-rbac-desc"
+                  value={draft.description ?? ''}
+                  aria-label={tr('hub.roleDescription')}
+                  placeholder={tr('hub.roleDescription')}
+                  onChange={(event) => patchDraft({
+                    description: event.target.value,
+                  })} />
+              )}
 
-              {/* Trạng thái duyệt hai người + step-up */}
-              <div className="hub-rbac-approval"
-                aria-label={tr('hub.approvalTwoPerson')}>
-                <Tag color={approval.requiresTwoPerson
-                  ? 'red' : 'default'}>
-                  <SafetyCertificateOutlined aria-hidden />{' '}
-                  {tr('hub.approvalTwoPerson')}:{' '}
-                  {approval.requiresTwoPerson
-                    ? tr('hub.approvalRequired')
-                    : tr('hub.approvalNotRequired')}
-                </Tag>
-                <Tag color={stepUpEnabled ? 'blue' : 'default'}>
-                  <LockOutlined aria-hidden /> {tr('hub.stepUp')}:{' '}
-                  {stepUpEnabled === null
-                    ? tr('hub.stepUpUnknown')
-                    : stepUpEnabled
-                      ? tr('hub.stepUpOn') : tr('hub.stepUpOff')}
-                  {approval.requiresStepUp
-                    ? ` · ${tr('hub.approvalRequired')}` : ''}
-                </Tag>
-                {approval.sensitiveAdded.length > 0 && (
-                  <span className="muted">
-                    {approval.sensitiveAdded.join(' · ')}
-                  </span>
-                )}
-              </div>
+              {(approval.requiresTwoPerson
+                || approval.sensitiveAdded.length > 0) && (
+                <div className="hub-rbac-approval"
+                  aria-label={tr('hub.approvalTwoPerson')}>
+                  <Tag color="red">
+                    <SafetyCertificateOutlined aria-hidden />{' '}
+                    {tr('hub.approvalTwoPerson')}
+                  </Tag>
+                  {stepUpEnabled === false ? (
+                    <Tag color="gold">
+                      <LockOutlined aria-hidden />{' '}
+                      {tr('hub.stepUpRequiredOff')}
+                    </Tag>
+                  ) : stepUpEnabled ? (
+                    <Tag color="blue">
+                      <LockOutlined aria-hidden /> {tr('hub.stepUp')}:{' '}
+                      {tr('hub.stepUpOn')}
+                    </Tag>
+                  ) : null}
+                  {approval.sensitiveAdded.length > 0 && (
+                    <span className="muted">
+                      {approval.sensitiveAdded.map((key) =>
+                        permissionLabel(key, locale)).join(' · ')}
+                    </span>
+                  )}
+                </div>
+              )}
 
               <div className="hub-rbac-tabs">
                 <Segmented value={tab}
@@ -1167,19 +1185,9 @@ export function RolesPanel({ identity, canWrite }: {
                     { value: 'assign',
                       label: tr('hub.roleTabAssign') },
                     { value: 'history',
-                      label: (
-                        <span>
-                          <HistoryOutlined aria-hidden />{' '}
-                          {tr('hub.roleTabHistory')}
-                        </span>
-                      ) },
+                      label: tr('hub.roleTabHistory') },
                     { value: 'simulate',
-                      label: (
-                        <span>
-                          <EyeOutlined aria-hidden />{' '}
-                          {tr('hub.roleTabSimulate')}
-                        </span>
-                      ) },
+                      label: tr('hub.roleTabSimulate') },
                   ]} />
               </div>
 
@@ -1192,87 +1200,123 @@ export function RolesPanel({ identity, canWrite }: {
                       prefix={<SearchOutlined aria-hidden />}
                       onChange={(event) =>
                         setPermQuery(event.target.value)} />
-                    <span className="muted">
-                      <CheckOutlined aria-hidden />{' '}
-                      {tr('hub.permAllow')} ·{' '}
-                      <CloseOutlined aria-hidden />{' '}
-                      {tr('hub.permDeny')}
+                    <span className="muted hub-rbac-legend-items">
+                      <span><CheckOutlined aria-hidden />{' '}
+                        {tr('hub.permAllow')}</span>
+                      <span><CloseOutlined aria-hidden />{' '}
+                        {tr('hub.permDeny')}</span>
+                      <span>– {tr('hub.permNone')}</span>
+                      <span><LockOutlined aria-hidden />{' '}
+                        {tr('hub.permSensitive')}</span>
                     </span>
                   </div>
-                  {catalogGroups.map((group) => (
-                    <div key={group.module}
-                      className="hub-rbac-matrix-wrap hub-rbac-module-table">
-                      <table className="hub-rbac-matrix hub-rbac-catalog">
-                        <thead>
-                          <tr>
-                            <th scope="col">
-                              {permLabel(group.module, locale)}
-                            </th>
-                            {group.actions.map((action) => (
-                              <th key={action} scope="col">
-                                {permLabel(action, locale)}
-                              </th>
+                  {catalogGroups.map((group) => {
+                    const core = ['view', 'create', 'update',
+                      'delete', 'export'];
+                    const aliases: Record<string, string[]> = {
+                      view: ['view', 'read'],
+                      update: ['update', 'write'],
+                    };
+                    const extra = group.actions.filter((action) =>
+                      !core.includes(action)
+                      && action !== 'read' && action !== 'write');
+                    const columns = [...core, ...extra];
+                    return (
+                      <div key={group.module}
+                        className={`hub-rbac-matrix-wrap hub-rbac-module-table${
+                          extra.length > 2 ? ' hub-rbac-wide' : ''}`}>
+                        <table className="hub-rbac-matrix hub-rbac-catalog">
+                          <colgroup>
+                            <col className="hub-rbac-col-resource" />
+                            {columns.map((action) => (
+                              <col key={action}
+                                className="hub-rbac-col-action" />
                             ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {group.resources.map((row) => (
-                            <tr key={`${group.module}:${row.resource}`}>
-                              <th scope="row"
-                                className="hub-rbac-screen">
-                                {permLabel(row.resource, locale)}
+                            <col />
+                          </colgroup>
+                          <thead>
+                            <tr>
+                              <th scope="col">
+                                {permLabel(group.module, locale)}
                               </th>
-                              {group.actions.map((action) => {
-                                const def = row.permissions[action];
-                                if (!def) {
-                                  return <td key={action}>—</td>;
-                                }
-                                const effect = grantEffect(
-                                  draft.grants ?? [], def.key);
-                                const label = effect === 'allow'
-                                  ? tr('hub.permAllow')
-                                  : effect === 'deny'
-                                    ? tr('hub.permDeny')
-                                    : tr('hub.permNone');
-                                return (
-                                  <td key={action}>
-                                    <button type="button"
-                                      className={
-                                        `hub-rbac-cell ${effect}`}
-                                      disabled={locked}
-                                      title={`${def.key}${
-                                        def.description
-                                          ? ` — ${def.description}`
-                                          : ''}`}
-                                      aria-label={
-                                        `${def.key}: ${label}`}
-                                      onClick={() => patchDraft({
-                                        grants: cycleGrant(
-                                          draft.grants ?? [],
-                                          def.key),
-                                      })}>
-                                      {effect === 'allow' && (
-                                        <CheckOutlined aria-hidden />
-                                      )}
-                                      {effect === 'deny' && (
-                                        <CloseOutlined aria-hidden />
-                                      )}
-                                      {effect === 'none' && '–'}
-                                      {(def.sensitive
-                                        ?? isSensitivePermission(
-                                          def.key)) && (
-                                        <LockOutlined aria-hidden />
-                                      )}
-                                    </button>
-                                  </td>
-                                );
-                              })}
+                              {columns.map((action) => (
+                                <th key={action} scope="col">
+                                  {permLabel(action, locale)}
+                                </th>
+                              ))}
+                              <th aria-hidden />
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ))}
+                          </thead>
+                          <tbody>
+                            {group.resources.map((row) => (
+                              <tr key={`${group.module}:${row.resource}`}>
+                                <th scope="row"
+                                  className="hub-rbac-screen">
+                                  {permLabel(row.resource, locale)}
+                                </th>
+                                {columns.map((action) => {
+                                  const def = (aliases[action]
+                                    ?? [action])
+                                    .map((key) => row.permissions[key])
+                                    .find(Boolean);
+                                  if (!def) {
+                                    return (
+                                      <td key={action}
+                                        className="hub-rbac-na">—</td>
+                                    );
+                                  }
+                                  const effect = grantEffect(
+                                    draft.grants ?? [], def.key);
+                                  const label = effect === 'allow'
+                                    ? tr('hub.permAllow')
+                                    : effect === 'deny'
+                                      ? tr('hub.permDeny')
+                                      : tr('hub.permNone');
+                                  const sensitive = def.sensitive
+                                    ?? isSensitivePermission(def.key);
+                                  return (
+                                    <td key={action}>
+                                      <button type="button"
+                                        className={
+                                          `hub-rbac-cell ${effect}`}
+                                        disabled={locked}
+                                        title={`${permissionLabel(
+                                          def.key, locale)}${
+                                          def.description
+                                            ? ` — ${def.description}`
+                                            : ''}`}
+                                        aria-label={`${
+                                          permissionLabel(def.key, locale)
+                                        }: ${label}${
+                                          sensitive
+                                            ? `, ${tr('hub.permSensitive')}`
+                                            : ''}`}
+                                        onClick={() => patchDraft({
+                                          grants: cycleGrant(
+                                            draft.grants ?? [], def.key),
+                                        })}>
+                                        {effect === 'allow' && (
+                                          <CheckOutlined aria-hidden />
+                                        )}
+                                        {effect === 'deny' && (
+                                          <CloseOutlined aria-hidden />
+                                        )}
+                                        {effect === 'none' && '–'}
+                                        {sensitive && (
+                                          <LockOutlined aria-hidden />
+                                        )}
+                                      </button>
+                                    </td>
+                                  );
+                                })}
+                                <td aria-hidden />
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })}
                   {extraGrants.length > 0 && (
                     <div className="hub-rbac-extra">
                       <h4>{tr('hub.roleExtraGrants')}</h4>
@@ -1283,7 +1327,9 @@ export function RolesPanel({ identity, canWrite }: {
                             className="hub-chip">
                             {grant.effect === 'deny'
                               ? `${tr('hub.permDeny')}: ` : ''}
-                            {grant.permission}
+                            <span title={grant.permission}>
+                              {permissionLabel(grant.permission, locale)}
+                            </span>
                             {grant.scope
                               && grant.scope.type !== 'tenant'
                               ? ` · ${grant.scope.type}:${grant.scope.key}`

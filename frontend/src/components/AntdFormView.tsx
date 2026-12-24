@@ -51,6 +51,7 @@ import {
   expressionSemanticsOf, layoutOffset, layoutSpan, Locale, resolveLabel,
 } from '../formspike/schema';
 import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
+import { gridRowCountError, gridTotals, parseGridImport, resolveGridColumns } from '../formspike/grid';
 import {
   AttachmentListView, ChartView, DisplayDescription, DocumentGalleryView,
   ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
@@ -1458,6 +1459,12 @@ function renderComponent(
           </Card>
         );
       }
+      const isGrid = c.grid?.display === 'grid';
+      const gridColumns = isGrid ? resolveGridColumns(c, ctx.locale) : [];
+      const gridRows = Array.isArray(scope[c.variable])
+        ? (scope[c.variable] as unknown[]) : [];
+      const totals = gridTotals(gridRows, gridColumns);
+      const countError = gridRowCountError(c, gridRows.length);
       return (
         <Card size="small" title={title}
           className={componentClassName(c)} style={componentCssStyle(c.style)}>
@@ -1476,7 +1483,84 @@ function renderComponent(
                 {listErrors.length > 0 ? (
                   <Alert type="error" showIcon message={listErrors[0]} />
                 ) : null}
-                {fields.map((field) => {
+                {isGrid && countError ? (
+                  <Alert type="warning" showIcon message={countError === 'min'
+                    ? tr('form.gridMinRows', [String(c.grid?.minRows ?? 0)])
+                    : tr('form.gridMaxRows', [String(c.grid?.maxRows ?? 0)])} />
+                ) : null}
+                {isGrid ? (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="flw-grid" data-grid={c.variable}
+                      style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: 36, textAlign: 'center' }}>#</th>
+                          {gridColumns.map((column) => (
+                            <th key={column.variable}
+                              style={{ width: column.width, textAlign: column.align ?? 'left', padding: '6px 8px' }}>
+                              {column.required ? (
+                                <span style={{ color: 'var(--ds-danger)', marginRight: 4 }}>*</span>
+                              ) : null}
+                              {column.label}
+                            </th>
+                          ))}
+                          <th style={{ width: 44 }} aria-label={tr('form.removeRow')} />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {fields.map((field, rowIndex) => {
+                          const row: Values = isRecord(gridRows[field.name])
+                            ? gridRows[field.name] as Values : {};
+                          const rowScope = { ...scope, ...row };
+                          return (
+                            <tr key={field.key}>
+                              <td style={{ textAlign: 'center', verticalAlign: 'top', paddingTop: 8 }}>
+                                {rowIndex + 1}
+                              </td>
+                              {gridColumns.map((column) => (
+                                <td key={column.variable}
+                                  style={{ verticalAlign: 'top', padding: '2px 4px' }}>
+                                  {renderComponent(ctx,
+                                    { ...column.component, label: '' },
+                                    rowScope, [field.name],
+                                    disabledHere)}
+                                </td>
+                              ))}
+                              <td style={{ verticalAlign: 'top' }}>
+                                <Button size="small" danger type="link"
+                                  aria-label={tr('form.removeRow')}
+                                  disabled={disabledHere
+                                    || (c.grid?.minRows !== undefined
+                                      && fields.length <= c.grid.minRows)}
+                                  onClick={() => remove(field.name)}>
+                                  ×
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      {gridColumns.some((column) => column.total) ? (
+                        <tfoot>
+                          <tr>
+                            <td />
+                            {gridColumns.map((column) => (
+                              <td key={column.variable}
+                                style={{ textAlign: column.align ?? 'left', padding: '6px 8px', fontWeight: 600 }}
+                                data-grid-total={column.variable}>
+                                {column.total
+                                  ? totals[column.variable].toLocaleString(
+                                    ctx.locale === 'vi' ? 'vi-VN' : 'en-US')
+                                  : null}
+                              </td>
+                            ))}
+                            <td />
+                          </tr>
+                        </tfoot>
+                      ) : null}
+                    </table>
+                  </div>
+                ) : fields.map((field) => {
                   const rows = Array.isArray(scope[c.variable as string])
                     ? (scope[c.variable as string] as unknown[]) : [];
                   const row: Values = isRecord(rows[field.name]) ? rows[field.name] as Values : {};
@@ -1497,10 +1581,35 @@ function renderComponent(
                     </Card>
                   );
                 })}
-                <Button type="dashed" disabled={disabledHere}
-                  onClick={() => add(newSubformRow(c, scope, {}, ctx.exprOptions))}>
-                  {tr('common.addRow')}
-                </Button>
+                <Space wrap>
+                  <Button type="dashed" disabled={disabledHere
+                    || (c.grid?.maxRows !== undefined
+                      && fields.length >= c.grid.maxRows)}
+                    onClick={() => add(newSubformRow(c, scope, {}, ctx.exprOptions))}>
+                    {tr('common.addRow')}
+                  </Button>
+                  {isGrid && c.grid?.importable && !disabledHere ? (
+                    <label className="ant-btn ant-btn-default"
+                      style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', height: 32, padding: '0 15px', border: '1px solid var(--ds-border, #d9d9d9)', borderRadius: 6 }}>
+                      {tr('form.gridImport')}
+                      <input type="file" accept=".csv,.tsv,.txt" style={{ display: 'none' }}
+                        aria-label={tr('form.gridImport')}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = '';
+                          if (!file) return;
+                          void file.text().then((text) => {
+                            parseGridImport(text, gridColumns)
+                              .slice(0, c.grid?.maxRows === undefined
+                                ? undefined
+                                : Math.max(0, c.grid.maxRows - fields.length))
+                              .forEach((row) => add(
+                                newSubformRow(c, scope, row, ctx.exprOptions)));
+                          });
+                        }} />
+                    </label>
+                  ) : null}
+                </Space>
               </Space>
             )}
           </Form.List>
