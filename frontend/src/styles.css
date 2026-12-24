@@ -6351,3 +6351,22 @@ body .ant-picker .ant-picker-suffix{
 body .ant-select .ant-select-clear,
 body .ant-picker .ant-picker-clear{
   inset-inline-end:30px}
+/* ===== List item overlap 2026-12-24 =====
+   List cột flex (Inspect phiên chạy, Hub, Audit, Reports, SLA,
+   Data builder): con mặc định flex-shrink:1 nên khi list bị giới
+   hạn chiều cao, hàng nhiều dòng bị ép thấp hơn nội dung (min-height
+   nút 32px ghi đè min-height:auto) — chữ tràn chồng hàng kế.
+   Hàng list không co: giữ chiều cao nội dung, list cuộn nội bộ. */
+.inspect-list>*,.hub-list>*,.audit-list>*,.reports-items>*,
+.sla-instance-list>*,.db-instance-list>*{
+  flex:0 0 auto;min-width:0}
+.ds-btn.def-item,.ds-btn.inspect-row,.ds-btn.hub-row-main,
+.ds-btn.reports-item,.ds-btn.audit-trail-row,.ds-btn.workspace-app-item{
+  height:auto;flex:0 0 auto}
+.inspect-list>.inspect-row{
+  height:auto;min-height:56px;align-items:start;overflow:hidden;
+  box-sizing:border-box}
+.inspect-list>.inspect-row.static{min-height:0}
+.inspect-row-name{overflow:hidden;min-width:0;overflow-wrap:anywhere}
+.inspect-row-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.inspect-chip{align-self:start}
