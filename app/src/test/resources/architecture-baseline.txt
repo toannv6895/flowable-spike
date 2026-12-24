@@ -1,3 +1,10 @@
+# GD6 builder/Excel/report-print/template integrator merge
+# (2026-12-24, gd6-design.md frozen contract, no new module,
+# no new module edge; poi-ooxml external dep for recordstore):
+# apiSurfaceRecordstore 31/109->47/151 (Excel/Report/Print/
+# Template api records), recordstore->recordmodel 56->83,
+# recordstore->expression 13->14, cross 1009->1037,
+# kernel 118->122. Re-measured exact by arch-gate, no buffer.
 # Parity ledger backend slice 2 (2026-12-24, ADR-0006): W2-GEN-5
 # stale delete refresh via new driven port
 # content.api.ContentIndexRefreshPort (content owner, search
@@ -431,7 +438,7 @@
 # consumers. Delta measured exact on base 2962998, applied
 # to merged main; arch-gate re-measures, no buffer.
 metric.modules=41
-metric.crossModuleImports=1009
+metric.crossModuleImports=1037
 metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -440,7 +447,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=118
+metric.kernelImports=122
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -536,8 +543,8 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=13
 metric.apiSurfaceRecordmodelPublicMembers=54
 metric.frameworkApiRecordmodel=7
-metric.apiSurfaceRecordstoreClasses=31
-metric.apiSurfaceRecordstorePublicMembers=109
+metric.apiSurfaceRecordstoreClasses=47
+metric.apiSurfaceRecordstorePublicMembers=151
 metric.frameworkApiRecordstore=6
 edge.action->cmmn=2
 edge.action->engineshared=2
@@ -683,8 +690,8 @@ edge.query->search=2
 edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
-edge.recordstore->expression=13
-edge.recordstore->recordmodel=56
+edge.recordstore->expression=14
+edge.recordstore->recordmodel=83
 edge.search->assignment=1
 edge.search->content=2
 edge.search->engineshared=3
