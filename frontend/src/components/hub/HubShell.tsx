@@ -8,6 +8,8 @@ import {
   GlobalOutlined,
   LockOutlined,
 } from '@ant-design/icons';
+import { Identity } from '../../api/types';
+import { HubOverview, hubApi } from './api';
 import { toastWarning } from '../ui';
 import {
   HUB_SECTION_LABELS, HubSection, canAccessHub, canWriteEnvironment,

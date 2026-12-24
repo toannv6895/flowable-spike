@@ -724,7 +724,8 @@ export const hubApi = {
     };
   },
 
-  testEnvironmentSso: async (identity: Identity) => {
+  testEnvironmentSso: async (identity: Identity,
+      _env?: HubEnvironment) => {
     const list = await requestJson<EnvView[]>(
       identity, '/api/identity/admin/environments');
     if (!list[0]) return { ok: false };

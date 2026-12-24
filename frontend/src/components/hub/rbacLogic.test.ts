@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PERMISSION_MODULES, countPermissions, moduleState, roleNameError,
-  ALL_SCREENS, HubEnvironment, HubRole, simulateUser, ssoError,
+  ALL_SCREENS, HubEnvironment, HubRole, PermAction, simulateUser, ssoError,
   subdomainError,
   toggleModule, togglePermission, visibleScreenIds,
 } from './rbacLogic';
@@ -9,7 +9,7 @@ import {
 // Fixture test tại chỗ (không phải dữ liệu mẫu của UI).
 function fixtureRoles(): HubRole[] {
   const all = Object.fromEntries(ALL_SCREENS.map(
-    (screen) => [screen.id, ['view', 'edit', 'delete'] as const]));
+    (screen) => [screen.id, ['view', 'edit', 'delete'] as PermAction[]]));
   return [
     { id: 'role-admin', name: 'Quản trị viên', system: true,
       version: 1, permissions: all, userIds: ['admin.user'],
