@@ -4,6 +4,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+
 /**
  * Một lần thi hành hành động khai báo (core generic GĐ2, ADR-0003).
  * Định nghĩa hành động đã publish (cụm A) ánh xạ sang hình dạng này;
@@ -39,13 +42,28 @@ public record DataActionCommand(String actionKey, int actionVersion,
     }
 
     /**
-     * Bước khai báo GĐ2: create/update/delete/transition/assert.
+     * Bước khai báo GĐ2: create/update/delete/transition/assert
+     * và forEach một cấp (GĐ2-B).
      * {@code when} là một biểu thức boolean tuỳ chọn trên
      * {@code $record} (đích chính) + {@code $input} +
      * {@code $currentUser} + {@code $now}; sai = bước SKIPPED.
      * startProcess/signal/bot qua outbox thuộc lát sau (GĐ4 relay),
      * không có trong sealed type này.
      */
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+    @JsonSubTypes({
+            @JsonSubTypes.Type(value = Step.AssertStep.class,
+                    name = "assert"),
+            @JsonSubTypes.Type(value = Step.CreateStep.class,
+                    name = "create"),
+            @JsonSubTypes.Type(value = Step.UpdateStep.class,
+                    name = "update"),
+            @JsonSubTypes.Type(value = Step.DeleteStep.class,
+                    name = "delete"),
+            @JsonSubTypes.Type(value = Step.TransitionStep.class,
+                    name = "transition"),
+            @JsonSubTypes.Type(value = Step.ForEachStep.class,
+                    name = "forEach")})
     public sealed interface Step {
         String stepId();
 
@@ -102,6 +120,13 @@ public record DataActionCommand(String actionKey, int actionVersion,
     }
 
     /** Nguồn phần tử forEach: mảng đầu vào hoặc tập con của cha. */
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+    @JsonSubTypes({
+            @JsonSubTypes.Type(value = ForEachSource.InputArray.class,
+                    name = "inputArray"),
+            @JsonSubTypes.Type(
+                    value = ForEachSource.ChildCollection.class,
+                    name = "childCollection")})
     public sealed interface ForEachSource {
 
         /** Mảng trong {@code input[inputName]}; phần tử là map/scalar. */
@@ -123,6 +148,18 @@ public record DataActionCommand(String actionKey, int actionVersion,
     }
 
     /** Giá trị trường khai báo: hằng, đầu vào, biểu thức, hoặc id bước trước. */
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+    @JsonSubTypes({
+            @JsonSubTypes.Type(value = FieldValue.Literal.class,
+                    name = "literal"),
+            @JsonSubTypes.Type(value = FieldValue.InputRef.class,
+                    name = "input"),
+            @JsonSubTypes.Type(value = FieldValue.Expression.class,
+                    name = "expression"),
+            @JsonSubTypes.Type(value = FieldValue.StepRef.class,
+                    name = "step"),
+            @JsonSubTypes.Type(value = FieldValue.ItemRef.class,
+                    name = "item")})
     public sealed interface FieldValue {
         record Literal(Object value) implements FieldValue {
         }

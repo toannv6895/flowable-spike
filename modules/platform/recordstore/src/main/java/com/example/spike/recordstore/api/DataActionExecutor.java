@@ -20,6 +20,17 @@ public interface DataActionExecutor {
     DataActionResult execute(ActorContext actor, DataActionCommand command);
 
     /**
+     * Chạy thử không ghi: mọi bước chạy thật trong một giao dịch
+     * (guard/assert/quyền/khoá hàng như thi hành thật) rồi rollback
+     * toàn bộ — không execution record, không change log, không
+     * tiêu khoá idempotency (khoá trong lệnh được bỏ qua). Kết quả
+     * {@code status=DRY_RUN, dryRun=true} là tập ghi dự báo theo
+     * dữ liệu lúc xem trước; bước bị chặn ném cùng lỗi như thi
+     * hành thật.
+     */
+    DataActionResult dryRun(ActorContext actor, DataActionCommand command);
+
+    /**
      * Tra execution của tenant mình: admin tenant hoặc chính actor
      * đã chạy; ngoài phạm vi/không tồn tại cùng trả rỗng.
      */

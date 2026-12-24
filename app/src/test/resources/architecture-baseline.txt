@@ -1,9 +1,35 @@
+# Integrator merge A+B checkpoint (2026-12-24, merge
+# core-gd2a-publish-http-dryrun 56a8e7f + slice-B merge 49aeacd
+# on main aedc0b3): baseline re-measured on the merged tree.
+# No new module, no new edge, bidirectionalPairs stays 0;
+# crossModuleImports 949, kernelImports 109,
+# apiSurfaceRecordstore 12/34 (A 12/33 + B lockAll/purge/
+# forEach member +1), frameworkApiRecordstore 6,
+# recordstore->expression 12. Integrator glue only registers
+# forEach/inputArray/childCollection/item JSON kinds and
+# recurses publish validation into the forEach inner step;
+# no arch delta beyond the two slice checkpoints below.
+# Measured exact, no buffer.
 # Core generic GD2-B forEach/lockAll/retention checkpoint
 # (2026-12-24, team B, on main c88a31a): no new module/edge;
 # apiSurfaceRecordstorePublicMembers 25 -> 26 (RecordStore.lockAll
 # + DataActionExecutor.purgeExpiredExecutions + ForEachStep/
 # ForEachSource/ItemRef nested in existing api classes, counted
 # exact by ratchet). Integrator/architect reviews at merge.
+# Core generic GĐ2-A checkpoint (2026-12-24, team A publish/HTTP/
+# dry-run, branch core-gd2a-publish-http-dryrun on main c88a31a):
+# action definition publish from DB (V37) + HTTP /api/record-actions
+# + dry-run rollback in recordstore (no new module, no new edge,
+# bidirectionalPairs stays 0). Existing edge only:
+# recordstore->expression 10 -> 12 (CostLimits + ExpressionParser
+# publish-time parse check), crossModuleImports 947 -> 949,
+# kernelImports 108 -> 109 (ApiHeaders in DataActionController).
+# apiSurfaceRecordstore 11/25 -> 12/33 (DataActionDefinition +
+# InputDef/Status/safe* + dryRun on executor/result),
+# frameworkApiRecordstore 0 -> 6 (Jackson annotations on
+# DataActionDefinition/DataActionCommand step+fieldValue kinds,
+# same pattern as recordmodel api). Measured exact, no buffer;
+# integrator reviews this baseline delta at merge.
 # Integrator review 2026-12-24 (merge A gd1-close e897463 +
 # B gd2-executor 4d86709 + C gd2-race f3232d1 onto main 4686e1b):
 # delta below approved as measured exact on the merged tree
@@ -277,7 +303,7 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 metric.modules=41
-metric.crossModuleImports=947
+metric.crossModuleImports=949
 metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -286,7 +312,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=108
+metric.kernelImports=109
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
@@ -382,9 +408,9 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=12
 metric.apiSurfaceRecordmodelPublicMembers=41
 metric.frameworkApiRecordmodel=5
-metric.apiSurfaceRecordstoreClasses=11
-metric.apiSurfaceRecordstorePublicMembers=26
-metric.frameworkApiRecordstore=0
+metric.apiSurfaceRecordstoreClasses=12
+metric.apiSurfaceRecordstorePublicMembers=34
+metric.frameworkApiRecordstore=6
 edge.action->cmmn=2
 edge.action->engineshared=2
 edge.action->form=2
@@ -527,7 +553,7 @@ edge.query->search=2
 edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
-edge.recordstore->expression=10
+edge.recordstore->expression=12
 edge.recordstore->recordmodel=26
 edge.search->assignment=1
 edge.search->content=1

@@ -758,6 +758,12 @@ class DataActionForEachLockRetentionPgTest {
                     }
 
                     @Override
+                    public DataActionResult dryRun(ActorContext actor,
+                            DataActionCommand command) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
                     public java.util.Optional<DataActionResult> execution(
                             ActorContext actor, UUID executionId) {
                         return java.util.Optional.empty();
