@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  RecordFieldDef,
+  RecordTypeDef,
+  RecordView,
+} from '../../api/recordReports';
+import {
+  barRatios,
+  detailFields,
+  displayValue,
+  formFields,
+  listColumns,
+  recordLabel,
+  searchFilter,
+  slugKey,
+} from './reportLogic';
+
+function field(partial: Partial<RecordFieldDef>): RecordFieldDef {
+  return {
+    name: 'name', typeRef: 'string', kind: 'SCALAR', required: false,
+    unique: false, indexed: false, searchable: false,
+    aggregatable: false, computedExpression: null, reference: null,
+    child: null, labels: { vi: 'Tên', en: 'Name' }, order: null,
+    sensitive: false, movement: null, rollup: null, ...partial,
+  };
+}
+
+const definition: RecordTypeDef = {
+  typeKey: 'document', version: 1, status: 'PUBLISHED',
+  allowedGroups: ['staff'], initialStatus: 'draft',
+  labels: { vi: 'Chứng từ', en: 'Document' }, transitions: [],
+  fields: [
+    field({ name: 'title', searchable: true, order: 1 }),
+    field({ name: 'amount', typeRef: 'decimal', aggregatable: true,
+      order: 2 }),
+    field({ name: 'salary', typeRef: 'decimal', sensitive: true,
+      searchable: true, order: 3 }),
+    field({ name: 'total', typeRef: 'decimal', order: 4,
+      computedExpression: { source: 'amount * 2' } }),
+    field({ name: 'lines', kind: 'CHILD_COLLECTION', order: 5,
+      child: { childTypeKey: 'line' } }),
+  ],
+};
+
+function record(data: Record<string, unknown>): RecordView {
+  return {
+    id: '11111111-1111-1111-1111-111111111111', typeKey: 'document',
+    typeVersion: 1, parentId: null, businessKey: 'CT-001',
+    status: 'draft', data, rowVersion: 1,
+    createdAt: '2026-12-24T00:00:00Z', createdBy: 'viewer-1',
+    updatedAt: '2026-12-24T00:00:00Z', updatedBy: 'viewer-1',
+  };
+}
+
+describe('reportLogic', () => {
+  it('list columns hide sensitive and absent fields', () => {
+    const columns = listColumns(definition,
+      [record({ title: 'A', amount: '10' })]);
+    expect(columns.map((c) => c.name)).toEqual(['title', 'amount']);
+  });
+
+  it('detail and edit form only show fields present in masked data', () => {
+    const masked = record({ title: 'A' });
+    expect(detailFields(definition, masked).map((f) => f.name))
+      .toEqual(['title']);
+    expect(formFields(definition, masked).map((f) => f.name))
+      .toEqual(['title']);
+    expect(formFields(definition, null).map((f) => f.name))
+      .toEqual(['title', 'amount', 'salary']);
+  });
+
+  it('search filter skips sensitive fields', () => {
+    expect(searchFilter(definition, 'hồ sơ')).toEqual({
+      field: 'title', op: 'contains', value: 'hồ sơ',
+    });
+    expect(searchFilter(definition, '  ')).toBeNull();
+  });
+
+  it('display value never shows raw uuid and formats numbers', () => {
+    expect(displayValue(
+      '11111111-1111-1111-1111-111111111111', 'vi')).toBe('—');
+    expect(displayValue('1500.50', 'vi')).toBe('1.500,5');
+    expect(displayValue(true, 'vi')).toBe('Có');
+    expect(displayValue(null, 'en')).toBe('—');
+  });
+
+  it('record label prefers business key', () => {
+    expect(recordLabel(record({ title: 'A' }))).toBe('CT-001');
+  });
+
+  it('bar ratios scale to max', () => {
+    expect(barRatios([10, 5, null])).toEqual([1, 0.5, 0]);
+    expect(barRatios([0, 0])).toEqual([0, 0]);
+  });
+
+  it('slug key strips Vietnamese diacritics', () => {
+    expect(slugKey('Báo cáo theo vùng')).toBe('bao_cao_theo_vung');
+    expect(slugKey('123')).toBe('r_123');
+  });
+});
