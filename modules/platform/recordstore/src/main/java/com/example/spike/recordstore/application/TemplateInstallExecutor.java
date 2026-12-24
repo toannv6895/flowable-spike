@@ -29,6 +29,7 @@ import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.api.RecordView;
 import com.example.spike.recordstore.api.TemplateInstallPreview;
 import com.example.spike.recordstore.api.TemplateInstallResult;
+import com.example.spike.recordstore.api.TemplateScreenPublisher;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -61,6 +62,7 @@ public class TemplateInstallExecutor {
     private final ObjectProvider<DataAccessPolicyService> policies;
     private final ObjectProvider<RecordReportService> reports;
     private final ObjectProvider<RecordPrintService> prints;
+    private final ObjectProvider<TemplateScreenPublisher> screens;
     private final RecordStore store;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -73,22 +75,38 @@ public class TemplateInstallExecutor {
                                            reports,
                                    ObjectProvider<RecordPrintService>
                                            prints,
+                                   ObjectProvider<TemplateScreenPublisher>
+                                           screens,
                                    RecordStore store) {
         this.definitions = definitions;
         this.actions = actions;
         this.policies = policies;
         this.reports = reports;
         this.prints = prints;
+        this.screens = screens;
         this.store = store;
     }
 
-    /** Constructor test/cũ: không có bề mặt báo cáo/in. */
+    /** Constructor test/cũ: không có bề mặt báo cáo/in/màn hình. */
     public TemplateInstallExecutor(RecordDefinitionService definitions,
                                    DataActionDefinitionService actions,
                                    ObjectProvider<DataAccessPolicyService>
                                            policies,
                                    RecordStore store) {
-        this(definitions, actions, policies, null, null, store);
+        this(definitions, actions, policies, null, null, null,
+                store);
+    }
+
+    /** Constructor test: có cổng publish màn hình của gói. */
+    public TemplateInstallExecutor(RecordDefinitionService definitions,
+                                   DataActionDefinitionService actions,
+                                   ObjectProvider<DataAccessPolicyService>
+                                           policies,
+                                   ObjectProvider<TemplateScreenPublisher>
+                                           screens,
+                                   RecordStore store) {
+        this(definitions, actions, policies, null, null, screens,
+                store);
     }
 
     public record InstallOptions(String cloneSuffix,
@@ -111,6 +129,11 @@ public class TemplateInstallExecutor {
                         && printService() == null)) {
             warnings.add("Báo cáo/mẫu in trong gói chờ bề mặt báo cáo "
                     + "sẵn sàng; phần còn lại cài bình thường");
+        }
+        if (!effective.screens().isEmpty()
+                && screenPublisher() == null) {
+            warnings.add("Biểu mẫu/Trang mẫu trong gói chờ bề mặt "
+                    + "Design sẵn sàng; phần còn lại cài bình thường");
         }
         boolean installable = items.stream().noneMatch(i -> i.action()
                 == TemplateInstallPreview.ItemAction.CONFLICT);
@@ -154,6 +177,9 @@ public class TemplateInstallExecutor {
                     printService() == null
                             ? "Chờ bề mặt mẫu in sẵn sàng"
                             : "Tạo mới + publish"));
+        }
+        for (TemplatePackage.ScreenDefinition screen : pkg.screens()) {
+            items.add(screenItem(actor, screen));
         }
         if (!pkg.sampleRows().isEmpty()) {
             items.add(new TemplateInstallPreview.Item(
@@ -368,6 +394,23 @@ public class TemplateInstallExecutor {
                         actor);
             }
         }
+        for (TemplatePackage.ScreenDefinition screen
+                : effective.screens()) {
+            TemplateInstallResult.Step s =
+                    installScreen(actor, screen);
+            steps.add(s);
+            changed |= s.outcome()
+                    == TemplateInstallResult.StepOutcome.CREATED;
+            if (s.outcome()
+                    == TemplateInstallResult.StepOutcome.FAILED
+                    || s.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .CONFLICT) {
+                return result(pkg, options,
+                        TemplateInstallResult.Status.PARTIAL, steps,
+                        actor);
+            }
+        }
         if (options.includeSample()
                 && !effective.sampleRows().isEmpty()) {
             TemplateInstallResult.Step s =
@@ -395,6 +438,79 @@ public class TemplateInstallExecutor {
 
     private RecordPrintService printService() {
         return prints == null ? null : prints.getIfAvailable();
+    }
+
+    private TemplateScreenPublisher screenPublisher() {
+        return screens == null ? null : screens.getIfAvailable();
+    }
+
+    private TemplateScreenPublisher.Screen screenOf(
+            TemplatePackage.ScreenDefinition screen) {
+        return new TemplateScreenPublisher.Screen(screen.key(),
+                screen.modelType(), screen.labels(),
+                mapper.writeValueAsString(screen.schema()));
+    }
+
+    private TemplateInstallPreview.Item screenItem(
+            ActorContext actor,
+            TemplatePackage.ScreenDefinition screen) {
+        TemplateInstallPreview.ItemKind kind = "page"
+                .equals(screen.modelType())
+                ? TemplateInstallPreview.ItemKind.PAGE
+                : TemplateInstallPreview.ItemKind.FORM;
+        TemplateScreenPublisher publisher = screenPublisher();
+        if (publisher == null) {
+            return item(kind, screen.key(),
+                    TemplateInstallPreview.ItemAction.DEFERRED,
+                    "Chờ bề mặt Design sẵn sàng");
+        }
+        return switch (publisher.state(actor.tenantId(),
+                screenOf(screen))) {
+            case CREATE -> item(kind, screen.key(),
+                    TemplateInstallPreview.ItemAction.CREATE,
+                    "Tạo mới + publish");
+            case ALREADY_INSTALLED -> item(kind, screen.key(),
+                    TemplateInstallPreview.ItemAction
+                            .ALREADY_INSTALLED,
+                    "Đã có đúng nội dung gói");
+            case CONFLICT -> item(kind, screen.key(),
+                    TemplateInstallPreview.ItemAction.CONFLICT,
+                    "Đã có màn hình trùng mã khác nội dung, "
+                            + "không ghi đè");
+        };
+    }
+
+    private TemplateInstallResult.Step installScreen(
+            ActorContext actor,
+            TemplatePackage.ScreenDefinition screen) {
+        String kind = "page".equals(screen.modelType())
+                ? "PAGE" : "FORM";
+        TemplateScreenPublisher publisher = screenPublisher();
+        if (publisher == null) {
+            return step(kind, screen.key(),
+                    TemplateInstallResult.StepOutcome.DEFERRED,
+                    "Chờ bề mặt Design sẵn sàng");
+        }
+        try {
+            return switch (publisher.publish(actor.tenantId(),
+                    actor.userId(), screenOf(screen))) {
+                case CREATE -> step(kind, screen.key(),
+                        TemplateInstallResult.StepOutcome.CREATED,
+                        "Đã tạo + publish");
+                case ALREADY_INSTALLED -> step(kind, screen.key(),
+                        TemplateInstallResult.StepOutcome
+                                .ALREADY_INSTALLED,
+                        "Đã có đúng nội dung gói, không ghi đè");
+                case CONFLICT -> step(kind, screen.key(),
+                        TemplateInstallResult.StepOutcome.CONFLICT,
+                        "Đã có màn hình trùng mã khác nội dung, "
+                                + "không ghi đè");
+            };
+        } catch (RuntimeException e) {
+            return step(kind, screen.key(),
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    safeMessage(e));
+        }
     }
 
     private TemplateInstallResult.Step installReport(
@@ -728,7 +844,8 @@ public class TemplateInstallExecutor {
                         actionKeys,
                         new TypeReference<
                                 List<TemplatePackage.SampleRow>>() {
-                        }));
+                        }),
+                renameScreens(pkg, suffix, typeKeys, actionKeys));
     }
 
     private DataActionDefinition renameAction(
@@ -834,6 +951,59 @@ public class TemplateInstallExecutor {
                 new TypeReference<
                         List<TemplatePackage.NamedDefinition>>() {
                 });
+    }
+
+    /**
+     * Nhân bản màn hình: mã màn hình + tham chiếu loại/hành động
+     * đổi theo hậu tố như phần còn lại của gói. Báo cáo/mẫu in
+     * không nhân bản theo hành vi cũ của executor (trùng mã đúng
+     * nội dung là đã cài), nên binding báo cáo/in giữ mã gốc.
+     */
+    private List<TemplatePackage.ScreenDefinition> renameScreens(
+            TemplatePackage pkg, String suffix, Set<String> typeKeys,
+            Set<String> actionKeys) {
+        List<TemplatePackage.ScreenDefinition> out = new ArrayList<>();
+        for (TemplatePackage.ScreenDefinition screen : pkg.screens()) {
+            JsonNode tree = mapper.valueToTree(screen.schema());
+            if (tree instanceof ObjectNode object) {
+                object.put("key", screen.key() + suffix);
+            }
+            renameScreenNode(tree, suffix, typeKeys, actionKeys);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> schema = mapper.convertValue(tree,
+                    Map.class);
+            out.add(new TemplatePackage.ScreenDefinition(
+                    screen.key() + suffix, screen.modelType(),
+                    screen.labels(), schema));
+        }
+        return out;
+    }
+
+    private void renameScreenNode(JsonNode node, String suffix,
+                                  Set<String> typeKeys,
+                                  Set<String> actionKeys) {
+        if (node.isObject()) {
+            ObjectNode object = (ObjectNode) node;
+            List<String> names = new ArrayList<>();
+            object.properties().forEach(e -> names.add(e.getKey()));
+            for (String name : names) {
+                JsonNode value = object.get(name);
+                if (value.isTextual() && name.equals("typeKey")
+                        && typeKeys.contains(value.asText())) {
+                    object.put(name, value.asText() + suffix);
+                } else if (value.isTextual()
+                        && name.equals("actionKey")
+                        && actionKeys.contains(value.asText())) {
+                    object.put(name, value.asText() + suffix);
+                } else {
+                    renameScreenNode(value, suffix, typeKeys,
+                            actionKeys);
+                }
+            }
+        } else if (node.isArray()) {
+            node.forEach(child -> renameScreenNode(child, suffix,
+                    typeKeys, actionKeys));
+        }
     }
 
     private void renameNode(JsonNode node, String suffix,

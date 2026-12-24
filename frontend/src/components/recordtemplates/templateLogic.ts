@@ -30,6 +30,7 @@ const STRINGS = {
     inProgress: 'Một lần cài khác đang chạy',
     types: 'loại',
     actions: 'hành động',
+    screens: 'màn hình',
     sampleRows: 'dòng mẫu',
     create: 'Tạo mới',
     already: 'Đã có',
@@ -54,6 +55,7 @@ const STRINGS = {
     inProgress: 'Another install is running',
     types: 'types',
     actions: 'actions',
+    screens: 'screens',
     sampleRows: 'sample rows',
     create: 'Create',
     already: 'Present',
@@ -86,6 +88,7 @@ export function summaryLine(
   return [
     `${summary.typeCount} ${templateText(locale, 'types')}`,
     `${summary.actionCount} ${templateText(locale, 'actions')}`,
+    `${summary.screenCount ?? 0} ${templateText(locale, 'screens')}`,
     `${summary.sampleRowCount} ${templateText(locale, 'sampleRows')}`,
   ].join(' · ');
 }

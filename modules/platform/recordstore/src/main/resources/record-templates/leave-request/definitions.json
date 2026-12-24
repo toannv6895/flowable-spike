@@ -661,6 +661,6 @@
       }
     }
   ],
-  "note": "Biểu mẫu/Trang mẫu mẫu dựng bằng element hiện có + field binding bản ghi theo docs/core-generic/define-integration-plan.md §3. Schema/validator/renderer hiện tại chưa nhận recordBinding/valueSource/events/reportKey/printTemplateKey/excelMode (chờ lát A/B nối runtime); loader template hiện tại bỏ qua file này nên cài gói không đổi hành vi. Integrator publish các definition này qua Design sau khi lát A/B xong và đổi key theo hậu tố nhân bản.",
-  "status": "pending-runtime"
+  "note": "Biểu mẫu/Trang mẫu mẫu dựng bằng element hiện có + field binding bản ghi theo docs/core-generic/define-integration-plan.md §3. Loader template chuyển hợp đồng này sang schema element hiện có + recordBinding/valueSource của lát A và publish qua Design khi cài gói (core-define integrator 2026-12-24); field giàu chưa có tương ứng (columns/fields/events/excelMode trên bảng/selectionVariable/refreshOn) không mang sang bản publish — PARTIAL ghi ở §7 kế hoạch. Nhân bản đổi key màn hình + typeKey/actionKey theo hậu tố.",
+  "status": "runtime"
 }

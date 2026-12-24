@@ -145,7 +145,7 @@ class TemplateDefinitionsContractTest {
                 readJson(pkg, "print-templates.json"), "key");
 
         JsonNode root = readJson(pkg, "definitions.json");
-        assertEquals("pending-runtime", text(root, "status"), pkg);
+        assertEquals("runtime", text(root, "status"), pkg);
         assertEquals(1, root.get("contractVersion").asInt(), pkg);
         Set<String> definitionKeys = new HashSet<>();
         for (JsonNode definition : root.get("definitions")) {

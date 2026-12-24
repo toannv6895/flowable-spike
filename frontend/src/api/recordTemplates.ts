@@ -23,6 +23,7 @@ export interface RecordTemplateSummary {
   reportCount: number;
   printTemplateCount: number;
   sampleRowCount: number;
+  screenCount: number;
   typeKeys: string[];
 }
 

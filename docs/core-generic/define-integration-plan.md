@@ -1,10 +1,12 @@
 # Tích hợp define: core generic vào Design (Biểu mẫu / Trang mẫu / BPMN / CMMN / DMN)
 
-Trạng thái: kế hoạch kiến trúc + template nghiệm thu (lát C), 2026-12-24.
-Nền code: `main` `8e2c3c93`. Nhãn nguồn: **[observed]** = đọc từ code
-hiện tại; **[own-decision]** = quyết định của kế hoạch này, chưa có
-runtime; **[pending A/B]** = chờ lát A/B nối schema/validator/renderer.
-Tài liệu này không tuyên bố tính năng đã chạy.
+Trạng thái: kế hoạch kiến trúc + template nghiệm thu (lát C),
+2026-12-24; integrator đã merge C + A + B và nối loader publish
+Biểu mẫu/Trang mẫu của gói khi cài template (§7, còn PARTIAL field
+giàu). Nền code: `main` `8e2c3c93`. Nhãn nguồn: **[observed]** =
+đọc từ code hiện tại; **[own-decision]** = quyết định của kế hoạch
+này; **[pending A/B]** = phần lát A/B chưa nối. Phần nào đã chạy
+ghi rõ ở §7, phần còn lại không tuyên bố đã chạy.
 
 ## 0. Hướng chốt
 
@@ -445,23 +447,41 @@ types/actions/reports/print-templates của gói:
   `chart` báo cáo `leave_days_by_unit`), Biểu mẫu đơn phép (regex
   mã đơn, ngày, lý do), Biểu mẫu nhân viên (số dư + cấp phép).
 
-Trạng thái ghi trong file: `"status": "pending-runtime"`,
-`"contractVersion": 1`. Schema hiện tại **chưa nhận** các field
-`recordBinding`/`valueSource`/`events`/`reportKey`/
-`printTemplateKey`/`excelMode` (validator reject type lạ và chưa
-biết field mới), nên:
+Trạng thái ghi trong file: `"status": "runtime"`,
+`"contractVersion": 1` (integrator 2026-12-24, sau khi merge
+C `9fec7005` + A `741aaf3b` + B `b6b09304` lên `main` `8e2c3c93`):
 
-- Loader template hiện tại bỏ qua `definitions.json` (chỉ đọc 7
-  file đã biết) — cài template không đổi hành vi, không publish
-  các definition này. [observed cơ chế loader]
-- Integrator (sau lát A/B) mới nối: loader đọc `definitions.json`,
-  publish qua Design/form/page với kiểm tham chiếu §4.3, đổi key
-  theo hậu tố nhân bản (type/action/report/print/definition key
-  cùng đổi), và chỉ khi đó bỏ `pending-runtime`.
+- Loader template đọc `definitions.json`, chuyển hợp đồng giàu
+  này sang schema element hiện có + field `recordBinding`
+  (`view`/`typeKey`/`recordIdVariable`/`actionKey`/`reportKey`/
+  `printTemplateKey`) + `valueSource` của lát A
+  (`TemplateScreenConverter`), kiểm tham chiếu nội gói
+  (loại/hành động/báo cáo/mẫu in phải thuộc gói), rồi publish
+  Biểu mẫu/Trang mẫu khi cài gói qua cổng
+  `TemplateScreenPublisher` (recordstore.api) do bề mặt Design
+  cài đặt — đúng validator form/page, trùng mã khác nội dung
+  chặn toàn bộ cài (D6-2), trùng mã đúng nội dung là no-op, nhân
+  bản đổi key màn hình + `typeKey`/`actionKey` theo hậu tố.
+  Báo cáo/mẫu in không nhân bản theo hành vi cũ của executor nên
+  binding báo cáo/in của màn hình nhân bản giữ mã gốc.
+- **PARTIAL còn lại** (schema A chưa có field tương ứng, không
+  mang sang bản publish): `columns`/`searchFields`/
+  `selectionVariable`/`pageSize`/`showTotal`/`selectable` của
+  bảng, `fields`/`mode` của chi tiết, `limit` của lịch sử,
+  `inputs`/`confirm` của nút hành động (lấy từ định nghĩa hành
+  động lúc chạy), `events` nối element, `refreshOn` của
+  `valueSource`, `excelMode` trên bảng (thành nút Excel riêng
+  cạnh bảng). Hệ quả: chọn dòng trên bảng chưa tự nạp id vào
+  chi tiết/nút kề bên; mở bản ghi từ bảng vẫn xem chi tiết trong
+  chính bảng. `kpi` số dư thành element `record` view
+  `balances`, `chart` báo cáo thành `record` view `report`,
+  `actionButton`/`work-action` thành `button` view `action`.
 - Test `TemplateDefinitionsContractTest` (recordstore) kiểm JSON
   hợp lệ, tham chiếu nội gói đúng (loại/trường/cột/hành động/
   inputs/báo cáo/mẫu in/trường movement), regex biên dịch được,
-  nối biến chọn dòng → đích, và loader vẫn nạp hai gói như cũ.
+  nối biến chọn dòng → đích; `TemplateInstallAdversarialTest`
+  kiểm publish màn hình khi cài, cài lại no-op, xung đột chặn,
+  nhân bản hậu tố.
 
 ## 8. Thứ tự lát (đề xuất)
 

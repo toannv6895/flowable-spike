@@ -534,6 +534,13 @@ class ArchitectureRatchetTest {
             // generic, impl duy nhất platform/recordstore.
             Map.entry("com.example.spike.engineshared.api.RecordActionPort",
                     Set.of("engineshared", "recordstore")),
+            // Core-define integrator 2026-12-24: cổng publish
+            // Biểu mẫu/Trang mẫu của gói template, impl duy nhất
+            // surface/design (kế hoạch define §4.1, tránh vòng
+            // form/page <-> recordstore).
+            Map.entry("com.example.spike.recordstore.api"
+                            + ".TemplateScreenPublisher",
+                    Set.of("recordstore", "design")),
             Map.entry("com.example.spike.engineshared.api.RecordFieldPort",
                     Set.of("engineshared", "dmn", "recordstore")),
             Map.entry("com.example.spike.engineshared.api.RecordActionExtension",
@@ -668,8 +675,11 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.org.api.OrgDirectory",
                     Set.of("org", "assignment", "sla", "security", "form",
                             "notification", "identity")),
+            // Core-define integrator 2026-12-24: design so hash
+            // canonical khi publish man hinh template (khong ghi
+            // de trung ma khac noi dung).
             Map.entry("com.example.spike.form.api.SeedDefinitionSync",
-                    Set.of("form", "page")),
+                    Set.of("form", "page", "design")),
             // Step 8a cluster A: sr:reference vocabulary moved
             // notification.api -> engineshared.api (design s2.1
             // #2+3 exact consumer sets); the resolver class is

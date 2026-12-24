@@ -42,6 +42,7 @@ import com.example.spike.recordstore.api.RecordView;
 import com.example.spike.recordstore.api.TemplateErrorCodes;
 import com.example.spike.recordstore.api.TemplateInstallPreview;
 import com.example.spike.recordstore.api.TemplateInstallResult;
+import com.example.spike.recordstore.api.TemplateScreenPublisher;
 
 /**
  * QA đối kháng template GĐ6 (§8.4 + phần §8.1 thuộc bề mặt
@@ -113,6 +114,46 @@ class TemplateInstallAdversarialTest {
             }
         }
         return new TemplatePackageLoader().load(files);
+    }
+
+    /** Gói kèm definitions.json (Biểu mẫu/Trang mẫu của gói). */
+    private TemplatePackage loadPackageWithScreens(String key)
+            throws Exception {
+        Map<String, String> files = new HashMap<>();
+        for (String file : List.of(TemplatePackageLoader.MANIFEST,
+                TemplatePackageLoader.TYPES,
+                TemplatePackageLoader.ACTIONS,
+                TemplatePackageLoader.GRANTS,
+                TemplatePackageLoader.REPORTS,
+                TemplatePackageLoader.PRINT_TEMPLATES,
+                TemplatePackageLoader.SAMPLE,
+                TemplatePackageLoader.DEFINITIONS)) {
+            try (InputStream in = getClass().getResourceAsStream(
+                    "/record-templates/" + key + "/" + file)) {
+                if (in != null) {
+                    files.put(file, new String(in.readAllBytes(),
+                            StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return new TemplatePackageLoader().load(files);
+    }
+
+    private TemplateInstallExecutor executorWithScreens(
+            TemplateScreenPublisher publisher) {
+        DataActionDefinitionService actionService =
+                new DataActionDefinitionService(actionRepo,
+                        proxy(DataActionExecutor.class), store.proxy(),
+                        provider(new com.example.spike.expression
+                                .application
+                                .DefaultExpressionEngine()));
+        DataAccessPolicyService policyService =
+                new DataAccessPolicyService(policyRepo,
+                        (tenant, key) -> definitions
+                                .published(tenant, key).orElse(null));
+        return new TemplateInstallExecutor(definitions,
+                actionService, provider(policyService),
+                provider(publisher), store.proxy());
     }
 
     private TemplateInstallExecutor.InstallOptions options(
@@ -213,6 +254,105 @@ class TemplateInstallAdversarialTest {
                 .anyMatch(g -> g.typeKey().equals("employee_v2")));
         assertTrue(actionRepo.published.containsKey(
                 "tenant-a|approve_leave_v2"));
+    }
+
+    @Test
+    void screenDefinitionsPublishOnInstallAndReinstallIsNoop()
+            throws Exception {
+        TemplatePackage miniScreens =
+                loadPackageWithScreens("mini-management");
+        assertEquals(4, miniScreens.screens().size());
+        assertEquals(4, miniScreens.summary().screenCount());
+        FakeScreenPublisher publisher = new FakeScreenPublisher();
+        TemplateInstallExecutor withScreens =
+                executorWithScreens(publisher);
+        TemplateInstallPreview preview = withScreens.preview(admin,
+                miniScreens, options(""));
+        assertEquals(2, preview.items().stream()
+                .filter(i -> i.kind()
+                        == TemplateInstallPreview.ItemKind.PAGE)
+                .count());
+        assertEquals(2, preview.items().stream()
+                .filter(i -> i.kind()
+                        == TemplateInstallPreview.ItemKind.FORM)
+                .count());
+        TemplateInstallResult result = withScreens.install(admin,
+                miniScreens, options(""));
+        assertEquals(TemplateInstallResult.Status.INSTALLED,
+                result.status(), result.steps().toString());
+        assertEquals(4, result.steps().stream()
+                .filter(s -> s.kind().equals("FORM")
+                        || s.kind().equals("PAGE"))
+                .filter(s -> s.outcome()
+                        == TemplateInstallResult.StepOutcome.CREATED)
+                .count(), result.steps().toString());
+        String page = publisher.screens
+                .get("tenant-a|miniDocumentPage").schemaJson();
+        // Bảng/nút duyệt/in/lịch sử/Excel thành element hiện có +
+        // recordBinding; field giàu của hợp đồng C không mang sang.
+        assertTrue(page.contains("\"view\":\"list\""));
+        assertTrue(page.contains("\"view\":\"action\""));
+        assertTrue(page.contains(
+                "\"actionKey\":\"approve_document\""));
+        assertTrue(page.contains("\"view\":\"print\""));
+        assertTrue(page.contains("\"view\":\"history\""));
+        assertTrue(page.contains("\"view\":\"excelExport\""));
+        assertTrue(page.contains("\"view\":\"excelImport\""));
+        assertFalse(page.contains("selectionVariable"));
+        assertFalse(page.contains("onRowSelect"));
+        String form = publisher.screens
+                .get("tenant-a|miniDocumentForm").schemaJson();
+        assertTrue(form.contains("\"kind\":\"recordField\""));
+        assertTrue(form.contains("^CT-[0-9]+$"));
+        assertFalse(form.contains("refreshOn"));
+        TemplateInstallResult again = withScreens.install(admin,
+                miniScreens, options(""));
+        assertEquals(
+                TemplateInstallResult.Status.ALREADY_INSTALLED,
+                again.status(), again.steps().toString());
+    }
+
+    @Test
+    void screenConflictBlocksWholeInstall() throws Exception {
+        TemplatePackage miniScreens =
+                loadPackageWithScreens("mini-management");
+        FakeScreenPublisher publisher = new FakeScreenPublisher();
+        publisher.screens.put("tenant-a|miniDocumentPage",
+                new TemplateScreenPublisher.Screen(
+                        "miniDocumentPage", "page", Map.of(),
+                        "{\"key\":\"miniDocumentPage\"}"));
+        TemplateInstallResult result = executorWithScreens(publisher)
+                .install(admin, miniScreens, options(""));
+        assertEquals(TemplateInstallResult.Status.BLOCKED,
+                result.status(), result.steps().toString());
+        assertEquals(0, definitions.publishCount);
+        assertTrue(store.created.isEmpty());
+    }
+
+    @Test
+    void cloneSuffixRenamesScreensAndBindings() throws Exception {
+        TemplatePackage miniScreens =
+                loadPackageWithScreens("mini-management");
+        FakeScreenPublisher publisher = new FakeScreenPublisher();
+        TemplateInstallExecutor withScreens =
+                executorWithScreens(publisher);
+        withScreens.install(admin, miniScreens, options(""));
+        TemplateInstallResult cloned = withScreens.install(admin,
+                miniScreens, options("_v2"));
+        assertEquals(TemplateInstallResult.Status.INSTALLED,
+                cloned.status(), cloned.steps().toString());
+        String page = publisher.screens
+                .get("tenant-a|miniDocumentPage_v2").schemaJson();
+        assertTrue(page.contains(
+                "\"key\":\"miniDocumentPage_v2\""));
+        assertTrue(page.contains("\"typeKey\":\"document_v2\""));
+        assertTrue(page.contains(
+                "\"actionKey\":\"approve_document_v2\""));
+        // Báo cáo không nhân bản theo hành vi cũ: giữ mã gốc.
+        String catalog = publisher.screens
+                .get("tenant-a|miniCatalogPage_v2").schemaJson();
+        assertTrue(catalog.contains(
+                "\"reportKey\":\"document_total_by_region\""));
     }
 
     @Test
@@ -400,6 +540,33 @@ class TemplateInstallAdversarialTest {
                     throw new UnsupportedOperationException(
                             method.getName());
                 });
+    }
+
+    /** Cổng publish màn hình giả: cùng luật không ghi đè. */
+    private static final class FakeScreenPublisher
+            implements TemplateScreenPublisher {
+        final Map<String, Screen> screens = new HashMap<>();
+
+        @Override
+        public State state(String tenantId, Screen screen) {
+            Screen existing = screens.get(
+                    tenantId + "|" + screen.key());
+            if (existing == null) {
+                return State.CREATE;
+            }
+            return existing.schemaJson().equals(screen.schemaJson())
+                    ? State.ALREADY_INSTALLED : State.CONFLICT;
+        }
+
+        @Override
+        public State publish(String tenantId, String actor,
+                             Screen screen) {
+            State current = state(tenantId, screen);
+            if (current == State.CREATE) {
+                screens.put(tenantId + "|" + screen.key(), screen);
+            }
+            return current;
+        }
     }
 
     private static final class FakeDefinitions

@@ -1,3 +1,12 @@
+# Core-define integrator 2026-12-24: merge C 9fec7005 + A 741aaf3b
+# + B b6b09304 len main 8e2c3c93, noi template definitions: cong
+# TemplateScreenPublisher o recordstore.api (+1 lop, +1 public
+# member do ratchet), impl duy nhat surface/design theo ke hoach
+# define §4.1 (tranh vong form/page <-> recordstore). Canh moi
+# design->recordstore=1 (surface->platform dung tang),
+# design->form 5->7, design->page 3->4, moduleEdges 194->195,
+# cross 1102->1106. So exact do bang ArchitectureRatchetTest
+# 2026-12-24, khong buffer.
 # Lát B2 field-first 2026-12-24 (ADR-0009): record action trên
 # serviceTask BPMN/CMMN + DMN input record field binding qua driven
 # port engineshared.api, impl platform/recordstore. Cạnh mới duy
@@ -505,8 +514,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1102
-metric.moduleEdges=194
+metric.crossModuleImports=1106
+metric.moduleEdges=195
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -610,8 +619,8 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=13
 metric.apiSurfaceRecordmodelPublicMembers=54
 metric.frameworkApiRecordmodel=7
-metric.apiSurfaceRecordstoreClasses=47
-metric.apiSurfaceRecordstorePublicMembers=151
+metric.apiSurfaceRecordstoreClasses=48
+metric.apiSurfaceRecordstorePublicMembers=152
 metric.frameworkApiRecordstore=6
 edge.action->cmmn=2
 edge.action->engineshared=2
@@ -672,13 +681,14 @@ edge.design->decisionservice=3
 edge.design->dmn=5
 edge.design->engineshared=43
 edge.design->eventregistry=2
-edge.design->form=5
+edge.design->form=7
 edge.design->history=2
 edge.design->identity=1
 edge.design->masterdata=3
 edge.design->notification=3
-edge.design->page=3
+edge.design->page=4
 edge.design->query=2
+edge.design->recordstore=1
 edge.design->security=6
 edge.design->serviceregistry=3
 edge.design->sla=2
