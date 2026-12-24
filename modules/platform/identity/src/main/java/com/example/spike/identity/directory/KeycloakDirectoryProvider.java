@@ -352,9 +352,9 @@ public class KeycloakDirectoryProvider implements IdentityDirectoryProvider {
         StringBuilder form = new StringBuilder("grant_type=password")
                 .append("&client_id=").append(DirectoryHttp.enc(clientId))
                 .append("&username=").append(DirectoryHttp.enc(cfg.getUsername()))
-                .append("&password=").append(DirectoryHttp.enc(http.secret(cfg.getPasswordRef())));
+                .append("&password=").append(DirectoryHttp.enc(http.secret(cfg.getPasswordRef(), tokenUrl)));
         if (cfg.getClientSecretRef() != null && !cfg.getClientSecretRef().isBlank()) {
-            form.append("&client_secret=").append(DirectoryHttp.enc(http.secret(cfg.getClientSecretRef())));
+            form.append("&client_secret=").append(DirectoryHttp.enc(http.secret(cfg.getClientSecretRef(), tokenUrl)));
         }
         try {
             HttpTransport.Response response = transport.send(target, "POST",

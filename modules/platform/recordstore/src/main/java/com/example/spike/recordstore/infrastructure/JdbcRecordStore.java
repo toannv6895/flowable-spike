@@ -87,6 +87,7 @@ public class JdbcRecordStore implements RecordStore {
     private final int parallelWorkers;
     private final ObjectMapper mapper = new ObjectMapper();
     private final MovementEngine movementEngine = new MovementEngine(this);
+    private final EventOutboxWriter outboxWriter = new EventOutboxWriter();
     private final RollupEngine rollupEngine = new RollupEngine(this);
 
     public JdbcRecordStore(DataSource dataSource,
@@ -128,6 +129,10 @@ public class JdbcRecordStore implements RecordStore {
 
     MovementEngine movementEngine() {
         return movementEngine;
+    }
+
+    EventOutboxWriter outboxWriter() {
+        return outboxWriter;
     }
 
     RollupEngine rollupEngine() {
@@ -808,7 +813,7 @@ public class JdbcRecordStore implements RecordStore {
                     ChangeLogEntry.Op.TRANSITIONED, List.of("status"),
                     Map.of("status", row.status()),
                     Map.of("status", t.toStatus()), now,
-                    row.status(), t.toStatus());
+                    row.status(), t.toStatus(), t.name());
             // Filter rollup có thể theo status nguồn.
             rollupEngine.sourceChanged(conn, actor, snapshot(row, data),
                     new RollupEngine.SourceSnapshot(row.typeKey(), row.id(),
@@ -1833,6 +1838,19 @@ public class JdbcRecordStore implements RecordStore {
                                 Map<String, Object> after, Instant now,
                                 String statusFrom, String statusTo)
             throws SQLException {
+        writeChangeLog(conn, actor, def, recordId, op, changedFields,
+                before, after, now, statusFrom, statusTo, null);
+    }
+
+    void writeChangeLog(Connection conn, ActorContext actor,
+                                DefinitionSnapshot def, UUID recordId,
+                                ChangeLogEntry.Op op,
+                                List<String> changedFields,
+                                Map<String, Object> before,
+                                Map<String, Object> after, Instant now,
+                                String statusFrom, String statusTo,
+                                String transitionKey)
+            throws SQLException {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("before", projectable(def, before));
         payload.put("after", projectable(def, after));
@@ -1863,17 +1881,21 @@ public class JdbcRecordStore implements RecordStore {
             }
             throw new IllegalStateException("Không ghi được change log", e);
         }
+        // GĐ4: ý định sự kiện chuẩn cùng giao dịch với change log
+        // (cổng ghi duy nhất: CRUD/hành động canonical/import qua
+        // store đều qua đây). Rollback giao dịch nguồn = 0 sự kiện.
+        outboxWriter.writeRecordEvent(conn, actor, def, recordId, op,
+                changedFields, before, after, now, statusFrom,
+                statusTo, transitionKey);
     }
 
     private Map<String, Object> projectable(DefinitionSnapshot def,
                                             Map<String, Object> data) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        for (FieldDef field : def.fields()) {
-            if (field.projectable() && data.containsKey(field.name())) {
-                out.put(field.name(), data.get(field.name()));
-            }
-        }
-        return out;
+        // Change log cùng sàn F9 với outbox: sensitive/taint vắng
+        // cả khi định nghĩa lách validator; movement/rollup
+        // projectable giữ nguyên cho lịch sử nội bộ (payload sự
+        // kiện thường loại chúng, xem EventOutboxWriter).
+        return EventOutboxWriter.changelogProjectable(def, data);
     }
 
     static List<String> changedFields(Map<String, Object> before,

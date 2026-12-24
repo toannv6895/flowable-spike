@@ -59,6 +59,14 @@ public class IdentityAdminService {
     private volatile String activeSource = "env";
     private com.example.spike.identity.application.IdentityClaimMapper claimMapper;
     private com.example.spike.identity.access.AppAccessService access;
+    private com.example.spike.identity.directory.DirectoryProperties
+            directoryProperties;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setDirectoryProperties(com.example.spike.identity.directory
+            .DirectoryProperties directoryProperties) {
+        this.directoryProperties = directoryProperties;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setBatch4(com.example.spike.identity.application
@@ -204,7 +212,7 @@ public class IdentityAdminService {
     @Transactional
     public Map<String, Object> saveDraft(String tenant, String actor,
             IdentityProviderSettings settings) {
-        validate(settings);
+        validate(tenant, settings);
         var entity = entity(tenant);
         entity.setDraftJson(write(settings));
         entity.setStatus(entity.getActiveJson() == null
@@ -222,7 +230,7 @@ public class IdentityAdminService {
     @Transactional
     public Map<String, Object> test(String tenant, String actor,
             IdentityProviderSettings settings) {
-        List<String> errors = validationErrors(settings);
+        List<String> errors = validationErrors(tenant, settings);
         Map<String, Object> result = new LinkedHashMap<>();
         if (!errors.isEmpty()) {
             result.put("ok", false);
@@ -428,6 +436,36 @@ public class IdentityAdminService {
         oidcClient.clearCache();
     }
 
+    public List<String> validationErrors(String tenant,
+            IdentityProviderSettings s) {
+        List<String> errors = validationErrors(s);
+        if (s == null) {
+            return errors;
+        }
+        String type = s.directoryType() == null ? ""
+                : s.directoryType().trim().toLowerCase();
+        boolean external = !type.isBlank()
+                && !"local".equals(type) && !"scim".equals(type);
+        if (external) {
+            String t = tenant(tenant);
+            boolean globalServes = directoryProperties != null
+                    && t.equals(com.example.spike.identity.directory
+                            .LocalConfigDirectoryProvider.effective(
+                                    directoryProperties.getTenantId()))
+                    && type.equals(directoryProperties.normalizedType());
+            if (!globalServes && !com.example.spike.identity.directory
+                    .TenantDirectoryResolver.hasTenantConfig(type, s)) {
+                errors.add("directoryType '" + type + "' for tenant "
+                        + t + " needs its own directory connection"
+                        + " config (directoryBaseUrl/directoryRealm/"
+                        + "directoryClientId/directoryClientSecretRef"
+                        + " or the type's equivalent); the global"
+                        + " directory is never shared across tenants");
+            }
+        }
+        return errors;
+    }
+
     public List<String> validationErrors(
             IdentityProviderSettings s) {
         List<String> errors = new ArrayList<>();
@@ -496,6 +534,23 @@ public class IdentityAdminService {
                 .contains(s.directoryType().trim().toLowerCase())) {
             errors.add("directoryType must be a known directory source");
         }
+        for (String[] ref : new String[][]{
+                {"directoryClientSecretRef", s.directoryClientSecretRef()},
+                {"directoryPasswordRef", s.directoryPasswordRef()},
+                {"directoryApiTokenRef", s.directoryApiTokenRef()},
+                {"directoryAccessKeyRef", s.directoryAccessKeyRef()},
+                {"directorySecretKeyRef", s.directorySecretKeyRef()}}) {
+            if (!blank(ref[1]) && com.example.spike.secrets.api.SecretRefs
+                    .tenantName(ref[1].trim()) == null) {
+                errors.add(ref[0] + " must be secret://<name>");
+            }
+        }
+        url(errors, "directoryBaseUrl", s.directoryBaseUrl());
+        url(errors, "directoryTokenUrl", s.directoryTokenUrl());
+        if (!blank(s.directoryRealm()) && !s.directoryRealm().trim()
+                .matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+            errors.add("directoryRealm must be a slug");
+        }
         if (!blank(s.emailDomains())) {
             for (String domain : s.emailDomains().split("[,\\s]+")) {
                 String d = domain.trim().replaceFirst("^@", "");
@@ -511,8 +566,8 @@ public class IdentityAdminService {
         return errors;
     }
 
-    private void validate(IdentityProviderSettings s) {
-        List<String> errors = validationErrors(s);
+    private void validate(String tenant, IdentityProviderSettings s) {
+        List<String> errors = validationErrors(tenant, s);
         if (!errors.isEmpty()) {
             throw new IdentityException("IDENTITY_CONFIG_INVALID",
                     422, String.join("; ", errors));
@@ -615,7 +670,7 @@ public class IdentityAdminService {
             Map<String, Object> sampleClaims) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("tenantId", tenant(tenant));
-        out.put("validationErrors", validationErrors(settings));
+        out.put("validationErrors", validationErrors(tenant, settings));
         out.put("diff", diff(tenant, settings));
         if (claimMapper == null) {
             out.put("ok", false);

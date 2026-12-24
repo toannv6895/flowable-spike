@@ -414,6 +414,19 @@ final class MovementEngine {
         }
         state.balance = after;
         state.lastSeq = seq;
+        // GĐ4: sự kiện biến động cùng giao dịch với dòng biến
+        // động; rollback sau bước này (guard bước sau, assert
+        // hành động) xoá cả hai, không sự kiện ma.
+        store.outboxWriter().writeMovementEvent(conn, actor, def,
+                command.targetId(),
+                new EventOutboxWriter.MovementEvent(movementId, seq,
+                        field.name(), delta, before, after, kind.name(),
+                        command.sourceRecordId(),
+                        command.sourceTypeKey(), command.actionKey(),
+                        command.actionVersion(), command.stepIndex(),
+                        command.stepOrdinal(), internal.reversalOf(),
+                        guardOverrideUsed, command.effectiveAt()),
+                Instant.now());
         return new MovementApi.MovementResult(movementId, seq,
                 target.typeKey(), command.targetId(), field.name(), delta,
                 before, after, kind, internal.reversalOf());
@@ -1249,6 +1262,14 @@ final class MovementEngine {
                 }
                 updateBalance(conn, actor, target.id(), field.name(),
                         state.balance, seq);
+                store.outboxWriter().writeMovementEvent(conn, actor,
+                        def, target.id(),
+                        new EventOutboxWriter.MovementEvent(movementId,
+                                seq, field.name(), delta, sum,
+                                state.balance, "ADJUSTMENT", null, null,
+                                null, null, null, null, null, false,
+                                null),
+                        Instant.now());
             }
             MirrorWriter.apply(store, conn, actor, def, target.id(),
                     Map.of(field.name(), state.balance));

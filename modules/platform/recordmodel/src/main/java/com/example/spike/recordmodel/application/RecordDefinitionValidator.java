@@ -28,6 +28,7 @@ import com.example.spike.recordmodel.api.DefinitionIssue;
 import com.example.spike.recordmodel.api.DefinitionValidator;
 import com.example.spike.recordmodel.api.ErrorCodes;
 import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.FieldSensitivity;
 import com.example.spike.recordmodel.api.FieldKind;
 import com.example.spike.recordmodel.api.RecordModelException;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
@@ -168,6 +169,7 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                 validateField(definition, dictionary, field, issues);
             }
         }
+        validateTaint(definition, issues);
         validateBudgets(definition, dictionary, issues);
         validateComputedCycles(definition, issues);
         return issues;
@@ -485,6 +487,30 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                 return Optional.empty();
             }
             throw e;
+        }
+    }
+
+    /**
+     * QA GĐ4 F9: computed suy diễn từ trường sensitive (taint)
+     * không được projectable — giá trị suy diễn vào payload sự
+     * kiện/chiếu là rò trường ẩn. Writer kiểm lại lúc ghi.
+     */
+    private void validateTaint(RecordTypeDefinition definition,
+                               List<DefinitionIssue> issues) {
+        Set<String> tainted = FieldSensitivity.taintedFieldNames(
+                definition.safeFields());
+        for (FieldDef field : definition.safeFields()) {
+            if (field != null && field.projectable()
+                    && field.computed()
+                    && tainted.contains(field.name())) {
+                issues.add(error(field.name(),
+                        ErrorCodes.DEFINITION_INVALID,
+                        "Trường computed " + field.name()
+                                + " suy diễn từ trường nhạy cảm "
+                                + "(taint) không được projectable: "
+                                + "giá trị suy diễn không chiếu ra "
+                                + "sự kiện/projection"));
+            }
         }
     }
 

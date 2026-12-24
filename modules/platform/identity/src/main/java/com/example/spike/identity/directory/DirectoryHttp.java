@@ -35,6 +35,9 @@ public class DirectoryHttp {
     private final SecretResolver secrets;
     private final EgressGuard egressGuard;
     private final ObjectMapper mapper = new ObjectMapper();
+    /** Non-null = tenant-authored directory config: secrets resolve
+     *  only under a binding for this tenant + exact destination. */
+    private final String tenantId;
     private volatile String cachedToken;
     private volatile String cachedTokenKey;
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
@@ -42,9 +45,37 @@ public class DirectoryHttp {
     @Autowired
     public DirectoryHttp(HttpTransport transport, SecretResolver secrets,
                          EgressGuard egressGuard) {
+        this(transport, secrets, egressGuard, null);
+    }
+
+    private DirectoryHttp(HttpTransport transport, SecretResolver secrets,
+                          EgressGuard egressGuard, String tenantId) {
         this.transport = transport;
         this.secrets = secrets;
         this.egressGuard = egressGuard;
+        this.tenantId = tenantId;
+    }
+
+    /** Tenant-scoped copy: own token cache, tenant-bound secrets. */
+    public DirectoryHttp forTenant(String tenant) {
+        return new DirectoryHttp(transport, secrets, egressGuard, tenant);
+    }
+
+    public String tenantId() { return tenantId; }
+
+    private SecretContext secretContext(String destinationUrl) {
+        SecretContext.Destination destination =
+                SecretContext.Destination.fromUrl(destinationUrl);
+        if (tenantId == null) {
+            return SecretContext.operator(
+                    SecretContext.Purpose.OPERATOR, destination);
+        }
+        if (destination == null) {
+            throw new DirectoryException("Tenant directory secret needs "
+                    + "an exact destination URL (fail closed)");
+        }
+        return SecretContext.tenant(tenantId,
+                SecretContext.Purpose.IDENTITY_DIRECTORY, destination);
     }
 
     /** Direct construction (tests): strict guard, no allowlist. */
@@ -67,15 +98,19 @@ public class DirectoryHttp {
     }
 
     public String secret(String ref) {
+        return secret(ref, null);
+    }
+
+    /** Secret sent to {@code destinationUrl}; tenant config is bound
+     *  to tenant + that exact destination, operator config is not. */
+    public String secret(String ref, String destinationUrl) {
         if (ref == null || ref.isBlank()) {
             throw new DirectoryException("Missing secret:// reference in directory configuration");
         }
         if (!ref.startsWith("secret://")) {
             throw new DirectoryException("Directory secrets must be secret:// references, not raw values");
         }
-        return secrets.resolve(
-                SecretContext.operator(SecretContext.Purpose.OPERATOR),
-                ref);
+        return secrets.resolve(secretContext(destinationUrl), ref);
     }
 
     /** OAuth2 client credentials; secret resolved from secret://, token cached. */
@@ -95,10 +130,7 @@ public class DirectoryHttp {
         String form = "grant_type=client_credentials"
                 + "&client_id=" + enc(clientId)
                 + "&client_secret=" + enc(secrets.resolve(
-                        SecretContext.operator(
-                                SecretContext.Purpose.OPERATOR,
-                                SecretContext.Destination.fromUrl(
-                                        tokenUrl)),
+                        secretContext(tokenUrl),
                         clientSecretRef))
                 + (scope == null || scope.isBlank() ? "" : "&scope=" + enc(scope));
         JsonNode node = send("POST", tokenUrl,

@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=614
+# total=620
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -259,6 +259,8 @@ GET /api/record-actions/executions/{executionId}
 GET /api/records/definitions
 GET /api/records/definitions/{key}
 GET /api/records/definitions/{key}/versions
+GET /api/records/projection/admin/status
+GET /api/records/projection/history
 GET /api/records/{typeKey}/instances
 GET /api/records/{typeKey}/instances/{id}
 GET /api/records/{typeKey}/instances/{id}/balances
@@ -497,6 +499,10 @@ POST /api/records/definitions
 POST /api/records/definitions/{key}/dirty-check
 POST /api/records/definitions/{key}/publish
 POST /api/records/definitions/{key}/validate
+POST /api/records/projection/admin/desensitize
+POST /api/records/projection/admin/rebuild
+POST /api/records/projection/admin/skip-failure
+POST /api/records/projection/search
 POST /api/records/reconciliation/findings/{findingId}/repair
 POST /api/records/reconciliation/runs
 POST /api/records/{typeKey}/aggregate
