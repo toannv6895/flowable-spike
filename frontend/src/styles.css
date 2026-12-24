@@ -6108,6 +6108,27 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
   gap:4px;flex:1;font-size:11px;color:var(--muted)}
 .mock-chart-col i{display:block;width:26px;border-radius:4px 4px 0 0;
   background:var(--accent)}
+/* P0 workflow: mock kanban/calendar tren canvas + theme lich
+   theo token dung chung (adapter FullCalendar doc bien --fc-*). */
+.mock-kanban{display:flex;gap:8px;width:100%;align-items:flex-start}
+.mock-kanban-col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;
+  gap:6px;background:var(--surface-2);border:1px solid var(--border);
+  border-radius:6px;padding:6px}
+.mock-kanban-head{font-size:11px;font-weight:600;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.mock-kanban-col i{display:block;height:14px;border-radius:4px;
+  background:var(--surface);border:1px solid var(--border)}
+.mock-calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;
+  width:100%}
+.mock-calendar i{display:block;height:16px;border-radius:4px;
+  background:var(--surface-2);border:1px solid var(--border)}
+.mock-calendar i.mock-calendar-event{background:var(--accent);
+  border-color:var(--accent)}
+.flw-calendar{color:var(--ds-text);font-size:var(--ds-font-sm)}
+.flw-calendar .fc-col-header-cell-cushion,
+.flw-calendar .fc-daygrid-day-number{color:var(--ds-text);
+  text-decoration:none}
+.flw-calendar .fc-event{border-radius:var(--ds-radius);cursor:grab}
 .bpmn-overview .builder-overview-stats div:last-child{grid-column:1/-1}
 @media (max-width:1600px){
   .design-editor-chrome .editor-shell-action-label{display:none}

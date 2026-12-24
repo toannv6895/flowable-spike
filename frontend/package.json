@@ -12,6 +12,12 @@
   "dependencies": {
     "@ant-design/icons": "6.3.4",
     "@ant-design/pro-components": "3.1.16-2",
+    "@fullcalendar/core": "6.1.22",
+    "@fullcalendar/daygrid": "6.1.22",
+    "@fullcalendar/interaction": "6.1.22",
+    "@fullcalendar/list": "6.1.22",
+    "@fullcalendar/react": "6.1.22",
+    "@fullcalendar/timegrid": "6.1.22",
     "antd": "6.7.4",
     "bpmn-moddle": "^10.4.0",
     "dayjs": "1.11.23",

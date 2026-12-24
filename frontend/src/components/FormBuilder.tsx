@@ -122,6 +122,7 @@ import { compilePattern } from '../formspike/validation';
 import {
   RecordBindingEditor, ValueSourceEditor,
 } from './RecordFieldEditors';
+import { KanbanCalendarEditor } from './elements/KanbanCalendarEditor';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
 // antd schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
@@ -2105,11 +2106,18 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
             component={component} variables={variables}
             onPatch={onPatch} />
         )}
+        {(component.type === 'kanban'
+          || component.type === 'calendar') && (
+          <KanbanCalendarEditor identity={identity} locale={locale}
+            component={component} onPatch={onPatch} />
+        )}
         {component.type !== 'record' && (hasPageDatasource ? (
           <PageDatasourceEditor component={component} onPatch={onPatch} />
         ) : hasDatasource ? (
           <DatasourceEditor component={component} onPatch={onPatch} />
-        ) : !supportsRecordBinding(component.type) ? (
+        ) : !supportsRecordBinding(component.type)
+          && component.type !== 'kanban'
+          && component.type !== 'calendar' ? (
           <p className="muted" style={{ fontSize: 12 }}>
             {tr('formBuilder.noDatasource')}
             <Hint text={tr('formBuilder.availableOnSelectRadioCheckboxGroupMultiSelectData')} />
@@ -5150,6 +5158,31 @@ function CanvasMock({ component, locale, currentUser }: {
         <span data-mock className="builder-mock mock-empty-data">
           <CanonicalIcon action="grid" />
           <span className="muted">{label}</span>
+        </span>
+      );
+    case 'kanban': {
+      const columns = (component.kanban?.statusOrder?.length
+        ? component.kanban.statusOrder : ['', '', '']).slice(0, 4);
+      return (
+        <span data-mock className="builder-mock mock-kanban"
+          aria-label={label}>
+          {columns.map((status, index) => (
+            <span key={index} className="mock-kanban-col">
+              <span className="mock-kanban-head">{status || '…'}</span>
+              <i /><i />
+            </span>
+          ))}
+        </span>
+      );
+    }
+    case 'calendar':
+      return (
+        <span data-mock className="builder-mock mock-calendar"
+          aria-label={label}>
+          {Array.from({ length: 14 }, (_, index) => (
+            <i key={index} className={index === 3 || index === 9
+              ? 'mock-calendar-event' : undefined} />
+          ))}
         </span>
       );
     case 'taskList': case 'processList': case 'caseList': case 'queryTable':

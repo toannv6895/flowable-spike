@@ -68,6 +68,7 @@ public class ComponentContractValidator {
         validateRecordBinding(component, problems);
         validateRecordEvents(component, problems);
         validateExcelMode(component, problems);
+        validateKanbanCalendar(component, problems);
         return problems;
     }
 
@@ -1670,6 +1671,234 @@ public class ComponentContractValidator {
     }
 
     // --- helpers ------------------------------------------------------------------
+
+
+    // --- kanban / calendar element (P0 workflow desktop) ---------------
+
+    private static final String KANBAN = "kanban";
+    private static final String CALENDAR = "calendar";
+    private static final java.util.Set<String> KANBAN_KEYS =
+            java.util.Set.of("typeKey", "statusOrder", "statusLabels",
+                    "titleField", "cardFields", "sumField",
+                    "swimlaneField", "wipLimits", "allowMove", "search");
+    private static final java.util.Set<String> CALENDAR_KEYS =
+            java.util.Set.of("typeKey", "titleField", "startField",
+                    "endField", "resourceField", "view", "views",
+                    "allowMove", "allowResize", "firstDay",
+                    "slotMinutes");
+    private static final java.util.Set<String> CALENDAR_VIEWS =
+            java.util.Set.of("month", "week", "day", "list", "resource");
+    private static final int MAX_BOARD_COLUMNS = 30;
+    private static final int MAX_WIP_LIMIT = 10_000;
+
+    /**
+     * Element kanban/calendar: config canonical riêng tham chiếu loại
+     * bản ghi + trường của nó; chỉ kiểm hình dạng + trần lúc deploy,
+     * quyền đọc/ghi bản ghi và transition do API bản ghi ép lúc chạy
+     * (kèm lịch sử thay đổi). Config gắn nhầm type bị chối để không
+     * thành cấu hình chết; type kanban/calendar bắt buộc có config.
+     */
+    private void validateKanbanCalendar(JsonNode component,
+                                        List<ContractProblem> problems) {
+        String type = text(component, FormFields.TYPE);
+        validateBoardConfig(component, KANBAN,
+                ComponentTypes.KANBAN.equals(type), problems);
+        validateBoardConfig(component, CALENDAR,
+                ComponentTypes.CALENDAR.equals(type), problems);
+    }
+
+    private void validateBoardConfig(JsonNode component, String field,
+                                     boolean required,
+                                     List<ContractProblem> problems) {
+        JsonNode config = component.get(field);
+        if (config == null || config.isNull()) {
+            if (required) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + field + " requires a " + field
+                                + " config {typeKey, ...}"));
+            }
+            return;
+        }
+        if (!required) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component " + field + " config is only allowed on "
+                            + "a " + field + " component"));
+            return;
+        }
+        if (!config.isObject()) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component " + field + " must be an object "
+                            + "{typeKey, ...}"));
+            return;
+        }
+        rejectUnknownKeys(config,
+                KANBAN.equals(field) ? KANBAN_KEYS : CALENDAR_KEYS,
+                field, problems);
+        if (isBlank(text(config, TYPE_KEY))) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component " + field + " requires typeKey"));
+        }
+        for (String name : List.of("titleField", "sumField",
+                "swimlaneField", "startField", "endField",
+                "resourceField")) {
+            validateBoardIdentifier(config, field, name, problems);
+        }
+        for (String name : List.of("allowMove", "search",
+                "allowResize")) {
+            JsonNode value = config.get(name);
+            if (value != null && !value.isNull() && !value.isBoolean()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + field + " " + name
+                                + " must be a boolean"));
+            }
+        }
+        if (KANBAN.equals(field)) {
+            validateBoardStringArray(config, field, "statusOrder",
+                    MAX_BOARD_COLUMNS, false, problems);
+            validateBoardStringArray(config, field, "cardFields",
+                    MAX_SEARCH_FIELDS, true, problems);
+            validateWipLimits(config, problems);
+            JsonNode labels = config.get("statusLabels");
+            if (labels != null && !labels.isNull()) {
+                if (!labels.isObject()) {
+                    problems.add(problem(
+                            ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component kanban statusLabels must be an "
+                                    + "object {status: label}"));
+                } else {
+                    labels.properties().forEach(entry -> {
+                        if (!isLocalizedTextShape(entry.getValue())) {
+                            problems.add(problem(
+                                    ProblemIds.INVALID_COMPONENT_PROPS,
+                                    "Component kanban statusLabels."
+                                            + entry.getKey()
+                                            + " must be text"));
+                        }
+                    });
+                }
+            }
+        } else {
+            if (isBlank(text(config, "startField"))) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component calendar requires startField"));
+            }
+            JsonNode view = config.get(VIEW);
+            if (view != null && !view.isNull()
+                    && (!view.isString()
+                    || !CALENDAR_VIEWS.contains(view.asString()))) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component calendar view must be one of month, "
+                                + "week, day, list, resource"));
+            }
+            JsonNode views = config.get("views");
+            if (views != null && !views.isNull()) {
+                if (!views.isArray() || views.isEmpty()
+                        || views.size() > CALENDAR_VIEWS.size()) {
+                    problems.add(problem(
+                            ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component calendar views must be a "
+                                    + "non-empty array of views"));
+                } else {
+                    for (JsonNode item : views) {
+                        if (!item.isString()
+                                || !CALENDAR_VIEWS.contains(
+                                item.asString())) {
+                            problems.add(problem(
+                                    ProblemIds.INVALID_COMPONENT_PROPS,
+                                    "Component calendar views must "
+                                            + "contain only month, week, "
+                                            + "day, list, resource"));
+                            break;
+                        }
+                    }
+                }
+            }
+            JsonNode firstDay = config.get("firstDay");
+            if (firstDay != null && !firstDay.isNull()
+                    && (!firstDay.isIntegralNumber()
+                    || (firstDay.asInt() != 0
+                    && firstDay.asInt() != 1))) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component calendar firstDay must be 0 or 1"));
+            }
+            JsonNode slot = config.get("slotMinutes");
+            if (slot != null && !slot.isNull()
+                    && (!slot.isIntegralNumber()
+                    || !java.util.Set.of(15, 30, 60)
+                    .contains(slot.asInt()))) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component calendar slotMinutes must be 15, "
+                                + "30 or 60"));
+            }
+        }
+    }
+
+    private void validateBoardIdentifier(JsonNode config, String field,
+                                         String name,
+                                         List<ContractProblem> problems) {
+        JsonNode value = config.get(name);
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (!value.isString()
+                || !IDENTIFIER.matcher(value.asString().trim()).matches()) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component " + field + " " + name
+                            + " must be a field name"));
+        }
+    }
+
+    private void validateBoardStringArray(JsonNode config, String field,
+                                          String name, int max,
+                                          boolean identifiers,
+                                          List<ContractProblem> problems) {
+        JsonNode value = config.get(name);
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (!value.isArray() || value.size() > max) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component " + field + " " + name
+                            + " must be an array of at most " + max));
+            return;
+        }
+        for (JsonNode item : value) {
+            if (!item.isString() || item.asString().isBlank()
+                    || (identifiers && !IDENTIFIER.matcher(
+                    item.asString().trim()).matches())) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + field + " " + name
+                                + " must contain non-blank "
+                                + (identifiers ? "field names"
+                                : "strings")));
+                return;
+            }
+        }
+    }
+
+    private void validateWipLimits(JsonNode config,
+                                   List<ContractProblem> problems) {
+        JsonNode limits = config.get("wipLimits");
+        if (limits == null || limits.isNull()) {
+            return;
+        }
+        if (!limits.isObject() || limits.size() > MAX_BOARD_COLUMNS) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component kanban wipLimits must be an object "
+                            + "{status: limit}"));
+            return;
+        }
+        limits.properties().forEach(entry -> {
+            JsonNode value = entry.getValue();
+            if (!value.isIntegralNumber() || value.asInt() < 1
+                    || value.asInt() > MAX_WIP_LIMIT) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component kanban wipLimits." + entry.getKey()
+                                + " must be an integer 1.."
+                                + MAX_WIP_LIMIT));
+            }
+        });
+    }
 
     private ContractProblem problem(String problemId, String description) {
         return new ContractProblem(problemId, description);

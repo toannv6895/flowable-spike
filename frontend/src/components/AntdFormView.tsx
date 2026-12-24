@@ -1,6 +1,7 @@
 import { t as tr } from '../i18n';
 import {
-  lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState,} from 'react';
+  lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 import {
   Alert, Badge, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker, Spin,
   Divider, Empty, Form, Image, Input, InputNumber, Modal, Progress, Radio,
@@ -112,6 +113,10 @@ const P0ElementField = lazy(() => import('./elements/P0ElementField'));
 const P0_ELEMENT_TYPE_SET = new Set([
   'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
 ]);
+// Kanban/calendar element lazy: board + FullCalendar không vào
+// main bundle, chỉ tải khi form/page có element này.
+const KanbanCalendarElement = lazy(
+  () => import('./elements/KanbanCalendarElement'));
 
 // Renderer antd + ProComponents cho schema riêng (thay antd hoàn toàn).
 // Schema/backend/builder giữ nguyên; file này + AntdDisplay là lớp renderer.
@@ -1451,6 +1456,28 @@ function renderComponent(
           )}
         />
       );
+    }
+    case 'kanban':
+    case 'calendar': {
+      // permissionGroups ẩn element như nút; quyền đọc/ghi bản ghi
+      // vẫn do API bản ghi ép phía server khi chuyển thẻ/đổi lịch.
+      if (!hasButtonPermission(c, ctx.userGroups)) return null;
+      return withEvents(
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
+          {label ? (
+            <Typography.Text strong
+              style={{ display: 'block', marginBottom: 8 }}>
+              {label}
+            </Typography.Text>
+          ) : null}
+          <Suspense fallback={null}>
+            <KanbanCalendarElement identity={ctx.identity} component={c}
+              locale={ctx.locale} disabled={disabledHere}
+              reloadKey={ctx.reloadKeys[c.id] ?? 0}
+              onMoved={() => ctx.recordCallbacks.onActionDone?.(c)} />
+          </Suspense>
+        </div>);
     }
     case 'work-action': {
       if (!hasButtonPermission(c, ctx.userGroups)) return null;

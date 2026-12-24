@@ -100,9 +100,12 @@ export const PALETTE: PaletteItem[] = [
   { type: 'masked', label: { vi: 'Nhập theo mẫu', en: 'Masked input' }, variableBase: 'masked' },
   { type: 'currency', label: { vi: 'Tiền tệ', en: 'Currency' }, variableBase: 'amount' },
   { type: 'dateRange', label: { vi: 'Khoảng ngày', en: 'Date range' }, variableBase: 'dateRange' },
+  { type: 'kanban', label: { vi: 'Bảng giai đoạn', en: 'Kanban board' } },
+  { type: 'calendar', label: { vi: 'Lịch', en: 'Calendar' } },
 ];
 
-/** Palette theo model type: Form 69, Page 71. Page trừ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
+/** Palette theo model type: Form 71, Page 73 (kanban/calendar cả hai). Page trừ
+ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
  *  pageOnly datatable/kpi/scopeDetail. work-action có ở cả hai:
  *  component [observed], đặt ở cả hai palette là [own-decision]
  *  (chốt nhãn 2026-12-21, finding form-page-qa-ui-4; số 58/60 cũ là
@@ -122,7 +125,7 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
   { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter'] },
-  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
@@ -176,6 +179,8 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   masked: { vi: 'Theo mẫu', en: 'Masked' },
   currency: { vi: 'Tiền tệ', en: 'Currency' },
   dateRange: { vi: 'Khoảng ngày', en: 'Date range' },
+  kanban: { vi: 'Giai đoạn', en: 'Kanban' },
+  calendar: { vi: 'Lịch', en: 'Calendar' },
 };
 /**
  * Chữ hiển thị trên canvas: binding {{...}} được thay bằng giá trị mẫu
@@ -205,7 +210,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
   button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄', 'work-action':'⚡',
   dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧', record:'▤',
-  lookup:'⌕', tagbox:'◇◇', treeSelect:'⑂', masked:'▭', currency:'₫', dateRange:'▦↔',
+  lookup:'⌕', tagbox:'◇◇', treeSelect:'⑂', masked:'▭', currency:'₫', dateRange:'▦↔', kanban:'▥', calendar:'▦',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -675,6 +680,15 @@ export function createComponent(
         break;
       case 'record':
         component.recordBinding = { view: 'list', typeKey: '' };
+        break;
+      case 'kanban':
+        component.kanban = { typeKey: '', cardFields: [] };
+        break;
+      case 'calendar':
+        component.calendar = {
+          typeKey: '', startField: 'startsAt', view: 'month',
+        };
+        component.height = 560;
         break;
       default:
         break;

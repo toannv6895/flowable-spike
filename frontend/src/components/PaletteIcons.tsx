@@ -3,7 +3,7 @@ import {
   AlignLeftOutlined, ApartmentOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined,
   BarChartOutlined, BoldOutlined, BorderOutlined,
   BarcodeOutlined, BarsOutlined, BlockOutlined, BorderInnerOutlined,
-  BorderlessTableOutlined, CalendarOutlined,
+  BorderlessTableOutlined, CalendarOutlined, CarryOutOutlined,
   CheckCircleOutlined, CheckSquareOutlined, CloudServerOutlined,
   ClusterOutlined, ColumnWidthOutlined, ContainerOutlined, ControlOutlined,
   DollarOutlined,  DashboardOutlined, DatabaseOutlined, DownSquareOutlined, EditOutlined,
@@ -16,7 +16,7 @@ import {
   MenuOutlined, MinusOutlined, NumberOutlined, OrderedListOutlined,
   PaperClipOutlined, PartitionOutlined,
   PictureOutlined, PlayCircleOutlined, PlaySquareOutlined, PlusCircleOutlined,
-  ProfileOutlined, PushpinOutlined, ReadOutlined, RiseOutlined,
+  ProfileOutlined, ProjectOutlined, PushpinOutlined, ReadOutlined, RiseOutlined,
   ScheduleOutlined, SearchOutlined, SlidersOutlined,
   SnippetsOutlined,
   SolutionOutlined, SplitCellsOutlined, SwapOutlined, TableOutlined,
@@ -102,6 +102,10 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   masked: BarcodeOutlined,
   currency: DollarOutlined,
   dateRange: FieldTimeOutlined,
+  // Kanban = cột giai đoạn (Project), lịch = ngày hẹn đã chốt
+  // (CarryOut, phân biệt với date=Calendar).
+  kanban: ProjectOutlined,
+  calendar: CarryOutOutlined,
   hidden: EyeInvisibleOutlined,
 };
 
