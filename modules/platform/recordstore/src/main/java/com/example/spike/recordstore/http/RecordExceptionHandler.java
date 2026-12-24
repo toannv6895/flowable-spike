@@ -15,7 +15,8 @@ import com.example.spike.recordstore.api.RecordStoreException;
  * nội bộ/SQL; ngoài quyền và không tồn tại cùng 404 (cổng E4).
  */
 @RestControllerAdvice(assignableTypes = {RecordController.class,
-        DataActionController.class, MovementController.class})
+        DataActionController.class, MovementController.class,
+        ProjectionController.class})
 public class RecordExceptionHandler {
 
     @ExceptionHandler(RecordStoreException.class)
