@@ -63,8 +63,36 @@ public final class InspectConstants {
     public static final String STEP_JOB = "step-job";
     /** Move a dead-letter job back to executable (Hub Jobs Move). */
     public static final String STEP_RETRY_DEADLETTER = "retry-deadletter";
+    /** Execute async jobs until breakpoint/end/cap [own-decision]. */
+    public static final String STEP_FAST_FORWARD = "fast-forward";
     public static final Set<String> STEP_ACTIONS = Set.of(
-            STEP_PAUSE, STEP_RESUME, STEP_JOB, STEP_RETRY_DEADLETTER);
+            STEP_PAUSE, STEP_RESUME, STEP_JOB, STEP_RETRY_DEADLETTER,
+            STEP_FAST_FORWARD);
+
+    /** Breakpoint positions [docs concept, own-decision semantics]:
+     * before = pause on arrival at an async/wait activity (legacy),
+     * after = pause once the activity has completed and execution
+     * has left it. Neither stops synchronous execution (OSS has no
+     * breakpoint hook). */
+    public static final String POSITION_BEFORE = "before";
+    public static final String POSITION_AFTER = "after";
+    public static final Set<String> BREAKPOINT_POSITIONS = Set.of(
+            POSITION_BEFORE, POSITION_AFTER);
+    public static final String BREAKPOINT_LIMITATION =
+            "Breakpoints pause at async jobs / wait states only; "
+            + "synchronous execution cannot be stopped";
+
+    /** Recording lifecycle [docs record-test, own-decision states]. */
+    public static final String RECORDING_RUNNING = "RUNNING";
+    public static final String RECORDING_FINISHED = "FINISHED";
+    public static final String RECORDING_CANCELLED = "CANCELLED";
+    public static final String RES_RECORDING = "inspectRecording";
+
+    /** Variable scopes for the variables verb [own-decision]. */
+    public static final String SCOPE_INSTANCE = "instance";
+    public static final String SCOPE_LOCAL = "local";
+    public static final Set<String> VARIABLE_SCOPES = Set.of(
+            SCOPE_INSTANCE, SCOPE_LOCAL);
 
     /** Variable marking an ad-hoc Inspect test-run instance. */
     public static final String TEST_MARKER_VARIABLE = "_inspectTestRun";
@@ -97,6 +125,18 @@ public final class InspectConstants {
     public static final int MAX_VARIABLE_NAME = 100;
     /** Retries granted when a dead-letter job is moved back. */
     public static final int DEADLETTER_RETRIES = 3;
+    /** Fast-forward job ceiling per call (architect contract). */
+    public static final int FAST_FORWARD_CAP = 50;
+    /** Bulk test-model run ceiling (architect contract). */
+    public static final int BULK_RUN_CAP = 20;
+    /** Import document ceiling, bytes of serialised JSON. */
+    public static final int IMPORT_MAX_BYTES = 256 * 1024;
+    /** Import assertion ceiling (assertions + assert actions). */
+    public static final int IMPORT_MAX_ASSERTIONS = 200;
+    /** Export/import document schema version [own-decision]. */
+    public static final int TEST_MODEL_SCHEMA_VERSION = 1;
+    /** Recording steps ceiling; appends beyond it are refused. */
+    public static final int MAX_RECORDING_STEPS = 500;
 
     public static final String ERR_FORBIDDEN = "INSPECT_FORBIDDEN";
     public static final String ERR_NOT_FOUND = "INSPECT_NOT_FOUND";

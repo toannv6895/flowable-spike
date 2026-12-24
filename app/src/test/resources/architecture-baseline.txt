@@ -1,3 +1,11 @@
+# Inspect parity ih-inspect (2026-12-24, ADR-0007): recording /
+# breakpoint before-after / fast-forward / skip-mock / bulk-export-
+# import / local variables / event subscriptions / form debugger.
+# No new module/edge/pair: inspect->audit 5->9, inspect->design
+# 1->2, inspect->testmodel 1->2, inspect->web 3->5,
+# testmodel->design 12->13, crossModuleImports 1009->1018,
+# kernelImports 118->119 (ApiHeaders in recording controller).
+# Measured exact, no buffer.
 # Parity ledger backend slice 2 (2026-12-24, ADR-0006): W2-GEN-5
 # stale delete refresh via new driven port
 # content.api.ContentIndexRefreshPort (content owner, search
@@ -431,7 +439,7 @@
 # consumers. Delta measured exact on base 2962998, applied
 # to merged main; arch-gate re-measures, no buffer.
 metric.modules=41
-metric.crossModuleImports=1009
+metric.crossModuleImports=1018
 metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -440,7 +448,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=118
+metric.kernelImports=119
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -654,13 +662,13 @@ edge.identity->audit=8
 edge.identity->org=9
 edge.identity->secrets=18
 edge.identity->web=28
-edge.inspect->audit=5
+edge.inspect->audit=9
 edge.inspect->bpmn=1
 edge.inspect->cmmn=2
-edge.inspect->design=1
+edge.inspect->design=2
 edge.inspect->engineshared=4
-edge.inspect->testmodel=1
-edge.inspect->web=3
+edge.inspect->testmodel=2
+edge.inspect->web=5
 edge.masterdata->security=1
 edge.notification->assignment=1
 edge.notification->content=2
@@ -709,7 +717,7 @@ edge.sla->org=6
 edge.sla->web=1
 edge.testmodel->bpmn=1
 edge.testmodel->cmmn=1
-edge.testmodel->design=12
+edge.testmodel->design=13
 edge.testmodel->dmn=1
 edge.testmodel->form=1
 edge.usermodel->design=12
