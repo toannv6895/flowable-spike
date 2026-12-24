@@ -38,11 +38,22 @@ import com.example.spike.audit.api.AuditTrail;
  * the operator enables it, local-path remotes under
  * {@code <git-remote-allowed-dir>/<tenantId>/} exist; http/ssh/git/
  * scp-like transports are rejected at save and BLOCKED at execute
- * for legacy policies, without spawning git. No credential is
- * stored, resolved into a URL, or printed: an https remote needing
- * auth reports BLOCKED (credential injection not wired — partial,
- * see docs/governance-status.md). Restore/pull deploy snapshots,
- * so they require DEPLOY and do not bypass approvalRequired.
+ * for legacy policies, without spawning git. Https push/pull
+ * resolve the credential from {@code secret://tenant/<name>} in
+ * the bound secret port (purpose GOVERNANCE_GIT, exact
+ * destination) and hand it to git only through a one-shot
+ * askpass script bound to the remote host/path (token in the
+ * git child's environment, never in a URL, argv, log, audit
+ * row or response); the remote host:port must be on the
+ * operator allowlist in every profile and pass the egress
+ * check before the secret resolves, redirects are never
+ * followed, and a present-but-unresolvable secret or missing
+ * allowlist entry reports BLOCKED without spawning git. With
+ * no secret reference, https push keeps its legacy anonymous
+ * behaviour; https pull stays BLOCKED. Operations serialise
+ * per app through the multi-instance claim. Restore/pull
+ * deploy snapshots, so they require DEPLOY and do not bypass
+ * approvalRequired (design 2026-12-24 §4.2).
  */
 @Service
 public class GitAppService {
@@ -50,6 +61,9 @@ public class GitAppService {
     private final AppPackages packages;
     private final GovernanceService governance;
     private final AuditTrail audit;
+    private final GitCredentialInjector injector;
+    private final GitOperationClaim claim;
+    private final GitTargetResolver targets;
     private final ObjectMapper mapper = new ObjectMapper();
     private final Path baseDir;
     private final String gitExecutable;
@@ -61,20 +75,53 @@ public class GitAppService {
     public GitAppService(AppPackages packages,
                          GovernanceService governance,
                          AuditTrail audit,
+                         GitCredentialInjector injector,
+                         GitOperationClaim claim,
+                         GitTargetResolver targets,
                          @Value("${spike.governance.git-dir:"
                                  + "${java.io.tmpdir}"
                                  + "/flowable-governance-git}")
                          String gitDir) {
-        this(packages, governance, audit, gitDir, "git", 60);
+        this(packages, governance, audit, injector, claim,
+                targets, gitDir, "git", 60);
+    }
+
+    /** Fixture constructor: no secret store, in-memory claim,
+     * policy targets only (https credential then BLOCKED). */
+    public GitAppService(AppPackages packages,
+                         GovernanceService governance,
+                         AuditTrail audit, String gitDir) {
+        this(packages, governance, audit,
+                new GitCredentialInjector(),
+                new GitOperationClaim(),
+                new GitTargetResolver(governance), gitDir,
+                "git", 60);
     }
 
     GitAppService(AppPackages packages,
                   GovernanceService governance,
                   AuditTrail audit, String gitDir,
                   String gitExecutable, long gitTimeoutSeconds) {
+        this(packages, governance, audit,
+                new GitCredentialInjector(),
+                new GitOperationClaim(),
+                new GitTargetResolver(governance), gitDir,
+                gitExecutable, gitTimeoutSeconds);
+    }
+
+    GitAppService(AppPackages packages,
+                  GovernanceService governance,
+                  AuditTrail audit,
+                  GitCredentialInjector injector,
+                  GitOperationClaim claim,
+                  GitTargetResolver targets, String gitDir,
+                  String gitExecutable, long gitTimeoutSeconds) {
         this.packages = packages;
         this.governance = governance;
         this.audit = audit;
+        this.injector = injector;
+        this.claim = claim;
+        this.targets = targets;
         this.baseDir = Path.of(gitDir);
         this.gitExecutable = gitExecutable;
         this.gitTimeoutSeconds = gitTimeoutSeconds;
@@ -102,6 +149,8 @@ public class GitAppService {
         view.put("remoteUrl", GovernanceService.redactRemoteUrl(
                 policy.getGitRemoteUrl()));
         view.put("secretRef", policy.getGitSecretRef());
+        view.put("gitProvider", policy.getGitProvider());
+        view.put("gitBaseBranch", policy.getGitBaseBranch());
         view.put("head", Files.isDirectory(bare)
                 ? gitQuiet(bare, "rev-parse", "--short",
                         "refs/heads/" + rawBranch(policy)) : null);
@@ -119,6 +168,17 @@ public class GitAppService {
         String tenant = identity.effectiveTenant();
         String workspace = packages.appWorkspace(tenant, appKey,
                 workspaceKey);
+        try (var held = claim.acquire(tenant, workspace,
+                appKey)) {
+            return commitLocked(identity, workspaceKey, appKey,
+                    body, tenant, workspace);
+        }
+    }
+
+    private Map<String, Object> commitLocked(
+            EngineAccess.Identity identity, String workspaceKey,
+            String appKey, JsonNode body, String tenant,
+            String workspace) {
         governance.captureAppRevisions(identity, workspaceKey, appKey,
                 "git-commit");
         Path work = ensureWork(identity, workspace, appKey,
@@ -278,10 +338,19 @@ public class GitAppService {
     private void requireDeployGate(
             EngineAccess.Identity identity, String workspaceKey,
             String appKey, String action) {
+        requireDeployGate(identity, workspaceKey, appKey, action,
+                governance.approvalRequired(
+                        identity.effectiveTenant(), workspaceKey,
+                        appKey));
+    }
+
+    private void requireDeployGate(
+            EngineAccess.Identity identity, String workspaceKey,
+            String appKey, String action,
+            boolean approvalRequired) {
         governance.requireAppPermission(identity, workspaceKey, appKey,
                 GovernanceConstants.DEPLOY);
-        if (governance.approvalRequired(identity.effectiveTenant(),
-                workspaceKey, appKey)) {
+        if (approvalRequired) {
             audit.record(identity.effectiveTenant(),
                     AuditDefaults.GOVERNANCE,
                     "git." + action + ".denied",
@@ -304,6 +373,22 @@ public class GitAppService {
         String tenant = identity.effectiveTenant();
         String workspace = packages.appWorkspace(tenant, appKey,
                 workspaceKey);
+        try (var held = claim.acquire(tenant, workspace,
+                appKey)) {
+            return restoreCommit(identity, workspace, appKey,
+                    commit, true);
+        }
+    }
+
+    /**
+     * Restore one commit's snapshots (caller holds the claim
+     * and passed its deploy/approval gate: restore gate or
+     * environment promotion gate).
+     */
+    Map<String, Object> restoreCommit(
+            EngineAccess.Identity identity, String workspace,
+            String appKey, String commit, boolean auditRestore) {
+        String tenant = identity.effectiveTenant();
         Path bare = bareRepo(identity, workspace, appKey);
         requireCommit(bare, commit);
         String listing = git(bare, "ls-tree", "-r", "--name-only",
@@ -335,14 +420,18 @@ public class GitAppService {
                 failed.add(row);
             }
         }
-        governance.captureAppRevisions(identity, workspaceKey, appKey,
-                "git-restore");
-        audit.record(tenant, AuditDefaults.GOVERNANCE, "git.restore",
-                identity.effectiveUser(), "app", appKey,
-                failed.isEmpty() ? AuditDefaults.SUCCESS
-                        : AuditDefaults.FAILURE,
-                "commit=" + commit + " restored=" + restored.size()
-                        + " failed=" + failed.size());
+        governance.captureAppRevisions(identity, workspace,
+                appKey, "git-restore");
+        if (auditRestore) {
+            audit.record(tenant, AuditDefaults.GOVERNANCE,
+                    "git.restore", identity.effectiveUser(),
+                    "app", appKey,
+                    failed.isEmpty() ? AuditDefaults.SUCCESS
+                            : AuditDefaults.FAILURE,
+                    "commit=" + commit + " restored="
+                            + restored.size() + " failed="
+                            + failed.size());
+        }
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("commit", commit);
         view.put("restored", restored);
@@ -351,55 +440,146 @@ public class GitAppService {
     }
 
     /**
+     * Content hash of a commit's model snapshot, same canonical
+     * form as the approval snapshot hash, for promotion
+     * traceability. 404 when the commit does not exist.
+     */
+    String commitSnapshotHash(EngineAccess.Identity identity,
+                              String workspace, String appKey,
+                              String commit) {
+        Path bare = bareRepo(identity, workspace, appKey);
+        requireCommit(bare, commit);
+        String listing = git(bare, "ls-tree", "-r",
+                "--name-only", commit);
+        var snapshot = mapper.createObjectNode();
+        for (String path : listing.split("\n")) {
+            if (!path.startsWith("models/")
+                    || !path.endsWith(".json")) {
+                continue;
+            }
+            try {
+                JsonNode envelope = mapper.readTree(
+                        git(bare, "show", commit + ":" + path));
+                var entry = mapper.createObjectNode();
+                entry.put("type", envelope.path("type").asText());
+                entry.put("key", envelope.path("key").asText());
+                entry.put("refKey", envelope.path("refKey")
+                        .asText(envelope.path("key").asText()));
+                entry.set("snapshot", envelope.get("snapshot"));
+                snapshot.set(envelope.path("type").asText() + "/"
+                        + envelope.path("key").asText(), entry);
+            } catch (Exception e) {
+                throw gitError("commit snapshot unreadable: "
+                        + path);
+            }
+        }
+        return governance.snapshotHash(snapshot);
+    }
+
+    /**
      * Push the bare repo to the configured remote. The stored
-     * policy is re-validated (transport, branch, https egress)
-     * before any git process spawns: a legacy policy that is no
-     * longer valid reports BLOCKED with a DENY audit and git never
-     * runs. No credential is stored, resolved into a URL, or
-     * printed; https auth injection is not wired, so an https push
-     * that needs auth fails closed as BLOCKED.
+     * policy is re-validated (transport, branch, https egress,
+     * operator host allowlist, tenant secret) before any git
+     * process spawns: a legacy policy that is no longer valid, an
+     * https host outside the allowlist, or a missing/malformed
+     * {@code secret://tenant/<name>} credential reports BLOCKED
+     * with a DENY audit and git never runs. The resolved token
+     * reaches git only through the one-shot askpass environment.
      */
     public Map<String, Object> pushRemote(
             EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
-        governance.requireAppPermission(identity, workspaceKey, appKey,
-                GovernanceConstants.DEPLOY);
+        return pushRemote(identity, workspaceKey, appKey, null);
+    }
+
+    public Map<String, Object> pushRemote(
+            EngineAccess.Identity identity, String workspaceKey,
+            String appKey, String envKey) {
+        governance.requireAppPermission(identity, workspaceKey,
+                appKey, GovernanceConstants.DEPLOY);
         String tenant = identity.effectiveTenant();
         String workspace = packages.appWorkspace(tenant, appKey,
                 workspaceKey);
-        GovPolicyEntity policy = governance.policyEntity(tenant,
-                workspace, appKey);
-        String remote = policy.getGitRemoteUrl();
         Map<String, Object> view = new LinkedHashMap<>();
+        view.put("env", envKey);
+        GitTargetResolver.GitTarget target;
+        try {
+            target = targets.resolve(tenant, workspace, appKey,
+                    envKey);
+        } catch (DesignException e) {
+            if (GovernanceConstants.ERR_NOT_FOUND.equals(
+                    e.getErrorCode())) {
+                throw e;
+            }
+            return blocked(view, tenant, identity, appKey,
+                    "push", e.getMessage());
+        }
+        String remote = target.remoteUrl();
         view.put("remoteUrl", GovernanceService.redactRemoteUrl(
                 remote));
-        view.put("branch", rawBranch(policy));
+        view.put("branch", target.branch());
+        view.put("env", target.envKey());
         if (remote == null) {
             view.put("status", "NOT_CONFIGURED");
             return view;
         }
+        try (var held = claim.acquire(tenant, workspace,
+                appKey)) {
+            return pushLocked(identity, workspace, appKey,
+                    tenant, target, view);
+        }
+    }
+
+    private Map<String, Object> pushLocked(
+            EngineAccess.Identity identity, String workspace,
+            String appKey, String tenant,
+            GitTargetResolver.GitTarget target,
+            Map<String, Object> view) {
+        String remote = target.remoteUrl();
+        String branch = target.branch();
         GovernanceService.ValidatedRemote validated;
-        String branch;
+        GitCredentialInjector.Prepared prepared = null;
         try {
-            branch = branch(policy);
-            validated = governance.validateRemoteUrl(remote, tenant);
-            if (validated.https()) {
+            validated = governance.validateRemoteUrl(remote,
+                    tenant);
+            if (validated.https()
+                    && target.secretRef() != null) {
+                governance.checkHttpsEgress(validated);
+                governance.requireAllowlistedHttps(validated);
+                prepared = injector.prepare(tenant,
+                        target.secretRef(), validated, baseDir);
+                if (!prepared.resolved().ok()) {
+                    return blocked(view, tenant, identity,
+                            appKey, "push",
+                            prepared.resolved()
+                                    .blockedReason());
+                }
+            } else if (validated.https()) {
+                // Anonymous https push: legacy behaviour when
+                // no secret reference is configured. Egress
+                // still applies; no credential exists to leak.
                 governance.checkHttpsEgress(validated);
             }
         } catch (DesignException e) {
-            return blocked(view, tenant, identity, appKey, "push",
-                    e.getMessage());
+            return blocked(view, tenant, identity, appKey,
+                    "push", e.getMessage());
         }
-        view.put("branch", branch);
         Path bare = bareRepo(identity, workspace, appKey);
         if (!Files.isDirectory(bare)
                 || gitQuiet(bare, "rev-parse", "HEAD") == null) {
+            if (prepared != null) {
+                prepared.close();
+            }
             view.put("status", "NO_COMMITS");
             return view;
         }
-        try {
+        String token = prepared == null ? null
+                : prepared.resolved().token();
+        try (GitCredentialInjector.Prepared channel = prepared) {
+            GitAskpass askpass = channel == null ? null
+                    : channel.askpass();
             String out = validated.https()
-                    ? git(bare, false, "push", "--",
+                    ? git(bare, false, askpass, "push", "--",
                             validated.remote(),
                             "HEAD:refs/heads/" + branch)
                     : git(bare, true, "push", receivePackArg(),
@@ -407,21 +587,29 @@ public class GitAppService {
                             "HEAD:refs/heads/" + branch);
             view.put("status", "PUSHED");
             view.put("detail", out.isBlank() ? "ok"
-                    : sanitizeDetail(out, remote));
-            audit.record(tenant, AuditDefaults.GOVERNANCE, "git.push",
-                    identity.effectiveUser(), "app", appKey,
-                    AuditDefaults.SUCCESS, "remote configured, pushed");
+                    : sanitizeDetail(out, remote, token));
+            audit.record(tenant, AuditDefaults.GOVERNANCE,
+                    "git.push", identity.effectiveUser(), "app",
+                    appKey, AuditDefaults.SUCCESS,
+                    "remote configured, pushed env="
+                            + envLabel(target));
         } catch (DesignException e) {
             view.put("status", "BLOCKED");
-            view.put("detail", "Remote push failed without stored "
-                    + "credentials (https auth injection is not "
-                    + "wired): " + sanitizeDetail(e.getMessage(),
-                            remote));
-            audit.record(tenant, AuditDefaults.GOVERNANCE, "git.push",
-                    identity.effectiveUser(), "app", appKey,
-                    AuditDefaults.FAILURE, "blocked: remote push failed");
+            view.put("detail", "Remote push failed: "
+                    + sanitizeDetail(e.getMessage(), remote,
+                            token));
+            audit.record(tenant, AuditDefaults.GOVERNANCE,
+                    "git.push", identity.effectiveUser(), "app",
+                    appKey, AuditDefaults.FAILURE,
+                    "blocked: remote push failed");
         }
         return view;
+    }
+
+    private static String envLabel(
+            GitTargetResolver.GitTarget target) {
+        return target.envKey() == null ? "default"
+                : target.envKey();
     }
 
     /** BLOCKED + DENY audit, git never spawned for this policy. */
@@ -535,76 +723,129 @@ public class GitAppService {
      * Pull the configured branch from the remote and apply it to
      * the app models (restore through owning modules). The stored
      * policy is re-validated before any git process spawns (see
-     * push). Local-path remotes are real; https remotes report
-     * BLOCKED because no credential is stored or injected
-     * (secret:// is a reference). Non-fast-forward pulls report
-     * CONFLICT, never a fake merge.
+     * push): https needs the operator host allowlist plus a
+     * {@code secret://tenant/<name>} credential handed to git via
+     * askpass, local-path remotes stay as before. Non-fast-forward
+     * pulls report CONFLICT, never a fake merge.
      */
     public Map<String, Object> pullRemote(
             EngineAccess.Identity identity, String workspaceKey,
             String appKey) {
-        // Gate before any fetch/merge: pull ends in a restore.
-        requireDeployGate(identity, workspaceKey, appKey, "pull");
+        return pullRemote(identity, workspaceKey, appKey, null);
+    }
+
+    public Map<String, Object> pullRemote(
+            EngineAccess.Identity identity, String workspaceKey,
+            String appKey, String envKey) {
+        governance.requireAppPermission(identity, workspaceKey,
+                appKey, GovernanceConstants.DEPLOY);
         String tenant = identity.effectiveTenant();
         String workspace = packages.appWorkspace(tenant, appKey,
                 workspaceKey);
-        GovPolicyEntity policy = governance.policyEntity(tenant,
-                workspace, appKey);
-        String remote = policy.getGitRemoteUrl();
         Map<String, Object> view = new LinkedHashMap<>();
+        view.put("env", envKey);
+        GitTargetResolver.GitTarget target;
+        try {
+            target = targets.resolve(tenant, workspace, appKey,
+                    envKey);
+        } catch (DesignException e) {
+            if (GovernanceConstants.ERR_NOT_FOUND.equals(
+                    e.getErrorCode())) {
+                throw e;
+            }
+            return blocked(view, tenant, identity, appKey,
+                    "pull", e.getMessage());
+        }
+        // Gate before any fetch/merge: pull ends in a restore.
+        requireDeployGate(identity, workspaceKey, appKey, "pull",
+                target.approvalRequired());
+        String remote = target.remoteUrl();
         view.put("remoteUrl", GovernanceService.redactRemoteUrl(
                 remote));
-        view.put("branch", rawBranch(policy));
+        view.put("branch", target.branch());
+        view.put("env", target.envKey());
         if (remote == null) {
             view.put("status", "NOT_CONFIGURED");
             return view;
         }
+        try (var held = claim.acquire(tenant, workspace,
+                appKey)) {
+            return pullLocked(identity, workspaceKey, workspace,
+                    appKey, tenant, target, view);
+        }
+    }
+
+    private Map<String, Object> pullLocked(
+            EngineAccess.Identity identity, String workspaceKey,
+            String workspace, String appKey, String tenant,
+            GitTargetResolver.GitTarget target,
+            Map<String, Object> view) {
+        String remote = target.remoteUrl();
+        String branch = target.branch();
         GovernanceService.ValidatedRemote validated;
-        String branch;
+        GitCredentialInjector.Prepared prepared = null;
         try {
-            branch = branch(policy);
-            validated = governance.validateRemoteUrl(remote, tenant);
+            validated = governance.validateRemoteUrl(remote,
+                    tenant);
             if (validated.https()) {
                 governance.checkHttpsEgress(validated);
+                if (target.secretRef() == null) {
+                    return blocked(view, tenant, identity,
+                            appKey, "pull",
+                            "https pull needs a gitSecretRef "
+                                    + "credential");
+                }
+                governance.requireAllowlistedHttps(validated);
+                prepared = injector.prepare(tenant,
+                        target.secretRef(), validated, baseDir);
+                if (!prepared.resolved().ok()) {
+                    return blocked(view, tenant, identity,
+                            appKey, "pull",
+                            prepared.resolved()
+                                    .blockedReason());
+                }
             }
         } catch (DesignException e) {
-            return blocked(view, tenant, identity, appKey, "pull",
-                    e.getMessage());
+            return blocked(view, tenant, identity, appKey,
+                    "pull", e.getMessage());
         }
-        view.put("branch", branch);
-        if (validated.https()) {
-            view.put("status", "BLOCKED");
-            view.put("detail", "Remote pull needs credential "
-                    + "injection (secretRef is a reference only); "
-                    + "https pull is not wired, local-path remotes "
-                    + "pull for real");
-            audit.record(tenant, AuditDefaults.GOVERNANCE, "git.pull",
-                    identity.effectiveUser(), "app", appKey,
-                    AuditDefaults.FAILURE, "blocked: https pull");
-            return view;
-        }
-        Path work = ensureWork(identity, workspace, appKey, branch);
-        try {
-            git(work, true, "fetch", uploadPackArg(), "--",
-                    validated.remote(), "refs/heads/" + branch);
+        String token = prepared == null ? null
+                : prepared.resolved().token();
+        Path work = ensureWork(identity, workspace, appKey,
+                branch);
+        try (GitCredentialInjector.Prepared channel = prepared) {
+            GitAskpass askpass = channel == null ? null
+                    : channel.askpass();
+            if (validated.https()) {
+                git(work, false, askpass, "fetch", "--",
+                        validated.remote(),
+                        "refs/heads/" + branch);
+            } else {
+                git(work, true, "fetch", uploadPackArg(), "--",
+                        validated.remote(),
+                        "refs/heads/" + branch);
+            }
         } catch (DesignException e) {
             view.put("status", "BLOCKED");
-            view.put("detail", "Fetch from local-path remote failed: "
-                    + sanitizeDetail(e.getMessage(), remote));
-            audit.record(tenant, AuditDefaults.GOVERNANCE, "git.pull",
-                    identity.effectiveUser(), "app", appKey,
-                    AuditDefaults.FAILURE, "blocked: fetch failed");
+            view.put("detail", "Fetch from remote failed: "
+                    + sanitizeDetail(e.getMessage(), remote,
+                            token));
+            audit.record(tenant, AuditDefaults.GOVERNANCE,
+                    "git.pull", identity.effectiveUser(), "app",
+                    appKey, AuditDefaults.FAILURE,
+                    "blocked: fetch failed");
             return view;
         }
-        String fetched = gitQuiet(work, "rev-parse", "FETCH_HEAD");
+        String fetched = gitQuiet(work, "rev-parse",
+                "FETCH_HEAD");
         String head = gitQuiet(work, "rev-parse", "HEAD");
         if (fetched == null) {
             view.put("status", "BLOCKED");
             view.put("detail", "Remote branch '" + branch
                     + "' not found");
-            audit.record(tenant, AuditDefaults.GOVERNANCE, "git.pull",
-                    identity.effectiveUser(), "app", appKey,
-                    AuditDefaults.FAILURE,
+            audit.record(tenant, AuditDefaults.GOVERNANCE,
+                    "git.pull", identity.effectiveUser(), "app",
+                    appKey, AuditDefaults.FAILURE,
                     "blocked: remote branch not found");
             return view;
         }
@@ -623,25 +864,30 @@ public class GitAppService {
             gitQuiet(work, "merge", "--abort");
             view.put("status", "CONFLICT");
             view.put("detail", "Pull is not fast-forward: "
-                    + sanitizeDetail(e.getMessage(), remote));
-            audit.record(tenant, AuditDefaults.GOVERNANCE, "git.pull",
-                    identity.effectiveUser(), "app", appKey,
-                    AuditDefaults.FAILURE, "conflict: not fast-forward");
+                    + sanitizeDetail(e.getMessage(), remote,
+                            token));
+            audit.record(tenant, AuditDefaults.GOVERNANCE,
+                    "git.pull", identity.effectiveUser(), "app",
+                    appKey, AuditDefaults.FAILURE,
+                    "conflict: not fast-forward");
             return view;
         }
         git(work, true, "push", receivePackArg(), "origin",
                 "HEAD:refs/heads/" + branch);
         String hash = git(work, "rev-parse", "HEAD").trim();
-        Map<String, Object> restored = restore(identity, workspaceKey,
-                appKey, hash.substring(0, 12));
+        Map<String, Object> restored = restoreCommit(identity,
+                workspace, appKey, hash.substring(0, 12), false);
         view.put("status", "PULLED");
         view.put("commit", hash.substring(0, 12));
-        view.put("restored", ((List<?>) restored.get("restored")).size());
-        view.put("failed", ((List<?>) restored.get("failed")).size());
-        audit.record(tenant, AuditDefaults.GOVERNANCE, "git.pull",
-                identity.effectiveUser(), "app", appKey,
-                AuditDefaults.SUCCESS, "commit="
-                        + hash.substring(0, 12) + " branch=" + branch);
+        view.put("restored",
+                ((List<?>) restored.get("restored")).size());
+        view.put("failed",
+                ((List<?>) restored.get("failed")).size());
+        audit.record(tenant, AuditDefaults.GOVERNANCE,
+                "git.pull", identity.effectiveUser(), "app",
+                appKey, AuditDefaults.SUCCESS,
+                "commit=" + hash.substring(0, 12) + " branch="
+                        + branch + " env=" + envLabel(target));
         return view;
     }
 
@@ -744,6 +990,11 @@ public class GitAppService {
      */
     private String git(Path dir, boolean allowFileProtocol,
                        String... args) {
+        return git(dir, allowFileProtocol, null, args);
+    }
+
+    private String git(Path dir, boolean allowFileProtocol,
+                       GitAskpass askpass, String... args) {
         if (isRemoteOperation(args)) {
             requireCleanRepoConfig(dir);
         }
@@ -770,13 +1021,19 @@ public class GitAppService {
                 "-c", "http.proxy=",
                 "-c", "https.proxy=",
                 "-c", "http.followRedirects=false"));
+        if (askpass != null) {
+            // Prompt carries host + repo path so the askpass
+            // script can refuse any other destination.
+            command.addAll(List.of(
+                    "-c", "credential.useHttpPath=true"));
+        }
         command.addAll(List.of(args));
         try {
             Files.createDirectories(dir);
             ProcessBuilder builder = new ProcessBuilder(command)
                     .redirectErrorStream(true)
                     .redirectInput(new File("/dev/null"));
-            scrubEnvironment(builder.environment());
+            scrubEnvironment(builder.environment(), askpass);
             gitSpawnCount.incrementAndGet();
             Process process = builder.start();
             ByteArrayOutputStream captured =
@@ -831,8 +1088,10 @@ public class GitAppService {
         }
     }
 
-    private void scrubEnvironment(Map<String, String> env) {
+    private void scrubEnvironment(Map<String, String> env,
+                                  GitAskpass askpass) {
         env.keySet().removeIf(key -> key.startsWith("GIT_")
+                || key.startsWith("SPIKE_GIT_")
                 || key.equals("SSH_ASKPASS")
                 || key.equals("SSH_AUTH_SOCK"));
         Path home = baseDir.resolve(".git-home");
@@ -849,6 +1108,12 @@ public class GitAppService {
         env.put("GIT_TERMINAL_PROMPT", "0");
         env.put("GIT_ASKPASS", "");
         env.put("SSH_ASKPASS", "");
+        if (askpass != null) {
+            // Exactly one credential channel, for this child
+            // only: askpass script path + username/token env.
+            // The token is in no argv, URL or config value.
+            env.putAll(askpass.environment());
+        }
     }
 
     /**
@@ -992,7 +1257,16 @@ public class GitAppService {
      */
     private static String sanitizeDetail(String value,
                                          String remote) {
+        return sanitizeDetail(value, remote, null);
+    }
+
+    private static String sanitizeDetail(String value,
+                                         String remote,
+                                         String token) {
         String line = firstLine(value);
+        if (token != null && !token.isBlank()) {
+            line = line.replace(token, "***");
+        }
         if (remote != null && !remote.isBlank()) {
             line = line.replace(remote,
                     GovernanceService.redactRemoteUrl(remote));

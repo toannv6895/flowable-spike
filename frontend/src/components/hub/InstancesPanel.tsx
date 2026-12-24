@@ -20,7 +20,7 @@ import {
 import {
   INSTANCE_STATUS_OPTIONS, INSTANCE_TYPE_FILTERS, VariableType,
   activityLabel, bulkToastKind, formatBytes, formatDateTime,
-  instanceActions,
+  hasHubPermission, instanceActions,
   instanceSubtitle, instanceTitle, isHubReadOnly,
   isSecretVariableName, parseVariableInput, statusLabel, typeLabel,
   variableText, variableTypeOf,
@@ -30,6 +30,7 @@ import {
   StatusTag, confirmWithReason,
 } from './shared';
 import { Btn } from '../../ui';
+import { MigrationPanel } from './MigrationPanel';
 const PER_PAGE = 20;
 
 export function InstancesPanel({ identity }: { identity: Identity }) {
@@ -521,6 +522,13 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
                 {tr('hub.variableAdd')}
               </Button>
             </div>
+            )}
+            {hasHubPermission(identity.groups,
+              'hub:instance:work:migrate') && detail.type !== 'task'
+              && !['completed', 'terminated', 'deleted']
+                .includes(detail.status ?? '') && (
+              <MigrationPanel identity={identity} detail={detail}
+                onMigrated={() => { void load(); }} />
             )}
             {(detail.tasks?.length ?? 0) > 0 && (
               <>

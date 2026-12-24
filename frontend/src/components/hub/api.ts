@@ -185,6 +185,73 @@ export interface HubAuditItem {
   detail?: string | null;
 }
 
+// --- Hub security (design đóng băng 2026-12-24 §3.3/§5) ----------
+// Bí mật tenant: API thật, write-only (metadata, không giá trị).
+// OAuth client registry: GET/PUT/DELETE /api/hub/oauth-clients[/{key}],
+// metadata không chứa secret value; expectedVersion khi update,
+// lệch version 409. Backend chưa hợp nhất thì 404 -> UI "Chờ API".
+
+export interface HubSecretMeta {
+  name: string;
+  reference: string;
+  version: number;
+  createdBy?: string | null;
+  updatedBy?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface HubOAuthClient {
+  clientKey: string;
+  displayName?: string | null;
+  tokenUrl: string;
+  tokenExchangeUrl?: string | null;
+  clientId: string;
+  clientSecretRef: string;
+  authMethod: string;
+  scope?: string | null;
+  audience?: string | null;
+  allowedPropagationModes?: string[];
+  status: string;
+  version: number;
+  createdBy?: string | null;
+  updatedBy?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface HubOAuthClientDraft {
+  displayName?: string;
+  tokenUrl: string;
+  tokenExchangeUrl?: string;
+  clientId: string;
+  clientSecretRef: string;
+  authMethod: string;
+  scope?: string;
+  audience?: string;
+  allowedPropagationModes: string[];
+  status: string;
+  expectedVersion?: number;
+}
+
+export interface HubMigrationValidate {
+  valid: boolean;
+  alreadyMigrated?: boolean;
+  errors?: { code?: string; message?: string }[];
+  from?: { definitionVersion?: number };
+  to?: { definitionVersion?: number };
+}
+
+/** List chịu cả {items:[...]} lẫn mảng trần. */
+export function hubItems<T>(body: unknown): T[] {
+  if (Array.isArray(body)) return body as T[];
+  if (body && typeof body === 'object'
+      && Array.isArray((body as { items?: unknown }).items)) {
+    return (body as { items: T[] }).items;
+  }
+  return [];
+}
+
 function qs(params: Record<string, string | number | boolean | undefined>):
     string {
   const search = new URLSearchParams();
@@ -350,4 +417,55 @@ export const hubApi = {
     category?: string; action?: string; limit?: number; offset?: number;
   }) => requestJson<{ items: HubAuditItem[]; categories: string[] }>(
     identity, `/api/hub/audit${qs({ ...params })}`),
+
+  indexPurge: (identity: Identity) =>
+    requestJson<{ status: string; purgedStale?: number;
+      purged?: { variableRows?: number; participantRows?: number;
+        dirtyReplayed?: number } }>(
+      identity, '/api/hub/indexes/purge', { method: 'POST' }),
+
+  listSecrets: async (identity: Identity) =>
+    hubItems<HubSecretMeta>(
+      await requestJson<unknown>(identity, '/api/hub/secrets')),
+
+  putSecret: (identity: Identity, name: string, value: string) =>
+    requestJson<HubSecretMeta>(
+      identity, `/api/hub/secrets/${enc(name)}`,
+      { method: 'PUT', body: JSON.stringify({ value }) }),
+
+  deleteSecret: (identity: Identity, name: string) =>
+    requestJson<{ name: string; deleted: boolean }>(
+      identity, `/api/hub/secrets/${enc(name)}`,
+      { method: 'DELETE' }),
+
+  migrationValidate: (identity: Identity, type: string, id: string,
+    toDefinitionId: string) =>
+    requestJson<HubMigrationValidate>(
+      identity,
+      `/api/hub/instances/${enc(type)}/${enc(id)}/migration/validate`,
+      { method: 'POST', body: JSON.stringify({ toDefinitionId }) }),
+
+  migrationMigrate: (identity: Identity, type: string, id: string,
+    toDefinitionId: string, reason?: string) =>
+    requestJson<{ alreadyMigrated?: boolean;
+      definitionVersion?: number }>(
+      identity,
+      `/api/hub/instances/${enc(type)}/${enc(id)}/migration`,
+      { method: 'POST',
+        body: JSON.stringify({ toDefinitionId, reason }) }),
+
+  listOAuthClients: async (identity: Identity) =>
+    hubItems<HubOAuthClient>(
+      await requestJson<unknown>(identity, '/api/hub/oauth-clients')),
+
+  putOAuthClient: (identity: Identity, key: string,
+    body: HubOAuthClientDraft) =>
+    requestJson<HubOAuthClient>(
+      identity, `/api/hub/oauth-clients/${enc(key)}`,
+      { method: 'PUT', body: JSON.stringify(body) }),
+
+  deleteOAuthClient: (identity: Identity, key: string) =>
+    requestJson<{ clientKey: string; deleted: boolean }>(
+      identity, `/api/hub/oauth-clients/${enc(key)}`,
+      { method: 'DELETE' }),
 };

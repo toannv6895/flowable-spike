@@ -11,6 +11,7 @@ import com.example.spike.sla.infrastructure.persistence.SlaTimerEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaTimerRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -184,15 +185,31 @@ public class DbSlaTimerScheduler implements SlaTimerScheduler {
                 .findByStatusAndFireAtLessThanEqualOrderByFireAtAsc(SlaTimerEntity.STATUS_PENDING, now);
         int fired = 0;
         for (SlaTimerEntity timer : due) {
-            if (!claimService.claim(timer.getId())) {
-                continue;
-            }
-            fired++;
+            // MDC scope per timer (observability): logs for this
+            // firing carry job + timer id; the previous map (the
+            // scheduled-run context) is restored afterwards so one
+            // timer's context never leaks into the next.
+            java.util.Map<String, String> previousMdc =
+                    MDC.getCopyOfContextMap();
+            MDC.put("job", "sla-timer-poll");
+            MDC.put("slaTimerId", String.valueOf(timer.getId()));
             try {
-                runtimeServiceProvider.getObject()
-                        .onTimerFired(timer.getSlaInstanceId(), timer.getKind(), timer.getStepId());
-            } catch (Exception e) {
-                handleFireFailure(timer, now, e);
+                if (!claimService.claim(timer.getId())) {
+                    continue;
+                }
+                fired++;
+                try {
+                    runtimeServiceProvider.getObject()
+                            .onTimerFired(timer.getSlaInstanceId(), timer.getKind(), timer.getStepId());
+                } catch (Exception e) {
+                    handleFireFailure(timer, now, e);
+                }
+            } finally {
+                if (previousMdc == null || previousMdc.isEmpty()) {
+                    MDC.clear();
+                } else {
+                    MDC.setContextMap(previousMdc);
+                }
             }
         }
         return fired;

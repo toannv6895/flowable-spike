@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import com.example.spike.secrets.api.BoundSecretPort;
 import com.example.spike.secrets.api.SecretLookup;
 import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.TenantSecrets;
@@ -153,8 +154,9 @@ public class TenantSecretStoreService implements TenantSecrets {
             // tenant context without purpose/destination fails
             // closed where tenant scope is enforced and only falls
             // back to the legacy namespace in dev, matching the P0
-            // migration posture. Wiring real caller context is
-            // carry-over with the Service Registry/Event callers.
+            // migration posture. Runtime callers resolve through
+            // BoundSecretPort with purpose/destination fixed
+            // from a binding record (design 2026-12-24 D3/D4).
             return legacy.resolveOrNull(
                     SecretContext.tenant(tenantId,
                             SecretContext.Purpose.OPERATOR, null),
@@ -177,6 +179,40 @@ public class TenantSecretStoreService implements TenantSecrets {
             return null;
         }
         return crypto.decrypt(tenant, name, rows.get(0));
+    }
+
+    /**
+     * Bound tenant-store resolution for
+     * {@link BoundSecretResolver}: value plus
+     * {@code tenant:<version>} fingerprint, or null for
+     * missing/disabled/transplanted alike (no oracle). Scope
+     * (tenant/purpose/destination) is checked by the caller
+     * port before this lookup.
+     */
+    BoundSecretPort.ResolvedSecret resolveBoundTenant(
+            String tenantId, String name) {
+        if (!crypto.enabled() || tenantId == null
+                || tenantId.isBlank()) {
+            return null;
+        }
+        List<Object[]> rows = jdbc.query(
+                "select ciphertext, version from tenant_secret "
+                        + "where tenant_id = ? and name = ?",
+                (rs, row) -> new Object[] {
+                        rs.getString("ciphertext"),
+                        rs.getLong("version")},
+                tenantId, name);
+        if (rows.isEmpty()) {
+            return null;
+        }
+        try {
+            String value = crypto.decrypt(tenantId, name,
+                    (String) rows.get(0)[0]);
+            return new BoundSecretPort.ResolvedSecret(value,
+                    "tenant:" + rows.get(0)[1]);
+        } catch (TenantSecretException e) {
+            return null;
+        }
     }
 
     private Metadata metadata(String tenant, String name) {

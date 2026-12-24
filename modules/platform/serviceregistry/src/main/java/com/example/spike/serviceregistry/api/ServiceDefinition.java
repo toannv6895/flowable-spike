@@ -50,13 +50,30 @@ public record ServiceDefinition(
             String scope,
             String propagationMode,
             String audience,
-            String tokenExchangeUrl) {
+            String tokenExchangeUrl,
+            String oauthClientKey) {
+
+        /**
+         * Legacy inline profile (pre-registry): tokenUrl,
+         * clientId and clientSecretRef live on the definition
+         * itself. Kept so existing definitions and callers are
+         * unchanged; {@code oauthClientKey} is null.
+         */
+        public AuthProfile(String type, String username, String secretRef,
+                String headerName, String tokenUrl, String clientId,
+                String clientSecretRef, String scope,
+                String propagationMode, String audience,
+                String tokenExchangeUrl) {
+            this(type, username, secretRef, headerName, tokenUrl, clientId,
+                    clientSecretRef, scope, propagationMode, audience,
+                    tokenExchangeUrl, null);
+        }
 
         public AuthProfile(String type, String username, String secretRef,
                 String headerName, String tokenUrl, String clientId,
                 String clientSecretRef, String scope) {
             this(type, username, secretRef, headerName, tokenUrl, clientId,
-                    clientSecretRef, scope, null, null, null);
+                    clientSecretRef, scope, null, null, null, null);
         }
 
         public static AuthProfile none() {

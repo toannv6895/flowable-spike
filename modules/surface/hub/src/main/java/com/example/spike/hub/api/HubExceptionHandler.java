@@ -20,9 +20,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 // error (403 reader/empty identity, 404 cross-tenant, 400 invalid,
 // 503 store disabled) escaped as a 500 instead of its HubException
 // status (QA hub-inspect-2 §6.1; pinned by HubSecretHttpTest).
+// HubOAuthClientController is listed for the same reason: its
+// 403/404/400/409 HubExceptions must keep their status and stable
+// error code instead of escaping as a 500 (lát 1, 2026-12-24).
 @RestControllerAdvice(assignableTypes = {HubController.class,
         AuditSiloBackfillController.class,
-        HubSecretController.class})
+        HubSecretController.class,
+        HubOAuthClientController.class})
 public class HubExceptionHandler {
 
     /** Engine rejection (e.g. suspended instance) is a clean 400. */

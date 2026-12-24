@@ -61,6 +61,7 @@ public class DefinitionValidator {
             validateTenantSecretRef(
                     definition.auth().clientSecretRef(),
                     "auth.clientSecretRef");
+            validateOAuthClientKey(definition.auth());
         }
         definition.operations().forEach((opKey, op) -> {
             for (ServiceDefinition.ParameterDef param : op.inputs()) {
@@ -85,7 +86,8 @@ public class DefinitionValidator {
             if (SecretRefs.tenantName(trimmed) == null) {
                 throw invalid("Header '" + name + "' in operation "
                         + opKey + " secret reference must be "
-                        + "secret://<name> (no env/store path)");
+                        + "secret://<name> (no env/store path, "
+                        + "no secret://tenant/<name> free-form)");
             }
             return;
         }
@@ -123,11 +125,70 @@ public class DefinitionValidator {
         if (ref == null || ref.isBlank()) {
             return;
         }
+        if (SecretRefs.isTenantStoreReference(ref)) {
+            // Design 2026-12-24 D3: a free-form tenant-store
+            // reference in a designer definition would let the
+            // designer point an operator-provisioned secret at
+            // a destination of their choosing. Tenant-store
+            // secrets resolve only through a binding record
+            // (OAuth client registry, git policy/environment).
+            throw invalid(field + " must not be "
+                    + "secret://tenant/<name> in a definition; "
+                    + "register an OAuth client in Hub and "
+                    + "reference it with auth.oauthClientKey");
+        }
         if (SecretRefs.tenantName(ref) == null) {
             throw invalid(field + " must be secret://<name> "
                     + "(no env/store path or field; the operator "
                     + "binding decides the backend)");
         }
+    }
+
+    /**
+     * Registry reference (design 2026-12-24 D5): with
+     * {@code oauthClientKey} the registered client is the
+     * single source for tokenUrl/clientId/clientSecretRef/
+     * tokenExchangeUrl, so the inline fields must be blank.
+     * Scope, audience and propagation mode stay per-service
+     * profile settings, bounded by the registered ceilings at
+     * runtime. Existence/tenant of the client is a runtime
+     * lookup (fail-closed, no oracle), not a definition-time
+     * check.
+     */
+    private void validateOAuthClientKey(
+            ServiceDefinition.AuthProfile auth) {
+        String key = auth.oauthClientKey();
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        if (!"OAUTH2".equalsIgnoreCase(
+                auth.type() == null ? "" : auth.type())) {
+            throw invalid("auth.oauthClientKey requires "
+                    + "auth type OAUTH2");
+        }
+        if (!key.trim().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")) {
+            throw invalid("auth.oauthClientKey must be a "
+                    + "registered OAuth client key");
+        }
+        if (isSet(auth.tokenUrl()) || isSet(auth.clientId())
+                || isSet(auth.clientSecretRef())
+                || isSet(auth.tokenExchangeUrl())) {
+            throw invalid("auth.oauthClientKey cannot be "
+                    + "combined with inline auth.tokenUrl, "
+                    + "auth.clientId, auth.clientSecretRef or "
+                    + "auth.tokenExchangeUrl; the registered "
+                    + "client supplies them");
+        }
+        if ("PASSTHROUGH".equalsIgnoreCase(
+                auth.propagationMode() == null ? ""
+                        : auth.propagationMode())) {
+            throw invalid("auth.oauthClientKey cannot be "
+                    + "combined with PASSTHROUGH propagation");
+        }
+    }
+
+    private static boolean isSet(String value) {
+        return value != null && !value.isBlank();
     }
 
     private void rejectUrlUserinfo(String url, String field) {

@@ -135,7 +135,7 @@ public class DefinitionValidators {
             problems.add(problem(ProblemIds.AUTH_MODE_INVALID, "authMode",
                     "Auth mode must be none, apiKey or hmac"));
         } else if (!ChannelTypes.AUTH_NONE.equals(authMode)) {
-            validateSecretReference(definition.authSecretRef(), "authSecretRef", problems);
+            validateChannelAuthSecretReference(definition, authMode, problems);
         }
         definition.safeOptions().forEach((name, value) -> {
             if (value == null || value.isBlank()) {
@@ -441,6 +441,38 @@ public class DefinitionValidators {
                             + "path; operator binding decides the "
                             + "backend)"));
         }
+    }
+
+    /**
+     * Channel-auth secret reference with the no-value-leak
+     * matrix (design 2026-12-24 §3.4): secret://tenant/<name>
+     * is allowed inbound (apiKey/HMAC verify) and outbound
+     * HMAC (only a signature leaves), refused outbound apiKey
+     * (the value itself would be sent to a designer-chosen
+     * destination). Runtime enforces the same matrix, so a
+     * definition that predates it still fails closed.
+     */
+    private void validateChannelAuthSecretReference(
+            ChannelDefinition definition, String authMode,
+            List<ValidationProblem> problems) {
+        String ref = definition.authSecretRef();
+        if (com.example.spike.secrets.api.SecretRefs
+                .isTenantStoreReference(ref)) {
+            boolean allowed = definition.isInbound()
+                    || ChannelTypes.AUTH_HMAC.equals(authMode);
+            if (!allowed) {
+                problems.add(problem(
+                        ProblemIds.SECRET_REFERENCE_INVALID,
+                        "authSecretRef",
+                        "Outbound apiKey must not use "
+                                + "secret://tenant/<name> (the "
+                                + "value would be sent to the "
+                                + "destination); use an operator "
+                                + "binding secret://<name> or HMAC"));
+            }
+            return;
+        }
+        validateSecretReference(ref, "authSecretRef", problems);
     }
 
     private void validateKeyAndName(String key, String name, List<ValidationProblem> problems) {

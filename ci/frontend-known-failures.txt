@@ -1,0 +1,6 @@
+# Known-red frontend tests: NONE. Baseline emptied 2026-12-24 after
+# measuring 942/942 passed on main 2962998 (the previous 8 entries,
+# stale "Case" expectations from b6b6c9f, all pass now).
+# Ratchet (module/full tier): pipeline fails on any NEW failure.
+# Strict (release tier): any failure OR any stale entry here fails.
+# Format: <test-file-basename>::<test title>

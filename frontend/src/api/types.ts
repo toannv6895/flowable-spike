@@ -35,6 +35,7 @@ export interface AuthProfile {
     | 'PASSTHROUGH' | null;
   audience?: string | null;
   tokenExchangeUrl?: string | null;
+  oauthClientKey?: string | null;
 }
 
 export interface ParameterDef {

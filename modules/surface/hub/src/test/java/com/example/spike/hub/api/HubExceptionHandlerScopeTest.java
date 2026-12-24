@@ -20,6 +20,9 @@ import org.springframework.web.method.ControllerAdviceBean;
  * HubSecretController must stay listed (QA hub-inspect-2 §6.1: its
  * 403/404/400/503 errors escaped as 500 while it was missing; the
  * HTTP statuses themselves are pinned by HubSecretHttpTest).
+ * HubOAuthClientController is listed for the same reason
+ * (lát 1 2026-12-24: 403/404/400/409 keep status + stable
+ * code, pinned by HubOAuthClientHttpTest).
  */
 class HubExceptionHandlerScopeTest {
 
@@ -45,6 +48,8 @@ class HubExceptionHandlerScopeTest {
                 AuditSiloBackfillController.class)).isTrue();
         assertThat(advice.isApplicableToBeanType(
                 HubSecretController.class)).isTrue();
+        assertThat(advice.isApplicableToBeanType(
+                HubOAuthClientController.class)).isTrue();
     }
 
     @Test
@@ -64,7 +69,8 @@ class HubExceptionHandlerScopeTest {
         assertThat(annotation).isNotNull();
         assertThat(annotation.assignableTypes()).containsExactlyInAnyOrder(
                 HubController.class, AuditSiloBackfillController.class,
-                HubSecretController.class);
+                HubSecretController.class,
+                HubOAuthClientController.class);
         assertThat(annotation.basePackages()).isEmpty();
         assertThat(annotation.basePackageClasses()).isEmpty();
     }

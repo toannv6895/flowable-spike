@@ -95,6 +95,22 @@ interface GroupMapping {
   id: number; source: string; externalId: string; groupKey: string;
   displayName?: string | null; enabled: boolean; autoCreated: boolean;
 }
+// Per-tenant directory connection: required when directoryType is
+// external and this tenant is not the global directory tenant.
+const DIRECTORY_FIELDS: { key: string; label: string; ph?: string }[] = [
+  { key: 'directoryBaseUrl', get label() { return tr('identity.directoryBaseUrl'); }, ph: 'https://…' },
+  { key: 'directoryRealm', get label() { return tr('identity.directoryRealm'); } },
+  { key: 'directoryTokenUrl', get label() { return tr('identity.directoryTokenUrl'); }, ph: 'https://…' },
+  { key: 'directoryClientId', get label() { return tr('identity.directoryClientId'); } },
+  { key: 'directoryClientSecretRef', get label() { return tr('identity.directoryClientSecretRef'); }, ph: 'secret://…' },
+  { key: 'directoryUsername', get label() { return tr('identity.directoryUsername'); } },
+  { key: 'directoryPasswordRef', get label() { return tr('identity.directoryPasswordRef'); }, ph: 'secret://…' },
+  { key: 'directoryApiTokenRef', get label() { return tr('identity.directoryApiTokenRef'); }, ph: 'secret://…' },
+  { key: 'directoryRegion', get label() { return tr('identity.directoryRegion'); } },
+  { key: 'directoryUserPoolId', get label() { return tr('identity.directoryUserPoolId'); } },
+  { key: 'directoryAccessKeyRef', get label() { return tr('identity.directoryAccessKeyRef'); }, ph: 'secret://…' },
+  { key: 'directorySecretKeyRef', get label() { return tr('identity.directorySecretKeyRef'); }, ph: 'secret://…' },
+];
 const CLAIMS: { key: string; label: string }[] = [
   { key: 'userClaim', get label() { return tr('common.user'); } },
   { key: 'groupsClaim', get label() { return tr('common.groups'); } },
@@ -389,6 +405,16 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
             <summary>{tr('common.advanced')}</summary>
             <div className="identity-admin-fields" style={{ marginTop: 8 }}>
               {FIELDS.filter((f) => !BASIC_FIELD_KEYS.has(f.key)).map((f) => (
+                <label key={f.key}>{f.label}
+                  <TextField aria-label={f.label} placeholder={f.ph ?? ''}
+                    value={String(form[f.key] ?? '')}
+                    onChange={(e) => set(f.key, e.target.value)} />
+                </label>
+              ))}
+            </div>
+            <h3><TeamOutlined aria-hidden /> {tr('identity.directoryConnection')}</h3>
+            <div className="identity-admin-fields">
+              {DIRECTORY_FIELDS.map((f) => (
                 <label key={f.key}>{f.label}
                   <TextField aria-label={f.label} placeholder={f.ph ?? ''}
                     value={String(form[f.key] ?? '')}

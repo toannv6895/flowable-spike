@@ -1,0 +1,29 @@
+# Prometheus scrape config for the application (observability cluster).
+#
+# The app serves /actuator/prometheus on the application port, guarded
+# by PrometheusAccessFilter: with PROMETHEUS_SCRAPE_TOKEN set on the
+# app, the scrape must present that token (credentials_file below,
+# mounted from a secret — never commit the token); without a token
+# only a loopback peer may scrape. Replace the target with the
+# internal address of the app (VPC/service-discovery name), never a
+# public ALB/CloudFront address.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - /etc/prometheus/rules.yml
+
+scrape_configs:
+  - job_name: flowable-spike
+    metrics_path: /actuator/prometheus
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/scrape-token
+    static_configs:
+      - targets: ["app:8080"]
