@@ -143,7 +143,9 @@ phải sửa baseline.
 
 - Module: danh từ năng lực số ít, viết liền chữ thường
   (`serviceregistry`, `dataobject`); hậu tố `model` được bảo vệ cho
-  model-type (`usermodel`, `businessapimodel`, `testmodel`); cấm tên
+  model-type (`usermodel`, `businessapimodel`, `testmodel`) — ngoại lệ
+  có tên duy nhất `recordmodel` ở platform (mô hình định nghĩa loại
+  bản ghi, không phải model-type; ADR-0002); cấm tên
   túi (`common`, `util`, `shared` — trừ `engineshared` đã admission),
   cấm số đợt (`modeltypes3`), cấm hậu tố implementation
   (`-impl`, `-service` cho module). Tên module = tên folder = segment

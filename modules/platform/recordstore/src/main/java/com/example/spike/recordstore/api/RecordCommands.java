@@ -1,0 +1,37 @@
+package com.example.spike.recordstore.api;
+
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Hình dạng lệnh ghi để executor hành động GĐ2 bọc lại, không phải
+ * CRUD rời. Giá trị client gửi cho trường computed bị bỏ qua, server
+ * luôn tính lại; sửa {@code status} qua CRUD bị từ chối ngay GĐ1.
+ */
+public final class RecordCommands {
+
+    private RecordCommands() {
+    }
+
+    /**
+     * {@code clientId} UUIDv7 do client sinh tuỳ chọn: trùng id cùng
+     * payload = replay nguyên kết quả, trùng id khác payload = 409.
+     */
+    public record CreateRecordCommand(String typeKey, UUID clientId,
+                                      UUID parentId, String businessKey,
+                                      String externalId,
+                                      Map<String, Object> data) {
+    }
+
+    /** {@code rowVersion} bắt buộc: thiếu 400, lệch 409 kèm bản hiện tại. */
+    public record UpdateRecordCommand(UUID id, long rowVersion,
+                                      Map<String, Object> data) {
+    }
+
+    /** Xoá mềm; hành vi reference đích theo onDelete của định nghĩa. */
+    public record DeleteRecordCommand(UUID id, long rowVersion) {
+    }
+
+    public record RestoreRecordCommand(UUID id) {
+    }
+}

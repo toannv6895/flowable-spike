@@ -1,0 +1,178 @@
+package com.example.spike.recordstore.infrastructure;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+import com.example.spike.expression.api.CostLimits;
+import com.example.spike.expression.api.EvalContext;
+import com.example.spike.expression.api.Evaluator;
+import com.example.spike.expression.api.ExpressionParser;
+import com.example.spike.expression.api.ExpressionSource;
+import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.FieldKind;
+import com.example.spike.recordstore.api.ActorContext;
+import com.example.spike.recordstore.api.RecordStoreException;
+import com.example.spike.recordstore.domain.DefinitionSnapshot;
+import com.example.spike.recordstore.domain.FieldTypes;
+
+/**
+ * Cầu nối tới bộ máy biểu thức (lát A). Recordstore không tự chế
+ * evaluator thứ hai: nếu bean parser/evaluator chưa có mặt mà định
+ * nghĩa khai computed/default/requiredWhen thì ghi bị chặn rõ
+ * (fail-closed), không lưu giá trị client gửi hay null im lặng.
+ * Khi lát A merge, bean tự được nhặt qua {@link ObjectProvider}.
+ */
+@Component
+@Profile("postgres")
+class ComputedFields {
+
+    static final String ENGINE_UNAVAILABLE =
+            "RECORD_EXPRESSION_ENGINE_UNAVAILABLE";
+
+    private final ObjectProvider<ExpressionParser> parser;
+    private final ObjectProvider<Evaluator> evaluator;
+
+    ComputedFields(ObjectProvider<ExpressionParser> parser,
+                   ObjectProvider<Evaluator> evaluator) {
+        this.parser = parser;
+        this.evaluator = evaluator;
+    }
+
+    boolean hasExpressions(DefinitionSnapshot def) {
+        return def.fields().stream().anyMatch(f ->
+                f.computedExpression() != null
+                        || f.defaultExpression() != null
+                        || f.requiredWhen() != null);
+    }
+
+    void requireEngineIfNeeded(DefinitionSnapshot def) {
+        if (hasExpressions(def)
+                && (parser.getIfAvailable() == null
+                || evaluator.getIfAvailable() == null)) {
+            throw new RecordStoreException(ENGINE_UNAVAILABLE,
+                    "Loại " + def.typeKey()
+                            + " có biểu thức computed/default nhưng bộ máy "
+                            + "biểu thức chưa sẵn sàng, chưa ghi được");
+        }
+    }
+
+    /** Giá trị mặc định cho trường vắng mặt khi tạo mới. */
+    Map<String, Object> defaults(DefinitionSnapshot def,
+                                 Map<String, Object> input,
+                                 ActorContext actor) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (FieldDef field : def.fields()) {
+            if (field.defaultExpression() != null
+                    && field.computedExpression() == null
+                    && (input == null || input.get(field.name()) == null)) {
+                Object value = evaluate(field.defaultExpression(), def,
+                        input == null ? Map.of() : input, Map.of(), actor);
+                if (value != null) {
+                    out.put(field.name(), value);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Tính lại mọi trường computed trên dữ liệu hiện tại + dòng con.
+     * Giá trị trả về chưa chuẩn hoá; {@code DataNormalizer} ép kiểu.
+     */
+    Map<String, Object> compute(DefinitionSnapshot def,
+                                Map<String, Object> data,
+                                Map<String, List<Map<String, Object>>> children,
+                                ActorContext actor) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (FieldDef field : def.fields()) {
+            if (field.computedExpression() != null) {
+                Object value = evaluate(field.computedExpression(), def,
+                        data, children, actor);
+                if (value != null) {
+                    out.put(field.name(), value);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** requiredWhen đúng mà trường vắng mặt = lỗi bắt buộc. */
+    void checkRequiredWhen(DefinitionSnapshot def,
+                           Map<String, Object> data,
+                           ActorContext actor) {
+        for (FieldDef field : def.fields()) {
+            if (field.requiredWhen() != null
+                    && data.get(field.name()) == null) {
+                Object value = evaluate(field.requiredWhen(), def, data,
+                        Map.of(), actor);
+                if (Boolean.TRUE.equals(value)) {
+                    throw new RecordStoreException(
+                            com.example.spike.recordstore.api.ErrorCodes
+                                    .VALIDATION_FAILED,
+                            "Trường " + field.name()
+                                    + " là bắt buộc trong điều kiện này");
+                }
+            }
+        }
+    }
+
+    private Object evaluate(ExpressionSource source, DefinitionSnapshot def,
+                            Map<String, Object> data,
+                            Map<String, List<Map<String, Object>>> children,
+                            ActorContext actor) {
+        requireEngineIfNeeded(def);
+        // Tập con đã khai nhưng chưa có dòng nào = danh sách rỗng
+        // (sum = 0, avg = null), không phải lỗi "tập con không tồn
+        // tại": tạo bản ghi cha trước khi thêm dòng con là đường
+        // thường (cổng §8.1, http_probe bắt được trên PG thật).
+        Map<String, List<Map<String, Object>>> childCollections =
+                new LinkedHashMap<>(children == null ? Map.of() : children);
+        for (FieldDef field : def.fields()) {
+            if (field.effectiveKind() == FieldKind.CHILD_COLLECTION) {
+                childCollections.putIfAbsent(field.name(), List.of());
+            }
+        }
+        EvalContext context = new EvalContext(
+                typedValues(def, data), typedValues(def, data),
+                actor.userId(), Instant.now(),
+                ZoneId.of("Asia/Ho_Chi_Minh"), childCollections);
+        Object result = evaluator.getObject().evaluate(
+                parser.getObject().parse(source.source(), CostLimits.DEFAULT),
+                context, CostLimits.DEFAULT);
+        return result;
+    }
+
+    /** Decimal chuỗi trong data → BigDecimal cho evaluator. */
+    static Map<String, Object> typedValues(DefinitionSnapshot def,
+                                           Map<String, Object> data) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (data == null) {
+            return out;
+        }
+        for (Map.Entry<String, Object> entry : data.entrySet()) {
+            FieldDef field = def.field(entry.getKey());
+            Object value = entry.getValue();
+            if (field != null && value instanceof String text) {
+                value = switch (FieldTypes.storageKind(field)) {
+                    case NUMERIC -> new BigDecimal(text);
+                    case DATE -> LocalDate.parse(text);
+                    case TIMESTAMP -> Instant.parse(
+                            java.time.OffsetDateTime.parse(text)
+                                    .toInstant().toString());
+                    default -> text;
+                };
+            }
+            out.put(entry.getKey(), value);
+        }
+        return out;
+    }
+}

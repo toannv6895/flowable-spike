@@ -78,9 +78,14 @@ def validate_name(name, tier, known):
                 f"singular capability noun (design section 7)")
     if re.search(r"(step|phase|v)\d", name):
         return "name must not carry a step/phase/version number"
-    if name.endswith("model") and tier != "surface":
+    # Named exception (ADR-0002): recordmodel is the record-type
+    # definition model in platform, not a Design model-type. Exactly
+    # this one name; every other platform *model stays refused.
+    if name.endswith("model") and tier != "surface" \
+            and not (name == "recordmodel" and tier == "platform"):
         return ("the 'model' suffix is protected for model-type modules "
-                "in surface (design section 7)")
+                "in surface (design section 7; ADR-0002 exception: "
+                "recordmodel)")
     return None
 
 

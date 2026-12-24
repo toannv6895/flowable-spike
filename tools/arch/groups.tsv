@@ -15,6 +15,7 @@ datadictionary	data-content-query
 dataobject	data-content-query
 decisionservice	business-operations
 eventregistry	integration-channel
+expression	data-content-query
 form	presentation-form
 history	data-content-query
 identity	identity-security-audit
@@ -23,6 +24,8 @@ notification	integration-channel
 org	identity-security-audit
 page	presentation-form
 query	data-content-query
+recordmodel	data-content-query
+recordstore	data-content-query
 search	data-content-query
 secrets	identity-security-audit
 security	identity-security-audit

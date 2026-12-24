@@ -56,6 +56,10 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>spike-secrets</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>spike-security</artifactId>
         </dependency>
         <dependency>

@@ -1,0 +1,45 @@
+package com.example.spike.recordstore.http;
+
+import java.util.Map;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import com.example.spike.recordstore.api.ErrorCodes;
+import com.example.spike.recordstore.api.RecordStoreException;
+
+/**
+ * Ánh xạ error code ổn định → HTTP status. Thông điệp không lộ UUID
+ * nội bộ/SQL; ngoài quyền và không tồn tại cùng 404 (cổng E4).
+ */
+@RestControllerAdvice(assignableTypes = RecordController.class)
+public class RecordExceptionHandler {
+
+    @ExceptionHandler(RecordStoreException.class)
+    public ResponseEntity<Map<String, String>> handle(
+            RecordStoreException e) {
+        HttpStatus status = switch (e.errorCode()) {
+            case ErrorCodes.NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case ErrorCodes.VERSION_CONFLICT, ErrorCodes.UNIQUE_VIOLATION,
+                    ErrorCodes.REFERENCE_BLOCKED -> HttpStatus.CONFLICT;
+            case ErrorCodes.RECORD_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
+            case ErrorCodes.REQUIRES_POSTGRES,
+                    "RECORD_EXPRESSION_ENGINE_UNAVAILABLE",
+                    "RECORD_STORE_ERROR" -> HttpStatus.SERVICE_UNAVAILABLE;
+            default -> HttpStatus.BAD_REQUEST;
+        };
+        return ResponseEntity.status(status).body(Map.of(
+                "errorCode", e.errorCode(),
+                "message", e.getMessage() == null ? "" : e.getMessage()));
+    }
+
+    @ExceptionHandler(RecordHttpException.class)
+    public ResponseEntity<Map<String, String>> handle(
+            RecordHttpException e) {
+        return ResponseEntity.status(e.status()).body(Map.of(
+                "errorCode", e.errorCode(),
+                "message", e.getMessage() == null ? "" : e.getMessage()));
+    }
+}

@@ -1,0 +1,83 @@
+package com.example.spike.recordstore.domain;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.FieldKind;
+import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordstore.api.ActorContext;
+
+/**
+ * Ảnh chụp một version định nghĩa đã publish mà recordstore đang
+ * thi hành, kèm sàn phân quyền mức loại (cổng E4): {@code
+ * allowedGroups} rỗng = chỉ admin tenant (fail-closed cho loại
+ * mới); có nhóm = actor thuộc một trong các nhóm đó hoặc admin.
+ * Không có đường nào bỏ qua kiểm này trong store.
+ */
+public record DefinitionSnapshot(RecordTypeDefinition definition) {
+
+    public static final String ADMIN_GROUP = "admin";
+
+    /** Tên hệ thống client không được ghi qua data. */
+    public static final Set<String> SYSTEM_FIELDS = Set.of(
+            "id", "tenantId", "typeKey", "typeVersion", "parentId",
+            "lineNo", "businessKey", "externalId", "rowVersion",
+            "createdAt", "createdBy", "updatedAt", "updatedBy",
+            "deletedAt", "deletedBy", "source");
+
+    public String tenantId() {
+        return definition.tenantId();
+    }
+
+    public String typeKey() {
+        return definition.typeKey();
+    }
+
+    public int version() {
+        return definition.version();
+    }
+
+    public List<FieldDef> fields() {
+        return definition.safeFields();
+    }
+
+    public FieldDef field(String name) {
+        return definition.field(name);
+    }
+
+    public Map<String, FieldDef> fieldMap() {
+        Map<String, FieldDef> map = new LinkedHashMap<>();
+        for (FieldDef field : fields()) {
+            map.put(field.name(), field);
+        }
+        return map;
+    }
+
+    public List<FieldDef> promotedFields() {
+        return fields().stream().filter(FieldTypes::isPromoted).toList();
+    }
+
+    public List<FieldDef> childCollections() {
+        return fields().stream()
+                .filter(f -> f.effectiveKind() == FieldKind.CHILD_COLLECTION)
+                .toList();
+    }
+
+    public String initialStatus() {
+        String status = definition.initialStatus();
+        return status == null || status.isBlank() ? "active" : status;
+    }
+
+    /** Sàn fail-closed tenant + loại; tenant đã lọc ở truy vấn DB. */
+    public boolean actorAllowed(ActorContext actor) {
+        if (actor.groups().contains(ADMIN_GROUP)) {
+            return true;
+        }
+        List<String> allowed = definition.allowedGroups() == null
+                ? List.of() : definition.allowedGroups();
+        return allowed.stream().anyMatch(actor.groups()::contains);
+    }
+}

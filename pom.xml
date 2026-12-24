@@ -47,6 +47,7 @@
         <module>modules/platform/dataobject</module>
         <module>modules/platform/decisionservice</module>
         <module>modules/platform/eventregistry</module>
+        <module>modules/platform/expression</module>
         <module>modules/platform/form</module>
         <module>modules/platform/history</module>
         <module>modules/platform/identity</module>
@@ -55,6 +56,8 @@
         <module>modules/platform/org</module>
         <module>modules/platform/page</module>
         <module>modules/platform/query</module>
+        <module>modules/platform/recordmodel</module>
+        <module>modules/platform/recordstore</module>
         <module>modules/platform/search</module>
         <module>modules/platform/secrets</module>
         <module>modules/platform/security</module>
@@ -156,6 +159,11 @@
             </dependency>
             <dependency>
                 <groupId>com.example</groupId>
+                <artifactId>spike-expression</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
                 <artifactId>spike-form</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -212,6 +220,16 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>spike-query</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>spike-recordmodel</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>spike-recordstore</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -132,6 +132,8 @@ APP_TEST = [
     "org.apache.qpid:qpid-broker-core",
     "org.apache.qpid:qpid-broker-plugins-amqp-0-8-protocol",
     "org.apache.qpid:qpid-broker-plugins-memory-store",
+    # Jackson 2 databind is APP_RUNTIME compile scope (Flyway);
+    # that also covers the one app test importing it directly.
 ]
 TEST_FRAMEWORK_PREFIXES = (
     "org.junit", "org.assertj", "org.mockito", "org.hamcrest",
@@ -181,10 +183,10 @@ def scan_files(files):
                 if target in TIER:
                     internal.add(target)
                 continue
-            # com.sun.net.httpserver is the JDK jdk.httpserver module
-            # (test stub servers), not an external artifact.
+            # JDK packages (incl. com.sun.net.httpserver in staying
+            # tests): no Maven artifact, never unmapped.
             if fqcn.startswith(("java.", "javax.", "org.w3c.", "org.xml.",
-                                "com.sun.net.httpserver.")):
+                                "com.sun.", "jdk.", "sun.")):
                 continue
             artifact = artifact_for(fqcn)
             if artifact:
