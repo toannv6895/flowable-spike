@@ -81,6 +81,24 @@ public class SlaController {
      * management endpoints. 404 for an id outside the caller's
      * tenant, 409 when the signal is not FAILED.
      */
+    /**
+     * FAILED pending signals of the caller's tenant (F-QA-5 UI):
+     * same access-slas permission and tenant scoping as requeue.
+     */
+    @GetMapping(ApiPaths.PENDING_SIGNALS)
+    public List<SlaPendingSignalOpsService.FailedView>
+            listFailedPendingSignals(
+            @RequestParam(required = false, defaultValue = "50")
+            int limit,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireAccessSlas(identity);
+        return pendingSignalOps.listFailed(
+                identity.effectiveTenant(), limit);
+    }
+
     @PostMapping(ApiPaths.PENDING_SIGNAL_REQUEUE)
     public SlaPendingSignalOpsService.RequeueView requeuePendingSignal(
             @PathVariable Long id,
