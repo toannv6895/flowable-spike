@@ -38,6 +38,9 @@ import com.example.spike.sla.multilevel.persistence.MlOverrideEntity;
 import com.example.spike.sla.multilevel.persistence.MlOverrideRepository;
 import com.example.spike.sla.multilevel.persistence.MlPauseEntity;
 import com.example.spike.sla.multilevel.persistence.MlPauseRepository;
+import com.example.spike.sla.shadow.ClockCoreSemantics;
+import com.example.spike.sla.shadow.ShadowConstants;
+import com.example.spike.sla.shadow.ShadowDifferentialService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
@@ -84,6 +87,10 @@ public class MlClockService {
     // Named wallClock, not clock: most methods hold a local
     // MlClockEntity named clock, which would shadow the field.
     private final Clock wallClock;
+    private final ClockCoreSemantics semantics;
+    // Shadow differential observer; null until Spring wires it,
+    // and a no-op unless the fail-closed gate allows the tenant.
+    private ShadowDifferentialService shadow;
 
     public MlClockService(MlClockRepository clocks, MlEventRepository events,
                           MlPauseRepository pauses, MlOverrideRepository overrides,
@@ -104,6 +111,12 @@ public class MlClockService {
         this.orgDirectory = orgDirectory;
         this.eventPublisher = eventPublisher;
         this.wallClock = wallClock;
+        this.semantics = new ClockCoreSemantics(engine);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setShadowDifferential(ShadowDifferentialService shadow) {
+        this.shadow = shadow;
     }
 
     /**
@@ -622,16 +635,13 @@ public class MlClockService {
                     "A named pause approver must be a real approver");
         }
         // Internal milestones shift by the business pause; the regulator
-        // deadline deliberately never moves.
-        if (pauseBusinessSeconds > 0) {
-            Duration shift = Duration.ofSeconds(pauseBusinessSeconds);
-            if (clock.getGoalAt() != null) {
-                clock.setGoalAt(engine.addWorkingTime(
-                        clock.getGoalAt(), shift, zone, schedule, holidays));
-            }
-            clock.setDeadlineAt(engine.addWorkingTime(
-                    clock.getDeadlineAt(), shift, zone, schedule, holidays));
-        }
+        // deadline deliberately never moves. Semantics extracted to
+        // ClockCoreSemantics so shadow differential runs identical code.
+        Instant deadlineBefore = clock.getDeadlineAt();
+        clock.setGoalAt(semantics.mlShiftDue(clock.getGoalAt(),
+                pauseBusinessSeconds, zone, schedule, holidays));
+        clock.setDeadlineAt(semantics.mlShiftDue(deadlineBefore,
+                pauseBusinessSeconds, zone, schedule, holidays));
         pause.setEndedAt(at);
         pause.setOpenClockKey(null);
         pauses.saveAndFlush(pause);
@@ -640,6 +650,14 @@ public class MlClockService {
         clocks.saveAndFlush(clock);
         record(clock, MlConstants.EVENT_RESUMED, actor, pause.getReasonCode(), null,
                 "pauseBusinessSeconds=" + pauseBusinessSeconds, at);
+        if (shadow != null) {
+            shadow.observeResume(clock.getTenantId(),
+                    ShadowConstants.SOURCE_ML, pause.getStartedAt(), at,
+                    deadlineBefore,
+                    deadlineBefore != null
+                            && !deadlineBefore.isAfter(pause.getStartedAt()),
+                    clock.getDeadlineAt(), zone, schedule, holidays);
+        }
     }
 
     /**
