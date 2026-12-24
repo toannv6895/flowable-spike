@@ -28,6 +28,7 @@ import org.springframework.stereotype.Service;
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordmodel.api.StateTransition;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.AggregateQuery;
 import com.example.spike.recordstore.api.ChangeLogEntry;
@@ -481,6 +482,71 @@ public class JdbcRecordStore implements RecordStore {
             if (row.parentId() != null) {
                 recomputeParent(conn, actor, row.parentId(), 0);
             }
+            return toView(def, loadRow(conn, row.id(), false));
+        });
+    }
+
+    // ---- Máy trạng thái (GĐ2 lát 1) ----
+
+    @Override
+    public RecordView transition(ActorContext actor,
+                                 RecordCommands.TransitionRecordCommand command) {
+        return inTx(conn -> {
+            Row row = requireLiveRow(conn, actor, command.id(), true);
+            DefinitionSnapshot def = shapeDefinition(conn, actor, row);
+            requireAllowedLatest(conn, actor, row.typeKey(), def);
+            if (command.rowVersion() != row.rowVersion()) {
+                throw versionConflict(row);
+            }
+            StateTransition t = def.definition()
+                    .transition(command.transitionName());
+            if (t == null) {
+                throw new RecordStoreException(ErrorCodes.INVALID_TRANSITION,
+                        "Loại " + row.typeKey() + " không khai transition "
+                                + command.transitionName());
+            }
+            if (!t.safeFromStatuses().contains(row.status())) {
+                throw new RecordStoreException(ErrorCodes.INVALID_TRANSITION,
+                        "Transition " + t.name() + " cần trạng thái "
+                                + t.safeFromStatuses() + " nhưng bản ghi đang "
+                                + row.status());
+            }
+            Map<String, Object> data = parseData(row.dataJson());
+            computed.checkGuard(def, t, data, actor);
+            Instant now = Instant.now();
+            // Chiếm trạng thái nguyên tử: điều kiện status + row_version
+            // ngay trong UPDATE, hai luồng cùng duyệt chỉ một thắng.
+            String placeholders = String.join(",",
+                    java.util.Collections.nCopies(
+                            t.safeFromStatuses().size(), "?"));
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE record_instance SET status = ?, "
+                            + "row_version = row_version + 1, "
+                            + "updated_at = ?, updated_by = ? "
+                            + "WHERE id = ? AND tenant_id = ? "
+                            + "AND row_version = ? AND deleted_at IS NULL "
+                            + "AND status IN (" + placeholders + ")")) {
+                int i = 1;
+                ps.setString(i++, t.toStatus());
+                ps.setObject(i++, OffsetDateTime.ofInstant(now, ZoneOffset.UTC));
+                ps.setString(i++, actor.userId());
+                ps.setObject(i++, row.id());
+                ps.setString(i++, actor.tenantId());
+                ps.setLong(i++, row.rowVersion());
+                for (String from : t.safeFromStatuses()) {
+                    ps.setString(i++, from);
+                }
+                if (ps.executeUpdate() != 1) {
+                    throw new RecordStoreException(
+                            ErrorCodes.INVALID_TRANSITION,
+                            "Transition " + t.name()
+                                    + " không còn áp dụng được, nạp lại rồi thử lại");
+                }
+            }
+            writeChangeLog(conn, actor, def, row.id(),
+                    ChangeLogEntry.Op.TRANSITIONED, List.of("status"),
+                    Map.of("status", row.status()),
+                    Map.of("status", t.toStatus()), now);
             return toView(def, loadRow(conn, row.id(), false));
         });
     }

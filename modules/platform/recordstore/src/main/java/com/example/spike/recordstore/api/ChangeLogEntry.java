@@ -14,5 +14,5 @@ public record ChangeLogEntry(long seq, UUID recordId, String typeKey,
                              List<String> changedFields, String actorId,
                              ActorContext.Source source, Instant at) {
 
-    public enum Op { CREATED, UPDATED, DELETED, RESTORED }
+    public enum Op { CREATED, UPDATED, DELETED, RESTORED, TRANSITIONED }
 }

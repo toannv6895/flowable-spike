@@ -34,4 +34,14 @@ public final class RecordCommands {
 
     public record RestoreRecordCommand(UUID id) {
     }
+
+    /**
+     * Chuyển trạng thái theo cạnh đã khai trên định nghĩa (GĐ2):
+     * {@code rowVersion} bắt buộc, cạnh không khớp trạng thái hiện
+     * tại = {@code RECORD_INVALID_TRANSITION}, guard sai = cùng mã
+     * kèm lý do. Chiếm trạng thái nguyên tử trong giao dịch.
+     */
+    public record TransitionRecordCommand(UUID id, long rowVersion,
+                                          String transitionName) {
+    }
 }

@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import com.example.spike.expression.api.ExpressionSource;
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordmodel.api.StateTransition;
 
 /**
  * Chuẩn hoá canonical của định nghĩa + {@code content_hash} SHA-256
@@ -57,6 +58,27 @@ public final class CanonicalDefinition {
             fieldNodes.add(fieldNode(field));
         }
         root.put("fields", fieldNodes);
+        if (!definition.safeTransitions().isEmpty()) {
+            List<StateTransition> transitions = new ArrayList<>();
+            for (StateTransition t : definition.safeTransitions()) {
+                if (t != null) {
+                    transitions.add(t);
+                }
+            }
+            transitions.sort(Comparator.comparing(
+                    t -> t.name() == null ? "" : t.name()));
+            List<Object> transitionNodes = new ArrayList<>();
+            for (StateTransition t : transitions) {
+                Map<String, Object> node = new TreeMap<>();
+                node.put("name", trim(t.name()));
+                node.put("fromStatuses", sortedUnique(t.safeFromStatuses()));
+                node.put("toStatus", trim(t.toStatus()));
+                node.put("guardExpression", trim(t.guardExpression()));
+                node.put("labels", sortedLabels(t.safeLabels()));
+                transitionNodes.add(node);
+            }
+            root.put("transitions", transitionNodes);
+        }
         StringBuilder out = new StringBuilder();
         write(out, root);
         return out.toString();

@@ -77,6 +77,9 @@ public class RecordController {
     public record RelationsRequest(List<UUID> toIds) {
     }
 
+    public record TransitionRequest(Long rowVersion) {
+    }
+
     @PostMapping(ApiPaths.INSTANCES)
     public ResponseEntity<RecordView> create(
             @PathVariable String typeKey,
@@ -187,6 +190,26 @@ public class RecordController {
         }
         return store.restore(actor,
                 new RecordCommands.RestoreRecordCommand(id));
+    }
+
+    @PostMapping(ApiPaths.TRANSITION)
+    public RecordView transition(
+            @PathVariable String typeKey, @PathVariable UUID id,
+            @PathVariable String name,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) TransitionRequest request) {
+        ActorContext actor = actors.actor(user, tenant, groups);
+        requireTypeMatches(actor, typeKey, id);
+        long rowVersion = request == null || request.rowVersion() == null
+                ? 0 : request.rowVersion();
+        return store.transition(actor,
+                new RecordCommands.TransitionRecordCommand(
+                        id, rowVersion, name));
     }
 
     @GetMapping(ApiPaths.HISTORY)

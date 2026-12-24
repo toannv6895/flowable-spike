@@ -256,7 +256,7 @@ public final class RecordModelTestFixtures {
             return new RecordTypeDefinition(def.tenantId(), def.typeKey(),
                     def.version(), status, def.dictionaryKey(), def.safeFields(),
                     def.safeAllowedGroups(), def.initialStatus(), def.contentHash(),
-                    def.safeLabels());
+                    def.safeLabels(), def.safeTransitions());
         }
     }
 

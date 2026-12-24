@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=593
+# total=594
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -484,6 +484,7 @@ POST /api/records/definitions/{key}/validate
 POST /api/records/{typeKey}/aggregate
 POST /api/records/{typeKey}/instances
 POST /api/records/{typeKey}/instances/{id}/restore
+POST /api/records/{typeKey}/instances/{id}/transitions/{name}
 POST /api/records/{typeKey}/query
 POST /api/reports/{key}
 POST /api/search/index/purge

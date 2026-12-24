@@ -14,6 +14,7 @@ import com.example.spike.expression.api.ExpressionSource;
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordmodel.api.StateTransition;
 import com.example.spike.recordstore.domain.DefinitionSnapshot;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -117,7 +118,8 @@ final class DefinitionRepository {
                     RecordTypeDefinition.DefinitionStatus.PUBLISHED,
                     text(root, "dictionaryKey"), fields, allowed,
                     text(root, "initialStatus"), text(root, "contentHash"),
-                    parseLabels(root.get("labels")));
+                    parseLabels(root.get("labels")),
+                    parseTransitions(root.get("transitions")));
             return new DefinitionSnapshot(definition);
         } catch (Exception e) {
             throw new IllegalStateException(
@@ -190,6 +192,26 @@ final class DefinitionRepository {
                 if (item.isTextual() && !item.asText().isBlank()) {
                     out.add(item.asText());
                 }
+            }
+        }
+        return out;
+    }
+
+    private List<StateTransition> parseTransitions(JsonNode node)
+            throws Exception {
+        if (node == null || !node.isArray()) {
+            return List.of();
+        }
+        List<StateTransition> out = new ArrayList<>();
+        for (JsonNode item : node) {
+            if (item != null && item.isObject()) {
+                out.add(new StateTransition(
+                        text(item, "name"),
+                        parseStringList(item.has("fromStatuses")
+                                ? item.get("fromStatuses").toString() : null),
+                        text(item, "toStatus"),
+                        text(item, "guardExpression"),
+                        parseLabels(item.get("labels"))));
             }
         }
         return out;

@@ -125,6 +125,31 @@ class ComputedFields {
         }
     }
 
+    /** Guard transition GĐ2: không đúng boolean true = chặn cạnh. */
+    void checkGuard(DefinitionSnapshot def,
+                    com.example.spike.recordmodel.api.StateTransition t,
+                    Map<String, Object> data, ActorContext actor) {
+        if (t.guardExpression() == null || t.guardExpression().isBlank()) {
+            return;
+        }
+        if (parser.getIfAvailable() == null
+                || evaluator.getIfAvailable() == null) {
+            throw new RecordStoreException(ENGINE_UNAVAILABLE,
+                    "Transition " + t.name()
+                            + " có guard nhưng bộ máy biểu thức chưa sẵn sàng");
+        }
+        Object value = evaluate(
+                ExpressionSource.of(t.guardExpression(), 2),
+                def, data, Map.of(), actor);
+        if (!Boolean.TRUE.equals(value)) {
+            throw new RecordStoreException(
+                    com.example.spike.recordstore.api.ErrorCodes
+                            .INVALID_TRANSITION,
+                    "Transition " + t.name()
+                            + " bị guard chặn trên dữ liệu hiện tại");
+        }
+    }
+
     private Object evaluate(ExpressionSource source, DefinitionSnapshot def,
                             Map<String, Object> data,
                             Map<String, List<Map<String, Object>>> children,

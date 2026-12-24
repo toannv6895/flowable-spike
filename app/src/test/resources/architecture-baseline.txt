@@ -1,3 +1,9 @@
+# Core generic GĐ2 slice-1 checkpoint (2026-12-24, integrator):
+# state machine on definition (StateTransition api class) +
+# RecordStore.transition; existing recordstore->recordmodel edge
+# 20 -> 23, crossModuleImports 937 -> 940, apiSurfaceRecordmodel
+# 11/33 -> 12/38, apiSurfaceRecordstore members 13 -> 14.
+# Measured exact, no buffer.
 # Core generic GĐ1 merge checkpoint (2026-12-24, integrator):
 # GĐ1 (3 module expression/recordmodel/recordstore, ADR-0002) merged
 # onto main d802e8f; metrics below re-measured on the merged tree
@@ -244,7 +250,7 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 metric.modules=41
-metric.crossModuleImports=937
+metric.crossModuleImports=940
 metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -346,11 +352,11 @@ metric.frameworkApiEngineshared=26
 metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=3
 metric.frameworkApiExpression=0
-metric.apiSurfaceRecordmodelClasses=11
-metric.apiSurfaceRecordmodelPublicMembers=33
+metric.apiSurfaceRecordmodelClasses=12
+metric.apiSurfaceRecordmodelPublicMembers=38
 metric.frameworkApiRecordmodel=4
 metric.apiSurfaceRecordstoreClasses=8
-metric.apiSurfaceRecordstorePublicMembers=13
+metric.apiSurfaceRecordstorePublicMembers=14
 metric.frameworkApiRecordstore=0
 edge.action->cmmn=2
 edge.action->engineshared=2
@@ -495,7 +501,7 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=6
-edge.recordstore->recordmodel=20
+edge.recordstore->recordmodel=23
 edge.search->assignment=1
 edge.search->content=1
 edge.search->engineshared=3

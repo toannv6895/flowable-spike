@@ -11,6 +11,7 @@ public final class ErrorCodes {
     public static final String REFERENCE_BLOCKED = "RECORD_REFERENCE_BLOCKED";
     public static final String QUERY_FIELD_NOT_ALLOWED = "RECORD_QUERY_FIELD_NOT_ALLOWED";
     public static final String STATUS_READ_ONLY = "RECORD_STATUS_READ_ONLY";
+    public static final String INVALID_TRANSITION = "RECORD_INVALID_TRANSITION";
     public static final String RECORD_TOO_LARGE = "RECORD_TOO_LARGE";
 
     private ErrorCodes() {

@@ -378,6 +378,12 @@ class MigrationLifecycleTest {
         }
 
         @Override
+        public RecordView transition(ActorContext actor,
+                                     RecordCommands.TransitionRecordCommand command) {
+            throw new UnsupportedOperationException("transition");
+        }
+
+        @Override
         public RecordView restore(ActorContext actor,
                                   RecordCommands.RestoreRecordCommand command) {
             RecordView current = records.get(command.id());

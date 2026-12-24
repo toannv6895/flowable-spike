@@ -31,6 +31,7 @@ import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
 import com.example.spike.recordmodel.api.RecordModelException;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordmodel.api.StateTransition;
 import com.example.spike.recordmodel.domain.CompatibilityClassifier;
 import com.example.spike.recordmodel.domain.FieldTypes;
 import com.example.spike.recordmodel.domain.RecordSchemaView;
@@ -208,6 +209,95 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                     "allowedGroups rỗng: chỉ admin tenant truy cập được loại này (fail-closed)"));
         }
         validateLabels(null, definition.safeLabels(), issues);
+        validateTransitions(definition, dictionary, issues);
+    }
+
+    /** Máy trạng thái GĐ2: cạnh khai tường minh, không cạnh tự vòng. */
+    private void validateTransitions(RecordTypeDefinition definition,
+                                     DataDictionaryDefinition dictionary,
+                                     List<DefinitionIssue> issues) {
+        Set<String> names = new HashSet<>();
+        for (StateTransition t : definition.safeTransitions()) {
+            if (t == null) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "transitions chứa cạnh trống"));
+                continue;
+            }
+            if (t.name() == null
+                    || !FIELD_NAME_PATTERN.matcher(t.name()).matches()) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "Tên transition phải bắt đầu bằng chữ/_ , chỉ gồm "
+                                + "chữ/số/_ và tối đa 100 ký tự: " + t.name()));
+            } else if (!names.add(t.name())) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "Trùng tên transition " + t.name()));
+            }
+            if (t.safeFromStatuses().isEmpty()) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "Transition " + t.name()
+                                + " phải khai ít nhất 1 trạng thái nguồn"));
+            }
+            Set<String> from = new HashSet<>();
+            for (String status : t.safeFromStatuses()) {
+                if (status == null
+                        || !STATUS_PATTERN.matcher(status.trim()).matches()) {
+                    issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                            "Transition " + t.name()
+                                    + " có trạng thái nguồn không hợp lệ: "
+                                    + status));
+                } else if (!from.add(status.trim())) {
+                    issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                            "Transition " + t.name()
+                                    + " trùng trạng thái nguồn " + status));
+                }
+            }
+            if (t.toStatus() == null
+                    || !STATUS_PATTERN.matcher(t.toStatus().trim()).matches()) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "Transition " + t.name()
+                                + " có trạng thái đích không hợp lệ: "
+                                + t.toStatus()));
+            } else if (from.contains(t.toStatus().trim())
+                    && from.size() == 1) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "Transition " + t.name() + " tự vòng "
+                                + t.toStatus() + " -> " + t.toStatus()
+                                + ": cạnh phải đổi trạng thái"));
+            }
+            validateLabels(t.name(), t.safeLabels(), issues);
+            if (t.guardExpression() != null
+                    && !t.guardExpression().isBlank()) {
+                checkGuard(definition, dictionary, t, issues);
+            }
+        }
+    }
+
+    private void checkGuard(RecordTypeDefinition definition,
+                            DataDictionaryDefinition dictionary,
+                            StateTransition t,
+                            List<DefinitionIssue> issues) {
+        if (parser == null || typeChecker == null) {
+            issues.add(error(null, ErrorCodes.EXPRESSION_TYPE_ERROR,
+                    "Guard của transition " + t.name()
+                            + " chưa type-check được vì máy biểu thức chưa "
+                            + "sẵn sàng: không publish guard chưa kiểm chứng"));
+            return;
+        }
+        try {
+            ExpressionAst ast = parser.parse(t.guardExpression());
+            ExprType actual = typeChecker.check(ast,
+                    new RecordSchemaView(definition, dictionary,
+                            key -> lookupTarget(definition, key)));
+            if (actual != ExprType.BOOLEAN && actual != ExprType.UNKNOWN) {
+                issues.add(error(null, ErrorCodes.EXPRESSION_TYPE_ERROR,
+                        "Guard của transition " + t.name() + " cho kiểu "
+                                + actual + " nhưng cần BOOLEAN"));
+            }
+        } catch (ExpressionException e) {
+            issues.add(error(null, ErrorCodes.EXPRESSION_TYPE_ERROR,
+                    "Guard của transition " + t.name()
+                            + " không hợp lệ: " + e.getMessage()));
+        }
     }
 
     private void validateFieldName(FieldDef field, Set<String> names,

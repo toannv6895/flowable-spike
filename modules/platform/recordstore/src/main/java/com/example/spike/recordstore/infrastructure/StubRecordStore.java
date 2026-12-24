@@ -64,6 +64,12 @@ public class StubRecordStore implements RecordStore {
     }
 
     @Override
+    public RecordView transition(ActorContext actor,
+                                 RecordCommands.TransitionRecordCommand command) {
+        throw unavailable();
+    }
+
+    @Override
     public Optional<RecordView> get(ActorContext actor, String typeKey,
                                     UUID id) {
         throw unavailable();

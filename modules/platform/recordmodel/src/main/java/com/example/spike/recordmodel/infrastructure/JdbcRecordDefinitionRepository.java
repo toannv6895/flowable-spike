@@ -213,7 +213,8 @@ public class JdbcRecordDefinitionRepository implements RecordDefinitionRepositor
                 stored.safeAllowedGroups(),
                 stored.initialStatus(),
                 rs.getString("content_hash"),
-                stored.safeLabels());
+                stored.safeLabels(),
+                stored.safeTransitions());
     }
 
     private String toJson(Object value) {

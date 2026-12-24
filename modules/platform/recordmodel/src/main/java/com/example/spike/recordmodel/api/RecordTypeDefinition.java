@@ -21,7 +21,22 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                                    List<String> allowedGroups,
                                    String initialStatus,
                                    String contentHash,
-                                   Map<String, String> labels) {
+                                   Map<String, String> labels,
+                                   List<StateTransition> transitions) {
+
+    /** Tương thích GĐ1: định nghĩa chưa khai máy trạng thái. */
+    public RecordTypeDefinition(String tenantId, String typeKey,
+                                int version, DefinitionStatus status,
+                                String dictionaryKey,
+                                List<FieldDef> fields,
+                                List<String> allowedGroups,
+                                String initialStatus,
+                                String contentHash,
+                                Map<String, String> labels) {
+        this(tenantId, typeKey, version, status, dictionaryKey, fields,
+                allowedGroups, initialStatus, contentHash, labels,
+                List.of());
+    }
 
     public enum DefinitionStatus { DRAFT, PUBLISHED, RETIRED }
 
@@ -40,6 +55,20 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
     @JsonIgnore
     public List<String> safeAllowedGroups() {
         return allowedGroups == null ? List.of() : allowedGroups;
+    }
+
+    /** Rỗng = chưa khai máy trạng thái, mọi transition bị từ chối. */
+    @JsonIgnore
+    public List<StateTransition> safeTransitions() {
+        return transitions == null ? List.of() : transitions;
+    }
+
+    @JsonIgnore
+    public StateTransition transition(String name) {
+        return safeTransitions().stream()
+                .filter(t -> t != null && name != null
+                        && name.equals(t.name()))
+                .findFirst().orElse(null);
     }
 
     @JsonIgnore

@@ -32,6 +32,10 @@ public interface RecordStore {
     RecordView restore(ActorContext actor,
                        RecordCommands.RestoreRecordCommand command);
 
+    /** Chuyển trạng thái theo cạnh máy trạng thái đã khai (GĐ2). */
+    RecordView transition(ActorContext actor,
+                          RecordCommands.TransitionRecordCommand command);
+
     Optional<RecordView> get(ActorContext actor, String typeKey, UUID id);
 
     RecordPage query(ActorContext actor, String typeKey, RecordQuery query);
