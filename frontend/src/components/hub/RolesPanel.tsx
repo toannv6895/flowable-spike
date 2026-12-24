@@ -24,6 +24,7 @@ import {
   groupCatalog, isSensitivePermission, menuVisibility,
   nonMatrixGrants, permLabel, removeGrant, roleNameError, slugRoleKey,
 } from './rbacLogic';
+import { RbacMatrixPanel } from './RbacMatrixPanel';
 import { HubEmpty, HubError } from './shared';
 
 // Bảo mật → Vai trò (lát 2): cấp quản trị/chỉ đọc, ma trận
@@ -80,11 +81,17 @@ export function RolesPanel({ identity, canWrite }: {
   const [simBusy, setSimBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [approvals, setApprovals] = useState<PublishApproval[]>([]);
+  const [pendingGrants, setPendingGrants] = useState<{
+    id: number; approvalId: number; permission: string;
+    subjectType: string; subjectId: string; effect: string;
+    reason?: string | null; expiresAt?: string | null;
+    requestedBy: string;
+  }[]>([]);
   const [assignReason, setAssignReason] = useState('');
   const [assignDays, setAssignDays] = useState(90);
   // Feature-centric: xem/sửa theo tính năng thay vì theo vai.
   const [viewMode, setViewMode] =
-    useState<'role' | 'feature'>('role');
+    useState<'role' | 'feature' | 'matrix'>('role');
   const [featureKey, setFeatureKey] = useState('');
   const [access, setAccess] = useState<PermissionAccess | null>(null);
   const [accessLoading, setAccessLoading] = useState(false);
@@ -146,6 +153,11 @@ export function RolesPanel({ identity, canWrite }: {
       hubApi.listPublishApprovals(identity)
         .then((loaded) => { if (!cancelled) setApprovals(loaded); })
         .catch(() => { if (!cancelled) setApprovals([]); });
+      hubApi.listPendingSubjectGrants(identity)
+        .then((loaded) => {
+          if (!cancelled) setPendingGrants(loaded);
+        })
+        .catch(() => { if (!cancelled) setPendingGrants([]); });
     }
     hubApi.stepUpPolicy(identity)
       .then((policy) => {
@@ -575,6 +587,28 @@ export function RolesPanel({ identity, canWrite }: {
                   </span>
                 )}
               </div>
+              {pendingGrants
+                .filter((grant) => grant.approvalId === item.id)
+                .map((grant) => (
+                  <p key={grant.id}
+                    className="muted hub-rbac-pending-grant">
+                    {grant.effect === 'deny'
+                      ? tr('hub.permDeny') : tr('hub.permAllow')}
+                    {' '}{grant.permission} →{' '}
+                    {grant.subjectType === 'group'
+                      ? groupLabel(grant.subjectId)
+                      : grant.subjectId}
+                    {grant.reason && (
+                      <> · {tr('hub.assignReason')}: {grant.reason}</>
+                    )}
+                    {grant.expiresAt && (
+                      <> · {tr('hub.assignExpiry')}:{' '}
+                        {formatDateTime(grant.expiresAt)}</>
+                    )}
+                    {' · '}{tr('hub.approvalRequestedBy', [
+                      grant.requestedBy])}
+                  </p>
+                ))}
               {self && (
                 <p className="muted hub-rbac-self-note">
                   <LockOutlined aria-hidden />{' '}
@@ -931,12 +965,13 @@ export function RolesPanel({ identity, canWrite }: {
         <Segmented value={viewMode}
           aria-label={tr('hub.securityRoles')}
           onChange={(value) =>
-            setViewMode(value as 'role' | 'feature')}
+            setViewMode(value as 'role' | 'feature' | 'matrix')}
           options={[
             { value: 'role', label: tr('hub.viewByRole') },
             { value: 'feature', label: tr('hub.viewByFeature') },
+            { value: 'matrix', label: tr('hub.viewByMatrix') },
           ]} />
-        {viewMode === 'role' ? (
+        {viewMode === 'matrix' ? null : viewMode === 'role' ? (
           <Input className="hub-search" value={query}
             aria-label={tr('hub.roleSearch')}
             placeholder={tr('hub.roleSearch')}
@@ -980,7 +1015,15 @@ export function RolesPanel({ identity, canWrite }: {
       )}
       {loading ? (
         <Skeleton active paragraph={{ rows: 5 }} />
-      ) : unavailable ? null : viewMode === 'feature' ? featureView : (
+      ) : unavailable ? null : viewMode === 'matrix' ? (
+        <RbacMatrixPanel identity={identity} canWrite={canWrite}
+          catalog={catalog} roles={roles}
+          users={directoryUsers} groups={groups}
+          onChanged={() => {
+            setNonce((n) => n + 1);
+            setAccessNonce((n) => n + 1);
+          }} />
+      ) : viewMode === 'feature' ? featureView : (
         <div className="hub-rbac-grid">
           <div className="hub-rbac-list" role="listbox"
             aria-label={tr('hub.securityRoles')}>

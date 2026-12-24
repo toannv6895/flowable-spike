@@ -50,6 +50,13 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
 
     private final IdentityClaimMapper claimMapper;
     private final TenantProviderRegistry registry;
+    private com.example.spike.identity.api.CanonicalMembership
+            membership;
+
+    void setMembership(com.example.spike.identity.api
+            .CanonicalMembership membership) {
+        this.membership = membership;
+    }
     private final com.example.spike.identity.access.AppAccessService access;
     private com.example.spike.kernel.context
             .CurrentUserContext userContext;
@@ -127,6 +134,7 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
             return;
         }
         request.setAttribute(MAPPED_ATTRIBUTE, identity);
+        recordSeen(identity);
         if (userContext != null) {
             userContext.setUserAccessToken(
                     token.getToken().getTokenValue());
@@ -136,6 +144,24 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
                     identity.groups()), response);
         } finally {
             if (userContext != null) userContext.clearUserAccessToken();
+        }
+    }
+
+    /** Ghi danh tính IdP thật cho preview/gán quyền; lỗi ghi
+     * không chặn request đã xác thực. */
+    private void recordSeen(
+            IdentityClaimMapper.MappedIdentity identity) {
+        if (membership == null) {
+            return;
+        }
+        try {
+            membership.recordSeenIdentity(identity.tenant(),
+                    identity.user(), identity.groups());
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(
+                    JwtIdentityBridgeFilter.class)
+                    .warn("record seen identity failed tenant={}",
+                            identity.tenant(), e);
         }
     }
 

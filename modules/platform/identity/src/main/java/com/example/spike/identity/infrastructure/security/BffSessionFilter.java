@@ -141,6 +141,13 @@ public class BffSessionFilter extends OncePerRequestFilter {
                 .setAuthentication(authentication);
         request.setAttribute(JwtIdentityBridgeFilter.SESSION_ATTRIBUTE,
                 session);
+        try {
+            membership.recordSeenIdentity(session.getTenant(),
+                    session.getUser(), session.getGroups());
+        } catch (RuntimeException e) {
+            LOG.warn("record seen identity failed tenant={}",
+                    session.getTenant(), e);
+        }
         if (userContext != null) {
             // Token propagation context (OBO/exchange); cleared below.
             userContext.setUserAccessToken(session.getAccessToken());

@@ -1,8 +1,12 @@
 package com.example.spike.identity.sync;
 
+import java.time.Instant;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.identity.api.GroupMembers;
@@ -19,11 +23,133 @@ public class CanonicalMembershipService
         implements CanonicalMembership, GroupMembers {
     private final GroupMemberRepository members;
     private final CanonicalGroupRepository groups;
+    private IdentitySeenUserRepository seenUsers;
+    /** Chống ghi DB mỗi request: tenant\0user -> csv + mốc ghi. */
+    private final ConcurrentHashMap<String, SeenStamp> seenStamps =
+            new ConcurrentHashMap<>();
+
+    private record SeenStamp(String authoritiesCsv, long atMillis) {
+    }
 
     public CanonicalMembershipService(GroupMemberRepository members,
                                       CanonicalGroupRepository groups) {
         this.members = members;
         this.groups = groups;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setSeenUsers(IdentitySeenUserRepository seenUsers) {
+        this.seenUsers = seenUsers;
+    }
+
+    private static String tenantOf(String tenantId) {
+        return tenantId == null || tenantId.isBlank()
+                ? "default" : tenantId.trim();
+    }
+
+    /**
+     * Ghi danh tính IdP vừa xác thực (ghi đè authority lần
+     * trước). Cùng authority trong 60 giây thì bỏ qua để
+     * request thường không chạm DB ghi; authority đổi là ghi
+     * ngay. Lỗi ghi không được chặn đăng nhập — caller bọc
+     * try/catch, ở đây chỉ ném để caller log.
+     */
+    @Override
+    @org.springframework.transaction.annotation.Transactional
+    public void recordSeenIdentity(String tenantId, String userId,
+                                   Collection<String> authorities) {
+        if (seenUsers == null || userId == null
+                || userId.isBlank()) {
+            return;
+        }
+        String tenant = tenantOf(tenantId);
+        String user = userId.trim();
+        TreeSet<String> normalized = new TreeSet<>();
+        if (authorities != null) {
+            for (String authority : authorities) {
+                if (authority == null || authority.isBlank()) {
+                    continue;
+                }
+                String value = authority.trim();
+                if (value.length() <= 255
+                        && !value.contains(",")) {
+                    normalized.add(value);
+                }
+            }
+        }
+        String csv = String.join(",", normalized);
+        if (csv.length() > 4000) {
+            csv = csv.substring(0, 4000);
+            int cut = csv.lastIndexOf(',');
+            csv = cut < 0 ? "" : csv.substring(0, cut);
+        }
+        String stampKey = tenant + "\0" + user;
+        long now = System.currentTimeMillis();
+        SeenStamp stamp = seenStamps.get(stampKey);
+        if (stamp != null && stamp.authoritiesCsv().equals(csv)
+                && now - stamp.atMillis() < 60_000) {
+            return;
+        }
+        IdentitySeenUser row = seenUsers
+                .findByTenantIdAndUserId(tenant, user)
+                .orElseGet(() -> {
+                    IdentitySeenUser created =
+                            new IdentitySeenUser();
+                    created.setTenantId(tenant);
+                    created.setUserId(user);
+                    return created;
+                });
+        row.setAuthoritiesCsv(csv);
+        row.setLastSeenAt(Instant.now());
+        seenUsers.save(row);
+        seenStamps.put(stampKey, new SeenStamp(csv, now));
+    }
+
+    @Override
+    public Set<String> seenAuthorities(String tenantId,
+                                       String userId) {
+        if (seenUsers == null || userId == null
+                || userId.isBlank()) {
+            return null;
+        }
+        return seenUsers.findByTenantIdAndUserId(
+                        tenantOf(tenantId), userId.trim())
+                .map(row -> {
+                    Set<String> result = new LinkedHashSet<>();
+                    String csv = row.getAuthoritiesCsv();
+                    if (csv != null && !csv.isBlank()) {
+                        for (String value : csv.split(",")) {
+                            if (!value.isBlank()) {
+                                result.add(value.trim());
+                            }
+                        }
+                    }
+                    return result;
+                }).orElse(null);
+    }
+
+    @Override
+    public java.util.List<String> seenUsers(String tenantId) {
+        if (seenUsers == null) {
+            return java.util.List.of();
+        }
+        return seenUsers.findByTenantIdOrderByUserIdAsc(
+                        tenantOf(tenantId)).stream()
+                .map(IdentitySeenUser::getUserId).toList();
+    }
+
+    @Override
+    public boolean userKnown(String tenantId, String userId) {
+        if (userId == null || userId.isBlank()) {
+            return false;
+        }
+        if (seenAuthorities(tenantId, userId) != null) {
+            return true;
+        }
+        var rows = members.findByTenantIdAndUserId(
+                tenantOf(tenantId), userId.trim());
+        return rows != null && !rows.isEmpty();
     }
 
     @Override

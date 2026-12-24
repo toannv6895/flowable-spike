@@ -36,4 +36,44 @@ public interface CanonicalMembership {
     List<GroupView> listGroups(String tenantId);
 
     boolean groupExists(String tenantId, String groupKey);
+
+    /**
+     * Ghi nhận một danh tính IdP thật vừa xác thực thành công
+     * (JWT/BFF session): user + authority từ claims đã qua kiểm
+     * chứng. Đây là nguồn để preview khớp enforce và để gán
+     * quyền cho user chỉ có ở IdP (không có hồ sơ org seed);
+     * không tự tạo group canonical hay mở thêm quyền enforce.
+     * Mặc định no-op cho test double/implementation cũ.
+     */
+    default void recordSeenIdentity(String tenantId, String userId,
+                                    java.util.Collection<String> authorities) {
+    }
+
+    /**
+     * Authority claims lần xác thực gần nhất của user, hoặc
+     * {@code null} nếu chưa từng thấy user này đăng nhập.
+     */
+    default Set<String> seenAuthorities(String tenantId,
+                                        String userId) {
+        return null;
+    }
+
+    /**
+     * User có thật trong tenant không: đã từng xác thực qua IdP
+     * hoặc là thành viên membership chuẩn. Dùng chặn gán cho
+     * user ma mà không đòi hồ sơ org.
+     */
+    /** User IdP đã xác thực trong tenant (picker canonical). */
+    default java.util.List<String> seenUsers(String tenantId) {
+        return java.util.List.of();
+    }
+
+    default boolean userKnown(String tenantId, String userId) {
+        Set<String> seen = seenAuthorities(tenantId, userId);
+        if (seen != null) {
+            return true;
+        }
+        Set<String> authorities = authoritiesForUser(tenantId, userId);
+        return authorities != null && !authorities.isEmpty();
+    }
 }

@@ -54,6 +54,9 @@ class RbacFeatureAccessServiceTest {
         service = new RbacRoleService(store, registry, true);
         feature = new RbacFeatureAccessService(store, registry,
                 service);
+        var known = knownAll(Set.of("sales-team", "ops-team", "sla-team", "g2"));
+        service.setMembership(known);
+        feature.setMembership(known);
         feature.setAuditTrail(auditTrail());
     }
 
@@ -403,17 +406,26 @@ class RbacFeatureAccessServiceTest {
 
         service.approvePublish("tenant-a", "admin-2",
                 result.pendingApprovals().get(0).approvalId());
-        // Duyệt publish không tự gán: phải gửi lại subjectChange.
+        // Lát matrix: duyệt xong tự gán, không gửi lại.
         assertThat(service.listAssignments("tenant-a",
-                "feat-hub-secret-write")).isEmpty();
-        var retry = feature.changes("tenant-a", "admin-1",
-                Set.of("admin"), "hub:secret:write",
-                new ChangesRequest("xoay secret", expiry(), List.of(),
-                        List.of(new SubjectChange("user", "u-ops",
-                                true))));
-        assertThat(retry.pendingApprovals()).isEmpty();
-        assertThat(retry.applied()).hasSize(1);
+                "feat-hub-secret-write")).hasSize(1);
         assertThat(service.decide("tenant-a", "u-ops", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isTrue();
+        assertThat(service.listPendingSubjectGrants("tenant-a",
+                "applied")).hasSize(1);
+        // Cấp tiếp cho chủ thể khác vẫn qua duyệt hai người dù
+        // role quản lý đã publish.
+        var second = feature.changes("tenant-a", "admin-1",
+                Set.of("admin"), "hub:secret:write",
+                new ChangesRequest("xoay secret 2", expiry(),
+                        List.of(), List.of(new SubjectChange("user",
+                                "u-ops-2", true))));
+        assertThat(second.pendingApprovals()).hasSize(1);
+        assertThat(service.decide("tenant-a", "u-ops-2", Set.of(),
+                "hub:secret:write", List.of()).allowed()).isFalse();
+        service.approvePublish("tenant-a", "admin-2",
+                second.pendingApprovals().get(0).approvalId());
+        assertThat(service.decide("tenant-a", "u-ops-2", Set.of(),
                 "hub:secret:write", List.of()).allowed()).isTrue();
     }
 
@@ -480,13 +492,69 @@ class RbacFeatureAccessServiceTest {
     }
 
     @Test
+    void previewIdpAdminFromSeenAuthoritiesMatchesEnforce() {
+        // Admin IdP thật: canonical catalog rỗng, authority
+        // claims lần đăng nhập gần nhất có admin/access-hub.
+        // Preview phải khớp enforce (legacy bypass), không báo
+        // admin mất quyền như QA đo được.
+        var base = membershipOf(java.util.Map.of());
+        feature.setMembership(new CanonicalMembership() {
+            @Override public Set<String> groupsForUser(
+                    String t, String u) {
+                return base.groupsForUser(t, u);
+            }
+            @Override public Set<String> rolesForUser(
+                    String t, String u) {
+                return base.rolesForUser(t, u);
+            }
+            @Override public Set<String> authoritiesForUser(
+                    String t, String u) {
+                return base.authoritiesForUser(t, u);
+            }
+            @Override public List<String> membersOf(
+                    String t, String k, String g) {
+                return base.membersOf(t, k, g);
+            }
+            @Override public GroupView findGroup(
+                    String t, String k, String g) {
+                return base.findGroup(t, k, g);
+            }
+            @Override public List<GroupView> listGroups(String t) {
+                return base.listGroups(t);
+            }
+            @Override public boolean groupExists(
+                    String t, String g) {
+                return base.groupExists(t, g);
+            }
+            @Override public Set<String> seenAuthorities(
+                    String t, String u) {
+                return "admin1".equals(u)
+                        ? Set.of("admin", "access-hub") : null;
+            }
+        });
+        var preview = feature.preview("tenant-a", "admin1",
+                "hub:permission:audit:read");
+        assertThat(preview.groupsResolvedFlag()).isTrue();
+        assertThat(preview.groups())
+                .containsExactly("access-hub", "admin");
+        assertThat(preview.legacyBypass()).isTrue();
+        assertThat(preview.effective()).isTrue();
+        // User chưa từng đăng nhập: ghi rõ giới hạn preview.
+        var unseen = feature.preview("tenant-a", "never-seen",
+                "hub:permission:audit:read");
+        assertThat(unseen.effective()).isFalse();
+        assertThat(unseen.note()).contains("chưa từng đăng nhập");
+    }
+
+    @Test
     void previewWithoutMembershipSaysGroupsUnresolved() {
         feature.changes("tenant-a", "admin-1", Set.of("admin"),
                 "work:case:view",
                 new ChangesRequest("xem hồ sơ", expiry(), List.of(),
                         List.of(new SubjectChange("user", "u-direct",
                                 true))));
-        // Không set membership: chỉ xét gán trực tiếp, ghi rõ.
+        // Không membership: chỉ xét gán trực tiếp, ghi rõ.
+        feature.setMembership(null);
         var preview = feature.preview("tenant-a", "u-direct",
                 "work:case:view");
         assertThat(preview.groupsResolvedFlag()).isFalse();
@@ -542,4 +610,51 @@ class RbacFeatureAccessServiceTest {
             }
         };
     }
+    /** Canonical test double: mọi user đã thấy, group khai báo
+     * là canonical (guard fail-closed vẫn qua đúng nguồn). */
+    private static CanonicalMembership knownAll(
+            java.util.Set<String> canonicalGroups) {
+        return new CanonicalMembership() {
+            @Override public java.util.Set<String> groupsForUser(
+                    String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.Set<String> rolesForUser(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+            @Override public java.util.Set<String>
+                    authoritiesForUser(String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.List<String> membersOf(
+                    String t, String k, String g) {
+                return g.equals("admin")
+                        || g.startsWith("access-")
+                        ? java.util.List.of("admin-1", "admin-2")
+                        : java.util.List.of();
+            }
+            @Override public GroupView findGroup(
+                    String t, String k, String g) {
+                return canonicalGroups.contains(g)
+                        ? new GroupView(k, g, g, "test", true)
+                        : null;
+            }
+            @Override public java.util.List<GroupView> listGroups(
+                    String t) {
+                return canonicalGroups.stream().map(g ->
+                        new GroupView("GROUP", g, g, "test", true))
+                        .toList();
+            }
+            @Override public boolean groupExists(
+                    String t, String g) {
+                return true;
+            }
+            @Override public java.util.Set<String> seenAuthorities(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+        };
+    }
+
 }

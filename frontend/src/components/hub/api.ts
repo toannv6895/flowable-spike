@@ -733,6 +733,34 @@ export const hubApi = {
         }),
       })),
 
+  /** Ma trận RBAC toàn tenant một lượt (hàng = permission). */
+  rbacMatrix: (identity: Identity) =>
+    requestJson<unknown>(identity, '/api/rbac/matrix'),
+
+  /** Ghi lô ô ma trận một lượt; pending = có phần chờ duyệt
+   * hai người (202 phía backend vẫn trả JSON kết quả). */
+  applyMatrixCells: async (identity: Identity, body: {
+    reason: string | null; expiresAt: string | null;
+    cells: { permission: string; roleKey?: string;
+      subjectType?: string; subjectId?: string;
+      effect: string }[];
+  }): Promise<{ pending: boolean; appliedCount: number;
+    pendingCount: number }> => {
+    const raw = await requestJson<Record<string, unknown>>(
+      identity, '/api/rbac/matrix/cells', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    const pendingCount = typeof raw.pendingCount === 'number'
+      ? raw.pendingCount : 0;
+    return {
+      pending: pendingCount > 0,
+      appliedCount: typeof raw.appliedCount === 'number'
+        ? raw.appliedCount : 0,
+      pendingCount,
+    };
+  },
+
   /** Xem trước quyết định cho người dùng thật (nhóm suy từ
    * directory phía server, kèm dấu hiệu qua đường legacy). */
   previewPermission: async (identity: Identity, userId: string,
@@ -786,6 +814,17 @@ export const hubApi = {
   listPublishApprovals: (identity: Identity) =>
     requestJson<RbacPublishApproval[]>(
       identity, '/api/rbac/publish-approvals?status=pending'),
+
+  /** Gán chủ thể đóng băng theo từng yêu cầu duyệt: thẻ duyệt
+   * hiện đúng subject/lý do/hạn/người yêu cầu sẽ được áp. */
+  listPendingSubjectGrants: (identity: Identity) =>
+    requestJson<{
+      id: number; approvalId: number; permission: string;
+      subjectType: string; subjectId: string; effect: string;
+      reason?: string | null; expiresAt?: string | null;
+      requestedBy: string; payloadHash?: string | null;
+    }[]>(identity,
+      '/api/rbac/pending-subject-grants?status=pending'),
 
   approvePublish: (identity: Identity, approvalId: number) =>
     requestJson<RbacRoleView>(identity,

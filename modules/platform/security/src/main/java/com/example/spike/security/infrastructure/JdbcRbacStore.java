@@ -1,7 +1,6 @@
 package com.example.spike.security.infrastructure;
 
 import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -13,6 +12,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Component;
 
 import com.example.spike.security.api.RbacModels.AssignmentView;
+import com.example.spike.security.application.RbacStore.PendingSubjectGrantView;
 import com.example.spike.security.api.RbacModels.PublishApprovalView;
 import com.example.spike.security.api.RbacModels.RoleDefinition;
 import com.example.spike.security.api.RbacModels.Scope;
@@ -45,6 +45,12 @@ public class JdbcRbacStore implements RbacStore {
             + "role_key, draft_version, content_hash, requested_by, "
             + "status, decided_by, decision_reason, created_at, "
             + "expires_at, decided_at";
+    private static final String PENDING_GRANT_COLUMNS = "id, "
+            + "tenant_id, approval_id, permission, role_key, "
+            + "subject_type, subject_id, effect, reason, expires_at, "
+            + "requested_by, payload_hash, set_hash, scope_type, "
+            + "scope_key, status, assignment_id, decided_by, "
+            + "decision_detail, created_at, decided_at";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -320,7 +326,10 @@ public class JdbcRbacStore implements RbacStore {
                             + "requested_by, status, created_at, "
                             + "expires_at) "
                             + "values (?, ?, ?, ?, ?, 'pending', ?, ?)",
-                    Statement.RETURN_GENERATED_KEYS);
+                    // PG trả mọi cột với RETURN_GENERATED_KEYS
+                    // (H2 không bắt được): chỉ xin cột id như
+                    // insertAssignment.
+                    new String[] {"id"});
             statement.setString(1, tenantId);
             statement.setString(2, roleKey);
             statement.setInt(3, draftVersion);
@@ -386,6 +395,160 @@ public class JdbcRbacStore implements RbacStore {
                 + "where tenant_id = ? and role_key = ? "
                 + "and status = 'pending'",
                 timestamp(now), tenantId, roleKey);
+    }
+
+    @Override
+    public long insertPendingSubjectGrant(String tenantId,
+                                          long approvalId,
+                                          String permission,
+                                          String roleKey,
+                                          String subjectType,
+                                          String subjectId,
+                                          String effect, String reason,
+                                          Instant expiresAt,
+                                          String requestedBy,
+                                          String payloadHash,
+                                          String setHash,
+                                          String scopeType,
+                                          String scopeKey,
+                                          Instant now) {
+        for (PendingSubjectGrantView existing
+                : listPendingSubjectGrantsForApproval(tenantId,
+                        approvalId)) {
+            if ("pending".equals(existing.status())
+                    && existing.payloadHash() != null
+                    && existing.payloadHash().equals(payloadHash)) {
+                return existing.id();
+            }
+        }
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(
+                    "insert into rbac_pending_subject_grant "
+                            + "(tenant_id, approval_id, permission, "
+                            + "role_key, subject_type, subject_id, "
+                            + "effect, reason, expires_at, "
+                            + "requested_by, payload_hash, set_hash, "
+                            + "scope_type, scope_key, status, "
+                            + "created_at) "
+                            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                            + "?, ?, ?, ?, 'pending', ?)",
+                    new String[] {"id"});
+            statement.setString(1, tenantId);
+            statement.setLong(2, approvalId);
+            statement.setString(3, permission);
+            statement.setString(4, roleKey);
+            statement.setString(5, subjectType);
+            statement.setString(6, subjectId);
+            statement.setString(7, effect);
+            statement.setString(8, reason);
+            statement.setTimestamp(9, timestamp(expiresAt));
+            statement.setString(10, requestedBy);
+            statement.setString(11, payloadHash);
+            statement.setString(12, setHash);
+            statement.setString(13, scopeType);
+            statement.setString(14, scopeKey);
+            statement.setTimestamp(15, timestamp(now));
+            return statement;
+        }, keys);
+        Number key = keys.getKey();
+        if (key == null) {
+            throw new IllegalStateException(
+                    "Không lấy được id gán chờ duyệt");
+        }
+        return key.longValue();
+    }
+
+    @Override
+    public List<PendingSubjectGrantView> listPendingSubjectGrants(
+            String tenantId, String status) {
+        String sql = "select " + PENDING_GRANT_COLUMNS
+                + " from rbac_pending_subject_grant "
+                + "where tenant_id = ?"
+                + (status == null || status.isBlank()
+                        ? "" : " and status = ?")
+                + " order by id desc";
+        return status == null || status.isBlank()
+                ? jdbc.query(sql, (rs, i) -> pendingGrant(rs),
+                        tenantId)
+                : jdbc.query(sql, (rs, i) -> pendingGrant(rs),
+                        tenantId, status);
+    }
+
+    @Override
+    public List<PendingSubjectGrantView>
+            listPendingSubjectGrantsForApproval(String tenantId,
+                                                long approvalId) {
+        return jdbc.query("select " + PENDING_GRANT_COLUMNS
+                + " from rbac_pending_subject_grant "
+                + "where tenant_id = ? and approval_id = ? "
+                + "order by id",
+                (rs, i) -> pendingGrant(rs), tenantId, approvalId);
+    }
+
+    @Override
+    public boolean decidePendingSubjectGrant(String tenantId, long id,
+                                             String status,
+                                             Long assignmentId,
+                                             String decidedBy,
+                                             String decisionDetail,
+                                             Instant now) {
+        return jdbc.update("update rbac_pending_subject_grant set "
+                + "status = ?, assignment_id = ?, decided_by = ?, "
+                + "decision_detail = ?, decided_at = ? "
+                + "where tenant_id = ? and id = ? "
+                + "and status = 'pending'",
+                status, assignmentId, decidedBy, decisionDetail,
+                timestamp(now), tenantId, id) > 0;
+    }
+
+    @Override
+    public void decidePendingSubjectGrantsForApproval(
+            String tenantId, long approvalId, String status,
+            String decidedBy, String decisionDetail, Instant now) {
+        jdbc.update("update rbac_pending_subject_grant set "
+                + "status = ?, decided_by = ?, decision_detail = ?, "
+                + "decided_at = ? where tenant_id = ? "
+                + "and approval_id = ? and status = 'pending'",
+                status, decidedBy, decisionDetail, timestamp(now),
+                tenantId, approvalId);
+    }
+
+    @Override
+    public void supersedePendingSubjectGrants(String tenantId,
+                                              String roleKey,
+                                              Instant now) {
+        jdbc.update("update rbac_pending_subject_grant set "
+                + "status = 'superseded', decided_at = ?, "
+                + "decision_detail = 'draft changed' "
+                + "where tenant_id = ? and role_key = ? "
+                + "and status = 'pending'",
+                timestamp(now), tenantId, roleKey);
+    }
+
+    private PendingSubjectGrantView pendingGrant(
+            java.sql.ResultSet rs) throws java.sql.SQLException {
+        long assignmentId = rs.getLong("assignment_id");
+        boolean assignmentNull = rs.wasNull();
+        return new PendingSubjectGrantView(rs.getLong("id"),
+                rs.getString("tenant_id"),
+                rs.getLong("approval_id"),
+                rs.getString("permission"), rs.getString("role_key"),
+                rs.getString("subject_type"),
+                rs.getString("subject_id"), rs.getString("effect"),
+                rs.getString("reason"),
+                instant(rs.getTimestamp("expires_at")),
+                rs.getString("requested_by"),
+                rs.getString("payload_hash"),
+                rs.getString("set_hash"),
+                rs.getString("scope_type"),
+                rs.getString("scope_key"),
+                rs.getString("status"),
+                assignmentNull ? null : assignmentId,
+                rs.getString("decided_by"),
+                rs.getString("decision_detail"),
+                instant(rs.getTimestamp("created_at")),
+                instant(rs.getTimestamp("decided_at")));
     }
 
     private SodRuleView sodRule(java.sql.ResultSet rs)

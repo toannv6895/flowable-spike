@@ -14,6 +14,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import com.example.spike.kernel.http.ApiHeaders;
+import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.security.api.RbacModels.Grant;
 import com.example.spike.security.api.RbacModels.RoleDefinition;
 import com.example.spike.security.api.RbacModels.Scope;
@@ -49,6 +50,8 @@ class RbacEnforceInterceptorTest {
         JdbcRbacStore store = new JdbcRbacStore(jdbc);
         service = new RbacRoleService(store,
                 new PermissionRegistry(List.of()), true);
+        service.setMembership(knownAll(java.util.Set.of(
+                "access-hub", "access-modeling-write")));
         RbacSurfaceGate gate = new RbacSurfaceGate(service,
                 new RbacSystemRoleSeeder(store),
                 true, true, true, true);
@@ -94,14 +97,24 @@ class RbacEnforceInterceptorTest {
             service.approvePublish("tenant-a", "admin-2",
                     outcome.approval().id());
         }
-        service.assign("tenant-a", "admin-1",
-                java.util.Set.of("admin"), roleKey, subjectType,
-                subjectId, scope,
-                "user".equals(subjectType)
-                        ? java.time.Instant.now()
-                                .plus(java.time.Duration.ofDays(30))
-                        : null,
-                "test");
+        // Đường nội bộ đã duyệt (package-private) qua reflection:
+        // test này dựng trạng thái, không kiểm cổng assign.
+        try {
+            var method = RbacRoleService.class.getDeclaredMethod(
+                    "assignApproved", String.class, String.class,
+                    java.util.Set.class, String.class, String.class,
+                    String.class, Scope.class, java.time.Instant.class,
+                    String.class);
+            method.setAccessible(true);
+            method.invoke(service, "tenant-a", "admin-1",
+                    java.util.Set.of("admin"), roleKey, subjectType,
+                    subjectId, scope,
+                    java.time.Instant.now()
+                            .plus(java.time.Duration.ofDays(30)),
+                    "test");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test
@@ -377,4 +390,51 @@ class RbacEnforceInterceptorTest {
                 "/api/notifications/approval-links/tok123"))
                 .doesNotContain("tok123");
     }
+    /** Canonical test double: mọi user đã thấy, group khai báo
+     * là canonical (guard fail-closed vẫn qua đúng nguồn). */
+    private static CanonicalMembership knownAll(
+            java.util.Set<String> canonicalGroups) {
+        return new CanonicalMembership() {
+            @Override public java.util.Set<String> groupsForUser(
+                    String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.Set<String> rolesForUser(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+            @Override public java.util.Set<String>
+                    authoritiesForUser(String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.List<String> membersOf(
+                    String t, String k, String g) {
+                return g.equals("admin")
+                        || g.startsWith("access-")
+                        ? java.util.List.of("admin-1", "admin-2")
+                        : java.util.List.of();
+            }
+            @Override public GroupView findGroup(
+                    String t, String k, String g) {
+                return canonicalGroups.contains(g)
+                        ? new GroupView(k, g, g, "test", true)
+                        : null;
+            }
+            @Override public java.util.List<GroupView> listGroups(
+                    String t) {
+                return canonicalGroups.stream().map(g ->
+                        new GroupView("GROUP", g, g, "test", true))
+                        .toList();
+            }
+            @Override public boolean groupExists(
+                    String t, String g) {
+                return true;
+            }
+            @Override public java.util.Set<String> seenAuthorities(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+        };
+    }
+
 }

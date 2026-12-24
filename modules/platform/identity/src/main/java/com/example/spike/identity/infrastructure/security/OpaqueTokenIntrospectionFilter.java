@@ -34,6 +34,13 @@ public class OpaqueTokenIntrospectionFilter extends OncePerRequestFilter {
     private final IdentityClaimMapper claimMapper;
     private final TenantProviderRegistry registry;
     private final com.example.spike.identity.access.AppAccessService access;
+    private com.example.spike.identity.api.CanonicalMembership
+            membership;
+
+    void setMembership(com.example.spike.identity.api
+            .CanonicalMembership membership) {
+        this.membership = membership;
+    }
     /** Introspection cache: token hash -> identity + expiry (60s). */
     private final java.util.concurrent.ConcurrentHashMap<String, Cached>
             cache = new java.util.concurrent.ConcurrentHashMap<>();
@@ -164,6 +171,17 @@ public class OpaqueTokenIntrospectionFilter extends OncePerRequestFilter {
                 .setAuthentication(authentication);
         request.setAttribute(JwtIdentityBridgeFilter.MAPPED_ATTRIBUTE,
                 identity);
+        if (membership != null) {
+            try {
+                membership.recordSeenIdentity(identity.tenant(),
+                        identity.user(), identity.groups());
+            } catch (RuntimeException e) {
+                org.slf4j.LoggerFactory.getLogger(
+                        OpaqueTokenIntrospectionFilter.class)
+                        .warn("record seen identity failed "
+                                + "tenant={}", identity.tenant(), e);
+            }
+        }
         try {
             // Strip Authorization so the downstream Bearer JWT filter
             // does not re-authenticate (and reject) the opaque token.

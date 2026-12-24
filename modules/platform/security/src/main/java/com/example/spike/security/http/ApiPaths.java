@@ -10,6 +10,12 @@ public final class ApiPaths {
     public static final String PERMISSION_CHANGES =
             "/permissions/{key}/changes";
     public static final String PREVIEW = "/preview";
+    public static final String MATRIX = "/matrix";
+    public static final String MATRIX_CELLS = "/matrix/cells";
+    public static final String PREVIEW_CLAIMS = "/preview/claims";
+    public static final String CLAIMS_MAPPING = "/claims-mapping";
+    public static final String PENDING_SUBJECT_GRANTS =
+            "/pending-subject-grants";
     public static final String ROLES = "/roles";
     public static final String ROLE = "/roles/{roleKey}";
     public static final String ROLE_VERSIONS = "/roles/{roleKey}/versions";

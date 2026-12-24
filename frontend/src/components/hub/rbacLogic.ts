@@ -400,6 +400,8 @@ export interface PermissionSubjectAccess {
   effect?: GrantEffect;
   /** Gán trực tiếp (gỡ được ở picker); qua vai/nhóm thì không. */
   direct: boolean;
+  /** Hiệu lực gán trực tiếp theo tính năng: allow/deny/none. */
+  directEffect?: GrantEffect;
   expiresAt?: string | null;
   reason?: string | null;
 }
@@ -530,6 +532,7 @@ function normalizeSubjectAccess(
     .filter((entry): entry is string => Boolean(entry));
   const direct = item.directSelected === true
     || item.direct === true
+    || normalizeGrantEffect(item.directEffect) !== 'none'
     || via.some((entry) => entry.toLowerCase() === 'direct');
   return {
     subjectType: asText(item.subjectType) ?? asText(item.type)
@@ -541,6 +544,9 @@ function normalizeSubjectAccess(
     effect: item.effect == null
       ? undefined : normalizeGrantEffect(item.effect),
     direct,
+    directEffect: item.directEffect == null
+      ? (direct ? 'allow' : 'none')
+      : normalizeGrantEffect(item.directEffect),
     expiresAt: asText(item.expiresAt)
       ?? asArray(item.via)
         .map((entry) => asText(asRecord(entry).expiresAt))

@@ -44,6 +44,7 @@ class RbacHardeningTest {
                 .afterPropertiesSet();
         service = new RbacRoleService(new JdbcRbacStore(jdbc),
                 new PermissionRegistry(List.of()), true);
+        service.setMembership(knownAll(Set.of("team", "blocked", "legacy-admins", "ops")));
     }
 
     private static RoleDefinition definition(Grant... grants) {
@@ -70,7 +71,8 @@ class RbacHardeningTest {
     }
 
     private void assignUser(String tenant, String role, String user) {
-        service.assign(tenant, "admin-1", Set.of("admin"), role,
+        service.assignApproved(tenant, "admin-1", Set.of("admin"),
+                role,
                 "user", user, Scope.tenant(),
                 Instant.now().plus(30, ChronoUnit.DAYS), "kiểm thử");
     }
@@ -340,8 +342,9 @@ class RbacHardeningTest {
                 .extracting(e -> ((RbacException) e).getErrorCode())
                 .isEqualTo(RbacException.ERR_SOD_DYNAMIC);
         // Admin khác gán cho admin-1 thì được.
-        service.assign("tenant-a", "admin-2", Set.of("admin"),
-                "secret-admin", "user", "admin-1", Scope.tenant(),
+        service.assignApproved("tenant-a", "admin-2",
+                Set.of("admin"), "secret-admin", "user", "admin-1",
+                Scope.tenant(),
                 Instant.now().plus(7, ChronoUnit.DAYS),
                 "cấp theo phê duyệt");
     }
@@ -369,8 +372,9 @@ class RbacHardeningTest {
         // D-04: B có allow admin trực tiếp nhưng bị deny qua group
         // -> không phải admin hiệu lực; bỏ gán A (admin hiệu lực
         // cuối) phải bị chặn.
-        service.setMembership(membershipOf(
-                java.util.Map.of("user-b", Set.of("blocked"))));
+        service.setMembership(membershipOf(java.util.Map.of(
+                "user-a", Set.of(),
+                "user-b", Set.of("blocked"))));
         publishTwoPerson("tenant-a", "tenant-admin",
                 "identity:role:admin");
         service.saveDraft("tenant-a", "admin-1", "admin-deny",
@@ -495,6 +499,8 @@ class RbacHardeningTest {
     void ghostUserAndGroupRejected() {
         publishTwoPerson("tenant-a", "reader", "work:case:view");
         service.setOrgDirectory(orgDirectoryWithUser("real-user"));
+        service.setMembership(membershipOf(java.util.Map.of(
+                "real-user", Set.of())));
         assertThatThrownBy(() -> assignUser("tenant-a", "reader",
                 "ghost-user")).isInstanceOf(RbacException.class)
                 .extracting(e -> ((RbacException) e).getStatus())
@@ -505,6 +511,53 @@ class RbacHardeningTest {
                 "admin-1", Set.of("admin"), "reader", "group",
                 "ghost-group", Scope.tenant(), null, null))
                 .isInstanceOf(RbacException.class);
+    }
+
+    @Test
+    void idpOnlyUserKnownFromSeenIdentityCanBeAssigned() {
+        // User chỉ có ở IdP (không hồ sơ org) nhưng đã đăng
+        // nhập thật: gán được; user ma vẫn bị chặn (test trên).
+        publishTwoPerson("tenant-a", "reader", "work:case:view");
+        service.setOrgDirectory(orgDirectoryWithUser("real-user"));
+        var base = membershipOf(java.util.Map.of());
+        service.setMembership(new CanonicalMembership() {
+            @Override public Set<String> groupsForUser(
+                    String t, String u) {
+                return base.groupsForUser(t, u);
+            }
+            @Override public Set<String> rolesForUser(
+                    String t, String u) {
+                return base.rolesForUser(t, u);
+            }
+            @Override public Set<String> authoritiesForUser(
+                    String t, String u) {
+                return base.authoritiesForUser(t, u);
+            }
+            @Override public List<String> membersOf(
+                    String t, String k, String g) {
+                return base.membersOf(t, k, g);
+            }
+            @Override public GroupView findGroup(
+                    String t, String k, String g) {
+                return base.findGroup(t, k, g);
+            }
+            @Override public List<GroupView> listGroups(String t) {
+                return base.listGroups(t);
+            }
+            @Override public boolean groupExists(
+                    String t, String g) {
+                return base.groupExists(t, g);
+            }
+            @Override public Set<String> seenAuthorities(
+                    String t, String u) {
+                return "new1".equals(u) ? Set.of() : null;
+            }
+        });
+        assignUser("tenant-a", "reader", "new1");
+        assertThatThrownBy(() -> assignUser("tenant-a", "reader",
+                "ghost-user")).isInstanceOf(RbacException.class)
+                .extracting(e -> ((RbacException) e).getStatus())
+                .isEqualTo(400);
     }
 
     @Test
@@ -554,8 +607,8 @@ class RbacHardeningTest {
             .AssignmentView assignUserReturning(String tenant,
                                                 String role,
                                                 String user) {
-        return service.assign(tenant, "admin-1", Set.of("admin"),
-                role, "user", user, Scope.tenant(),
+        return service.assignApproved(tenant, "admin-1",
+                Set.of("admin"), role, "user", user, Scope.tenant(),
                 Instant.now().plus(30, ChronoUnit.DAYS), "kiểm thử");
     }
 
@@ -568,9 +621,10 @@ class RbacHardeningTest {
                 "identity:role:admin");
         // Gan group qua store truc tiep nhu seeder (group legacy
         // khong qua ghost-check canonical).
-        service.assign("tenant-a", "admin-1", Set.of("admin"),
-                "admin-role", "group", "legacy-admins",
-                Scope.tenant(), null, "seed");
+        service.assignApproved("tenant-a", "seeder",
+                Set.of(), "admin-role", "group",
+                "admin", Scope.tenant(),
+                Instant.now().plus(30, ChronoUnit.DAYS), "seed");
         service.setMembership(membershipOf(java.util.Map.of()));
         service.saveDraft("tenant-a", "admin-1", "reader-role",
                 definition(allow("work:case:view")));
@@ -615,7 +669,10 @@ class RbacHardeningTest {
 
             @Override
             public List<GroupView> listGroups(String tenantId) {
-                return List.of();
+                return groupsByUser.values().stream()
+                        .flatMap(Set::stream).distinct()
+                        .map(g -> new GroupView("GROUP", g, g,
+                                "test", true)).toList();
             }
 
             @Override
@@ -623,6 +680,12 @@ class RbacHardeningTest {
                                        String groupKey) {
                 return groupsByUser.values().stream()
                         .anyMatch(g -> g.contains(groupKey));
+            }
+
+            @Override
+            public boolean userKnown(String tenantId,
+                                     String userId) {
+                return groupsByUser.containsKey(userId);
             }
         };
     }
@@ -653,4 +716,51 @@ class RbacHardeningTest {
                                     method.getName());
                         });
     }
+    /** Canonical test double: mọi user đã thấy, group khai báo
+     * là canonical (guard fail-closed vẫn qua đúng nguồn). */
+    private static CanonicalMembership knownAll(
+            java.util.Set<String> canonicalGroups) {
+        return new CanonicalMembership() {
+            @Override public java.util.Set<String> groupsForUser(
+                    String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.Set<String> rolesForUser(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+            @Override public java.util.Set<String>
+                    authoritiesForUser(String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.List<String> membersOf(
+                    String t, String k, String g) {
+                return g.equals("admin")
+                        || g.startsWith("access-")
+                        ? java.util.List.of("admin-1", "admin-2")
+                        : java.util.List.of();
+            }
+            @Override public GroupView findGroup(
+                    String t, String k, String g) {
+                return canonicalGroups.contains(g)
+                        ? new GroupView(k, g, g, "test", true)
+                        : null;
+            }
+            @Override public java.util.List<GroupView> listGroups(
+                    String t) {
+                return canonicalGroups.stream().map(g ->
+                        new GroupView("GROUP", g, g, "test", true))
+                        .toList();
+            }
+            @Override public boolean groupExists(
+                    String t, String g) {
+                return true;
+            }
+            @Override public java.util.Set<String> seenAuthorities(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+        };
+    }
+
 }

@@ -220,9 +220,7 @@ public class IdentitySecurityConfiguration {
                                         "Authenticated caller is not allowed")))
                 .addFilterBefore(environmentHostFilter(),
                         BearerTokenAuthenticationFilter.class)
-                .addFilterBefore(new OpaqueTokenIntrospectionFilter(
-                                properties, oidcClient, claimMapper, registry,
-                                access == null ? null : access.getIfAvailable()),
+                .addFilterBefore(opaqueFilter(),
                         BearerTokenAuthenticationFilter.class)
                 .addFilterBefore(sessionFilter(),
                         BearerTokenAuthenticationFilter.class)
@@ -249,6 +247,14 @@ public class IdentitySecurityConfiguration {
         return new EnvironmentHostFilter(environments, environment);
     }
 
+    private OpaqueTokenIntrospectionFilter opaqueFilter() {
+        var filter = new OpaqueTokenIntrospectionFilter(properties,
+                oidcClient, claimMapper, registry,
+                access == null ? null : access.getIfAvailable());
+        filter.setMembership(membership);
+        return filter;
+    }
+
     private BffSessionFilter sessionFilter() {
         var filter = new BffSessionFilter(properties, sessions, oidcClient,
                 claimMapper, membership, registry);
@@ -262,6 +268,7 @@ public class IdentitySecurityConfiguration {
                 registry, access == null ? null : access.getIfAvailable());
         filter.setUserContext(userContext == null ? null
                 : userContext.getIfAvailable());
+        filter.setMembership(membership);
         return filter;
     }
 

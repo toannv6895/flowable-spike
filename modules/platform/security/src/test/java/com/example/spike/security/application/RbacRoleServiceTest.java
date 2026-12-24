@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.env.MockEnvironment;
 
+import com.example.spike.identity.api.CanonicalMembership;
 import com.example.spike.security.api.RbacException;
 import com.example.spike.security.api.RbacModels.Grant;
 import com.example.spike.security.api.RbacModels.RoleDefinition;
@@ -42,6 +43,8 @@ class RbacRoleServiceTest {
                 .afterPropertiesSet();
         service = new RbacRoleService(new JdbcRbacStore(jdbc),
                 new PermissionRegistry(List.of()), true);
+        service.setMembership(knownAll(
+                Set.of("sales-team", "ops")));
     }
 
     private static RoleDefinition definition(Grant... grants) {
@@ -66,12 +69,11 @@ class RbacRoleServiceTest {
     private com.example.spike.security.api.RbacModels.AssignmentView
             assignRole(String tenant, String actor, String role,
                        String type, String subject, Scope scope) {
-        boolean direct = "user".equals(type);
-        return service.assign(tenant, actor, Set.of("admin"), role,
+        return service.assignApproved(tenant, actor,
+                Set.of("admin"), role,
                 type, subject, scope,
-                direct ? Instant.now().plus(30, ChronoUnit.DAYS)
-                        : null,
-                direct ? "kiểm thử" : null);
+                Instant.now().plus(30, ChronoUnit.DAYS),
+                "kiểm thử");
     }
 
     @Test
@@ -261,4 +263,51 @@ class RbacRoleServiceTest {
                 Set.of(), List.of()))
                 .containsExactly("work:case:view", "work:task:view");
     }
+    /** Canonical test double: mọi user đã thấy, group khai báo
+     * là canonical (guard fail-closed vẫn qua đúng nguồn). */
+    private static CanonicalMembership knownAll(
+            java.util.Set<String> canonicalGroups) {
+        return new CanonicalMembership() {
+            @Override public java.util.Set<String> groupsForUser(
+                    String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.Set<String> rolesForUser(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+            @Override public java.util.Set<String>
+                    authoritiesForUser(String t, String u) {
+                return canonicalGroups;
+            }
+            @Override public java.util.List<String> membersOf(
+                    String t, String k, String g) {
+                return g.equals("admin")
+                        || g.startsWith("access-")
+                        ? java.util.List.of("admin-1", "admin-2")
+                        : java.util.List.of();
+            }
+            @Override public GroupView findGroup(
+                    String t, String k, String g) {
+                return canonicalGroups.contains(g)
+                        ? new GroupView(k, g, g, "test", true)
+                        : null;
+            }
+            @Override public java.util.List<GroupView> listGroups(
+                    String t) {
+                return canonicalGroups.stream().map(g ->
+                        new GroupView("GROUP", g, g, "test", true))
+                        .toList();
+            }
+            @Override public boolean groupExists(
+                    String t, String g) {
+                return true;
+            }
+            @Override public java.util.Set<String> seenAuthorities(
+                    String t, String u) {
+                return java.util.Set.of();
+            }
+        };
+    }
+
 }

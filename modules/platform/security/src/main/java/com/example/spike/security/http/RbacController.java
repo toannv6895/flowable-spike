@@ -31,6 +31,7 @@ import com.example.spike.security.api.RbacModels.AssignmentView;
 import com.example.spike.security.api.RbacModels.Decision;
 import com.example.spike.security.api.RbacModels.PermissionDef;
 import com.example.spike.security.api.RbacModels.PublishApprovalView;
+import com.example.spike.security.application.RbacStore.PendingSubjectGrantView;
 import com.example.spike.security.api.RbacModels.PublishOutcome;
 import com.example.spike.security.api.RbacModels.RoleDefinition;
 import com.example.spike.security.api.RbacModels.RoleView;
@@ -42,7 +43,13 @@ import com.example.spike.security.application.RbacFeatureAccessService;
 import com.example.spike.security.application.RbacFeatureAccessService.ChangesRequest;
 import com.example.spike.security.application.RbacFeatureAccessService.ChangesResult;
 import com.example.spike.security.application.RbacFeatureAccessService.PermissionAccess;
+import com.example.spike.security.application.RbacFeatureAccessService.ClaimsPreviewResult;
 import com.example.spike.security.application.RbacFeatureAccessService.PreviewResult;
+import com.example.spike.security.application.RbacMatrixService;
+import com.example.spike.security.application.RbacMatrixService.CellsRequest;
+import com.example.spike.security.application.RbacMatrixService.CellsResult;
+import com.example.spike.security.application.RbacMatrixService.Matrix;
+import com.example.spike.security.application.RbacMatrixService.MatrixQuery;
 import com.example.spike.security.application.RbacRoleService;
 import com.example.spike.security.application.RbacSystemRoleSeeder;
 import com.example.spike.web.api.HeaderIdentity;
@@ -85,15 +92,18 @@ public class RbacController {
 
     private final RbacRoleService service;
     private final RbacFeatureAccessService featureService;
+    private final RbacMatrixService matrixService;
     private final RbacSystemRoleSeeder seeder;
     private StepUpGuard stepUp;
     private AuditTrail auditTrail;
 
     public RbacController(RbacRoleService service,
                           RbacFeatureAccessService featureService,
+                          RbacMatrixService matrixService,
                           RbacSystemRoleSeeder seeder) {
         this.service = service;
         this.featureService = featureService;
+        this.matrixService = matrixService;
         this.seeder = seeder;
     }
 
@@ -718,6 +728,160 @@ public class RbacController {
                         + " groupsResolved="
                         + result.groupsResolvedFlag());
         return result;
+    }
+
+    /**
+     * Ma trận theo tính năng/action của tenant caller: hàng
+     * permission, ô role/group/user allow/deny/none, gán chờ
+     * duyệt. Cấp đọc; tenant từ danh tính, không từ tham số.
+     */
+    @GetMapping(ApiPaths.MATRIX)
+    public Matrix matrix(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestParam(required = false) String module,
+            @RequestParam(required = false) String feature,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false,
+                    defaultValue = "false") boolean sensitiveOnly,
+            @RequestParam(required = false) String effect) {
+        HeaderIdentity identity = requireReader(user, tenant, groups);
+        seeder.ensureSeeded(identity.tenantId());
+        Matrix matrix = matrixService.matrix(identity.tenantId(),
+                new MatrixQuery(module, feature, q, sensitiveOnly,
+                        effect));
+        audit(identity.tenantId(), identity.userId(),
+                "rbac-role.view", "matrix rows=" + matrix.total()
+                        + " module=" + module + " feature="
+                        + feature + " sensitiveOnly="
+                        + sensitiveOnly + " effect=" + effect);
+        return matrix;
+    }
+
+    /**
+     * Ghi lô ô ma trận (role/group/user theo hàng): 200 khi áp
+     * hết, 202 khi có phần nhạy cảm chờ duyệt hai người.
+     */
+    @PostMapping(ApiPaths.MATRIX_CELLS)
+    public ResponseEntity<CellsResult> matrixCells(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) CellsRequest body,
+            HttpServletRequest request) {
+        HeaderIdentity identity = requireAdmin(user, tenant, groups);
+        seeder.ensureSeeded(identity.tenantId());
+        if (matrixService.requiresStepUp(identity.tenantId(),
+                body)) {
+            requireStepUp(identity.tenantId(), request);
+        }
+        CellsResult result = matrixService.applyCells(
+                identity.tenantId(), identity.userId(),
+                identity.groups(), body);
+        return result.pendingCount() == 0
+                ? ResponseEntity.ok(result)
+                : ResponseEntity.accepted().body(result);
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(
+            ignoreUnknown = true)
+    public record ClaimsPreviewRequest(String userId,
+                                       String permission,
+                                       List<String> groups,
+                                       List<String> roles,
+                                       List<Scope> scopePath) {
+    }
+
+    /**
+     * Mô phỏng ánh xạ JWT claims groups+roles -> authority,
+     * đối chiếu membership chuẩn của tenant caller. Cấp đọc;
+     * tenant trong claims mô phỏng bị bỏ qua.
+     */
+    @PostMapping(ApiPaths.PREVIEW_CLAIMS)
+    public ClaimsPreviewResult previewClaims(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false)
+            ClaimsPreviewRequest body) {
+        HeaderIdentity identity = requireReader(user, tenant, groups);
+        if (body == null) {
+            throw RbacException.invalid(
+                    "userId và permission bắt buộc");
+        }
+        seeder.ensureSeeded(identity.tenantId());
+        ClaimsPreviewResult result = featureService.previewClaims(
+                identity.tenantId(), body.userId(),
+                body.permission(), body.groups(), body.roles(),
+                body.scopePath());
+        audit(identity.tenantId(), identity.userId(),
+                "rbac-role.view", "preview-claims user="
+                        + body.userId() + " permission="
+                        + body.permission() + " effective="
+                        + result.effective() + " unknown="
+                        + result.unknownAuthorities());
+        return result;
+    }
+
+    /**
+     * Hợp đồng ánh xạ claims -> RBAC subject (own-decision):
+     * groups và roles gộp một tập authority, so khớp chuỗi
+     * chính xác với subject group của assignment trong tenant
+     * của phiên đã xác thực; authority không có assignment thì
+     * không mở quyền nào; preview đối chiếu canonical và loại
+     * authority chỉ có trong claim khỏi quyết định hiệu lực.
+     */
+    @GetMapping(ApiPaths.CLAIMS_MAPPING)
+    public Map<String, Object> claimsMapping(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        requireReader(user, tenant, groups);
+        return Map.of(
+                "groupsClaim", "groups",
+                "rolesClaim", "roles",
+                "merge", "groups+roles gộp một tập authority",
+                "subjectMatch",
+                "so khớp chuỗi chính xác với subject group của "
+                        + "assignment, trong tenant của phiên",
+                "tenantSource",
+                "tenant của phiên/token đã xác thực, không lấy "
+                        + "từ body mô phỏng",
+                "unknownAuthority",
+                "không có assignment khớp thì không mở quyền; "
+                        + "preview loại authority ngoài membership "
+                        + "chuẩn khỏi quyết định hiệu lực",
+                "legacyBypass",
+                "admin mọi permission, access-slas chỉ SLA "
+                        + "legacy, hiện rõ trong preview");
+    }
+
+    /** Gán chủ thể chờ duyệt hai người (chỉ cấp quản trị). */
+    @GetMapping(ApiPaths.PENDING_SUBJECT_GRANTS)
+    public List<PendingSubjectGrantView> pendingSubjectGrants(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestParam(required = false) String status) {
+        return service.listPendingSubjectGrants(
+                requireAdmin(user, tenant, groups).tenantId(),
+                status);
     }
 
     @ExceptionHandler(RbacException.class)

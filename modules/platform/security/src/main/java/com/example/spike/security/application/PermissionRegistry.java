@@ -117,8 +117,13 @@ public class PermissionRegistry {
             return true;
         }
         String[] parts = key.split(":", -1);
-        return parts.length == 3
-                && SENSITIVE_ACTIONS.contains(parts[2]);
+        // Hành động là segment cuối: khoá Hub 4 segment
+        // (hub:instance:work:delete) cũng nhạy cảm như khoá 3
+        // segment; trước lát matrix luật chỉ xét khoá 3 segment
+        // nên delete 4 segment lọt khỏi step-up/duyệt hai người.
+        return (parts.length == 3 || parts.length == 4)
+                && SENSITIVE_ACTIONS.contains(
+                        parts[parts.length - 1]);
     }
 
     private static PermissionDef withSensitivity(PermissionDef def) {
