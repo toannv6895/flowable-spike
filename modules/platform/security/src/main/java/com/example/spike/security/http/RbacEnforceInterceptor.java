@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import com.example.spike.web.api.HeaderIdentity;
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.security.application.RbacSurface;
 import com.example.spike.security.application.RbacSurfaceGate;
 
@@ -44,6 +46,14 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
     }
 
     private final RbacSurfaceGate gate;
+    private AuditTrail auditTrail;
+
+    /** Audit deny vào audit chính, tuỳ chọn ở unit test. */
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setAuditTrail(AuditTrail auditTrail) {
+        this.auditTrail = auditTrail;
+    }
 
     public RbacEnforceInterceptor(RbacSurfaceGate gate) {
         this.gate = gate;
@@ -82,6 +92,7 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 && (user == null || user.isBlank())) {
             return true;
         }
+        auditDeny(request, route, user, path, method);
         byte[] body = ("{\"errorCode\":\"" + ERR_FORBIDDEN
                 + "\",\"message\":\"" + FORBIDDEN_MESSAGE + "\"}")
                 .getBytes(StandardCharsets.UTF_8);
@@ -92,6 +103,27 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         response.getOutputStream().write(body);
         response.flushBuffer();
         return false;
+    }
+
+    private void auditDeny(HttpServletRequest request, Route route,
+                           String user, String path, String method) {
+        if (auditTrail == null) {
+            return;
+        }
+        try {
+            auditTrail.record(AuditTrail.AuditEvent.user(
+                    request.getHeader("X-Tenant"),
+                    AuditDefaults.AUTHORITY, "rbac.deny", user,
+                    "permission", route.permission(),
+                    AuditDefaults.DENIED,
+                    method + " " + path + " surface="
+                            + route.surface())
+                    .withContext(AuditTrail.Context.of("security",
+                            route.surface().name().toLowerCase())
+                            .withSensitive(true)));
+        } catch (RuntimeException ignored) {
+            // Audit không phá quyết định deny.
+        }
     }
 
     /** Ánh xạ đường API → bề mặt + permission + gate cũ + group bổ sung. */
