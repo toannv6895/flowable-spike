@@ -115,6 +115,11 @@ import {
   AssignmentTargetType, parseAssignmentTarget,
   serializeAssignmentTarget,
 } from './assignment/assignmentTarget';
+import { supportsRecordBinding } from '../formspike/recordBinding';
+import { compilePattern } from '../formspike/validation';
+import {
+  RecordBindingEditor, ValueSourceEditor,
+} from './RecordFieldEditors';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
 // antd schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
@@ -1764,16 +1769,23 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
           component={component} onPatch={onPatch} />
       )}
       </>)}
-      {propTab === 'datasource' && (hasPageDatasource ? (
-        <PageDatasourceEditor component={component} onPatch={onPatch} />
-      ) : hasDatasource ? (
-        <DatasourceEditor component={component} onPatch={onPatch} />
-      ) : (
-        <p className="muted" style={{ fontSize: 12 }}>
-          {tr('formBuilder.noDatasource')}
-          <Hint text={tr('formBuilder.availableOnSelectRadioCheckboxGroupMultiSelectData')} />
-        </p>
-      ))}
+      {propTab === 'datasource' && (<>
+        {supportsRecordBinding(component.type) && (
+          <RecordBindingEditor identity={identity} locale={locale}
+            component={component} variables={variables}
+            onPatch={onPatch} />
+        )}
+        {component.type !== 'record' && (hasPageDatasource ? (
+          <PageDatasourceEditor component={component} onPatch={onPatch} />
+        ) : hasDatasource ? (
+          <DatasourceEditor component={component} onPatch={onPatch} />
+        ) : !supportsRecordBinding(component.type) ? (
+          <p className="muted" style={{ fontSize: 12 }}>
+            {tr('formBuilder.noDatasource')}
+            <Hint text={tr('formBuilder.availableOnSelectRadioCheckboxGroupMultiSelectData')} />
+          </p>
+        ) : null)}
+      </>)}
       {propTab === 'basic' && (<>
       {component.type === 'subform' && (
         <div className="field">
@@ -1882,8 +1894,9 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
         <ValidationEditor component={component} onPatch={onPatch} />
       )}
       {propTab === 'event' && (
-        <EventEditor component={component} components={components}
-          onPatch={onPatch} />
+        <EventEditor identity={identity} locale={locale}
+          component={component} components={components}
+          variables={variables} onPatch={onPatch} />
       )}
       {propTab === 'condition' && (<>
       <ConditionEditor title={tr('formBuilder.showWhen')} hint={tr('formBuilder.hintVisibleWhen')} condition={component.visibleWhen}
@@ -3039,6 +3052,7 @@ function ValidationEditor({ component, onPatch }: {
   });
   const patchRule = (index: number, patch: Partial<ComponentValidation>) =>
     setRules(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
+  const [patternTests, setPatternTests] = useState<Record<number, string>>({});
   if (isDisplayComponent(component.type)) {
     return <p className="muted" style={{ fontSize: 12 }}>{tr('formBuilder.noValidation')}</p>;
   }
@@ -3087,6 +3101,32 @@ function ValidationEditor({ component, onPatch }: {
             <DsIconBtn label={tr('formBuilder.deleteRule')} danger
               onClick={() => setRules(rules.filter((_, i) => i !== index))} icon={<DeleteOutlined />} dataIcon="trash" />
           </div>
+          {rule.type === 'pattern' && rule.pattern && (
+            <div className="field" style={{ marginTop: 4 }}>
+              {compilePattern(rule.pattern) === null ? (
+                <span role="alert" style={{ fontSize: 12 }}>
+                  {tr('formBuilder.patternInvalid')}
+                </span>
+              ) : (
+                <span className="row">
+                  <TextField aria-label={tr('formBuilder.patternTest')}
+                    placeholder={tr('formBuilder.patternTest')}
+                    value={patternTests[index] ?? ''}
+                    onChange={(event) => setPatternTests({
+                      ...patternTests, [index]: event.target.value,
+                    })} />
+                  {patternTests[index] && (
+                    <span style={{ fontSize: 12 }}>
+                      {compilePattern(rule.pattern)
+                        ?.test(patternTests[index])
+                        ? tr('formBuilder.patternMatch')
+                        : tr('formBuilder.patternNoMatch')}
+                    </span>
+                  )}
+                </span>
+              )}
+            </div>
+          )}
           <div className="field" style={{ marginTop: 4 }}>
             <TextField aria-label={tr('formBuilder.validationMessage')} placeholder={tr('common.message')}
               value={singleTextValue(rule.message)}
@@ -3232,26 +3272,6 @@ function ActionListEditor({ label, actions, componentIds, onChange }: {
   );
 }
 
-/** defaultValue nhập text: số/true/false/null/JSON giữ kiểu, còn lại
- *  chuỗi ({{expr}} là biểu thức). */
-function parseDefaultValueText(text: string): unknown {
-  const trimmed = text.trim();
-  if (trimmed === '') return undefined;
-  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-  if (trimmed === 'null') return null;
-  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
-    try { return JSON.parse(trimmed) as unknown; } catch { return text; }
-  }
-  return text;
-}
-
-function defaultValueText(value: unknown): string {
-  if (value === undefined) return '';
-  return typeof value === 'string' ? value : JSON.stringify(value);
-}
-
 const BUTTON_TYPES = [
   'button', 'actionButton', 'createInstanceButton',
   'userEventListenerButton', 'expressionButton', 'serviceButton',
@@ -3259,9 +3279,13 @@ const BUTTON_TYPES = [
 
 /** Tab Sự kiện: default/computed (input), confirm/quyền/mapping/actions
  *  (nút), onChange (input). */
-function EventEditor({ component, components, onPatch }: {
+function EventEditor({ identity, locale, component, components,
+  variables, onPatch }: {
+  identity: Identity;
+  locale: Locale;
   component: FormComponent;
   components: FormComponent[];
+  variables: string[];
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
   const isButton = BUTTON_TYPES.includes(component.type);
@@ -3275,25 +3299,9 @@ function EventEditor({ component, components, onPatch }: {
   return (
     <div>
       {isInput && (
-        <div className="grid-2">
-          <div className="field">
-            <label htmlFor="prop-default-value">{tr('formBuilder.default')}</label>
-            <TextField id="prop-default-value"
-              placeholder={tr('formBuilder.qty100')}
-              value={defaultValueText(component.defaultValue)}
-              onChange={(event) => onPatch({
-                defaultValue: parseDefaultValueText(event.target.value),
-              })}  />
-          </div>
-          <div className="field">
-            <label htmlFor="prop-computed">{tr('formBuilder.computed')}</label>
-            <TextField id="prop-computed" placeholder={tr('formBuilder.amountQty')}
-              value={component.computed ?? ''}
-              onChange={(event) => onPatch({
-                computed: event.target.value || undefined,
-              })}  />
-          </div>
-        </div>
+        <ValueSourceEditor identity={identity} locale={locale}
+          component={component} variables={variables}
+          onPatch={onPatch} />
       )}
       {isButton && (<>
         <CheckboxField className="builder-check builder-check-mb8" label={tr('common.confirm')} checked={Boolean(component.confirm)} onChange={(event) => onPatch({
@@ -3384,7 +3392,29 @@ function EventEditor({ component, components, onPatch }: {
             onChange: next.length ? next : undefined,
           })} />
       )}
-      {!isButton && !isInput && (
+      {isInput && (
+        <ActionListEditor label="onBlur"
+          actions={component.onBlur ?? []} componentIds={componentIds}
+          onChange={(next) => onPatch({
+            onBlur: next.length ? next : undefined,
+          })} />
+      )}
+      {isInput && (
+        <ActionListEditor label="onFocus"
+          actions={component.onFocus ?? []} componentIds={componentIds}
+          onChange={(next) => onPatch({
+            onFocus: next.length ? next : undefined,
+          })} />
+      )}
+      {!isButton && (isInput || supportsRecordBinding(component.type)) && (
+        <ActionListEditor label="onClick"
+          actions={component.onClick ?? []} componentIds={componentIds}
+          onChange={(next) => onPatch({
+            onClick: next.length ? next : undefined,
+          })} />
+      )}
+      {!isButton && !isInput
+        && !supportsRecordBinding(component.type) && (
         <p className="muted" style={{ fontSize: 12 }}>{tr('formBuilder.noEvent')}</p>
       )}
     </div>
@@ -3979,6 +4009,13 @@ function CanvasMock({ component, locale, currentUser }: {
         <span data-mock className="builder-mock mock-empty-data">
           <span aria-hidden>▥</span>
           <span className="muted">{tr('form.noChartData')}</span>
+        </span>
+      );
+    case 'record':
+      return (
+        <span data-mock className="builder-mock mock-empty-data">
+          <span aria-hidden>▤</span>
+          <span className="muted">{label}</span>
         </span>
       );
     case 'taskList': case 'processList': case 'caseList': case 'queryTable':

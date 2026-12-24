@@ -43,7 +43,11 @@ export type ComponentType =
   | 'datatable' | 'kpi' | 'scopeDetail'
   // Action model (đợt 1): nút chạy action theo actionKey /
   // actiondefinitionkey:{key} (shape observed), form + page.
-  | 'work-action';
+  | 'work-action'
+  // Element bản ghi tối thiểu (field-first A2): không builder riêng,
+  // chỉ field recordBinding tham chiếu model Design (loại bản ghi /
+  // hành động / báo cáo / mẫu in) + runtime render component sẵn có.
+  | 'record';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -54,7 +58,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'button', 'link', 'list', 'createInstanceButton',
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
-  'datatable', 'kpi', 'scopeDetail', 'work-action',
+  'datatable', 'kpi', 'scopeDetail', 'work-action', 'record',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -287,6 +291,63 @@ export interface FormQuery {
   filters: QueryFilter[];
 }
 
+/** Nguồn cập nhật giá trị của một field (field-first A2).
+ *  static: giá trị tĩnh lúc khởi tạo (đồng bộ defaultValue);
+ *  variable/expression: tự cập nhật, chỉ đọc (đồng bộ computed);
+ *  record: nạp toàn bộ data của một bản ghi vào biến;
+ *  recordField: nạp một trường của bản ghi, tự cập nhật khi
+ *  recordId đổi. recordId lấy từ biến form (recordIdVariable)
+ *  hoặc giá trị tĩnh/template {{variable}} (recordId). */
+export type ValueSourceKind =
+  | 'static' | 'variable' | 'record' | 'recordField' | 'expression';
+
+export interface ValueSource {
+  kind: ValueSourceKind;
+  /** kind static: giá trị tĩnh (số/chuỗi/boolean/JSON). */
+  value?: unknown;
+  /** kind variable: tên biến form nguồn. */
+  variable?: string;
+  /** kind expression: biểu thức an toàn như computed. */
+  expression?: string;
+  /** kind record/recordField: key loại bản ghi (model Design). */
+  typeKey?: string;
+  /** kind record/recordField: biến form chứa id bản ghi. */
+  recordIdVariable?: string;
+  /** kind record/recordField: id tĩnh hoặc {{variable}}. */
+  recordId?: string;
+  /** kind recordField: tên trường trong loại bản ghi. */
+  field?: string;
+}
+
+export const VALUE_SOURCE_KINDS: readonly ValueSourceKind[] = [
+  'static', 'variable', 'record', 'recordField', 'expression',
+];
+
+/** Mặt hiển thị của binding bản ghi trên element hiện có. */
+export type RecordBindingView =
+  | 'list' | 'detail' | 'action' | 'excelExport' | 'excelImport'
+  | 'report' | 'print' | 'balances' | 'history';
+
+/** Binding bản ghi gắn field trên element bảng/chi tiết/nút/link
+ *  hiện có hoặc element `record` tối thiểu. Mọi đích đều là model
+ *  Design mở được từ element (lối mở nhanh), không cấu hình sao
+ *  chép định nghĩa vào form/page. */
+export interface RecordBinding {
+  view: RecordBindingView;
+  /** Key loại bản ghi; bắt buộc trừ view report. */
+  typeKey?: string;
+  /** Biến form chứa id bản ghi (detail/action/print/balances/history). */
+  recordIdVariable?: string;
+  /** Id bản ghi tĩnh hoặc {{variable}} khi không dùng biến riêng. */
+  recordId?: string;
+  /** view action: chỉ hiện hành động này; trống = mọi hành động khả dụng. */
+  actionKey?: string;
+  /** view report: key báo cáo bản ghi đã publish. */
+  reportKey?: string;
+  /** view print: key mẫu in; trống = mẫu đầu tiên khớp loại. */
+  printTemplateKey?: string;
+}
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -466,6 +527,18 @@ export interface FormComponent {
   actions?: FormAction[];
   /** Input: hành động khi giá trị đổi (assign/reload/service/event...). */
   onChange?: FormAction[];
+  /** Input: hành động khi rời field (blur). Cùng chuỗi FormAction
+   *  như onChange; reload được phép như onChange. */
+  onBlur?: FormAction[];
+  /** Input: hành động khi vào field (focus). */
+  onFocus?: FormAction[];
+  /** Hành động khi bấm element không phải nút (input/link/bảng/
+   *  chi tiết); nút dùng actions[] như cũ. */
+  onClick?: FormAction[];
+  /** Nguồn cập nhật giá trị (static/biến/bản ghi/trường/biểu thức). */
+  valueSource?: ValueSource;
+  /** Binding bản ghi (element bảng/chi tiết/nút/link/record). */
+  recordBinding?: RecordBinding;
   /** Styling an toàn (màu hex/align/style class định sẵn). */
   style?: ComponentStyle;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)

@@ -22,6 +22,8 @@ export interface RecordActionButtonsProps {
   identity: Identity;
   targetTypeKey: string;
   targetId: string;
+  /** Chỉ hiện hành động này (field recordBinding.actionKey). */
+  actionKey?: string;
   rowVersion?: number;
   input?: Record<string, unknown>;
   onDone?: (result: RecordActionResult) => void;
@@ -31,6 +33,7 @@ export function RecordActionButtons({
   identity,
   targetTypeKey,
   targetId,
+  actionKey,
   rowVersion,
   input,
   onDone,
@@ -48,7 +51,11 @@ export function RecordActionButtons({
     let cancelled = false;
     recordActionsApi.available(identity, targetTypeKey)
       .then((list) => {
-        if (!cancelled) setActions(list);
+        if (!cancelled) {
+          setActions(actionKey
+            ? list.filter((item) => item.actionKey === actionKey)
+            : list);
+        }
       })
       .catch(() => {
         if (!cancelled) setActions([]);
@@ -56,7 +63,7 @@ export function RecordActionButtons({
     return () => {
       cancelled = true;
     };
-  }, [identity, targetTypeKey]);
+  }, [identity, targetTypeKey, actionKey]);
 
   const run = useCallback(async (
     definition: RecordActionDefinition,

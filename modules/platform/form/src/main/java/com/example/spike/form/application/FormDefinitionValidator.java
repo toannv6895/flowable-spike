@@ -1085,7 +1085,8 @@ public class FormDefinitionValidator {
             case ComponentTypes.QUERY_TABLE -> {
                 boolean hasQuery = query != null && !query.isNull();
                 boolean hasDatasource = datasource != null && !datasource.isNull();
-                if (!hasQuery && !hasDatasource) {
+                if (!hasQuery && !hasDatasource
+                        && !ComponentContractValidator.hasRecordBinding(component)) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_QUERY,
                             "Query table requires a query {source, definitionKey?, filters[]} "
                                     + "or a datasource"));
@@ -1109,6 +1110,7 @@ public class FormDefinitionValidator {
                 // table components require their source.
                 boolean hasSource = (datasource != null && !datasource.isNull())
                         || (query != null && !query.isNull())
+                        || ComponentContractValidator.hasRecordBinding(component)
                         || !isBlank(text(component, FormFields.DEFINITION_KEY));
                 if (!hasSource) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
@@ -1121,7 +1123,8 @@ public class FormDefinitionValidator {
                         && !columns.isEmpty();
                 boolean hasDetail = detail != null && detail.isArray()
                         && !detail.isEmpty();
-                if (!hasColumns && !hasDetail) {
+                if (!hasColumns && !hasDetail
+                        && !ComponentContractValidator.hasRecordBinding(component)) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                             "Master detail requires columns or detailComponents"));
                 }
@@ -1505,7 +1508,9 @@ public class FormDefinitionValidator {
      * whitespace/control characters, mirroring the frontend safeHref.
      */
     private void validateLink(JsonNode component, List<ValidationProblem> problems) {
-        if (!isSafeHref(text(component, FormFields.HREF))) {
+        // Link mang recordBinding mở drawer bản ghi, không cần href.
+        if (!ComponentContractValidator.hasRecordBinding(component)
+                && !isSafeHref(text(component, FormFields.HREF))) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_LINK,
                     "Link href is required and must be an http/https/mailto/tel URL "
                             + "or a relative path"));
@@ -1765,7 +1770,8 @@ public class FormDefinitionValidator {
         boolean hasItems = items != null && items.isArray() && !items.isEmpty();
         boolean hasDatasource = datasource != null && !datasource.isNull();
         boolean hasVariable = !isBlank(text(component, FormFields.VARIABLE));
-        if (!hasItems && !hasDatasource && !hasVariable) {
+        if (!hasItems && !hasDatasource && !hasVariable
+                && !ComponentContractValidator.hasRecordBinding(component)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                     "List requires items, a datasource or a variable reference"));
         }
@@ -1806,7 +1812,7 @@ public class FormDefinitionValidator {
             definitionKey = firstNonBlank(definitionKey,
                     text(query, FormFields.DEFINITION_KEY));
         }
-        if (isBlank(definitionKey)) {
+        if (isBlank(definitionKey) && !ComponentContractValidator.hasRecordBinding(component)) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_DATASOURCE,
                     "dataObjectTable requires a dataObject datasource, "
                             + "a dataObject query or a definitionKey"));
@@ -2421,4 +2427,5 @@ public class FormDefinitionValidator {
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
     }
+
 }

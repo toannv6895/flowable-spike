@@ -18,7 +18,9 @@ import tools.jackson.databind.JsonNode;
  * validators (Page components are the unified Form schema): {@code
  * validations[]}, {@code defaultValue} ({{expr}} templates), {@code
  * computed}, {@code confirm}, {@code permissionGroups}, {@code
- * responseMapping}, {@code actions[]} and {@code onChange[]}. Absent fields
+ * responseMapping}, {@code actions[]}, {@code onChange[]},
+ * {@code onBlur[]}/{@code onFocus[]}/{@code onClick[]},
+ * {@code valueSource} and {@code recordBinding}. Absent fields
  * are always fine, so definitions deployed before this contract keep
  * validating. Problems are returned as (problemId, description) pairs the
  * caller maps onto its own ValidationProblem type.
@@ -57,6 +59,11 @@ public class ComponentContractValidator {
                 "Component responseMapping", problems);
         validateActionList(component, FormFields.ACTIONS, false, problems);
         validateActionList(component, FormFields.ON_CHANGE, true, problems);
+        validateActionList(component, ON_BLUR, true, problems);
+        validateActionList(component, ON_FOCUS, true, problems);
+        validateActionList(component, ON_CLICK, true, problems);
+        validateValueSource(component, problems);
+        validateRecordBinding(component, problems);
         return problems;
     }
 
@@ -244,6 +251,176 @@ public class ComponentContractValidator {
         for (int i = 0; i < actions.size(); i++) {
             problems.addAll(validateAction(actions.get(i), inOnChange,
                     field + "[" + i + "]"));
+        }
+    }
+
+    // --- valueSource / recordBinding (field-first define) ------------------
+
+    private static final java.util.Set<String> VALUE_SOURCE_KINDS =
+            java.util.Set.of("static", "variable", "record", "recordField",
+                    "expression");
+    private static final java.util.Set<String> RECORD_BINDING_VIEWS =
+            java.util.Set.of("list", "detail", "action", "excelExport",
+                    "excelImport", "report", "print", "balances", "history");
+    private static final java.util.Set<String> RECORD_BINDING_ID_VIEWS =
+            java.util.Set.of("detail", "action", "print", "balances",
+                    "history");
+    private static final Pattern IDENTIFIER =
+            Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*");
+
+    // Field names of the field-first contract (kept private so the
+    // form api surface grows only by ComponentTypes.RECORD).
+    private static final String ON_BLUR = "onBlur";
+    private static final String ON_FOCUS = "onFocus";
+    private static final String ON_CLICK = "onClick";
+    private static final String VALUE_SOURCE = "valueSource";
+    private static final String RECORD_BINDING = "recordBinding";
+    private static final String VIEW = "view";
+    private static final String TYPE_KEY = "typeKey";
+    private static final String RECORD_ID_VARIABLE = "recordIdVariable";
+    private static final String RECORD_ID = "recordId";
+    private static final String ACTION_KEY = "actionKey";
+    private static final String REPORT_KEY = "reportKey";
+    private static final String PRINT_TEMPLATE_KEY = "printTemplateKey";
+
+    /** Element mang recordBinding render mặt bản ghi thay nguồn cũ. */
+    static boolean hasRecordBinding(JsonNode component) {
+        JsonNode binding = component == null ? null
+                : component.get(RECORD_BINDING);
+        return binding != null && binding.isObject();
+    }
+
+    /**
+     * Nguồn cập nhật giá trị của field: static (đồng bộ defaultValue),
+     * variable/expression (đồng bộ computed), record/recordField nạp
+     * qua API bản ghi lúc runtime. Chỉ kiểm hình dạng + biểu thức an
+     * toàn; quyền đọc bản ghi do API bản ghi ép lúc chạy.
+     */
+    private void validateValueSource(JsonNode component,
+                                     List<ContractProblem> problems) {
+        JsonNode source = component.get(VALUE_SOURCE);
+        if (source == null || source.isNull()) {
+            return;
+        }
+        if (!source.isObject()) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component valueSource must be an object {kind, ...}"));
+            return;
+        }
+        String kind = text(source, FormFields.KIND);
+        if (isBlank(kind) || !VALUE_SOURCE_KINDS.contains(kind)) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component valueSource kind must be one of static, "
+                            + "variable, record, recordField, expression"));
+            return;
+        }
+        switch (kind) {
+            case "variable" -> {
+                String variable = text(source, FormFields.VARIABLE);
+                if (isBlank(variable)
+                        || !IDENTIFIER.matcher(variable.trim()).matches()) {
+                    problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component valueSource variable requires a "
+                                    + "variable name"));
+                }
+            }
+            case "expression" -> validateExpressionField(
+                    source, FormFields.EXPRESSION, "valueSource", true,
+                    problems);
+            case "record", "recordField" -> {
+                if (isBlank(text(source, TYPE_KEY))) {
+                    problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component valueSource " + kind
+                                    + " requires typeKey"));
+                }
+                validateRecordIdSource(source, "valueSource", problems);
+                if ("recordField".equals(kind)) {
+                    String field = text(source, FormFields.FIELD);
+                    if (isBlank(field)
+                            || !IDENTIFIER.matcher(field.trim()).matches()) {
+                        problems.add(problem(
+                                ProblemIds.INVALID_COMPONENT_PROPS,
+                                "Component valueSource recordField "
+                                        + "requires a field name"));
+                    }
+                }
+            }
+            default -> {
+                // static carries its value in defaultValue (validated there)
+            }
+        }
+    }
+
+    /**
+     * Binding bản ghi trên element bảng/chi tiết/nút/link/record: chỉ
+     * tham chiếu model Design (loại bản ghi/hành động/báo cáo/mẫu in),
+     * không sao chép định nghĩa. Element {@code record} bắt buộc có
+     * binding; element khác có binding thì kiểm cùng contract.
+     */
+    private void validateRecordBinding(JsonNode component,
+                                       List<ContractProblem> problems) {
+        JsonNode binding = component.get(RECORD_BINDING);
+        boolean recordElement = ComponentTypes.RECORD.equals(
+                text(component, FormFields.TYPE));
+        if (binding == null || binding.isNull()) {
+            if (recordElement) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Record component requires a recordBinding"));
+            }
+            return;
+        }
+        if (!binding.isObject()) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding must be an object {view, ...}"));
+            return;
+        }
+        String view = text(binding, VIEW);
+        if (isBlank(view) || !RECORD_BINDING_VIEWS.contains(view)) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding view must be one of list, "
+                            + "detail, action, excelExport, excelImport, "
+                            + "report, print, balances, history"));
+            return;
+        }
+        if ("report".equals(view)) {
+            if (isBlank(text(binding, REPORT_KEY))) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component recordBinding report requires reportKey"));
+            }
+        } else if (isBlank(text(binding, TYPE_KEY))) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding " + view + " requires typeKey"));
+        }
+        if (RECORD_BINDING_ID_VIEWS.contains(view)) {
+            validateRecordIdSource(binding, "recordBinding", problems);
+        }
+        for (String field : List.of(ACTION_KEY,
+                REPORT_KEY, PRINT_TEMPLATE_KEY)) {
+            JsonNode value = binding.get(field);
+            if (value != null && !value.isNull()
+                    && (!value.isString() || value.asString().isBlank())) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component recordBinding " + field
+                                + " must be a non-blank string"));
+            }
+        }
+    }
+
+    /** recordId lấy từ biến form hoặc giá trị tĩnh/template {{variable}}. */
+    private void validateRecordIdSource(JsonNode node, String label,
+                                        List<ContractProblem> problems) {
+        String variable = text(node, RECORD_ID_VARIABLE);
+        String recordId = text(node, RECORD_ID);
+        if (!isBlank(variable)
+                && !IDENTIFIER.matcher(variable.trim()).matches()) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component " + label
+                            + " recordIdVariable must be a variable name"));
+        }
+        if (isBlank(variable) && isBlank(recordId)) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component " + label + " requires recordIdVariable "
+                            + "or recordId"));
         }
     }
 
