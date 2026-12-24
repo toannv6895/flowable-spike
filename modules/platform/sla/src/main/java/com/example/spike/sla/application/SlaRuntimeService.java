@@ -22,6 +22,9 @@ import com.example.spike.sla.domain.SlaDefinition;
 import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.domain.SlaTypes;
 import com.example.spike.sla.domain.SuspendLimitTypes;
+import com.example.spike.sla.shadow.ClockCoreSemantics;
+import com.example.spike.sla.shadow.ShadowConstants;
+import com.example.spike.sla.shadow.ShadowDifferentialService;
 import com.example.spike.sla.domain.TimerKinds;
 import com.example.spike.sla.domain.WorkingSchedule;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
@@ -83,6 +86,10 @@ public class SlaRuntimeService {
      * to the pending-signal caller, which retries the ML half.
      */
     private final TransactionTemplate classicCompletionTx;
+    private final ClockCoreSemantics semantics;
+    // Shadow differential observer; null until Spring wires it,
+    // and a no-op unless the fail-closed gate allows the tenant.
+    private ShadowDifferentialService shadow;
 
     public SlaRuntimeService(SlaDefinitionService definitionService,
                              HolidayCalendarService holidayCalendarService,
@@ -117,6 +124,12 @@ public class SlaRuntimeService {
         this.classicCompletionTx = new TransactionTemplate(transactionManager);
         this.classicCompletionTx.setPropagationBehavior(
                 TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.semantics = new ClockCoreSemantics(calendarEngine);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setShadowDifferential(ShadowDifferentialService shadow) {
+        this.shadow = shadow;
     }
 
     /**
@@ -555,6 +568,8 @@ public class SlaRuntimeService {
                             Duration.between(instance.getSuspendedAt(), now)
                                     .getSeconds()));
         }
+        Instant suspendedAt = instance.getSuspendedAt();
+        Instant completionDueBefore = instance.getCompletionDue();
         instance.setReactionDue(shiftDue(now,
                 instance.getRemainingReactionSeconds(),
                 instance.isReactionBreached(), instance.getReactionDue(),
@@ -608,6 +623,12 @@ public class SlaRuntimeService {
                 audit(instance, AuditEventTypes.CLOCK_SYNC, actor,
                         "multilevelResume=" + result);
             }
+        }
+        if (shadow != null && suspendedAt != null) {
+            shadow.observeResume(instance.getTenantId(),
+                    ShadowConstants.SOURCE_CLASSIC, suspendedAt, now,
+                    completionDueBefore, instance.isCompletionBreached(),
+                    instance.getCompletionDue(), zone, schedule, holidays);
         }
         return instance;
     }
@@ -783,36 +804,14 @@ public class SlaRuntimeService {
     /** Remaining working seconds, rounded up so resume never moves due earlier. */
     private long remainingSeconds(Instant now, Instant due, ZoneId zone,
                                   WorkingSchedule schedule, HolidayCalendar holidays) {
-        long seconds = calendarEngine.workingSecondsBetween(now, due, zone, schedule, holidays);
-        return due.isAfter(now) && seconds >= 0 ? seconds + 1 : seconds;
+        return semantics.classicRemainingSeconds(now, due, zone, schedule,
+                holidays);
     }
 
     private Instant shiftDue(Instant now, Long remainingSeconds, boolean breached, Instant currentDue,
                              ZoneId zone, WorkingSchedule schedule, HolidayCalendar holidays) {
-        if (remainingSeconds == null || currentDue == null) {
-            return currentDue;
-        }
-        if (breached || remainingSeconds < 0) {
-            // Already crossed at suspend: shift at most up to the
-            // suspend instant (shared MlConstants rule with the
-            // multilevel resume) -- the freeze preserves the overdue
-            // amount, a long suspend never erases the breach. The
-            // suspended business length is derived from the due and
-            // the remaining snapshot: overdue then, overdue now.
-            long overdueAtSuspend = Math.max(0, -remainingSeconds);
-            long overdueNow = Math.max(0, calendarEngine
-                    .workingSecondsBetween(currentDue, now, zone,
-                            schedule, holidays));
-            long suspendedBusiness = Math.max(0,
-                    overdueNow - overdueAtSuspend);
-            long shift = MlConstants.resumeShiftSeconds(true, overdueAtSuspend,
-                            suspendedBusiness);
-            return shift <= 0 ? currentDue
-                    : calendarEngine.addWorkingTime(currentDue,
-                            Duration.ofSeconds(shift), zone, schedule,
-                            holidays);
-        }
-        return calendarEngine.addWorkingTime(now, Duration.ofSeconds(remainingSeconds), zone, schedule, holidays);
+        return semantics.classicShiftDue(now, remainingSeconds, breached,
+                currentDue, zone, schedule, holidays);
     }
 
     /** Timer callback entry point used by the scheduler implementation. */
