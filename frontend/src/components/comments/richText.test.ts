@@ -79,6 +79,14 @@ describe('parseRich strict (render bodyHtml)', () => {
       '<p><a href="https://example.com/a?b=1&amp;c=2">liên kết</a></p>');
   });
 
+  it('bare <a> from backend href-stripping unwraps, keeps format', () => {
+    const nodes = parseRich(
+      '<p>xem <a>liên kết xấu</a> và <strong>đậm</strong></p>');
+    expect(nodes).not.toBeNull();
+    expect(serializeRich(nodes!)).toBe(
+      '<p>xem liên kết xấu và <strong>đậm</strong></p>');
+  });
+
   it('entities decode once, bidi/control stripped', () => {
     expect(bodyPlainText('<p>&amp;lt;b&amp;gt; &lt;3</p>'))
       .toBe('&lt;b&gt; <3');

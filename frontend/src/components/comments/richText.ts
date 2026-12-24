@@ -376,9 +376,9 @@ export function parseRich(
       // lenient: attr lạ bị strip lặng (on*, style, id…).
     }
     if (tag === 'a' && !href) {
-      // Link không href an toàn: bỏ vỏ giữ chữ (cả hai chế độ khi
-      // lenient; strict đã return ở href xấu, thiếu href thì ở đây).
-      if (strict) return null;
+      // Backend bỏ href không an toàn nhưng giữ thẻ <a> trần + chữ:
+      // bỏ vỏ giữ chữ ở cả hai chế độ (href xấu có mặt thì strict
+      // đã return null ở trên, vì dạng lưu trữ không bao giờ có).
       stack.push({ tag: null, sourceTag: tag, children: [] });
       if (selfClosing && !closeFrame()) return null;
       continue;
