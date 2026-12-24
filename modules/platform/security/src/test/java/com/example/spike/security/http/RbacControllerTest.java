@@ -160,6 +160,57 @@ class RbacControllerTest {
                         null, null, null), null);
         assertThat(stepUpActions)
                 .containsExactly("rbac-admin", "rbac-admin");
+    void readerLevelReadsAndSimulatesButCannotWrite() {
+        var definition = new RoleDefinition("Kiểm toán", "",
+                List.of(new Grant("audit:log:view", "allow",
+                        Scope.tenant())));
+        controller.saveDraft("admin-1", "tenant-a", "admin", "auditor",
+                definition, null);
+        controller.publish("admin-1", "tenant-a", "admin", "auditor",
+                null);
+        controller.assign("admin-1", "tenant-a", "admin", "auditor",
+                new AssignRequest("user", "u-audit", null,
+                        java.time.Instant.now()
+                                .plus(java.time.Duration.ofDays(30)),
+                        "kiem toan dinh ky"), null);
+
+        for (String readerGroups : List.of("identity:role:view",
+                "hub:role:read")) {
+            assertThat(controller.listRoles("reader-1", "tenant-a",
+                    readerGroups)).hasSize(1);
+            assertThat(controller.permissions("reader-1", "tenant-a",
+                    readerGroups)).isNotEmpty();
+            assertThat(controller.listVersions("reader-1", "tenant-a",
+                    readerGroups, "auditor")).hasSize(1);
+            assertThat(controller.simulate("reader-1", "tenant-a",
+                    readerGroups, new SimulateRequest("u-audit",
+                            List.of(), "audit:log:view", List.of()))
+                    .allowed()).isTrue();
+            // Ghi vẫn fail-closed 403 ở cấp đọc.
+            assertThatThrownBy(() -> controller.saveDraft("reader-1",
+                    "tenant-a", readerGroups, "auditor", definition,
+                    null))
+                    .isInstanceOf(RbacException.class)
+                    .extracting(e -> ((RbacException) e).getStatus())
+                    .isEqualTo(403);
+            assertThatThrownBy(() -> controller.publish("reader-1",
+                    "tenant-a", readerGroups, "auditor", null))
+                    .isInstanceOf(RbacException.class);
+            assertThatThrownBy(() -> controller.assign("reader-1",
+                    "tenant-a", readerGroups, "auditor",
+                    new AssignRequest("user", "x", null, null, null),
+                    null))
+                    .isInstanceOf(RbacException.class);
+            // Shadow vẫn chỉ quản trị.
+            assertThatThrownBy(() -> controller.shadowDecisions(
+                    "reader-1", "tenant-a", readerGroups, false, 10))
+                    .isInstanceOf(RbacException.class);
+        }
+        // Operator Hub (access-hub) quản trị như UI canWrite.
+        assertThat(controller.permissions("op-1", "tenant-a",
+                "access-hub")).isNotEmpty();
+        controller.saveDraft("op-1", "tenant-a", "access-hub",
+                "auditor", definition, null);
     }
 
     @Test

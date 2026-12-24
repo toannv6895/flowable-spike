@@ -56,6 +56,15 @@ import com.example.spike.web.api.HeaderIdentity;
  * diện; publish nhạy cảm trả 202 + yêu cầu duyệt hai người thay
  * vì publish ngay; gán trực tiếp user bắt buộc {@code reason} +
  * {@code expiresAt} trong body.
+ * API quản trị RBAC nền + mô phỏng quyết định. Cấp quản trị:
+ * group {@code admin}/{@code access-hub} (operator Hub, khớp
+ * canWriteSecurityPanel ở UI) hoặc permission
+ * {@code identity:role:admin}/{@code hub:role:write} mang trong
+ * group. Cấp đọc (lát 2 UI): thêm {@code identity:role:view}/
+ * {@code hub:role:read} chỉ cho GET + mô phỏng, ghi vẫn 403.
+ * Danh tính rỗng fail-closed 403 như các cổng quản trị khác.
+ * Tenant luôn lấy từ danh tính, không từ body/tham số; role của
+ * tenant khác trả 404 như không tồn tại.
  */
 @RestController
 @RequestMapping(ApiPaths.BASE)
@@ -64,6 +73,10 @@ public class RbacController {
     private static final String ADMIN_GROUP = "admin";
     /** Hành động step-up của identity cho quản trị RBAC nhạy cảm. */
     static final String STEP_UP_ACTION = "rbac-admin";
+    private static final String OPERATOR_GROUP = "access-hub";
+    private static final String ROLE_WRITE = "hub:role:write";
+    private static final String ROLE_READ = "hub:role:read";
+    private static final String ROLE_VIEW = "identity:role:view";
 
     private final RbacRoleService service;
     private final RbacSystemRoleSeeder seeder;
@@ -622,7 +635,8 @@ public class RbacController {
                 || callerGroups.contains("access-hub")
                 || callerGroups.contains(RbacModels.ADMIN_PERMISSION)
                 || callerGroups.contains("hub:role:write")
-                || !write && callerGroups.contains("hub:role:read");
+                || !write && (callerGroups.contains("hub:role:read")
+                        || callerGroups.contains("identity:role:view"));
         if (!legacy) {
             seeder.ensureSeeded(tenantId);
             var scopePath = List.of(
@@ -632,9 +646,12 @@ public class RbacController {
                     RbacModels.ADMIN_PERMISSION, scopePath).allowed()
                     || service.decide(tenantId, userId, callerGroups,
                             "hub:role:write", scopePath).allowed()
-                    || !write && service.decide(tenantId, userId,
+                    || !write && (service.decide(tenantId, userId,
                             callerGroups, "hub:role:read", scopePath)
-                            .allowed();
+                            .allowed()
+                            || service.decide(tenantId, userId,
+                                    callerGroups, "identity:role:view",
+                                    scopePath).allowed());
         }
         if (!legacy) {
             throw RbacException.forbidden();

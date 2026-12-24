@@ -299,9 +299,16 @@ public class RbacSurfaceGate {
         } else {
             try {
                 seeder.ensureSeeded(tenant);
-                Decision decision = access.decide(tenant, subject,
-                        caller, permission,
-                        List.of(surface.scope()));
+                // Hanh dong nhay cam di cong decideSensitive cua
+                // lat 2 cung hoa (SoD dong); counterpart chua biet
+                // o cong be mat chung nen truyen null.
+                Decision decision = access.isSensitive(permission)
+                        ? access.decideSensitive(tenant, subject,
+                                caller, permission,
+                                List.of(surface.scope()), null)
+                        : access.decide(tenant, subject, caller,
+                                permission,
+                                List.of(surface.scope()));
                 reason = decision.reason();
                 rbacAllowed = decision.allowed()
                         || !"deny-grant".equals(reason)
