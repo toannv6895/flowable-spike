@@ -60,3 +60,16 @@ qua sàn loại trong khi đường kia ép, và QA không có oracle duy nhất
   là cấu hình; guard đọc được trường hệ thống, tổng hợp dòng con và
   reference một cấp, và publish fail-closed khi kiểu guard không
   chứng minh được BOOLEAN (UNKNOWN bị chặn).
+
+## Bổ sung 2026-12-24 (finding đội C race/differential)
+
+- Tạo trùng `clientId` đồng thời: đúng một lần tạo thật (201),
+  các lần còn lại replay cùng bản ghi (200) qua
+  `INSERT ... ON CONFLICT (id) DO NOTHING` + cờ `replayed` từ
+  store; controller không check-then-act. Khác payload cùng
+  clientId = `RECORD_VERSION_CONFLICT` 409. ClientId của
+  tenant/loại khác = `RECORD_NOT_FOUND` 404 thống nhất.
+- Mã thua race transition chốt: `RECORD_VERSION_CONFLICT` 409
+  (rowVersion đã đổi). `RECORD_INVALID_TRANSITION` 422 dành cho
+  cạnh không áp dụng được trên trạng thái hiện tại khi rowVersion
+  còn tươi, gồm guard chặn.

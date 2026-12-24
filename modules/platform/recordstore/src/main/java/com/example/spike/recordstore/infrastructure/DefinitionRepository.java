@@ -211,7 +211,10 @@ final class DefinitionRepository {
                                 ? item.get("fromStatuses").toString() : null),
                         text(item, "toStatus"),
                         text(item, "guardExpression"),
-                        parseLabels(item.get("labels"))));
+                        parseLabels(item.get("labels")),
+                        parseStringList(item.has("callerGroups")
+                                ? item.get("callerGroups").toString()
+                                : null)));
             }
         }
         return out;

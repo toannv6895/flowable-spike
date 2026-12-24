@@ -28,7 +28,8 @@ public class RecordExceptionHandler {
                     HttpStatus.CONFLICT;
             case ErrorCodes.TRANSITION_FORBIDDEN -> HttpStatus.FORBIDDEN;
             case ErrorCodes.ACTION_GUARD_BLOCKED,
-                    ErrorCodes.ACTION_GOVERNOR_LIMIT ->
+                    ErrorCodes.ACTION_GOVERNOR_LIMIT,
+                    ErrorCodes.INVALID_TRANSITION ->
                     HttpStatus.UNPROCESSABLE_ENTITY;
             case ErrorCodes.RECORD_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
             case ErrorCodes.REQUIRES_POSTGRES,

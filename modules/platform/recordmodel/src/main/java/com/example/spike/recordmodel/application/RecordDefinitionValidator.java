@@ -22,7 +22,6 @@ import com.example.spike.expression.api.ExpressionAst;
 import com.example.spike.expression.api.ExpressionException;
 import com.example.spike.expression.api.ExpressionParser;
 import com.example.spike.expression.api.ExpressionSource;
-import com.example.spike.expression.api.SchemaView;
 import com.example.spike.expression.api.TypeChecker;
 import com.example.spike.recordmodel.api.CompatibilityReport;
 import com.example.spike.recordmodel.api.DefinitionIssue;
@@ -299,7 +298,8 @@ public class RecordDefinitionValidator implements DefinitionValidator {
         try {
             ExpressionAst ast = parser.parse(t.guardExpression());
             ExprType actual = typeChecker.check(ast,
-                    guardSchema(definition, dictionary));
+                    new RecordSchemaView(definition, dictionary,
+                            key -> lookupTarget(definition, key), true));
             // Fail-closed (F-04): UNKNOWN nghĩa là chưa chứng minh
             // được guard là boolean (vd loại đích reference/dòng con
             // không tra được) — chặn publish, không cho qua.
@@ -315,48 +315,6 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                     "Guard của transition " + t.name()
                             + " không hợp lệ: " + e.getMessage()));
         }
-    }
-
-    /**
-     * Schema cho guard transition: trường khai báo + trường hệ thống
-     * chỉ-đọc ({@code status/createdBy/createdAt/updatedBy/updatedAt/
-     * rowVersion/id}) để guard diễn đạt được SoD
-     * ({@code $record.createdBy != $currentUser}) và điều kiện trạng
-     * thái. Chỉ guard thấy trường hệ thống; computed/default giữ
-     * schema trường khai báo như GĐ1.
-     */
-    private SchemaView guardSchema(RecordTypeDefinition definition,
-                                   DataDictionaryDefinition dictionary) {
-        SchemaView base = new RecordSchemaView(definition, dictionary,
-                key -> lookupTarget(definition, key));
-        Map<String, ExprType> system = Map.of(
-                "status", ExprType.STRING,
-                "createdBy", ExprType.STRING,
-                "updatedBy", ExprType.STRING,
-                "id", ExprType.STRING,
-                "createdAt", ExprType.DATETIME,
-                "updatedAt", ExprType.DATETIME,
-                "rowVersion", ExprType.DECIMAL);
-        return new SchemaView() {
-            @Override
-            public Optional<ExprType> fieldType(String field) {
-                ExprType type = system.get(field);
-                return type != null ? Optional.of(type)
-                        : base.fieldType(field);
-            }
-
-            @Override
-            public Optional<ExprType> childFieldType(String collection,
-                                                     String field) {
-                return base.childFieldType(collection, field);
-            }
-
-            @Override
-            public Optional<ExprType> referenceFieldType(String field,
-                                                         String targetField) {
-                return base.referenceFieldType(field, targetField);
-            }
-        };
     }
 
     private void validateFieldName(FieldDef field, Set<String> names,

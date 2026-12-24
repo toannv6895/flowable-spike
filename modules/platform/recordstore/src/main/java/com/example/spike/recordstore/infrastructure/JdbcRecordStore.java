@@ -287,6 +287,13 @@ public class JdbcRecordStore implements RecordStore {
     @Override
     public RecordView create(ActorContext actor,
                              RecordCommands.CreateRecordCommand command) {
+        return createOutcome(actor, command).view();
+    }
+
+    @Override
+    public RecordCommands.CreateOutcome createOutcome(
+            ActorContext actor,
+            RecordCommands.CreateRecordCommand command) {
         return inTx(conn -> {
             DefinitionSnapshot def = requireDefinition(conn, actor,
                     command.typeKey());
@@ -310,8 +317,9 @@ public class JdbcRecordStore implements RecordStore {
             if (command.clientId() != null) {
                 Row existing = loadRow(conn, id, false);
                 if (existing != null) {
-                    return replayOrConflict(conn, actor, def, existing,
-                            command, data);
+                    return new RecordCommands.CreateOutcome(
+                            replayOrConflict(conn, actor, def, existing,
+                                    command, data), true);
                 }
             }
 
@@ -320,18 +328,34 @@ public class JdbcRecordStore implements RecordStore {
                 lineNo = prepareChild(conn, actor, def, command.parentId());
             }
             checkReferences(conn, actor, def, data);
-            checkUnique(conn, actor, def, slots, data, null);
+            // Loại trừ chính clientId: bản ghi thắng race có cùng giá
+            // trị unique là replay, không phải vi phạm unique.
+            checkUnique(conn, actor, def, slots, data,
+                    command.clientId());
 
             Instant now = Instant.now();
-            insertRow(conn, actor, def, slots, id, command, lineNo, data,
-                    dataJson, now);
+            boolean inserted = insertRow(conn, actor, def, slots, id,
+                    command, lineNo, data, dataJson, now);
+            if (!inserted) {
+                // Thua race trùng clientId: giao dịch thắng đã commit
+                // (ON CONFLICT chờ), đọc lại và replay/conflict.
+                Row existing = loadRow(conn, id, false);
+                if (existing == null) {
+                    throw new RecordStoreException(STORE_ERROR,
+                            "Kho bản ghi gặp lỗi, thử lại sau");
+                }
+                return new RecordCommands.CreateOutcome(
+                        replayOrConflict(conn, actor, def, existing,
+                                command, data), true);
+            }
             writeChangeLog(conn, actor, def, id, ChangeLogEntry.Op.CREATED,
                     List.copyOf(data.keySet()), Map.of(), data, now);
             if (command.parentId() != null) {
                 recomputeParent(conn, actor, command.parentId(), 0);
             }
             Row row = loadRow(conn, id, false);
-            return toView(def, row);
+            return new RecordCommands.CreateOutcome(toView(def, row),
+                    false);
         });
     }
 
@@ -340,9 +364,13 @@ public class JdbcRecordStore implements RecordStore {
                                         RecordCommands.CreateRecordCommand command,
                                         Map<String, Object> data)
             throws SQLException {
-        boolean sameTenantType = existing.tenantId().equals(actor.tenantId())
-                && existing.typeKey().equals(def.typeKey())
-                && existing.deletedAt() == null;
+        // Tenant/loại khác: NOT_FOUND thống nhất, không lộ tồn tại
+        // của id thuộc phạm vi khác (finding đội C F-03).
+        if (!existing.tenantId().equals(actor.tenantId())
+                || !existing.typeKey().equals(def.typeKey())) {
+            throw notFound();
+        }
+        boolean sameTenantType = existing.deletedAt() == null;
         if (sameTenantType
                 && Objects.equals(existing.parentId(), command.parentId())
                 && Objects.equals(existing.businessKey(), command.businessKey())
@@ -354,7 +382,8 @@ public class JdbcRecordStore implements RecordStore {
                 "Mã bản ghi đã tồn tại với nội dung khác");
     }
 
-    private void insertRow(Connection conn, ActorContext actor,
+    /** @return false khi trùng clientId đã có (ON CONFLICT DO NOTHING) */
+    private boolean insertRow(Connection conn, ActorContext actor,
                            DefinitionSnapshot def,
                            Map<String, PromotionRegistry.Slot> slots,
                            UUID id,
@@ -378,6 +407,11 @@ public class JdbcRecordStore implements RecordStore {
             sql.append(", ?");
         }
         sql.append(")");
+        if (command.clientId() != null) {
+            // Race trùng clientId chờ giao dịch thắng rồi DO NOTHING
+            // thay vì lỗi unique PK; unique slot khác vẫn ném lỗi.
+            sql.append(" ON CONFLICT (id) DO NOTHING");
+        }
         try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
             int i = 1;
             ps.setObject(i++, id);
@@ -398,7 +432,7 @@ public class JdbcRecordStore implements RecordStore {
             for (Object value : slotValues) {
                 ps.setObject(i++, value);
             }
-            ps.executeUpdate();
+            return ps.executeUpdate() == 1;
         }
     }
 
@@ -865,6 +899,26 @@ public class JdbcRecordStore implements RecordStore {
                                     UUID id) {
         return inTx(conn -> {
             Row row = loadRow(conn, id, false);
+            if (row == null || !row.tenantId().equals(actor.tenantId())
+                    || !row.typeKey().equals(typeKey)
+                    || row.deletedAt() != null) {
+                return Optional.empty();
+            }
+            DefinitionSnapshot def = shapeDefinition(conn, actor, row);
+            try {
+                requireAllowedLatest(conn, actor, typeKey, def);
+            } catch (RecordStoreException e) {
+                return Optional.empty();
+            }
+            return Optional.of(toView(def, row));
+        });
+    }
+
+    @Override
+    public Optional<RecordView> getForUpdate(ActorContext actor,
+                                             String typeKey, UUID id) {
+        return inTx(conn -> {
+            Row row = loadRow(conn, id, true);
             if (row == null || !row.tenantId().equals(actor.tenantId())
                     || !row.typeKey().equals(typeKey)
                     || row.deletedAt() != null) {

@@ -409,6 +409,12 @@ class MigrationLifecycleTest {
         }
 
         @Override
+        public Optional<RecordView> getForUpdate(ActorContext actor,
+                                                 String typeKey, UUID id) {
+            return get(actor, typeKey, id);
+        }
+
+        @Override
         public RecordPage query(ActorContext actor, String typeKey,
                                 RecordQuery query) {
             List<RecordView> live = records.values().stream()

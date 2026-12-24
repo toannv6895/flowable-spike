@@ -91,16 +91,17 @@ public class RecordController {
             String groups,
             @RequestBody CreateRequest request) {
         ActorContext actor = actors.actor(user, tenant, groups);
-        boolean replay = request.clientId() != null
-                && store.get(actor, typeKey, request.clientId()).isPresent();
-        RecordView view = store.create(actor,
+        // Cờ replay từ store trong cùng giao dịch tạo: không
+        // check-then-act (race trùng clientId cho 201xN/409 unique).
+        RecordCommands.CreateOutcome outcome = store.createOutcome(actor,
                 new RecordCommands.CreateRecordCommand(typeKey,
                         request.clientId(), request.parentId(),
                         request.businessKey(), request.externalId(),
                         request.data()));
         return ResponseEntity
-                .status(replay ? HttpStatus.OK : HttpStatus.CREATED)
-                .body(view);
+                .status(outcome.replayed() ? HttpStatus.OK
+                        : HttpStatus.CREATED)
+                .body(outcome.view());
     }
 
     @GetMapping(ApiPaths.INSTANCES)

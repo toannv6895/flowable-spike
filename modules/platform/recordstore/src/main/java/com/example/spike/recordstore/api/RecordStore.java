@@ -23,6 +23,19 @@ public interface RecordStore {
     RecordView create(ActorContext actor,
                       RecordCommands.CreateRecordCommand command);
 
+    /**
+     * Tạo kèm cờ replay idempotent theo clientId. Trùng clientId
+     * đồng thời: đúng một lần tạo thật, các lần còn lại replay
+     * cùng bản ghi (không lỗi unique); clientId của tenant/loại
+     * khác trả NOT_FOUND thống nhất, không lộ tồn tại.
+     */
+    default RecordCommands.CreateOutcome createOutcome(
+            ActorContext actor,
+            RecordCommands.CreateRecordCommand command) {
+        return new RecordCommands.CreateOutcome(create(actor, command),
+                false);
+    }
+
     RecordView update(ActorContext actor,
                       RecordCommands.UpdateRecordCommand command);
 
@@ -37,6 +50,15 @@ public interface RecordStore {
                           RecordCommands.TransitionRecordCommand command);
 
     Optional<RecordView> get(ActorContext actor, String typeKey, UUID id);
+
+    /**
+     * Đọc + khoá hàng ({@code SELECT ... FOR UPDATE}) trong giao
+     * dịch của caller (R0): executor khoá đích trước assert/hiệu
+     * ứng để trạng thái kiểm tra không đổi giữa chừng. Ngoài giao
+     * dịch ngoài, khoá chỉ giữ tới hết lệnh này.
+     */
+    Optional<RecordView> getForUpdate(ActorContext actor, String typeKey,
+                                      UUID id);
 
     RecordPage query(ActorContext actor, String typeKey, RecordQuery query);
 

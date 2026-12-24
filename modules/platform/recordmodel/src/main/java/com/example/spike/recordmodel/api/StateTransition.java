@@ -3,6 +3,8 @@ package com.example.spike.recordmodel.api;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+
 /**
  * Một cạnh máy trạng thái khai báo trên định nghĩa loại bản ghi
  * (core generic GĐ2, gd2-design.md). {@code fromStatuses} là tập
@@ -23,6 +25,12 @@ public record StateTransition(String name, List<String> fromStatuses,
                               String toStatus, String guardExpression,
                               Map<String, String> labels,
                               List<String> callerGroups) {
+
+    // Jackson phải dùng canonical constructor: constructor tương
+    // thích 5-arg bên dưới sẽ làm mất callerGroups khi đọc JSON.
+    @JsonCreator
+    public StateTransition {
+    }
 
     /** Tương thích lát 1: chưa khai callerGroups cho cạnh. */
     public StateTransition(String name, List<String> fromStatuses,

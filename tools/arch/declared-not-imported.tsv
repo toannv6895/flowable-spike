@@ -72,3 +72,4 @@ recordmodel	org.springframework:spring-core	compile	spring-web signatures expose
 recordstore	org.springframework:spring-core	compile	spring-web signatures expose spring-core types (MediaType extends MimeType); generator rule spring-web => spring-core, GĐ1
 sla	ch.qos.logback:logback-core	test	SlaPendingSignalTest uses ListAppender via inline FQCN, no import for the scanner
 sla	ch.qos.logback:logback-classic	test	SlaPendingSignalTest casts Logger via inline FQCN, no import for the scanner
+recordstore	org.postgresql:postgresql	test	PG integration test (DataActionExecutorPgTest) imports driver in test sources only; main sources use javax.sql.DataSource
