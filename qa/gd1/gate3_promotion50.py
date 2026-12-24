@@ -14,6 +14,12 @@ nóng, đối chiếu total với SQL và p95 so với không predicate. Đây l
 chi phí hình dạng, KHÔNG phải ép phân quyền (chưa có policy hàng).
 
 Chạy: QA_BASE_URL=... QA_PSQL="psql <url> -At" python3 gate3_promotion50.py
+
+Ngưỡng đăng ký trước: docs/core-generic/gd1-promotion50-thresholds.md
+(mismatch/INVALID/pending/failed/thiếu chỉ mục sắp xếp = 0;
+list/count/predicate p95 < 300ms; aggregate p95 < 1s và <= 2x SQL
+vật lý; write p95 <= 3x baseline 1 loại qua QA_P50_WRITE_BASELINE_MS).
+QA_P50_TYPES=1 chạy baseline 1 loại trên DB tươi.
 """
 import json
 import os
@@ -31,8 +37,9 @@ RUN = uuid.uuid4().hex[:6]
 TENANT = f"qa-p50-{RUN}"
 HEADERS = {"X-User": "qa-admin", "X-Tenant": TENANT, "X-Groups": "admin",
            "Content-Type": "application/json"}
-TYPES = 50
+TYPES = int(os.environ.get("QA_P50_TYPES", "50"))
 ROWS_PER_TYPE = 2000
+HOT_ROWS = int(os.environ.get("QA_P50_HOT_ROWS", "200000"))
 
 
 def call(method, path, body=None, headers=None):
@@ -159,7 +166,7 @@ def main():
         'name', 'Khách hàng ' || i),
       'import', timestamptz '2026-01-01', 'qa-seed',
       timestamptz '2026-01-01', 'qa-seed'
-    from generate_series({ROWS_PER_TYPE + 1}, 200000) as i""")
+    from generate_series({ROWS_PER_TYPE + 1}, {HOT_ROWS}) as i""")
     # Kích hoạt registry từng loại rồi chờ ready toàn bộ.
     t0 = time.perf_counter()
     for key in keys:
@@ -178,6 +185,26 @@ def main():
             break
         time.sleep(5)
     registry_seconds = round(time.perf_counter() - t0, 2)
+    # Chỉ mục sắp xếp promoted tạo ở ensureReadyIndexes sau khi ready:
+    # chờ thêm tối đa 600s, đếm thiếu theo tên kỳ vọng (_asc/_desc).
+    def missing_sort_indexes():
+        return int(sql(f"""
+            select count(*) from record_field_index f
+            where f.tenant_id='{TENANT}' and f.kind='promoted'
+              and f.status='ready' and (
+                not exists (select 1 from pg_class c join pg_index i
+                  on i.indexrelid=c.oid and i.indisvalid
+                  where c.relname = f.index_name || '_asc')
+                or not exists (select 1 from pg_class c join pg_index i
+                  on i.indexrelid=c.oid and i.indisvalid
+                  where c.relname = f.index_name || '_desc')
+                or f.index_name is null)"""))
+    t_idx = time.perf_counter()
+    missing_idx = missing_sort_indexes()
+    while missing_idx > 0 and time.perf_counter() - t_idx < 600:
+        time.sleep(10)
+        missing_idx = missing_sort_indexes()
+    index_ensure_seconds = round(time.perf_counter() - t_idx, 2)
     registry = sql(
         "select kind || ':' || coalesce(slot,'-') || ':' || status || ':' "
         "|| count(*) from record_field_index "
@@ -220,6 +247,41 @@ def main():
         "filter": {"field": "status_code", "op": "eq", "value": "OPEN"},
         "sort": [{"field": "amount", "ascending": False}],
         "cursor": None, "limit": 50, "offset": None})
+    count_p95, count_page = timed_query(hot, {
+        "filter": {"field": "branch", "op": "eq", "value": "HN"},
+        "sort": [], "cursor": None, "limit": 1, "offset": None})
+    # Aggregate groupBy branch + SUM amount; đối chiếu SQL vật lý trên slot.
+    agg_body = {"groupByField": "branch",
+                "measures": [{"function": "COUNT", "field": None},
+                             {"function": "SUM", "field": "amount"}],
+                "filter": None}
+    agg_times, agg_resp = [], None
+    for _ in range(3):
+        round_times = []
+        for _ in range(30):
+            start = time.perf_counter()
+            s_agg, agg_resp = call("POST", f"/api/records/{hot}/aggregate",
+                                   agg_body)
+            round_times.append((time.perf_counter() - start) * 1000)
+            assert s_agg == 200, (s_agg, agg_resp)
+        agg_times.append(p95(round_times))
+    agg_p95 = max(agg_times)
+    slot_branch = sql("select slot from record_field_index where "
+                      f"tenant_id='{TENANT}' and type_key='{hot}' "
+                      "and field_key='branch' and kind='promoted'")
+    slot_amount = sql("select slot from record_field_index where "
+                      f"tenant_id='{TENANT}' and type_key='{hot}' "
+                      "and field_key='amount' and kind='promoted'")
+    phys_sql = (f"select {slot_branch}, count(*), sum({slot_amount}) "
+                f"from record_instance where tenant_id='{TENANT}' "
+                f"and type_key='{hot}' and deleted_at is null "
+                f"group by {slot_branch}")
+    # Vật lý = Execution Time của EXPLAIN ANALYZE (không gồm spawn psql).
+    phys_times = []
+    for _ in range(30):
+        out = sql("explain (analyze, format json) " + phys_sql)
+        phys_times.append(json.loads(out)[0]["Execution Time"])
+    phys_p95 = p95(phys_times)
     expected_pred = int(sql(
         "select count(*) from record_instance "
         f"where tenant_id='{TENANT}' and type_key='{hot}' "
@@ -265,13 +327,43 @@ def main():
             "total": pred_page.get("totalCount"),
             "expected_total_sql": expected_pred, "leak_in_page": leak},
         "write_p95_ms": p95(write_times),
+        "count_p95_ms": count_p95,
+        "count_total": count_page.get("totalCount"),
+        "aggregate_p95_ms": agg_p95,
+        "aggregate_physical_sql_p95_ms": phys_p95,
+        "aggregate_ratio_vs_physical": round(agg_p95 / phys_p95, 3) if phys_p95 else None,
+        "aggregate_rows": agg_resp.get("rows") if isinstance(agg_resp, dict) else agg_resp,
+        "missing_promoted_sort_indexes": missing_idx,
+        "index_ensure_seconds": index_ensure_seconds,
         "mandatory_overflow_status": s_over,
         "mandatory_overflow_body": str(r_over)[:300],
     }
-    ok = (int(mismatch) == 0 and int(invalid) == 0
-          and "failed" not in counts and "pending" not in counts
-          and pred_page.get("totalCount") == expected_pred and leak == 0
-          and s_over >= 400)
+    baseline = os.environ.get("QA_P50_WRITE_BASELINE_MS")
+    write_p95 = p95(write_times)
+    thresholds = {
+        "mismatch_zero": int(mismatch) == 0,
+        "invalid_zero": int(invalid) == 0,
+        "registry_no_pending_failed": "failed" not in counts and "pending" not in counts,
+        "missing_sort_indexes_zero": missing_idx == 0,
+        "list_p95_lt_300": list_p95 < 300,
+        "channel_p95_lt_300": channel_p95 < 300,
+        "count_p95_lt_300": count_p95 < 300,
+        "predicate_p95_lt_300": pred_p95 < 300,
+        "predicate_total_leak": pred_page.get("totalCount") == expected_pred and leak == 0,
+        "aggregate_p95_lt_1000": agg_p95 < 1000,
+        "aggregate_le_2x_physical": phys_p95 > 0 and agg_p95 <= 2 * phys_p95,
+        "write_le_3x_baseline": (baseline is not None
+                                 and write_p95 <= 3 * float(baseline)),
+        "mandatory_overflow_error": s_over >= 400,
+    }
+    report["write_baseline_ms"] = float(baseline) if baseline else None
+    report["write_ratio_vs_baseline"] = (
+        round(write_p95 / float(baseline), 3) if baseline else None)
+    report["thresholds"] = thresholds
+    # Baseline 1 loại tự nó không có baseline: verdict chỉ gồm phần còn lại.
+    if TYPES == 1:
+        thresholds.pop("write_le_3x_baseline")
+    ok = all(thresholds.values())
     report["verdict"] = "PASS" if ok else "FAIL"
     print(json.dumps(report, ensure_ascii=False, indent=1))
     return 0 if ok else 1
