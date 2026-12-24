@@ -1,0 +1,1452 @@
+[
+  {
+    "actionKey": "confirm_purchase_order",
+    "labels": {
+      "vi": "Xác nhận đơn mua",
+      "en": "Confirm purchase order"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_purchase_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_supplier",
+        "expression": "$record.partner.isSupplier == true && $record.totalAmount > 0",
+        "message": "Đơn mua cần nhà cung cấp và tổng tiền lớn hơn 0"
+      },
+      {
+        "kind": "transition",
+        "stepId": "confirm",
+        "transitionName": "confirm"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_purchase_order",
+    "labels": {
+      "vi": "Huỷ đơn mua",
+      "en": "Cancel purchase order"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_purchase_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "create_receipt_from_po",
+    "labels": {
+      "vi": "Tạo phiếu nhập từ đơn mua",
+      "en": "Create goods receipt from PO"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_purchase_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "receipt_doc",
+        "typeKey": "erp_goods_receipt",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-PN'"
+          },
+          "partner": {
+            "kind": "expression",
+            "expression": "$record.partner.id"
+          },
+          "warehouse": {
+            "kind": "expression",
+            "expression": "$record.warehouse.id"
+          },
+          "receiptDate": {
+            "kind": "expression",
+            "expression": "$record.expectedDate"
+          },
+          "purchaseOrder": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "warehouseCode": {
+            "kind": "expression",
+            "expression": "$record.warehouse.code"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "receive",
+        "transitionName": "receive"
+      }
+    ]
+  },
+  {
+    "actionKey": "approve_goods_receipt",
+    "labels": {
+      "vi": "Duyệt nhập kho",
+      "en": "Approve goods receipt"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_goods_receipt",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "receive_stock",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "receive_stock",
+          "targetKind": "itemReference",
+          "typeKey": "erp_stock_balance",
+          "referenceField": "stockBalance",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Nhập kho theo phiếu đã duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "receive_stock_item",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "receive_stock_item",
+          "targetKind": "itemReference",
+          "typeKey": "erp_item",
+          "referenceField": "item",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Nhập kho theo phiếu đã duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_goods_receipt",
+    "labels": {
+      "vi": "Huỷ phiếu nhập, đảo tồn",
+      "en": "Cancel goods receipt"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_goods_receipt",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo tồn do huỷ phiếu nhập"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "create_purchase_invoice_from_receipt",
+    "labels": {
+      "vi": "Tạo hoá đơn mua từ phiếu nhập",
+      "en": "Create purchase invoice from receipt"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_goods_receipt",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "pinvoice_doc",
+        "typeKey": "erp_purchase_invoice",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-HDM'"
+          },
+          "dueDate": {
+            "kind": "expression",
+            "expression": "$record.receiptDate"
+          },
+          "partner": {
+            "kind": "expression",
+            "expression": "$record.partner.id"
+          },
+          "issueDate": {
+            "kind": "expression",
+            "expression": "$record.receiptDate"
+          },
+          "goodsReceipt": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "purchaseOrder": {
+            "kind": "expression",
+            "expression": "$record.purchaseOrder.id"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "invoice",
+        "transitionName": "invoice"
+      }
+    ]
+  },
+  {
+    "actionKey": "issue_purchase_invoice",
+    "labels": {
+      "vi": "Ghi nhận công nợ phải trả",
+      "en": "Post payable"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_purchase_invoice",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_supplier",
+        "expression": "$record.partner.isSupplier == true && $record.totalAmount > 0",
+        "message": "Hoá đơn mua cần nhà cung cấp và tổng tiền lớn hơn 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "payable",
+        "targetKind": "reference",
+        "typeKey": "erp_partner",
+        "referenceField": "partner",
+        "deltas": {
+          "payable": {
+            "kind": "expression",
+            "expression": "$record.totalAmount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Công nợ phải trả theo hoá đơn mua"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "issue",
+        "transitionName": "issue"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_purchase_invoice",
+    "labels": {
+      "vi": "Huỷ hoá đơn mua",
+      "en": "Cancel purchase invoice"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_purchase_invoice",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "not_paid",
+        "expression": "$record.paidAmount == 0",
+        "message": "Hoá đơn đã chi một phần, huỷ phiếu chi trước"
+      },
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo công nợ do huỷ hoá đơn mua"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "convert_quotation_to_order",
+    "labels": {
+      "vi": "Tạo đơn bán từ báo giá",
+      "en": "Create sales order from quotation"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "erp_quotation",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "order_doc",
+        "typeKey": "erp_sales_order",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-DB'"
+          },
+          "partner": {
+            "kind": "expression",
+            "expression": "$record.partner.id"
+          },
+          "orderDate": {
+            "kind": "expression",
+            "expression": "$record.quoteDate"
+          },
+          "quotation": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "deliveryDate": {
+            "kind": "expression",
+            "expression": "$record.validUntil"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "convert",
+        "transitionName": "convert"
+      }
+    ]
+  },
+  {
+    "actionKey": "confirm_sales_order",
+    "labels": {
+      "vi": "Xác nhận đơn bán",
+      "en": "Confirm sales order"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "erp_sales_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_customer_credit",
+        "expression": "$record.warehouse.code != null && $record.partner.isCustomer == true && $record.totalAmount > 0 && ($record.partner.creditLimit == 0 || $record.partner.receivable + $record.totalAmount <= $record.partner.creditLimit)",
+        "message": "Đơn bán cần kho xuất, khách hàng, tổng tiền lớn hơn 0 và không vượt hạn mức tín dụng"
+      },
+      {
+        "kind": "transition",
+        "stepId": "confirm",
+        "transitionName": "confirm"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_sales_order",
+    "labels": {
+      "vi": "Huỷ đơn bán",
+      "en": "Cancel sales order"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "erp_sales_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "create_issue_from_order",
+    "labels": {
+      "vi": "Tạo phiếu xuất từ đơn bán",
+      "en": "Create goods issue from order"
+    },
+    "callerGroups": [
+      "warehouse",
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "erp_sales_order",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "has_warehouse",
+        "expression": "$record.warehouse.code != null",
+        "message": "Đơn bán chưa chọn kho xuất"
+      },
+      {
+        "kind": "create",
+        "stepId": "issue_doc",
+        "typeKey": "erp_goods_issue",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-PX'"
+          },
+          "partner": {
+            "kind": "expression",
+            "expression": "$record.partner.id"
+          },
+          "issueDate": {
+            "kind": "expression",
+            "expression": "$record.deliveryDate"
+          },
+          "warehouse": {
+            "kind": "expression",
+            "expression": "$record.warehouse.id"
+          },
+          "salesOrder": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "warehouseCode": {
+            "kind": "expression",
+            "expression": "$record.warehouse.code"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "deliver",
+        "transitionName": "deliver"
+      }
+    ]
+  },
+  {
+    "actionKey": "approve_goods_issue",
+    "labels": {
+      "vi": "Duyệt xuất kho",
+      "en": "Approve goods issue"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_goods_issue",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "issue_stock",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue_stock",
+          "targetKind": "itemReference",
+          "typeKey": "erp_stock_balance",
+          "referenceField": "stockBalance",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "-$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Xuất kho theo phiếu đã duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "issue_stock_item",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue_stock_item",
+          "targetKind": "itemReference",
+          "typeKey": "erp_item",
+          "referenceField": "item",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "-$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Xuất kho theo phiếu đã duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_goods_issue",
+    "labels": {
+      "vi": "Huỷ phiếu xuất, hoàn tồn",
+      "en": "Cancel goods issue"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_goods_issue",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Hoàn tồn do huỷ phiếu xuất"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "create_sales_invoice_from_issue",
+    "labels": {
+      "vi": "Tạo hoá đơn bán từ phiếu xuất",
+      "en": "Create sales invoice from issue"
+    },
+    "callerGroups": [
+      "accountant",
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "erp_goods_issue",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "create",
+        "stepId": "sinvoice_doc",
+        "typeKey": "erp_sales_invoice",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "$record.code + '-HDB'"
+          },
+          "dueDate": {
+            "kind": "expression",
+            "expression": "$record.issueDate"
+          },
+          "partner": {
+            "kind": "expression",
+            "expression": "$record.partner.id"
+          },
+          "issueDate": {
+            "kind": "expression",
+            "expression": "$record.issueDate"
+          },
+          "goodsIssue": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "salesOrder": {
+            "kind": "expression",
+            "expression": "$record.salesOrder.id"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "invoice",
+        "transitionName": "invoice"
+      }
+    ]
+  },
+  {
+    "actionKey": "issue_sales_invoice",
+    "labels": {
+      "vi": "Ghi nhận công nợ phải thu",
+      "en": "Post receivable"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_sales_invoice",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "check_customer",
+        "expression": "$record.partner.isCustomer == true && $record.totalAmount > 0",
+        "message": "Hoá đơn bán cần khách hàng và tổng tiền lớn hơn 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "receivable",
+        "targetKind": "reference",
+        "typeKey": "erp_partner",
+        "referenceField": "partner",
+        "deltas": {
+          "receivable": {
+            "kind": "expression",
+            "expression": "$record.totalAmount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Công nợ phải thu theo hoá đơn bán"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "issue",
+        "transitionName": "issue"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_sales_invoice",
+    "labels": {
+      "vi": "Huỷ hoá đơn bán",
+      "en": "Cancel sales invoice"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_sales_invoice",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "not_collected",
+        "expression": "$record.paidAmount == 0",
+        "message": "Hoá đơn đã thu một phần, huỷ phiếu thu trước"
+      },
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo công nợ do huỷ hoá đơn bán"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "post_receipt_voucher",
+    "labels": {
+      "vi": "Ghi sổ phiếu thu",
+      "en": "Post receipt voucher"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_receipt_voucher",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "cash_in",
+        "targetKind": "reference",
+        "typeKey": "erp_cash_account",
+        "referenceField": "cashAccount",
+        "deltas": {
+          "balance": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Thu tiền theo phiếu thu"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "receivable_down",
+        "targetKind": "reference",
+        "typeKey": "erp_partner",
+        "referenceField": "partner",
+        "deltas": {
+          "receivable": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Giảm phải thu theo phiếu thu"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "invoice_paid",
+        "targetKind": "reference",
+        "typeKey": "erp_sales_invoice",
+        "referenceField": "salesInvoice",
+        "deltas": {
+          "paidAmount": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Thu theo hoá đơn bán"
+        },
+        "guardOverride": false,
+        "when": "$record.salesInvoice.code != null"
+      },
+      {
+        "kind": "transition",
+        "stepId": "post",
+        "transitionName": "post"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_receipt_voucher",
+    "labels": {
+      "vi": "Huỷ phiếu thu",
+      "en": "Cancel receipt voucher"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_receipt_voucher",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo phiếu thu"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "post_payment_voucher",
+    "labels": {
+      "vi": "Ghi sổ phiếu chi",
+      "en": "Post payment voucher"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_payment_voucher",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "cash_out",
+        "targetKind": "reference",
+        "typeKey": "erp_cash_account",
+        "referenceField": "cashAccount",
+        "deltas": {
+          "balance": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Chi tiền theo phiếu chi"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "payable_down",
+        "targetKind": "reference",
+        "typeKey": "erp_partner",
+        "referenceField": "partner",
+        "deltas": {
+          "payable": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Giảm phải trả theo phiếu chi"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "invoice_paid",
+        "targetKind": "reference",
+        "typeKey": "erp_purchase_invoice",
+        "referenceField": "purchaseInvoice",
+        "deltas": {
+          "paidAmount": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Chi theo hoá đơn mua"
+        },
+        "guardOverride": false,
+        "when": "$record.purchaseInvoice.code != null"
+      },
+      {
+        "kind": "transition",
+        "stepId": "post",
+        "transitionName": "post"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_payment_voucher",
+    "labels": {
+      "vi": "Huỷ phiếu chi",
+      "en": "Cancel payment voucher"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_payment_voucher",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo phiếu chi"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "post_fund_transfer",
+    "labels": {
+      "vi": "Ghi sổ chuyển quỹ",
+      "en": "Post fund transfer"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_fund_transfer",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "different_accounts",
+        "expression": "$record.fromAccount.code != $record.toAccount.code && $record.amount > 0",
+        "message": "Hai quỹ/tài khoản phải khác nhau và số tiền lớn hơn 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "fund_out",
+        "targetKind": "reference",
+        "typeKey": "erp_cash_account",
+        "referenceField": "fromAccount",
+        "deltas": {
+          "balance": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Chuyển quỹ đi"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "fund_in",
+        "targetKind": "reference",
+        "typeKey": "erp_cash_account",
+        "referenceField": "toAccount",
+        "deltas": {
+          "balance": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Chuyển quỹ đến"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "post",
+        "transitionName": "post"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_fund_transfer",
+    "labels": {
+      "vi": "Huỷ chuyển quỹ",
+      "en": "Cancel fund transfer"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_fund_transfer",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo chuyển quỹ"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "approve_stock_transfer",
+    "labels": {
+      "vi": "Duyệt chuyển kho",
+      "en": "Approve stock transfer"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_stock_transfer",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "transfer_out",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "transfer_out",
+          "targetKind": "itemReference",
+          "typeKey": "erp_stock_balance",
+          "referenceField": "fromBalance",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "-$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Chuyển kho đi"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "transfer_in",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "transfer_in",
+          "targetKind": "itemReference",
+          "typeKey": "erp_stock_balance",
+          "referenceField": "toBalance",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Chuyển kho đến"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_stock_transfer",
+    "labels": {
+      "vi": "Huỷ chuyển kho",
+      "en": "Cancel stock transfer"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_stock_transfer",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo chuyển kho"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "approve_stock_count",
+    "labels": {
+      "vi": "Duyệt kiểm kê",
+      "en": "Approve stock count"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_stock_count",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "count_adjust",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "count_adjust",
+          "targetKind": "itemReference",
+          "typeKey": "erp_stock_balance",
+          "referenceField": "stockBalance",
+          "deltas": {
+            "qty": {
+              "kind": "expression",
+              "expression": "$item.diffQty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Điều chỉnh tồn theo kiểm kê"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "count_adjust_item",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "count_adjust_item",
+          "targetKind": "itemReference",
+          "typeKey": "erp_item",
+          "referenceField": "item",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "$item.diffQty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Điều chỉnh tồn theo kiểm kê"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "cancel_stock_count",
+    "labels": {
+      "vi": "Huỷ kiểm kê",
+      "en": "Cancel stock count"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_stock_count",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo điều chỉnh kiểm kê"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "adjust_stock_balance",
+    "labels": {
+      "vi": "Điều chỉnh tồn",
+      "en": "Adjust stock"
+    },
+    "callerGroups": [
+      "warehouse",
+      "manager"
+    ],
+    "targetTypeKey": "erp_stock_balance",
+    "inputs": [
+      {
+        "name": "qtyDelta",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "delta_nonzero",
+        "expression": "$input.qtyDelta != 0",
+        "message": "Số điều chỉnh phải khác 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "adjust_balance",
+        "targetKind": "self",
+        "deltas": {
+          "qty": {
+            "kind": "expression",
+            "expression": "$input.qtyDelta"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Điều chỉnh tồn"
+        },
+        "guardOverride": false,
+        "movementKind": "ADJUSTMENT"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "adjust_item",
+        "targetKind": "reference",
+        "typeKey": "erp_item",
+        "referenceField": "item",
+        "deltas": {
+          "onHand": {
+            "kind": "expression",
+            "expression": "$input.qtyDelta"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Điều chỉnh tồn toàn hệ thống"
+        },
+        "guardOverride": false
+      }
+    ]
+  },
+  {
+    "actionKey": "opening_cash_balance",
+    "labels": {
+      "vi": "Số dư đầu kỳ quỹ",
+      "en": "Opening cash balance"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_cash_account",
+    "inputs": [
+      {
+        "name": "amount",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "amount_positive",
+        "expression": "$input.amount > 0",
+        "message": "Số dư đầu kỳ phải lớn hơn 0"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "opening",
+        "targetKind": "self",
+        "deltas": {
+          "balance": {
+            "kind": "expression",
+            "expression": "$input.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Số dư đầu kỳ"
+        },
+        "guardOverride": false,
+        "movementKind": "OPENING"
+      }
+    ]
+  },
+  {
+    "actionKey": "opening_partner_balance",
+    "labels": {
+      "vi": "Công nợ đầu kỳ",
+      "en": "Opening partner balance"
+    },
+    "callerGroups": [
+      "accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_partner",
+    "inputs": [
+      {
+        "name": "receivableDelta",
+        "required": true
+      },
+      {
+        "name": "payableDelta",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "opening",
+        "targetKind": "self",
+        "deltas": {
+          "payable": {
+            "kind": "expression",
+            "expression": "$input.payableDelta"
+          },
+          "receivable": {
+            "kind": "expression",
+            "expression": "$input.receivableDelta"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Công nợ đầu kỳ"
+        },
+        "guardOverride": false,
+        "movementKind": "OPENING"
+      }
+    ]
+  }
+]

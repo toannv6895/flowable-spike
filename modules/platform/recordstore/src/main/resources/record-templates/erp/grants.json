@@ -1,0 +1,1831 @@
+[
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_payment_term",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_payment_term",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_payment_term",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "AGGREGATE",
+      "EXPORT",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_payment_term",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE",
+      "DELETE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_vat_rate",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_vat_rate",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_vat_rate",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "AGGREGATE",
+      "EXPORT",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_vat_rate",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE",
+      "DELETE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_partner",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_partner",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_partner",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "AGGREGATE",
+      "EXPORT",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "opening_partner_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_partner",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE",
+      "DELETE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "opening_partner_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_contact",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_contact",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_contact",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_contact",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE",
+      "DELETE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_item_group",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_item_group",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_item_group",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_item_group",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE",
+      "DELETE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_unit",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_unit",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_unit",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_unit",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE",
+      "DELETE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_warehouse",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_warehouse",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_warehouse",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_warehouse",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE",
+      "DELETE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_item",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "costPrice": "HIDDEN",
+      "purchasePrice": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_item",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {
+      "costPrice": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_item",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_item",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE",
+      "DELETE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_stock_balance",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "AGGREGATE",
+      "EXPORT",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "adjust_stock_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_stock_balance",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_stock_balance",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "adjust_stock_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_cash_account",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "AGGREGATE",
+      "EXPORT",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "opening_cash_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_cash_account",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE",
+      "DELETE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "opening_cash_balance"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_purchase_order_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_purchase_order_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_purchase_order_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_purchase_order_line",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_purchase_order",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_purchase_order",
+    "operations": [
+      "READ",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "create_receipt_from_po"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_purchase_order",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "confirm_purchase_order",
+      "cancel_purchase_order"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_purchase_order",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "confirm_purchase_order",
+      "cancel_purchase_order",
+      "create_receipt_from_po"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_goods_receipt_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_goods_receipt_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_goods_receipt_line",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_goods_receipt_line",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_goods_receipt",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_goods_receipt",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_goods_receipt",
+      "cancel_goods_receipt"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_goods_receipt",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "create_purchase_invoice_from_receipt"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_goods_receipt",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_goods_receipt",
+      "cancel_goods_receipt",
+      "create_purchase_invoice_from_receipt"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_purchase_invoice_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_purchase_invoice_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_purchase_invoice_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_purchase_invoice_line",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_purchase_invoice",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_purchase_invoice",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_purchase_invoice",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "issue_purchase_invoice",
+      "cancel_purchase_invoice"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_purchase_invoice",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "issue_purchase_invoice",
+      "cancel_purchase_invoice"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_quotation_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_quotation_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_quotation_line",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_quotation_line",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_quotation",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "convert_quotation_to_order"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_quotation",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_quotation",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_quotation",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "convert_quotation_to_order"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_sales_order_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_sales_order_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_sales_order_line",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_sales_order_line",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_sales_order",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "confirm_sales_order",
+      "cancel_sales_order",
+      "create_issue_from_order"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_sales_order",
+    "operations": [
+      "READ",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "create_issue_from_order"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_sales_order",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_sales_order",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "confirm_sales_order",
+      "cancel_sales_order",
+      "create_issue_from_order"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_goods_issue_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_goods_issue_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_goods_issue_line",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_goods_issue_line",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_goods_issue",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "TRANSITION",
+      "CREATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "create_sales_invoice_from_issue"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_goods_issue",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_goods_issue",
+      "cancel_goods_issue"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_goods_issue",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "create_sales_invoice_from_issue"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_goods_issue",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_goods_issue",
+      "cancel_goods_issue",
+      "create_sales_invoice_from_issue"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_sales_invoice_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_sales_invoice_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_sales_invoice_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_sales_invoice_line",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_sales_invoice",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "CREATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_sales_invoice",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_sales_invoice",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "issue_sales_invoice",
+      "cancel_sales_invoice"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_sales_invoice",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE",
+      "CREATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "issue_sales_invoice",
+      "cancel_sales_invoice"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_stock_transfer_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_stock_transfer_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_stock_transfer_line",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_stock_transfer_line",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_stock_transfer",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_stock_transfer",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_stock_transfer",
+      "cancel_stock_transfer"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_stock_transfer",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_stock_transfer",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_stock_transfer",
+      "cancel_stock_transfer"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_stock_count_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_stock_count_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "TRANSITION",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_stock_count_line",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_stock_count_line",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_stock_count",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "warehouse",
+    "typeKey": "erp_stock_count",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_stock_count",
+      "cancel_stock_count"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_stock_count",
+    "operations": [
+      "READ",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_stock_count",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_stock_count",
+      "cancel_stock_count"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "erp_receipt_voucher",
+    "operations": [
+      "READ",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_receipt_voucher",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "post_receipt_voucher",
+      "cancel_receipt_voucher"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_receipt_voucher",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "post_receipt_voucher",
+      "cancel_receipt_voucher"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_payment_voucher",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "post_payment_voucher",
+      "cancel_payment_voucher"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_payment_voucher",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "post_payment_voucher",
+      "cancel_payment_voucher"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "erp_fund_transfer",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "TRANSITION",
+      "AGGREGATE",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "post_fund_transfer",
+      "cancel_fund_transfer"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "erp_fund_transfer",
+    "operations": [
+      "READ",
+      "UPDATE",
+      "TRANSITION",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": [
+      "post_fund_transfer",
+      "cancel_fund_transfer"
+    ]
+  }
+]

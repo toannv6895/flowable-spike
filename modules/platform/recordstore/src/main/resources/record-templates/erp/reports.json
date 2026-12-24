@@ -1,0 +1,306 @@
+[
+  {
+    "key": "erp_stock_by_warehouse",
+    "labels": {
+      "vi": "Tồn theo kho",
+      "en": "Stock by warehouse"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_stock_balance",
+      "groupByField": "warehouse",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "qty"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "erp_stock_by_item",
+    "labels": {
+      "vi": "Tồn theo hàng",
+      "en": "Stock by item"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_stock_balance",
+      "groupByField": "item",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "qty"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "erp_receivable_by_partner",
+    "labels": {
+      "vi": "Phải thu theo khách hàng",
+      "en": "Receivable by customer"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_sales_invoice",
+      "groupByField": "partner",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "SUM",
+          "field": "paidAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      }
+    }
+  },
+  {
+    "key": "erp_payable_by_partner",
+    "labels": {
+      "vi": "Phải trả theo nhà cung cấp",
+      "en": "Payable by supplier"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_purchase_invoice",
+      "groupByField": "partner",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "SUM",
+          "field": "paidAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      }
+    }
+  },
+  {
+    "key": "erp_cash_by_kind",
+    "labels": {
+      "vi": "Số dư quỹ / ngân hàng",
+      "en": "Cash and bank balance"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_cash_account",
+      "groupByField": "kind",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "balance"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  },
+  {
+    "key": "erp_sales_by_partner",
+    "labels": {
+      "vi": "Doanh số theo khách hàng",
+      "en": "Sales by customer"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_sales_invoice",
+      "groupByField": "partner",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "SUM",
+          "field": "vatTotal"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      }
+    }
+  },
+  {
+    "key": "erp_purchase_by_partner",
+    "labels": {
+      "vi": "Mua hàng theo nhà cung cấp",
+      "en": "Purchases by supplier"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_purchase_invoice",
+      "groupByField": "partner",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "SUM",
+          "field": "vatTotal"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      }
+    }
+  },
+  {
+    "key": "erp_sales_by_month",
+    "labels": {
+      "vi": "Doanh số theo tháng",
+      "en": "Sales by month"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_sales_invoice",
+      "groupByField": null,
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      },
+      "timeField": "issueDate",
+      "timeBucket": "month"
+    }
+  },
+  {
+    "key": "erp_purchase_by_month",
+    "labels": {
+      "vi": "Mua hàng theo tháng",
+      "en": "Purchases by month"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_purchase_invoice",
+      "groupByField": null,
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      },
+      "timeField": "issueDate",
+      "timeBucket": "month"
+    }
+  },
+  {
+    "key": "erp_receipts_by_account",
+    "labels": {
+      "vi": "Thu theo quỹ / tài khoản",
+      "en": "Receipts by account"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_receipt_voucher",
+      "groupByField": "cashAccount",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "POSTED"
+      }
+    }
+  },
+  {
+    "key": "erp_payments_by_account",
+    "labels": {
+      "vi": "Chi theo quỹ / tài khoản",
+      "en": "Payments by account"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_payment_voucher",
+      "groupByField": "cashAccount",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "POSTED"
+      }
+    }
+  },
+  {
+    "key": "erp_quotation_by_status",
+    "labels": {
+      "vi": "Báo giá theo trạng thái",
+      "en": "Quotations by status"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_quotation",
+      "groupByField": "status",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  }
+]

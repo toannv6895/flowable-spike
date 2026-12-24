@@ -1,0 +1,336 @@
+[
+  {
+    "sampleKey": "unit-cai",
+    "typeKey": "erp_unit",
+    "data": {
+      "code": "CAI",
+      "name": "Cái"
+    },
+    "businessKey": "CAI"
+  },
+  {
+    "sampleKey": "unit-hop",
+    "typeKey": "erp_unit",
+    "data": {
+      "code": "HOP",
+      "name": "Hộp"
+    },
+    "businessKey": "HOP"
+  },
+  {
+    "sampleKey": "unit-lan",
+    "typeKey": "erp_unit",
+    "data": {
+      "code": "LAN",
+      "name": "Lần"
+    },
+    "businessKey": "LAN"
+  },
+  {
+    "sampleKey": "group-hang",
+    "typeKey": "erp_item_group",
+    "data": {
+      "code": "HH",
+      "name": "Hàng hoá"
+    },
+    "businessKey": "HH"
+  },
+  {
+    "sampleKey": "group-nvl",
+    "typeKey": "erp_item_group",
+    "data": {
+      "code": "NVL",
+      "name": "Nguyên vật liệu"
+    },
+    "businessKey": "NVL"
+  },
+  {
+    "sampleKey": "vat-10",
+    "typeKey": "erp_vat_rate",
+    "data": {
+      "code": "VAT10",
+      "name": "VAT 10%",
+      "rate": "10"
+    },
+    "businessKey": "VAT10"
+  },
+  {
+    "sampleKey": "vat-8",
+    "typeKey": "erp_vat_rate",
+    "data": {
+      "code": "VAT8",
+      "name": "VAT 8%",
+      "rate": "8"
+    },
+    "businessKey": "VAT8"
+  },
+  {
+    "sampleKey": "vat-0",
+    "typeKey": "erp_vat_rate",
+    "data": {
+      "code": "VAT0",
+      "name": "VAT 0%",
+      "rate": "0"
+    },
+    "businessKey": "VAT0"
+  },
+  {
+    "sampleKey": "term-net30",
+    "typeKey": "erp_payment_term",
+    "data": {
+      "code": "NET30",
+      "name": "Thanh toán sau 30 ngày",
+      "dueDays": "30"
+    },
+    "businessKey": "NET30"
+  },
+  {
+    "sampleKey": "term-cod",
+    "typeKey": "erp_payment_term",
+    "data": {
+      "code": "COD",
+      "name": "Thanh toán khi nhận hàng",
+      "dueDays": "0"
+    },
+    "businessKey": "COD"
+  },
+  {
+    "sampleKey": "wh-hn",
+    "typeKey": "erp_warehouse",
+    "data": {
+      "code": "KHO-HN",
+      "name": "Kho Hà Nội",
+      "address": "Hà Nội"
+    },
+    "businessKey": "KHO-HN"
+  },
+  {
+    "sampleKey": "wh-hcm",
+    "typeKey": "erp_warehouse",
+    "data": {
+      "code": "KHO-HCM",
+      "name": "Kho TP. Hồ Chí Minh",
+      "address": "TP. Hồ Chí Minh"
+    },
+    "businessKey": "KHO-HCM"
+  },
+  {
+    "sampleKey": "cash-quy",
+    "typeKey": "erp_cash_account",
+    "data": {
+      "code": "QUY-TM",
+      "name": "Quỹ tiền mặt",
+      "kind": "CASH",
+      "currency": "VND"
+    },
+    "businessKey": "QUY-TM"
+  },
+  {
+    "sampleKey": "cash-bank",
+    "typeKey": "erp_cash_account",
+    "data": {
+      "code": "TK-NH",
+      "name": "Tài khoản ngân hàng chính",
+      "kind": "BANK",
+      "bankName": "Ngân hàng mẫu",
+      "accountNo": "0000000000",
+      "currency": "VND"
+    },
+    "businessKey": "TK-NH"
+  },
+  {
+    "sampleKey": "partner-dual",
+    "typeKey": "erp_partner",
+    "data": {
+      "code": "DT-001",
+      "name": "Công ty mẫu hai vai trò",
+      "isCustomer": true,
+      "isSupplier": true,
+      "taxCode": "0100000001",
+      "address": "Hà Nội",
+      "paymentTerm": "$sample:term-net30",
+      "creditLimit": "500000000"
+    },
+    "businessKey": "DT-001"
+  },
+  {
+    "sampleKey": "partner-customer",
+    "typeKey": "erp_partner",
+    "data": {
+      "code": "KH-001",
+      "name": "Khách hàng mẫu",
+      "isCustomer": true,
+      "isSupplier": false,
+      "paymentTerm": "$sample:term-net30",
+      "creditLimit": "200000000"
+    },
+    "businessKey": "KH-001"
+  },
+  {
+    "sampleKey": "partner-supplier",
+    "typeKey": "erp_partner",
+    "data": {
+      "code": "NCC-001",
+      "name": "Nhà cung cấp mẫu",
+      "isCustomer": false,
+      "isSupplier": true,
+      "paymentTerm": "$sample:term-net30"
+    },
+    "businessKey": "NCC-001"
+  },
+  {
+    "sampleKey": "contact-dual",
+    "typeKey": "erp_contact",
+    "data": {
+      "partner": "$sample:partner-dual",
+      "fullName": "Nguyễn Văn Mẫu",
+      "jobTitle": "Phụ trách mua hàng",
+      "isPrimary": true
+    }
+  },
+  {
+    "sampleKey": "item-product",
+    "typeKey": "erp_item",
+    "data": {
+      "code": "SP-001",
+      "name": "Sản phẩm mẫu",
+      "kind": "PRODUCT",
+      "itemGroup": "$sample:group-hang",
+      "unit": "$sample:unit-cai",
+      "salePrice": "150000",
+      "purchasePrice": "100000",
+      "costPrice": "90000",
+      "defaultVatRate": "10",
+      "trackStock": true
+    },
+    "businessKey": "SP-001"
+  },
+  {
+    "sampleKey": "item-material",
+    "typeKey": "erp_item",
+    "data": {
+      "code": "NVL-001",
+      "name": "Nguyên vật liệu mẫu",
+      "kind": "MATERIAL",
+      "itemGroup": "$sample:group-nvl",
+      "unit": "$sample:unit-hop",
+      "salePrice": "0",
+      "purchasePrice": "50000",
+      "costPrice": "50000",
+      "defaultVatRate": "10",
+      "trackStock": true
+    },
+    "businessKey": "NVL-001"
+  },
+  {
+    "sampleKey": "item-finished",
+    "typeKey": "erp_item",
+    "data": {
+      "code": "TP-001",
+      "name": "Thành phẩm mẫu",
+      "kind": "FINISHED",
+      "itemGroup": "$sample:group-hang",
+      "unit": "$sample:unit-cai",
+      "salePrice": "300000",
+      "purchasePrice": "0",
+      "costPrice": "200000",
+      "defaultVatRate": "10",
+      "trackStock": true
+    },
+    "businessKey": "TP-001"
+  },
+  {
+    "sampleKey": "item-service",
+    "typeKey": "erp_item",
+    "data": {
+      "code": "DV-001",
+      "name": "Dịch vụ lắp đặt mẫu",
+      "kind": "SERVICE",
+      "unit": "$sample:unit-lan",
+      "salePrice": "500000",
+      "purchasePrice": "0",
+      "costPrice": "0",
+      "defaultVatRate": "10",
+      "trackStock": false
+    },
+    "businessKey": "DV-001"
+  },
+  {
+    "sampleKey": "balance-sp-hn",
+    "typeKey": "erp_stock_balance",
+    "data": {
+      "code": "SP-001@KHO-HN",
+      "item": "$sample:item-product",
+      "warehouse": "$sample:wh-hn"
+    },
+    "businessKey": "SP-001@KHO-HN"
+  },
+  {
+    "sampleKey": "po-sample",
+    "typeKey": "erp_purchase_order",
+    "data": {
+      "code": "DM-001",
+      "partner": "$sample:partner-dual",
+      "warehouse": "$sample:wh-hn",
+      "orderDate": "2026-12-24",
+      "expectedDate": "2026-12-27",
+      "paymentTerm": "$sample:term-net30"
+    },
+    "businessKey": "DM-001"
+  },
+  {
+    "sampleKey": "po-sample-line",
+    "typeKey": "erp_purchase_order_line",
+    "data": {
+      "item": "$sample:item-product",
+      "itemCode": "SP-001",
+      "itemKind": "PRODUCT",
+      "qty": "100",
+      "unitPrice": "100000",
+      "discountRate": "0",
+      "vatRate": "10"
+    },
+    "parentSampleKey": "po-sample"
+  },
+  {
+    "sampleKey": "quote-sample",
+    "typeKey": "erp_quotation",
+    "data": {
+      "code": "BG-001",
+      "partner": "$sample:partner-dual",
+      "contact": "$sample:contact-dual",
+      "quoteDate": "2026-12-24",
+      "validUntil": "2027-01-08",
+      "paymentTerm": "$sample:term-net30"
+    },
+    "businessKey": "BG-001"
+  },
+  {
+    "sampleKey": "quote-sample-line",
+    "typeKey": "erp_quotation_line",
+    "data": {
+      "item": "$sample:item-product",
+      "itemCode": "SP-001",
+      "itemKind": "PRODUCT",
+      "qty": "20",
+      "unitPrice": "150000",
+      "discountRate": "5",
+      "vatRate": "10"
+    },
+    "parentSampleKey": "quote-sample"
+  },
+  {
+    "sampleKey": "quote-sample-service",
+    "typeKey": "erp_quotation_line",
+    "data": {
+      "item": "$sample:item-service",
+      "itemCode": "DV-001",
+      "itemKind": "SERVICE",
+      "qty": "1",
+      "unitPrice": "500000",
+      "discountRate": "0",
+      "vatRate": "10"
+    },
+    "parentSampleKey": "quote-sample"
+  }
+]
