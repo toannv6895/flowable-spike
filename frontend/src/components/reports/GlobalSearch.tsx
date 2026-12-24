@@ -94,8 +94,9 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
             onClick={() => pick(item)}>
             <span className="gsearch-icon">{TYPE_ICONS[item.type]}</span>
             <span className="reports-item-main">
-              <strong>{itemTitle(item)}</strong>
-              <span className="muted">{itemSubtitle(item)}</span>
+              <strong title={itemTitle(item)}>{itemTitle(item)}</strong>
+              <span className="muted" title={itemSubtitle(item)}>
+                {itemSubtitle(item)}</span>
             </span>
             <span className="reports-item-meta muted">
               {statusLabel(item.status)}
@@ -104,11 +105,14 @@ export function GlobalSearch({ identity, open, onClose, onOpenItem }: {
           </Btn>
         ))}
         {!loading && !error && items.length === 0 && (
-          <div className="empty-state" role="status"><p className="muted">{tr('common.noData')}</p></div>
+          <div className="empty-state" role="status"><p className="muted">
+            {q.trim() ? tr('work.noResultsFor', [q.trim()])
+              : tr('common.noData')}</p></div>
         )}
       </div>
       <div className="gsearch-foot muted">
-        {loading ? `${tr('common.loading')}…` : `${total} · ${type === 'all' ? `${typeLabel('case')} · ${typeLabel('process')} · ${typeLabel('task')}` : typeLabel(type as SearchItem['type'])}`}
+        {loading ? `${tr('common.loading')}…`
+          : `${total} ${tr('common.result').toLowerCase()} · ${type === 'all' ? `${typeLabel('case')} · ${typeLabel('process')} · ${typeLabel('task')}` : typeLabel(type as SearchItem['type'])}`}
       </div>
     </Modal>
   );

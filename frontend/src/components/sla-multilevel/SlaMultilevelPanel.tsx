@@ -411,7 +411,9 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
                 <strong>{closedClocks.length}</strong></span>
             </div>
           )}
-          {openClocks.map(clockRow)}
+          <div className="sla9-clock-list">
+            {openClocks.map(clockRow)}
+          </div>
           {closedClocks.length > 0 && (
             <details className="ds-disclosure">
               <summary>

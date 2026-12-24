@@ -104,8 +104,9 @@ export function itemTitle(item: SearchItem): string {
 }
 
 export function itemSubtitle(item: SearchItem): string {
+  // Không hiện mã định nghĩa thô (approve/phe-duyet-thanh-toan) —
+  // người dùng đọc tên việc/quy trình, mã là chi tiết kỹ thuật.
   const parts = [typeLabel(item.type)];
-  if (item.definitionKey) parts.push(item.definitionKey);
   if (item.businessKey) parts.push(item.businessKey);
   if (item.assignee) parts.push(item.assignee);
   return parts.join(' · ');
