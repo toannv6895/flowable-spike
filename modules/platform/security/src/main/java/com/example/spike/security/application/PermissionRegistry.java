@@ -215,7 +215,10 @@ public class PermissionRegistry {
                 def("dashboard:dashboard:view", "Xem tổng quan"),
                 def("dashboard:dashboard:create", "Tạo tổng quan"),
                 def("dashboard:dashboard:update", "Sửa tổng quan"),
-                def("dashboard:dashboard:delete", "Xoá tổng quan"));
+                def("dashboard:dashboard:delete", "Xoá tổng quan"),
+                def("sla:sla:view", "Xem SLA"),
+                def("sla:sla:update", "Sửa SLA"),
+                def("sla:sla:delete", "Xoá SLA"));
     }
 
     private static PermissionDef def(String key, String description) {

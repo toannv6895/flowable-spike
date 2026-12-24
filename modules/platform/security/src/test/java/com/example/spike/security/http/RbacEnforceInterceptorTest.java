@@ -157,4 +157,29 @@ class RbacEnforceInterceptorTest {
         assertThat(call("GET", "/api/inspect/instances", "u-wk",
                 "access-forms").passed()).isFalse();
     }
+
+    @Test
+    void slaSurfaceRequiresSlaPermission() throws Exception {
+        // Không quyền SLA: API SLA chặn 403 tại interceptor.
+        Outcome blocked = call("GET", "/api/sla/dashboard",
+                "u-nosla", "access-forms");
+        assertThat(blocked.passed()).isFalse();
+        assertThat(blocked.status()).isEqualTo(403);
+        // Group legacy access-slas giữ hiệu lực cũ.
+        assertThat(call("GET", "/api/sla/dashboard", "u-sla",
+                "access-slas").passed()).isTrue();
+        // RBAC allow sla:sla:view mở API + bổ sung group legacy
+        // cho cổng module SLA; đổi role (deny) đóng lại ngay.
+        role("sla-view", "sla:sla:view", "allow", "user",
+                "rbac-sla", Scope.tenant());
+        Outcome opened = call("GET", "/api/sla/dashboard",
+                "rbac-sla", "access-forms");
+        assertThat(opened.passed()).isTrue();
+        assertThat(opened.augmented())
+                .isEqualTo(Set.of("access-slas"));
+        role("sla-block", "sla:sla:view", "deny", "user",
+                "rbac-sla", Scope.tenant());
+        assertThat(call("GET", "/api/sla/dashboard", "rbac-sla",
+                "access-forms").passed()).isFalse();
+    }
 }

@@ -232,6 +232,48 @@ public class RbacController {
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * Permission hiệu lực của chính caller (cho UI ẩn menu/tab
+     * theo RBAC). Mọi user đã đăng nhập đọc được của mình; danh
+     * tính rỗng fail-closed 403. Header danh tính được máy chủ
+     * ghi đè từ session OIDC khi có session.
+     */
+    @GetMapping(ApiPaths.ME_PERMISSIONS)
+    public Map<String, Object> myPermissions(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        if (user == null || user.isBlank()) {
+            throw RbacException.forbidden();
+        }
+        String tenantId = tenant == null || tenant.isBlank()
+                ? TenantDefaults.DEFAULT_TENANT : tenant.trim();
+        Set<String> callerGroups = groupSet(
+                groups == null ? List.of()
+                        : List.of(groups.split(",")));
+        seeder.ensureSeeded(tenantId);
+        java.util.TreeSet<String> permissions =
+                new java.util.TreeSet<>(service.effectivePermissions(
+                        tenantId, user.trim(), callerGroups, null));
+        // Group legacy vẫn mở đúng bề mặt cũ trong giai đoạn
+        // chuyển đổi (khớp gate enforce + differential).
+        if (callerGroups.contains(ADMIN_GROUP)) {
+            service.permissions().forEach(
+                    def -> permissions.add(def.key()));
+        }
+        if (callerGroups.contains("access-slas")) {
+            permissions.add("sla:sla:view");
+            permissions.add("sla:sla:update");
+            permissions.add("sla:sla:delete");
+        }
+        return Map.of("userId", user.trim(), "tenantId", tenantId,
+                "groups", callerGroups.stream().sorted().toList(),
+                "permissions", List.copyOf(permissions));
+    }
+
     @PostMapping(ApiPaths.SIMULATE)
     public Decision simulate(
             @RequestHeader(value = ApiHeaders.USER, required = false)
