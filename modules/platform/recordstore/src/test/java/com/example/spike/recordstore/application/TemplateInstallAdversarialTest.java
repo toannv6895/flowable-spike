@@ -195,7 +195,7 @@ class TemplateInstallAdversarialTest {
     @Test
     void loaderLoadsBothPackagesBusinessBlind() {
         assertEquals(2, leave.types().size());
-        assertEquals(4, mini.types().size());
+        assertEquals(6, mini.types().size());
         // Loại đích tham chiếu/dòng con đứng trước loại trỏ tới.
         List<String> miniKeys = mini.types().stream()
                 .map(RecordTypeDefinition::typeKey).toList();
@@ -292,18 +292,18 @@ class TemplateInstallAdversarialTest {
             throws Exception {
         TemplatePackage miniScreens =
                 loadPackageWithScreens("mini-management");
-        assertEquals(4, miniScreens.screens().size());
-        assertEquals(4, miniScreens.summary().screenCount());
+        assertEquals(6, miniScreens.screens().size());
+        assertEquals(6, miniScreens.summary().screenCount());
         FakeScreenPublisher publisher = new FakeScreenPublisher();
         TemplateInstallExecutor withScreens =
                 executorWithScreens(publisher);
         TemplateInstallPreview preview = withScreens.preview(admin,
                 miniScreens, options(""));
-        assertEquals(2, preview.items().stream()
+        assertEquals(3, preview.items().stream()
                 .filter(i -> i.kind()
                         == TemplateInstallPreview.ItemKind.PAGE)
                 .count());
-        assertEquals(2, preview.items().stream()
+        assertEquals(3, preview.items().stream()
                 .filter(i -> i.kind()
                         == TemplateInstallPreview.ItemKind.FORM)
                 .count());
@@ -311,7 +311,7 @@ class TemplateInstallAdversarialTest {
                 miniScreens, options(""));
         assertEquals(TemplateInstallResult.Status.INSTALLED,
                 result.status(), result.steps().toString());
-        assertEquals(4, result.steps().stream()
+        assertEquals(6, result.steps().stream()
                 .filter(s -> s.kind().equals("FORM")
                         || s.kind().equals("PAGE"))
                 .filter(s -> s.outcome()
@@ -341,7 +341,7 @@ class TemplateInstallAdversarialTest {
         assertTrue(page.contains("\"showTotal\":true"));
         assertTrue(page.contains("\"selectable\":\"single\""));
         assertTrue(page.contains("\"fields\""));
-        assertTrue(page.contains("\"mode\":\"view\""));
+        assertTrue(page.contains("\"mode\":\"edit\""));
         assertTrue(page.contains("\"limit\":50"));
         assertTrue(page.contains("\"confirm\""));
         assertTrue(page.contains("\"onRowSelect\""));
@@ -1153,7 +1153,7 @@ class TemplateInstallAdversarialTest {
                     draft.dictionaryKey(), draft.safeFields(),
                     draft.safeAllowedGroups(), draft.initialStatus(),
                     "hash-" + typeKey, draft.safeLabels(),
-                    draft.safeTransitions());
+                    draft.safeTransitions(), draft.safeLockedStatuses());
             published.put(tenantId + "|" + typeKey, done);
             return done;
         }

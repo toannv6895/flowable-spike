@@ -24,7 +24,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 public record StateTransition(String name, List<String> fromStatuses,
                               String toStatus, String guardExpression,
                               Map<String, String> labels,
-                              List<String> callerGroups) {
+                              List<String> callerGroups,
+                              Boolean actionOnly) {
 
     // Jackson phải dùng canonical constructor: constructor tương
     // thích 5-arg bên dưới sẽ làm mất callerGroups khi đọc JSON.
@@ -37,7 +38,21 @@ public record StateTransition(String name, List<String> fromStatuses,
                            String toStatus, String guardExpression,
                            Map<String, String> labels) {
         this(name, fromStatuses, toStatus, guardExpression, labels,
-                List.of());
+                List.of(), false);
+    }
+
+    /** Tương thích trước actionOnly. */
+    public StateTransition(String name, List<String> fromStatuses,
+                           String toStatus, String guardExpression,
+                           Map<String, String> labels,
+                           List<String> callerGroups) {
+        this(name, fromStatuses, toStatus, guardExpression, labels,
+                callerGroups, false);
+    }
+
+    /** Cạnh chỉ chạy qua hành động khai báo, không gọi trực tiếp. */
+    public boolean safeActionOnly() {
+        return Boolean.TRUE.equals(actionOnly);
     }
 
     public List<String> safeFromStatuses() {

@@ -6181,3 +6181,22 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
 .inspect-context .inspect-view-tabs::-webkit-scrollbar{display:none}
 .inspect-diagram-viewport{display:flex;align-items:center}
 .inspect-diagram{flex:1 1 auto;min-width:0}
+
+/* ===== Clear icon center 2026-12-24 =====
+   Antd đặt clear tuyệt đối theo icon 12px (top + margin-top âm);
+   vùng chạm 24px ở lớp chung làm tâm lệch +6px. Neo tâm theo
+   chiều cao control thật, dùng chung Select/AutoComplete/TreeSelect/
+   Cascader (cùng .ant-select-clear) và DatePicker. Input clear/
+   prefix/suffix nằm trong flex nên align-self center, bỏ margin dọc. */
+body .ant-select .ant-select-clear,
+body .ant-picker .ant-picker-clear{
+  top:50%;margin-top:0;transform:translateY(-50%)}
+body .ant-input-affix-wrapper .ant-input-clear-icon,
+body .ant-input-affix-wrapper .ant-input-prefix,
+body .ant-input-affix-wrapper .ant-input-suffix,
+body .ant-select .ant-select-arrow,
+body .ant-picker .ant-picker-suffix{
+  align-self:center;margin-top:0;margin-bottom:0}
+body .ant-input-affix-wrapper .ant-input-prefix,
+body .ant-input-affix-wrapper .ant-input-suffix{
+  display:inline-flex;align-items:center;justify-content:center}

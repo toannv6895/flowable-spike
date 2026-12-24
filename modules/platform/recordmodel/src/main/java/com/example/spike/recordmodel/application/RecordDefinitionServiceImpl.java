@@ -286,7 +286,7 @@ public class RecordDefinitionServiceImpl implements RecordDefinitionService {
                 blankToNull(source.initialStatus()),
                 contentHash,
                 source.safeLabels(),
-                source.safeTransitions());
+                source.safeTransitions(), source.safeLockedStatuses());
     }
 
     private void requireActor(String tenantId, String userId) {

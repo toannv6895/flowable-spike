@@ -158,7 +158,8 @@
           "vi": "Số lượng",
           "en": "Quantity"
         },
-        "required": true
+        "required": true,
+        "minValue": "0"
       },
       {
         "name": "unitPrice",
@@ -167,7 +168,8 @@
           "vi": "Đơn giá",
           "en": "Unit price"
         },
-        "required": true
+        "required": true,
+        "minValue": "0"
       },
       {
         "name": "amount",
@@ -185,8 +187,8 @@
   {
     "typeKey": "document",
     "labels": {
-      "vi": "Chứng từ",
-      "en": "Document"
+      "vi": "Chứng từ xuất",
+      "en": "Issue document"
     },
     "initialStatus": "DRAFT",
     "allowedGroups": [
@@ -285,7 +287,8 @@
         },
         "callerGroups": [
           "manager"
-        ]
+        ],
+        "actionOnly": true
       },
       {
         "name": "cancel",
@@ -301,8 +304,202 @@
         },
         "callerGroups": [
           "manager"
-        ]
+        ],
+        "actionOnly": true
       }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "CANCELLED"
+    ]
+  },
+  {
+    "typeKey": "stock_receipt_line",
+    "labels": {
+      "vi": "Dòng chứng từ nhập",
+      "en": "Stock receipt line"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "accountant"
+    ],
+    "fields": [
+      {
+        "name": "item",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Hàng",
+          "en": "Item"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "catalog_item",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "qty",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số lượng",
+          "en": "Quantity"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "unitPrice",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đơn giá",
+          "en": "Unit price"
+        },
+        "required": true,
+        "minValue": "0"
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Thành tiền",
+          "en": "Amount"
+        },
+        "aggregatable": true,
+        "computedExpression": "qty * unitPrice"
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "stock_receipt",
+    "labels": {
+      "vi": "Chứng từ nhập",
+      "en": "Stock receipt"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "accountant"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số chứng từ",
+          "en": "Document number"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "partner",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Đối tác",
+          "en": "Partner"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "partner",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "region",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Vùng",
+          "en": "Region"
+        },
+        "indexed": true,
+        "required": true
+      },
+      {
+        "name": "issuedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày lập",
+          "en": "Issued on"
+        },
+        "indexed": true
+      },
+      {
+        "name": "lines",
+        "typeRef": null,
+        "labels": {
+          "vi": "Dòng",
+          "en": "Lines"
+        },
+        "kind": "CHILD_COLLECTION",
+        "projectable": false,
+        "child": {
+          "childTypeKey": "stock_receipt_line",
+          "orderBy": "amount"
+        }
+      },
+      {
+        "name": "totalAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Tổng tiền",
+          "en": "Total"
+        },
+        "aggregatable": true,
+        "rollup": {
+          "sourceKind": "childCollection",
+          "sourceTypeKey": "stock_receipt_line",
+          "childField": "lines",
+          "function": "sum",
+          "sourceField": "amount",
+          "scale": 2
+        }
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "APPROVED",
+        "guardExpression": "totalAmount > 0",
+        "labels": {
+          "vi": "Duyệt nhập",
+          "en": "Approve receipt"
+        },
+        "callerGroups": [
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Huỷ nhập",
+          "en": "Cancel receipt"
+        },
+        "callerGroups": [
+          "manager"
+        ],
+        "actionOnly": true
+      }
+    ],
+    "lockedStatuses": [
+      "APPROVED",
+      "CANCELLED"
     ]
   }
 ]

@@ -50,7 +50,18 @@ public interface RecordStore {
     RecordView transition(ActorContext actor,
                           RecordCommands.TransitionRecordCommand command);
 
+    /** Gọi trực tiếp từ API: cạnh actionOnly bị chặn, chỉ hành động chạy được. */
+    default RecordView transitionDirect(ActorContext actor,
+            RecordCommands.TransitionRecordCommand command) {
+        return transition(actor, command);
+    }
+
     Optional<RecordView> get(ActorContext actor, String typeKey, UUID id);
+
+    /** Thao tác dữ liệu hiệu lực của actor trên loại (ẩn nút ghi UI). */
+    default List<String> myOperations(ActorContext actor, String typeKey) {
+        return List.of();
+    }
 
     /**
      * Đọc + khoá hàng ({@code SELECT ... FOR UPDATE}) trong giao

@@ -22,7 +22,8 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                                    String initialStatus,
                                    String contentHash,
                                    Map<String, String> labels,
-                                   List<StateTransition> transitions) {
+                                   List<StateTransition> transitions,
+                                   List<String> lockedStatuses) {
 
     /** Tương thích GĐ1: định nghĩa chưa khai máy trạng thái. */
     public RecordTypeDefinition(String tenantId, String typeKey,
@@ -35,7 +36,28 @@ public record RecordTypeDefinition(String tenantId, String typeKey,
                                 Map<String, String> labels) {
         this(tenantId, typeKey, version, status, dictionaryKey, fields,
                 allowedGroups, initialStatus, contentHash, labels,
-                List.of());
+                List.of(), List.of());
+    }
+
+    /** Tương thích trước lockedStatuses. */
+    public RecordTypeDefinition(String tenantId, String typeKey,
+                                int version, DefinitionStatus status,
+                                String dictionaryKey,
+                                List<FieldDef> fields,
+                                List<String> allowedGroups,
+                                String initialStatus,
+                                String contentHash,
+                                Map<String, String> labels,
+                                List<StateTransition> transitions) {
+        this(tenantId, typeKey, version, status, dictionaryKey, fields,
+                allowedGroups, initialStatus, contentHash, labels,
+                transitions, List.of());
+    }
+
+    /** Trạng thái khoá sửa/xoá/thêm dòng con tường minh. */
+    @JsonIgnore
+    public List<String> safeLockedStatuses() {
+        return lockedStatuses == null ? List.of() : lockedStatuses;
     }
 
     public enum DefinitionStatus { DRAFT, PUBLISHED, RETIRED }

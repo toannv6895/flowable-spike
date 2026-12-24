@@ -212,6 +212,18 @@ public class RecordDefinitionValidator implements DefinitionValidator {
         }
         validateLabels(null, definition.safeLabels(), issues);
         validateTransitions(definition, dictionary, issues);
+        Set<String> locked = new HashSet<>();
+        for (String status : definition.safeLockedStatuses()) {
+            if (status == null
+                    || !STATUS_PATTERN.matcher(status.trim()).matches()) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "lockedStatuses có trạng thái không hợp lệ: "
+                                + status));
+            } else if (!locked.add(status.trim())) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "lockedStatuses trùng trạng thái " + status));
+            }
+        }
     }
 
     /** Máy trạng thái GĐ2: cạnh khai tường minh, không cạnh tự vòng. */
