@@ -1510,6 +1510,34 @@ public class ComponentContractValidator {
 
     private void validatePermissionGroups(JsonNode component,
                                           List<ContractProblem> problems) {
+        // Quyền trường doanh nghiệp dùng cùng contract mảng nhóm.
+        for (String field : List.of("readonlyGroups", "editableGroups",
+                "maskGroups", "maskUnlessGroups")) {
+            JsonNode extra = component.get(field);
+            if (extra != null && !extra.isNull()
+                    && (!extra.isArray() || extra.size()
+                        > ValidationActionTypes.MAX_PERMISSION_GROUPS
+                        || extra.valueStream().anyMatch(g -> !g.isString()
+                            || g.asString().isBlank()))) {
+                problems.add(problem(ProblemIds.INVALID_PERMISSION_GROUPS,
+                        "Component " + field
+                                + " must be an array of group names"));
+            }
+        }
+        JsonNode maskKind = component.get("maskKind");
+        if (maskKind != null && !maskKind.isNull()
+                && (!maskKind.isString() || !java.util.Set.of("salary",
+                    "cccd", "phone", "email", "generic")
+                    .contains(maskKind.asString()))) {
+            problems.add(problem(ProblemIds.INVALID_PERMISSION_GROUPS,
+                    "Component maskKind must be salary, cccd, phone,"
+                            + " email or generic"));
+        }
+        JsonNode readonly = component.get("readonly");
+        if (readonly != null && !readonly.isNull() && !readonly.isBoolean()) {
+            problems.add(problem(ProblemIds.INVALID_PERMISSION_GROUPS,
+                    "Component readonly must be a boolean"));
+        }
         JsonNode groups = component.get(FormFields.PERMISSION_GROUPS);
         if (groups == null || groups.isNull()) {
             return;

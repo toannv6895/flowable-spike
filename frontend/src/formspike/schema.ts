@@ -972,8 +972,20 @@ export interface FormComponent {
   computed?: string;
   /** Nút: hộp xác nhận trước khi chạy action. */
   confirm?: { title?: LocalizedText; message?: LocalizedText };
-  /** Nút: chỉ hiện khi user thuộc một trong các group này. */
+  /** Nút/field: chỉ hiện khi user thuộc một trong các group này. */
   permissionGroups?: string[];
+  /** Field: nhóm chỉ xem, không sửa (enterpriseCore.resolveFieldAccess). */
+  readonlyGroups?: string[];
+  /** Field: nếu khai, chỉ các nhóm này sửa được, còn lại chỉ xem. */
+  editableGroups?: string[];
+  /** Field: nhóm nhìn thấy giá trị đã che (vd sales xem lương đã che). */
+  maskGroups?: string[];
+  /** Field: mọi người bị che TRỪ các nhóm này (vd chỉ HR xem lương thật). */
+  maskUnlessGroups?: string[];
+  /** Cách che giá trị khi masked. */
+  maskKind?: 'salary' | 'cccd' | 'phone' | 'email' | 'generic';
+  /** Field chỉ đọc tĩnh (vẫn chọn/copy được, giá trị đi theo payload). */
+  readonly?: boolean;
   /** Nút service/event/createInstance: biến -> đường dẫn response. */
   responseMapping?: Record<string, string>;
   /** Chuỗi hành động khi bấm nút (thay action đơn lẻ cũ khi có mặt). */
@@ -1084,6 +1096,14 @@ export interface FormSchema {
   scopeFormKey?: string;
   /** Phiên bản đã tải; gửi kèm expectedVersion khi lưu để chống ghi đè. */
   version?: number;
+  /** Lớp doanh nghiệp: chỉ báo chưa lưu, lưu nháp Ctrl+S, phím tắt lưu.
+   *  draftKey khai = Ctrl+S lưu nháp localStorage theo user+form;
+   *  không khai = Ctrl+S nộp outcome chính. saveShortcut=false tắt. */
+  enterprise?: {
+    showDirty?: boolean;
+    draftKey?: string;
+    saveShortcut?: string | false;
+  };
 }
 
 /** Page hợp nhất: FormSchema + metadata page, outcomes luôn rỗng. */

@@ -100,6 +100,10 @@ import {
 import {
   hasElementPermission, isUpgradedMasterDetail, rowKeyOf,
 } from '../formspike/p0Grid';
+import {
+  collectValidationSummary, createDraftSnapshot, diffValues, maskValue,
+  matchShortcut, resolveFieldAccess, serializeDraft,
+} from '../formspike/enterpriseCore';
 
 // Lát B P0 desktop: adapter grid/splitter/property lazy-load theo element.
 const GridDataField = lazy(() => import('./elements/P0GridField')
@@ -1458,11 +1462,16 @@ function renderComponent(
     case 'validationPanel': {
       // Đúng trạng thái thật, kể cả lỗi required đang trống; form sạch
       // thì không banner thường trực.
-      const live = validateComponents(ctx.schema.components, scope, ctx.locale, ctx.exprOptions)
-        .map((error) => error.message);
-      const messages = [...new Set([
-        ...ctx.errors.flatMap((e) => e.errors), ...live,
-      ])];
+      const live = validateComponents(ctx.schema.components, scope, ctx.locale, ctx.exprOptions);
+      const summary = collectValidationSummary([
+        ...ctx.errors.flatMap((e) => e.errors.map((message) => ({
+          variable: e.name, label: e.name, message,
+        }))),
+        ...live,
+      ]);
+      const messages = summary.byField.flatMap((group) => group.issues.map(
+        (issue) => (group.label && group.label !== issue.message
+          ? `${group.label}: ${issue.message}` : issue.message)));
       if (messages.length === 0) return null;
       return (
         <Alert
@@ -2124,12 +2133,37 @@ function renderComponent(
       ) : null;
     default: {
       if (!c.variable) return null;
-      // Element P0 có permissionGroups: không thuộc nhóm thì ẩn hẳn;
-      // backend từ chối giá trị nộp lên (fail-closed) + audit.
-      if (P0_ELEMENT_TYPE_SET.has(c.type)
-        && !hasButtonPermission(c, ctx.userGroups)) return null;
-      const required = !inheritedDisabled && isRequired(c, scope, ctx.exprOptions);
-      const disabled = disabledHere || isValueSourceReadOnly(c);
+      // Quyền trường doanh nghiệp: hidden > masked > readonly >
+      // disabled > editable (enterpriseCore.resolveFieldAccess).
+      // Backend vẫn chặn khi nộp (fail-closed) + audit.
+      const access = resolveFieldAccess({
+        permissionGroups: c.permissionGroups,
+        readonlyGroups: c.readonlyGroups,
+        editableGroups: c.editableGroups,
+        maskGroups: c.maskGroups,
+        maskUnlessGroups: c.maskUnlessGroups,
+        readonly: c.readonly,
+        disabled: disabledHere,
+      }, ctx.userGroups);
+      if (access === 'hidden') return null;
+      if (access === 'masked') {
+        return withEvents((
+          <Form.Item
+            label={c.type === 'checkbox' ? undefined : label}
+            tooltip={c.tooltip === undefined
+              ? undefined : resolveLabel(c.tooltip, ctx.locale)}
+          >
+            <Input
+              readOnly
+              data-field-access="masked"
+              value={maskValue(scope[c.variable], c.maskKind ?? 'generic')}
+            />
+          </Form.Item>
+        ));
+      }
+      const required = access === 'editable' && !inheritedDisabled
+        && isRequired(c, scope, ctx.exprOptions);
+      const disabled = access !== 'editable' || isValueSourceReadOnly(c);
       const rules = !inheritedDisabled
         && (required || c.validations?.length || c.type === 'file'
           || P0_ELEMENT_TYPE_SET.has(c.type)) ? [{
@@ -2168,6 +2202,7 @@ function renderComponent(
             ? 'checked' : 'value'}
           labelCol={c.labelPosition === 'left' ? { span: 8 } : undefined}
           wrapperCol={c.labelPosition === 'left' ? { span: 16 } : undefined}
+          className={`flw-field-access-${access}`}
         >
           {control}
         </Form.Item>
@@ -2780,6 +2815,46 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     if (outcome) void submit(outcome);
   };
 
+  // Dirty-state doanh nghiệp: so với giá trị khởi tạo, bỏ biến tạm.
+  const dirty = useMemo(() => diffValues(initial, values, {
+    ignoreVariables: ['$temp', '$currentUser', '$route'],
+  }), [initial, values]);
+  const [draftSavedAt, setDraftSavedAt] = useState('');
+  const submitPrimaryRef = useRef(ctx.submitForm);
+  submitPrimaryRef.current = ctx.submitForm;
+  useEffect(() => {
+    const binding = props.schema.enterprise?.saveShortcut;
+    if (binding === false) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!matchShortcut(event, binding ?? 'ctrl+s')) return;
+      event.preventDefault();
+      const draftKey = props.schema.enterprise?.draftKey;
+      if (draftKey) {
+        try {
+          const snapshot = createDraftSnapshot(currentValues(), {
+            formKey: props.schema.key, userId: props.identity.user,
+          });
+          window.localStorage.setItem(
+            `enterprise-draft:${props.identity.user}:${draftKey}`,
+            serializeDraft(snapshot));
+          setDraftSavedAt(snapshot.savedAt);
+        } catch { /* storage đầy/private mode: không chặn nhập liệu */ }
+      } else {
+        submitPrimaryRef.current?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [props.schema, props.identity.user, currentValues]);
+  useEffect(() => {
+    if (!dirty.isDirty) return undefined;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty.isDirty]);
+
   return (
     <ConfigProvider
       locale={props.locale === 'vi' ? viVN : enUS}
@@ -2790,7 +2865,9 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
         layout="vertical"
         initialValues={initial}
         onValuesChange={(changed, all) => {
-          setValues(all as Values);
+          // Giữ biến chưa đăng ký Form.Item (field masked/hidden theo
+          // quyền, biến khởi tạo) — ghi đè bằng all sẽ làm mất giá trị.
+          setValues({ ...valuesRef.current, ...(all as Values) });
           const changedKeys = Object.keys(changed ?? {});
           // Validation chéo: sửa biến nguồn -> revalidate field phụ
           // thuộc đã chạm/có lỗi, lỗi cũ không treo lại.
@@ -2823,6 +2900,22 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
             </Col>
           ))}
         </Row>
+        {props.schema.enterprise?.showDirty !== false
+          && (dirty.isDirty || draftSavedAt) ? (
+          <Space style={{ marginTop: 16 }} wrap>
+            {dirty.isDirty ? (
+              <Tag color="orange" data-dirty-indicator="true">
+                {props.locale === 'vi' ? 'Chưa lưu' : 'Unsaved changes'}
+              </Tag>
+            ) : null}
+            {draftSavedAt ? (
+              <Tag data-draft-saved="true">
+                {props.locale === 'vi' ? 'Đã lưu nháp' : 'Draft saved'}
+                {' '}{draftSavedAt.slice(11, 19)}
+              </Tag>
+            ) : null}
+          </Space>
+          ) : null}
         {props.schema.modelType !== 'page' && props.schema.outcomes.length > 0 ? (
           <Space style={{ marginTop: 16 }} wrap>
             {props.schema.outcomes
