@@ -57,7 +57,11 @@ class ComputedFields {
                                 && !f.movement().guard().isBlank())
                         || (f.hasRollup()
                                 && f.rollup().filter() != null
-                                && !f.rollup().filter().isBlank()));
+                                && !f.rollup().filter().isBlank()))
+                || def.definition().safeConstraints().stream()
+                        .anyMatch(c -> c != null
+                                && c.expression() != null
+                                && !c.expression().isBlank());
     }
 
     void requireEngineIfNeeded(DefinitionSnapshot def) {
@@ -162,6 +166,37 @@ class ComputedFields {
                             .INVALID_TRANSITION,
                     "Transition " + t.name()
                             + " bị guard chặn trên dữ liệu hiện tại");
+        }
+    }
+
+    /**
+     * Ràng buộc expression khai báo trên loại: không đúng boolean
+     * true (kể cả null) là chặn ghi với thông điệp của ràng buộc.
+     * Ngữ cảnh là chính bản ghi + {@code status} đích.
+     */
+    void checkConstraintExpression(DefinitionSnapshot def,
+            com.example.spike.recordmodel.api.RecordConstraint c,
+            Map<String, Object> data, String status,
+            ActorContext actor) {
+        if (parser.getIfAvailable() == null
+                || evaluator.getIfAvailable() == null) {
+            throw new RecordStoreException(ENGINE_UNAVAILABLE,
+                    "Loại " + def.typeKey()
+                            + " có ràng buộc biểu thức nhưng bộ máy"
+                            + " biểu thức chưa sẵn sàng, chưa ghi được");
+        }
+        Map<String, Object> record = new LinkedHashMap<>(data);
+        record.put("status", status);
+        Object value = evaluate(
+                ExpressionSource.of(c.expression(), 2),
+                def, record, Map.of(), actor);
+        if (!Boolean.TRUE.equals(value)) {
+            throw new RecordStoreException(
+                    com.example.spike.recordstore.api.ErrorCodes
+                            .VALIDATION_FAILED,
+                    c.message() == null
+                            ? "Bản ghi vi phạm ràng buộc " + c.name()
+                            : c.message());
         }
     }
 

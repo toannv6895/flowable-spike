@@ -16,6 +16,12 @@ import com.fasterxml.jackson.annotation.JsonCreator;
  * v2 trên dữ liệu bản ghi hiện tại, đánh giá phía server trước khi
  * chiếm trạng thái; null = không cổng.
  *
+ * {@code actionOnly}: cạnh chỉ được chiếm qua bước transition của
+ * một hành động khai báo (nơi hiệu ứng kèm theo như biến động/đảo
+ * biến động chạy nguyên tử cùng giao dịch); gọi transition trực
+ * tiếp bị chặn để không bỏ qua hiệu ứng. Vắng mặt/false = gọi trực
+ * tiếp như cũ.
+ *
  * <p>{@code callerGroups} (GĐ2 lát executor, ADR-0003): nhóm được
  * gọi cạnh này, giao với sàn {@code allowedGroups} của loại. Rỗng =
  * thừa hưởng sàn loại (tương thích lát 1); có khai = actor phải
@@ -38,20 +44,24 @@ public record StateTransition(String name, List<String> fromStatuses,
                            String toStatus, String guardExpression,
                            Map<String, String> labels) {
         this(name, fromStatuses, toStatus, guardExpression, labels,
-                List.of(), false);
+                List.of(), null);
     }
 
-    /** Tương thích trước actionOnly. */
+    /** Tương thích: chưa khai actionOnly cho cạnh. */
     public StateTransition(String name, List<String> fromStatuses,
                            String toStatus, String guardExpression,
                            Map<String, String> labels,
                            List<String> callerGroups) {
         this(name, fromStatuses, toStatus, guardExpression, labels,
-                callerGroups, false);
+                callerGroups, null);
     }
 
     /** Cạnh chỉ chạy qua hành động khai báo, không gọi trực tiếp. */
     public boolean safeActionOnly() {
+        return Boolean.TRUE.equals(actionOnly);
+    }
+
+    public boolean actionOnlyFlag() {
         return Boolean.TRUE.equals(actionOnly);
     }
 

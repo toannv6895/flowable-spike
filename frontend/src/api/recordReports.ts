@@ -264,13 +264,16 @@ export const recordReportsApi = {
       `/api/record-reports/definitions/${enc(key)}/publish`,
       { method: 'POST' }),
 
-  runReport: (identity: Identity, key: string, locale: string) =>
+  runReport: (identity: Identity, key: string, locale: string,
+    filter?: Record<string, unknown> | null) =>
     request<ReportRunResult>(identity,
       `/api/record-reports/${enc(key)}/run`,
-      { method: 'POST', body: JSON.stringify({ locale }) }),
+      { method: 'POST',
+        body: JSON.stringify({ locale, filter: filter ?? null }) }),
 
   exportReport: async (identity: Identity, key: string,
-    locale: string): Promise<Blob> => {
+    locale: string,
+    filter?: Record<string, unknown> | null): Promise<Blob> => {
     const response = await fetch(
       `/api/record-reports/${enc(key)}/export?locale=${enc(locale)}`,
       {
@@ -283,7 +286,7 @@ export const recordReportsApi = {
           'Content-Type': 'application/json',
         },
         credentials: 'same-origin',
-        body: JSON.stringify({ locale }),
+        body: JSON.stringify({ locale, filter: filter ?? null }),
       });
     if (!response.ok) {
       const text = await response.text();

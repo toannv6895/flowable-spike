@@ -96,6 +96,7 @@ export function starterDefinition(
     contentHash: null,
     labels,
     transitions: [],
+    constraints: [],
     lockedStatuses: [],
   };
   if (template === 'catalog') {
@@ -121,6 +122,7 @@ export function starterDefinition(
       name: 'approve', fromStatuses: ['draft'], toStatus: 'approved',
       guardExpression: 'sum(lines.amount) > 0',
       labels: { vi: 'Duyệt', en: 'Approve' }, callerGroups: [],
+      actionOnly: false,
     }];
   } else if (template === 'movement') {
     base.fields = [

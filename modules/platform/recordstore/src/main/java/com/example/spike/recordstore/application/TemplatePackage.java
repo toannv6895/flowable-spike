@@ -6,6 +6,7 @@ import java.util.Map;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.DataActionDefinition;
 import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.RecordApprovalBinding;
 import com.example.spike.recordstore.api.RecordTemplateSummary;
 
 /**
@@ -26,7 +27,44 @@ public record TemplatePackage(String templateKey, int version,
                               List<NamedDefinition> reports,
                               List<NamedDefinition> printTemplates,
                               List<SampleRow> sampleRows,
-                              List<ScreenDefinition> screens) {
+                              List<ScreenDefinition> screens,
+                              List<SurfaceAccess> surfaceAccess,
+                              List<RecordApprovalBinding> approvals) {
+
+
+    /**
+     * Quyền bề mặt (RBAC) gói yêu cầu cho một group tenant
+     * (surface-access.json): permission cụ thể, không wildcard;
+     * cài template cấp role + assignment qua
+     * {@code TemplateSurfaceAccessPort}, preview nêu rõ trước khi
+     * admin cài. Không khai = gói không tự cấp bề mặt nào.
+     */
+    public record SurfaceAccess(String group,
+                                Map<String, String> labels,
+                                List<String> permissions) {
+        public SurfaceAccess {
+            labels = labels == null ? Map.of() : Map.copyOf(labels);
+            permissions = permissions == null ? List.of()
+                    : List.copyOf(permissions);
+        }
+    }
+
+    /** Constructor cũ (gói không khai bề mặt) cho test/caller cũ. */
+    public TemplatePackage(String templateKey, int version,
+                           Map<String, String> labels,
+                           Map<String, String> descriptions,
+                           Map<String, String> domainLabels,
+                           List<RecordTypeDefinition> types,
+                           List<DataActionDefinition> actions,
+                           List<DataGrant> grants,
+                           List<NamedDefinition> reports,
+                           List<NamedDefinition> printTemplates,
+                           List<SampleRow> sampleRows,
+                           List<ScreenDefinition> screens) {
+        this(templateKey, version, labels, descriptions, domainLabels,
+                null, types, actions, grants, reports, printTemplates,
+                sampleRows, screens, List.of(), List.of());
+    }
 
     /**
      * Workspace/app đích của màn hình trong gói (manifest
@@ -63,11 +101,12 @@ public record TemplatePackage(String templateKey, int version,
         }
     }
 
-    /** Constructor tương thích gói cũ chưa khai workspace/app. */
+    /** Constructor tương thích gói chưa khai bề mặt/duyệt. */
     public TemplatePackage(String templateKey, int version,
                            Map<String, String> labels,
                            Map<String, String> descriptions,
                            Map<String, String> domainLabels,
+                           WorkspaceApp workspaceApp,
                            List<RecordTypeDefinition> types,
                            List<DataActionDefinition> actions,
                            List<DataGrant> grants,
@@ -76,8 +115,9 @@ public record TemplatePackage(String templateKey, int version,
                            List<SampleRow> sampleRows,
                            List<ScreenDefinition> screens) {
         this(templateKey, version, labels, descriptions,
-                domainLabels, null, types, actions, grants, reports,
-                printTemplates, sampleRows, screens);
+                domainLabels, workspaceApp, types, actions, grants,
+                reports, printTemplates, sampleRows, screens,
+                List.of(), List.of());
     }
 
     /** Định nghĩa báo cáo/mẫu in đóng gói: khoá + nhãn + thân JSON. */
@@ -135,6 +175,10 @@ public record TemplatePackage(String templateKey, int version,
         sampleRows = sampleRows == null ? List.of()
                 : List.copyOf(sampleRows);
         screens = screens == null ? List.of() : List.copyOf(screens);
+        surfaceAccess = surfaceAccess == null ? List.of()
+                : List.copyOf(surfaceAccess);
+        approvals = approvals == null ? List.of()
+                : List.copyOf(approvals);
     }
 
     public RecordTemplateSummary summary() {

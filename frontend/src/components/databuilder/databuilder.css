@@ -4,8 +4,12 @@
   display: grid;
   grid-template-columns: 336px minmax(0, 1fr);
   gap: 14px;
-  align-items: start;
+  align-items: stretch;
+  /* Bottom balance: nền panel trái/listview kéo gần hết chiều cao khung
+     editor (topbar + chrome ~150px), không dừng lưng chừng khi ít mục. */
+  min-height: calc(100dvh - 150px);
 }
+.db-main > .card:last-child, .db-rail > .card:last-child { flex: 1 1 auto; }
 .db-layout .card { padding: 16px; }
 /* Cột trái: danh sách + thẻ phụ (kiểm tra / tự hoàn thành / bản ghi)
    xếp dọc, dính theo viewport và tự cuộn — một mục hay nhiều mục đều
@@ -25,7 +29,7 @@
 .db-rail .db-table td code { white-space: nowrap; }
 .db-rail-search { flex: 1 1 150px; margin: 0; min-width: 0; }
 @media (max-width: 1100px) {
-  .db-layout { grid-template-columns: 1fr; }
+  .db-layout { grid-template-columns: 1fr; min-height: 0; }
   .db-rail { position: static; max-height: none; overflow: visible; }
   .db-rail .db-list { max-height: 320px; }
 }

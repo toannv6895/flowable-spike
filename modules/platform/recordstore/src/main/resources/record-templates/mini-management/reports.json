@@ -2,7 +2,7 @@
   {
     "key": "document_total_by_region",
     "labels": {
-      "vi": "Tổng chứng từ theo vùng",
+      "vi": "Tổng chứng từ theo vùng (đã duyệt)",
       "en": "Document total by region"
     },
     "definition": {
@@ -17,7 +17,11 @@
           "function": "COUNT"
         }
       ],
-      "filter": null
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "APPROVED"
+      }
     }
   }
 ]
