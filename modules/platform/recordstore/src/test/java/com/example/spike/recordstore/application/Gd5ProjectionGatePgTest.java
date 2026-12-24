@@ -149,7 +149,7 @@ class Gd5ProjectionGatePgTest {
                     "V38__record_movement_rollup.sql",
                     "V41__record_projection.sql",
                     "V39__event_outbox.sql",
-                    "V43__data_access_policy.sql",
+                    "V45__data_access_policy.sql",
                     "V42__external_call_journal.sql",
                     "V40__event_delivery_relay.sql")) {
                 st.execute(Files.readString(migrations.resolve(file)));

@@ -49,7 +49,7 @@ class DataAccessPolicyPgTest {
             st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA gd5a_test");
             st.execute("set search_path to gd5a_test");
             Path migration = Path.of("../../../app/src/main/resources/"
-                    + "db/migration/V43__data_access_policy.sql");
+                    + "db/migration/V45__data_access_policy.sql");
             st.execute(Files.readString(migration));
         }
         ds.setCurrentSchema("gd5a_test,public");
