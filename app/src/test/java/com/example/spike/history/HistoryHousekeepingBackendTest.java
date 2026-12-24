@@ -478,12 +478,38 @@ class HistoryHousekeepingBackendTest {
     }
 
     private void seedIndexRow(String instanceId) {
-        jdbc.update("insert into work_index_item (id, tenant_id,"
-                + " item_type, item_id, status, completed, deleted,"
-                + " indexed_at) values (?,?,?,?,?,?,?,?)",
-                UUID.randomUUID().toString(), tenant, "process",
-                instanceId, "completed", true, false,
-                java.sql.Timestamp.from(Instant.now()));
+        // The live after-commit refresh may already have indexed
+        // this process (unique key tenant/type/id, enforced in
+        // dev/test since prod-fix-tests-20261224): seed idempotently
+        // by updating that row to the same completed state instead
+        // of inserting a duplicate. A refresh landing between the
+        // update and the insert loses the insert race and falls
+        // back to the update. Assertion unchanged: exactly the
+        // completed index row the housekeeping counts expect.
+        java.sql.Timestamp now =
+                java.sql.Timestamp.from(Instant.now());
+        if (updateIndexRow(instanceId, now) > 0) {
+            return;
+        }
+        try {
+            jdbc.update("insert into work_index_item (id, tenant_id,"
+                    + " item_type, item_id, status, completed, deleted,"
+                    + " indexed_at) values (?,?,?,?,?,?,?,?)",
+                    UUID.randomUUID().toString(), tenant, "process",
+                    instanceId, "completed", true, false, now);
+        } catch (org.springframework.dao.DuplicateKeyException race) {
+            updateIndexRow(instanceId, now);
+        }
+    }
+
+    private int updateIndexRow(String instanceId,
+            java.sql.Timestamp now) {
+        return jdbc.update("update work_index_item set"
+                + " status = 'completed', completed = true,"
+                + " deleted = false, indexed_at = ?"
+                + " where tenant_id = ? and item_type = 'process'"
+                + " and item_id = ?",
+                now, tenant, instanceId);
     }
 
     private void seedDecisionRow(String instanceId) {

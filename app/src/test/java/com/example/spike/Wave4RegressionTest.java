@@ -225,13 +225,28 @@ class Wave4RegressionTest {
         String docId = mapper.readTree(doc).get("id").asString();
 
         // GEN-5: search finds the task by the attached document name.
-        String found = mvc.perform(as(get("/api/search/work")
-                        .param("q", name), "olivia", WORK))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        JsonNode foundJson = mapper.readTree(found);
-        org.assertj.core.api.Assertions.assertThat(
-                foundJson.get("total").asInt()).isGreaterThanOrEqualTo(1);
+        // Index refresh runs on the bounded after-commit executor
+        // (prod-blocker 2026-12-23), so first visibility is eventual:
+        // poll with a deadline instead of asserting the same instant
+        // the document was attached. The assertion itself is
+        // unchanged (total >= 1); a refresh that never lands still
+        // fails, with the real total in the message.
+        int foundTotal = 0;
+        long searchDeadline = System.currentTimeMillis() + 30000;
+        while (System.currentTimeMillis() < searchDeadline) {
+            String found = mvc.perform(as(get("/api/search/work")
+                            .param("q", name), "olivia", WORK))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            JsonNode foundJson = mapper.readTree(found);
+            foundTotal = foundJson.get("total").asInt();
+            if (foundTotal >= 1) {
+                break;
+            }
+            Thread.sleep(100);
+        }
+        org.assertj.core.api.Assertions.assertThat(foundTotal)
+                .isGreaterThanOrEqualTo(1);
 
         mvc.perform(as(post("/api/work/tasks/" + taskId + "/actions"),
                         "olivia", WORK)

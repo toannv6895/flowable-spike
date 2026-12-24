@@ -1206,10 +1206,17 @@ class ModelingEngineLimitsTest {
     /**
      * Move the instance's timer job to executable and let it run.
      * The async executor is always on and may execute the moved job
-     * before the manual executeJob call (JobNotFound / optimistic
-     * locking) -- that is the same effect exactly once, so tolerate
-     * it and wait for the job to leave every queue instead of
-     * racing the executor.
+     * before (or concurrently with) the manual executeJob call:
+     * JobNotFound / optimistic locking when it finished first, or
+     * "UserTask should not be signalled before complete" when the
+     * manual call loaded the job before the executor's transaction
+     * committed and then signals the execution the executor already
+     * advanced to the user task. All three are the same effect
+     * exactly once -- but only if the job really left every queue,
+     * which the poll below verifies (same rule as the Inspect
+     * timer trigger); a job still queued after the deadline, or
+     * parked in dead-letter, fails here and the caller's task
+     * assertion still has to hold.
      */
     private void fireTimerJob(String processInstanceId)
             throws Exception {
@@ -1220,18 +1227,35 @@ class ModelingEngineLimitsTest {
         managementService.moveTimerToExecutableJob(jobId);
         try {
             managementService.executeJob(jobId);
-        } catch (org.flowable.job.api.JobNotFoundException
-                | org.flowable.common.engine.api
-                        .FlowableOptimisticLockingException raced) {
-            // Executor ran it first; verified by the poll below.
+        } catch (org.flowable.common.engine.api.FlowableException
+                raced) {
+            // Executor may have run it first/concurrently; the
+            // queue poll below decides whether that is true.
+            if (!String.valueOf(raced.getMessage()).contains(
+                    "should not be signalled")
+                    && !(raced instanceof org.flowable.job.api
+                            .JobNotFoundException)
+                    && !(raced instanceof org.flowable.common.engine
+                            .api.FlowableOptimisticLockingException)) {
+                throw raced;
+            }
         }
-        for (int i = 0; i < 100
-                && managementService.createJobQuery().jobId(jobId)
-                        .count() > 0; i++) {
+        long deadline = System.currentTimeMillis() + 30000;
+        while (queuedJobCount(jobId) > 0
+                && System.currentTimeMillis() < deadline) {
             Thread.sleep(100);
         }
-        assertThat(managementService.createJobQuery().jobId(jobId)
-                .count()).isZero();
+        assertThat(queuedJobCount(jobId)).isZero();
+    }
+
+    private long queuedJobCount(String jobId) {
+        return managementService.createJobQuery().jobId(jobId).count()
+                + managementService.createTimerJobQuery()
+                        .jobId(jobId).count()
+                + managementService.createDeadLetterJobQuery()
+                        .jobId(jobId).count()
+                + managementService.createSuspendedJobQuery()
+                        .jobId(jobId).count();
     }
 
     private List<String> tasks(String processInstanceId) {

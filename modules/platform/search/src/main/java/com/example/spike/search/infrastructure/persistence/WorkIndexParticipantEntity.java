@@ -5,10 +5,18 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 /** Candidate/participant/watcher relation of an indexed item (V9). */
 @Entity
-@Table(name = "work_index_participant")
+// Unique key mirrors Flyway V9: the dev/test profile runs with
+// Flyway off and Hibernate owning DDL, so without the constraint
+// here concurrent upserts (live refresh vs rebuild) insert
+// duplicate rows and the single-result finder then fails the
+// rebuild with "Query did not return a unique result".
+@Table(name = "work_index_participant", uniqueConstraints =
+        @UniqueConstraint(name = "uq_work_index_participant",
+                columnNames = {"tenant_id", "item_type", "item_id", "relation", "principal"}))
 public class WorkIndexParticipantEntity {
     @Id
     @Column(name = "id", nullable = false)
