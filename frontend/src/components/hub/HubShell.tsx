@@ -1,16 +1,16 @@
 import { t as tr } from '../../i18n';
 import { ReactElement, useEffect, useState } from 'react';
 import {
-  ClearOutlined, CloudUploadOutlined, DatabaseOutlined, FileOutlined, InboxOutlined,
-  FileTextOutlined, SafetyCertificateOutlined, ToolOutlined,
+  ClearOutlined, CloudUploadOutlined, DatabaseOutlined, FileOutlined, GlobalOutlined, InboxOutlined,
+  FileTextOutlined, LockOutlined, SafetyCertificateOutlined, ToolOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { HubOverview, hubApi } from './api';
 import { toastWarning } from '../ui';
 import {
-  HUB_SECTION_LABELS, HubSection, canAccessHub, hubHash,
-  resolveHubHash, visibleHubSections,
+  HUB_SECTION_LABELS, HubSection, canAccessHub, canWriteEnvironment,
+  hubHash, resolveHubHash, visibleHubSections,
 } from './logic';
 import { InstancesPanel } from './InstancesPanel';
 import { JobsPanel } from './JobsPanel';
@@ -20,6 +20,7 @@ import { AuditPanel, IdentityPanel, IndexesPanel } from './AdminPanels';
 import { HousekeepingPanel } from './HousekeepingPanel';
 import { AppLogsPanel } from './AppLogsPanel';
 import { SecurityPanel } from './SecurityPanel';
+import { EnvironmentPanel } from './EnvironmentPanel';
 import { Btn } from '../../ui';
 // Hub shell: sidebar ít chữ (icon + nhãn ngắn), mỗi section một panel
 // tập trung. Thiếu access-hub/admin thì panel 403 gọn, backend vẫn
@@ -35,7 +36,8 @@ const SECTION_ICONS: Record<HubSection, ReactElement> = {
   audit: <UnorderedListOutlined aria-hidden />,
   logs: <FileTextOutlined aria-hidden />,
   housekeeping: <ClearOutlined aria-hidden />,
-  security: <SafetyCertificateOutlined aria-hidden />,
+  security: <LockOutlined aria-hidden />,
+  environment: <GlobalOutlined aria-hidden />,
 };
 
 export function HubShell({ identity }: { identity: Identity }) {
@@ -169,6 +171,10 @@ export function HubShell({ identity }: { identity: Identity }) {
           <HousekeepingPanel identity={identity} />
         )}
         {section === 'security' && <SecurityPanel identity={identity} />}
+        {section === 'environment' && (
+          <EnvironmentPanel identity={identity}
+            canWrite={canWriteEnvironment(identity.groups)} />
+        )}
       </main>
     </div>
   );

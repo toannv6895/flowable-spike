@@ -6,6 +6,7 @@ import { DS_PRIMARY } from '../../designSystem';
 export const HUB_SECTIONS = [
   'instances', 'jobs', 'deployments', 'content', 'indexes',
   'identity', 'audit', 'logs', 'housekeeping', 'security',
+  'environment',
 ] as const;
 
 export type HubSection = typeof HUB_SECTIONS[number];
@@ -21,6 +22,7 @@ export const HUB_SECTION_LABELS: Record<HubSection, string> = {
   get logs() { return tr('hub.sectionLogs'); },
   get housekeeping() { return tr('hub.sectionHousekeeping'); },
   get security() { return tr('hub.sectionSecurity'); },
+  get environment() { return tr('hub.sectionEnvironment'); },
 };
 
 export function parseGroups(groups: string): Set<string> {
@@ -78,6 +80,7 @@ export const HUB_SECTION_PERMISSIONS: Record<HubSection, string> = {
   logs: 'hub:log:read',
   housekeeping: 'hub:instance:housekeeping:read',
   security: 'hub:secret:read',
+  environment: 'hub:environment:read',
 };
 
 /**
@@ -90,8 +93,13 @@ export function visibleHubSections(groups: string): HubSection[] {
     // Bảo mật (OAuth/bí mật): reader chỉ-đọc không vào được,
     // khớp gate backend hub:oauth:*/hub:secret:* (write-side).
     if (section === 'security') {
-      return canSeeSecurityPanel(groups, 'oauth')
+      return canSeeSecurityPanel(groups, 'roles')
+        || canSeeSecurityPanel(groups, 'oauth')
         || canSeeSecurityPanel(groups, 'secret');
+    }
+    // Môi trường (subdomain/SSO): như Bảo mật, reader ẩn.
+    if (section === 'environment') {
+      return canSeeEnvironment(groups);
     }
     return hasHubPermission(groups, HUB_SECTION_PERMISSIONS[section]);
   });
@@ -100,22 +108,40 @@ export function visibleHubSections(groups: string): HubSection[] {
 /** Panel Bảo mật theo quyền mịn: operator thấy đủ, reader ẩn,
  * hub:secret:read chỉ panel Bí mật, hub:oauth:* chỉ OAuth. */
 export function canSeeSecurityPanel(
-  groups: string, area: 'oauth' | 'secret',
+  groups: string, area: 'roles' | 'oauth' | 'secret',
 ): boolean {
   const set = parseGroups(groups);
   if (set.has('access-hub') || set.has('admin')) return true;
-  return [...set].some((g) => g === `hub:${area}:read`
-    || g === `hub:${area}:write` || g === `hub:${area}:*`
+  const key = area === 'roles' ? 'role' : area;
+  return [...set].some((g) => g === `hub:${key}:read`
+    || g === `hub:${key}:write` || g === `hub:${key}:*`
     || g === 'hub:*');
 }
 
 export function canWriteSecurityPanel(
-  groups: string, area: 'oauth' | 'secret',
+  groups: string, area: 'roles' | 'oauth' | 'secret',
 ): boolean {
   const set = parseGroups(groups);
   if (set.has('access-hub') || set.has('admin')) return true;
-  return [...set].some((g) => g === `hub:${area}:write`
-    || g === `hub:${area}:*` || g === 'hub:*');
+  const key = area === 'roles' ? 'role' : area;
+  return [...set].some((g) => g === `hub:${key}:write`
+    || g === `hub:${key}:*` || g === 'hub:*');
+}
+
+/** Môi trường: operator/admin hoặc hub:environment:read/write. */
+export function canSeeEnvironment(groups: string): boolean {
+  const set = parseGroups(groups);
+  if (set.has('access-hub') || set.has('admin')) return true;
+  return [...set].some((g) => g === 'hub:environment:read'
+    || g === 'hub:environment:write' || g === 'hub:environment:*'
+    || g === 'hub:*');
+}
+
+export function canWriteEnvironment(groups: string): boolean {
+  const set = parseGroups(groups);
+  if (set.has('access-hub') || set.has('admin')) return true;
+  return [...set].some((g) => g === 'hub:environment:write'
+    || g === 'hub:environment:*' || g === 'hub:*');
 }
 
 /** API chưa sẵn sàng (404) hoặc kho chưa bật (503):

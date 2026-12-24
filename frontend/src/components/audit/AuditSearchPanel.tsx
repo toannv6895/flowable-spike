@@ -238,6 +238,16 @@ export function AuditSearchPanel({ identity, showIndex = false }: {
           options={AUDIT_RANGES.map((r) => ({
             value: r, label: tr(RANGE_LABELS[r]),
           }))} />
+        {(filters.q || filters.category || filters.action
+          || filters.actor || filters.outcome
+          || filters.range !== '7d') && (
+          <Btn variant="ghost" type="button"
+            onClick={() => setFilters({
+              q: '', action: '', actor: '', range: '7d',
+            })}>
+            {tr('hub.clearFilters')}
+          </Btn>
+        )}
       </div>
 
       {aggs && (days.length > 0 || aggs.byAction.length > 0) && (
