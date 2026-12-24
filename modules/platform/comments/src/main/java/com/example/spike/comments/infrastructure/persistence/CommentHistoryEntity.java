@@ -29,6 +29,9 @@ public class CommentHistoryEntity {
     private long version;
     @Column(name = "body", nullable = false, length = 4000)
     private String body;
+    /** Sanitized HTML the replaced version carried; null if plain. */
+    @Column(name = "body_html", length = 20000)
+    private String bodyHtml;
     @Column(name = "edited_by", nullable = false, length = 128)
     private String editedBy;
     @Column(name = "edited_at", nullable = false)
@@ -38,12 +41,14 @@ public class CommentHistoryEntity {
     }
 
     public CommentHistoryEntity(String tenantId, Long commentId, long version,
-                                String body, String editedBy,
+                                String body, String bodyHtml,
+                                String editedBy,
                                 Instant editedAt) {
         this.tenantId = tenantId;
         this.commentId = commentId;
         this.version = version;
         this.body = body;
+        this.bodyHtml = bodyHtml;
         this.editedBy = editedBy;
         this.editedAt = editedAt;
     }
@@ -51,6 +56,7 @@ public class CommentHistoryEntity {
     public Long getCommentId() { return commentId; }
     public long getVersion() { return version; }
     public String getBody() { return body; }
+    public String getBodyHtml() { return bodyHtml; }
     public String getEditedBy() { return editedBy; }
     public Instant getEditedAt() { return editedAt; }
 }

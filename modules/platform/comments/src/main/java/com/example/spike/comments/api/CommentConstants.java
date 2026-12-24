@@ -20,6 +20,10 @@ public final class CommentConstants {
             Set.of(SCOPE_TASK, SCOPE_CASE, SCOPE_PROCESS);
 
     public static final int MAX_BODY_LENGTH = 4000;
+    /** Cap on sanitized rich-text HTML stored in body_html. */
+    public static final int MAX_BODY_HTML_LENGTH = 20000;
+    /** Cap on raw rich-text HTML accepted before sanitizing. */
+    public static final int MAX_RAW_BODY_HTML_LENGTH = 50000;
     public static final int MAX_SCOPE_ID_LENGTH = 128;
     public static final int MAX_DEPTH = 10;
     public static final int MAX_MENTIONS = 20;
