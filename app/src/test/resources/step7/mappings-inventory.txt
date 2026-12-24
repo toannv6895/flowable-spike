@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=635
+# total=636
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -491,6 +491,7 @@ POST /api/platform-api/content-items/{id}/new-version
 POST /api/platform-api/content-items/{id}/revert/{targetId}
 POST /api/platform-api/dashboard-component-definitions/{key}/query
 POST /api/platform-api/decision-service-models/{key}/evaluate (+alternates)
+POST /api/platform-api/folder-items
 POST /api/platform-api/folder-items
 POST /api/platform-api/notification-models/{key}/preview
 POST /api/platform-api/notification-models/{key}/test-send
