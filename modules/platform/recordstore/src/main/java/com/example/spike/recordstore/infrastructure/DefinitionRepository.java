@@ -146,6 +146,34 @@ final class DefinitionRepository {
                     text(childNode, "orderBy"));
         }
         String kind = text(node, "kind");
+        FieldDef.MovementDef movement = null;
+        JsonNode movementNode = node.get("movement");
+        if (movementNode != null && movementNode.isObject()) {
+            movement = new FieldDef.MovementDef(
+                    movementNode.hasNonNull("scale")
+                            ? movementNode.get("scale").asInt() : null,
+                    text(movementNode, "minBalance"),
+                    text(movementNode, "maxBalance"),
+                    text(movementNode, "guard"),
+                    text(movementNode, "guardMessage"),
+                    text(movementNode, "allowGuardOverride"),
+                    text(movementNode, "reversalGuard"));
+        }
+        FieldDef.RollupDef rollup = null;
+        JsonNode rollupNode = node.get("rollup");
+        if (rollupNode != null && rollupNode.isObject()) {
+            rollup = new FieldDef.RollupDef(
+                    text(rollupNode, "sourceKind"),
+                    text(rollupNode, "sourceTypeKey"),
+                    text(rollupNode, "referenceField"),
+                    text(rollupNode, "childField"),
+                    text(rollupNode, "relationKey"),
+                    text(rollupNode, "function"),
+                    text(rollupNode, "sourceField"),
+                    text(rollupNode, "filter"),
+                    rollupNode.hasNonNull("scale")
+                            ? rollupNode.get("scale").asInt() : null);
+        }
         return new FieldDef(
                 text(node, "name"), text(node, "typeRef"),
                 kind == null ? FieldKind.SCALAR
@@ -161,7 +189,8 @@ final class DefinitionRepository {
                 expression(node.get("requiredWhen")),
                 reference, child, parseLabels(node.get("labels")),
                 node.hasNonNull("order") ? node.get("order").asInt() : null,
-                bool(node, "projectable"), bool(node, "sensitive"));
+                bool(node, "projectable"), bool(node, "sensitive"),
+                movement, rollup);
     }
 
     private ExpressionSource expression(JsonNode node) {

@@ -22,6 +22,16 @@ public final class ApiPaths {
     public static final String AGGREGATE = "/{typeKey}/aggregate";
     public static final String TRANSITION =
             "/{typeKey}/instances/{id}/transitions/{name}";
+    public static final String MOVEMENTS =
+            "/{typeKey}/instances/{id}/movements";
+    public static final String BALANCES =
+            "/{typeKey}/instances/{id}/balances";
+    public static final String ROLLUP_SOURCES =
+            "/{typeKey}/instances/{id}/rollups/{field}/sources";
+    public static final String RECONCILIATION_RUNS =
+            "/reconciliation/runs";
+    public static final String RECONCILIATION_REPAIR =
+            "/reconciliation/findings/{findingId}/repair";
 
     private ApiPaths() {
     }

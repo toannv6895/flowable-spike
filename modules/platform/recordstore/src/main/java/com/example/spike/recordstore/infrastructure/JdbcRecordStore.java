@@ -39,6 +39,7 @@ import com.example.spike.recordstore.api.AggregateQuery;
 import com.example.spike.recordstore.api.ChangeLogEntry;
 import com.example.spike.recordstore.api.ErrorCodes;
 import com.example.spike.recordstore.api.RecordCommands;
+import com.example.spike.recordstore.api.MovementApi;
 import com.example.spike.recordstore.api.RecordPage;
 import com.example.spike.recordstore.api.RecordQuery;
 import com.example.spike.recordstore.api.RecordStore;
@@ -85,6 +86,8 @@ public class JdbcRecordStore implements RecordStore {
     private final DefinitionRepository definitions;
     private final int parallelWorkers;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final MovementEngine movementEngine = new MovementEngine(this);
+    private final RollupEngine rollupEngine = new RollupEngine(this);
 
     public JdbcRecordStore(DataSource dataSource,
                            PromotionRegistry registry,
@@ -109,6 +112,28 @@ public class JdbcRecordStore implements RecordStore {
      * sai selectivity và mất song song (aggregate API 67 -> 166 ms
      * sau 5 lần chạy khi plan cache chuyển generic, đo gate2).
      */
+    // Điểm cắm engine GĐ3 (cùng package): một cổng ghi duy nhất,
+    // engine tham gia giao dịch hiện tại qua inTx của store.
+    DefinitionRepository definitions() {
+        return definitions;
+    }
+
+    PromotionRegistry registry() {
+        return registry;
+    }
+
+    ComputedFields computed() {
+        return computed;
+    }
+
+    MovementEngine movementEngine() {
+        return movementEngine;
+    }
+
+    RollupEngine rollupEngine() {
+        return rollupEngine;
+    }
+
     private void setParallelWorkers(Connection conn) throws SQLException {
         // force_custom_plan luôn bật ở đường query/aggregate kể cả khi
         // parallel-workers=0: chỉ mục registry partial theo
@@ -225,7 +250,7 @@ public class JdbcRecordStore implements RecordStore {
         }
     }
 
-    private RecordStoreException translate(SQLException e) {
+    RecordStoreException translate(SQLException e) {
         if ("40P01".equals(e.getSQLState())
                 || "55P03".equals(e.getSQLState())) {
             // Deadlock / lock_timeout: giao dịch đã rollback toàn bộ,
@@ -261,7 +286,7 @@ public class JdbcRecordStore implements RecordStore {
     }
 
     /** Định nghĩa thi hành hoặc NOT_FOUND thống nhất (kể cả ngoài quyền). */
-    private DefinitionSnapshot requireDefinition(Connection conn,
+    DefinitionSnapshot requireDefinition(Connection conn,
                                                  ActorContext actor,
                                                  String typeKey)
             throws SQLException {
@@ -274,7 +299,7 @@ public class JdbcRecordStore implements RecordStore {
         return def;
     }
 
-    private DefinitionSnapshot shapeDefinition(Connection conn,
+    DefinitionSnapshot shapeDefinition(Connection conn,
                                                ActorContext actor, Row row)
             throws SQLException {
         return definitions.publishedVersion(conn, actor.tenantId(),
@@ -294,7 +319,7 @@ public class JdbcRecordStore implements RecordStore {
     }
 
     /** Khoá vòng đời mọi đường ghi (ADR-0003, F-03). */
-    private void requireNotLocked(DefinitionSnapshot def, Row row) {
+    void requireNotLocked(DefinitionSnapshot def, Row row) {
         if (def.isLockedStatus(row.status())) {
             throw new RecordStoreException(ErrorCodes.STATE_LOCKED,
                     "Bản ghi đang ở trạng thái " + row.status()
@@ -315,6 +340,74 @@ public class JdbcRecordStore implements RecordStore {
                 && parent.tenantId().equals(actor.tenantId())) {
             requireNotLocked(shapeDefinition(conn, actor, parent),
                     parent);
+        }
+    }
+
+
+    // ---- GĐ3: gương movement/rollup trong ghi thường ----
+
+    /**
+     * Giá trị hệ thống cho trường movement/rollup khi ghi thường:
+     * tạo mới = rỗng (số dư 0, count/sum 0, avg/min/max null), cập
+     * nhật = giữ nguyên gương đang lưu. Client gửi giá trị khác
+     * giá trị hiện tại/khác rỗng lúc tạo bị từ chối 400 readonly
+     * (D3-3): tưởng đã sửa được số dư là lỗi nghiệp vụ nguy hiểm;
+     * gửi trùng giá trị hiện tại (form gửi lại toàn bộ) qua êm.
+     */
+    private Map<String, Object> systemFieldValues(
+            DefinitionSnapshot def, Map<String, Object> input,
+            Map<String, Object> current) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (FieldDef field : def.fields()) {
+            if (!field.isMovement() && !field.isRollup()) {
+                continue;
+            }
+            Object currentValue = current == null ? null
+                    : current.get(field.name());
+            if (current == null && (field.isMovement()
+                    || "count".equals(field.rollup().effectiveFunction())
+                    || "sum".equals(field.rollup().effectiveFunction()))) {
+                currentValue = "0";
+            }
+            Object sent = input == null ? null : input.get(field.name());
+            if (sent != null) {
+                BigDecimal sentDecimal = MirrorWriter.decimalOf(sent);
+                BigDecimal currentDecimal =
+                        MirrorWriter.decimalOf(currentValue);
+                boolean same = sentDecimal != null
+                        && currentDecimal != null
+                        && sentDecimal.compareTo(currentDecimal) == 0;
+                if (!same) {
+                    throw new RecordStoreException(
+                            field.isMovement()
+                                    ? ErrorCodes.MOVEMENT_FIELD_READONLY
+                                    : ErrorCodes.ROLLUP_FIELD_READONLY,
+                            "Trường " + field.name()
+                                    + " do hệ thống duy trì, không sửa "
+                                    + "trực tiếp được"
+                                    + (field.isMovement()
+                                            ? ": số dư chỉ đổi qua biến động"
+                                            : ": giá trị tổng hợp từ bản ghi nguồn"));
+                }
+            }
+            if (currentValue != null) {
+                out.put(field.name(), currentValue);
+            }
+        }
+        return out;
+    }
+
+    private RollupEngine.SourceSnapshot snapshot(Row row,
+                                                 Map<String, Object> data) {
+        return new RollupEngine.SourceSnapshot(row.typeKey(), row.id(),
+                row.parentId(), row.status(), data);
+    }
+
+    private void requireReconciliationAdmin(ActorContext actor) {
+        if (!actor.groups().contains(DefinitionSnapshot.ADMIN_GROUP)) {
+            throw new RecordStoreException(
+                    ErrorCodes.RECONCILIATION_FORBIDDEN,
+                    "Đối soát và sửa lệch chỉ dành cho quản trị tenant");
         }
     }
 
@@ -341,8 +434,9 @@ public class JdbcRecordStore implements RecordStore {
             Map<String, Object> input = new LinkedHashMap<>(
                     command.data() == null ? Map.of() : command.data());
             input.putAll(computed.defaults(def, input, actor));
-            Map<String, Object> computedValues =
-                    computed.compute(def, input, Map.of(), actor);
+            Map<String, Object> computedValues = new LinkedHashMap<>(
+                    computed.compute(def, input, Map.of(), actor));
+            computedValues.putAll(systemFieldValues(def, input, null));
             Map<String, Object> data = DataNormalizer.normalize(
                     def, input, computedValues);
             computed.checkRequiredWhen(def, data, actor);
@@ -386,6 +480,11 @@ public class JdbcRecordStore implements RecordStore {
             }
             writeChangeLog(conn, actor, def, id, ChangeLogEntry.Op.CREATED,
                     List.copyOf(data.keySet()), Map.of(), data, now);
+            movementEngine.initState(conn, actor, def, id);
+            rollupEngine.initState(conn, actor, def, id);
+            rollupEngine.sourceChanged(conn, actor, null,
+                    new RollupEngine.SourceSnapshot(def.typeKey(), id,
+                            command.parentId(), def.initialStatus(), data));
             if (command.parentId() != null) {
                 recomputeParent(conn, actor, command.parentId(), 0);
             }
@@ -472,7 +571,7 @@ public class JdbcRecordStore implements RecordStore {
         }
     }
 
-    private void collectSlotValues(DefinitionSnapshot def,
+    void collectSlotValues(DefinitionSnapshot def,
                                    Map<String, PromotionRegistry.Slot> slots,
                                    Map<String, Object> data,
                                    List<String> columns,
@@ -548,8 +647,11 @@ public class JdbcRecordStore implements RecordStore {
                     ? Map.of() : command.data();
             Map<String, List<Map<String, Object>>> children =
                     loadChildCollections(conn, actor, def, row.id());
-            Map<String, Object> computedValues =
-                    computed.compute(def, input, children, actor);
+            Map<String, Object> beforeData = parseData(row.dataJson());
+            Map<String, Object> computedValues = new LinkedHashMap<>(
+                    computed.compute(def, input, children, actor));
+            computedValues.putAll(
+                    systemFieldValues(def, input, beforeData));
             Map<String, Object> data = DataNormalizer.normalize(
                     def, input, computedValues);
             computed.checkRequiredWhen(def, data, actor);
@@ -557,12 +659,14 @@ public class JdbcRecordStore implements RecordStore {
             checkReferences(conn, actor, def, data);
             checkUnique(conn, actor, def, slots, data, row.id());
 
-            Map<String, Object> before = parseData(row.dataJson());
+            Map<String, Object> before = beforeData;
             Instant now = Instant.now();
             updateRow(conn, actor, def, slots, row, data, dataJson, now);
             writeChangeLog(conn, actor, def, row.id(),
                     ChangeLogEntry.Op.UPDATED, changedFields(before, data),
                     before, data, now);
+            rollupEngine.sourceChanged(conn, actor, snapshot(row, before),
+                    snapshot(row, data));
             if (row.parentId() != null) {
                 recomputeParent(conn, actor, row.parentId(), 0);
             }
@@ -570,7 +674,7 @@ public class JdbcRecordStore implements RecordStore {
         });
     }
 
-    private void updateRow(Connection conn, ActorContext actor,
+    void updateRow(Connection conn, ActorContext actor,
                            DefinitionSnapshot def,
                            Map<String, PromotionRegistry.Slot> slots,
                            Row row, Map<String, Object> data,
@@ -705,6 +809,10 @@ public class JdbcRecordStore implements RecordStore {
                     Map.of("status", row.status()),
                     Map.of("status", t.toStatus()), now,
                     row.status(), t.toStatus());
+            // Filter rollup có thể theo status nguồn.
+            rollupEngine.sourceChanged(conn, actor, snapshot(row, data),
+                    new RollupEngine.SourceSnapshot(row.typeKey(), row.id(),
+                            row.parentId(), t.toStatus(), data));
             return toView(def, loadRow(conn, row.id(), false));
         });
     }
@@ -776,6 +884,7 @@ public class JdbcRecordStore implements RecordStore {
                     "Chuỗi xoá theo reference quá sâu hoặc vòng tròn");
         }
         handleIncomingReferences(conn, actor, row, visited, depth);
+        movementEngine.requireDeletable(conn, actor, row);
         Instant now = Instant.now();
         try (PreparedStatement ps = conn.prepareStatement(
                 "UPDATE record_instance SET deleted_at = ?, deleted_by = ?, "
@@ -791,9 +900,12 @@ public class JdbcRecordStore implements RecordStore {
             ps.setString(6, actor.tenantId());
             ps.executeUpdate();
         }
+        Map<String, Object> deletedData = parseData(row.dataJson());
         writeChangeLog(conn, actor, def, row.id(),
                 ChangeLogEntry.Op.DELETED, List.of(),
-                parseData(row.dataJson()), Map.of(), now);
+                deletedData, Map.of(), now);
+        rollupEngine.sourceChanged(conn, actor, snapshot(row, deletedData),
+                null);
     }
 
     /**
@@ -890,6 +1002,8 @@ public class JdbcRecordStore implements RecordStore {
         writeChangeLog(conn, actor, sourceDef, locked.id(),
                 ChangeLogEntry.Op.UPDATED, List.of(fieldName), before, data,
                 now);
+        rollupEngine.sourceChanged(conn, actor, snapshot(locked, before),
+                snapshot(locked, data));
     }
 
     @Override
@@ -924,6 +1038,10 @@ public class JdbcRecordStore implements RecordStore {
             writeChangeLog(conn, actor, def, row.id(),
                     ChangeLogEntry.Op.RESTORED, List.of(), Map.of(), data,
                     now);
+            movementEngine.initState(conn, actor, def, row.id());
+            rollupEngine.initState(conn, actor, def, row.id());
+            rollupEngine.sourceChanged(conn, actor, null,
+                    snapshot(row, data));
             return toView(def, loadRow(conn, row.id(), false));
         });
     }
@@ -1394,6 +1512,19 @@ public class JdbcRecordStore implements RecordStore {
                             "Bản ghi đích của quan hệ không tồn tại");
                 }
             }
+            List<UUID> oldTargets = new ArrayList<>();
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT to_id FROM record_relation WHERE tenant_id = ? "
+                            + "AND from_id = ? AND relation_key = ?")) {
+                ps.setString(1, actor.tenantId());
+                ps.setObject(2, fromId);
+                ps.setString(3, relationKey);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        oldTargets.add(rs.getObject(1, UUID.class));
+                    }
+                }
+            }
             try (PreparedStatement ps = conn.prepareStatement(
                     "DELETE FROM record_relation WHERE tenant_id = ? "
                             + "AND from_id = ? AND relation_key = ?")) {
@@ -1417,6 +1548,8 @@ public class JdbcRecordStore implements RecordStore {
                 }
                 ps.executeBatch();
             }
+            rollupEngine.relationsChanged(conn, actor, from, relationKey,
+                    oldTargets, targets);
             return null;
         });
     }
@@ -1482,7 +1615,7 @@ public class JdbcRecordStore implements RecordStore {
 
     // ---- Kiểm tra dùng chung ----
 
-    private void requireAllowedLatest(Connection conn, ActorContext actor,
+    void requireAllowedLatest(Connection conn, ActorContext actor,
                                       String typeKey,
                                       DefinitionSnapshot shapeDef)
             throws SQLException {
@@ -1494,7 +1627,7 @@ public class JdbcRecordStore implements RecordStore {
         }
     }
 
-    private Row requireLiveRow(Connection conn, ActorContext actor, UUID id,
+    Row requireLiveRow(Connection conn, ActorContext actor, UUID id,
                                boolean forUpdate) throws SQLException {
         Row row = loadRow(conn, id, forUpdate);
         if (row == null || !row.tenantId().equals(actor.tenantId())
@@ -1635,12 +1768,15 @@ public class JdbcRecordStore implements RecordStore {
         writeChangeLog(conn, actor, parentDef, parent.id(),
                 ChangeLogEntry.Op.UPDATED, changedFields(before, data),
                 before, data, now);
+        // Computed của cha có thể là trường nguồn rollup của ông.
+        rollupEngine.sourceChanged(conn, actor, snapshot(parent, before),
+                snapshot(parent, data));
         if (parent.parentId() != null) {
             recomputeParent(conn, actor, parent.parentId(), depth + 1);
         }
     }
 
-    private Map<String, List<Map<String, Object>>> loadChildCollections(
+    Map<String, List<Map<String, Object>>> loadChildCollections(
             Connection conn, ActorContext actor, DefinitionSnapshot def,
             UUID parentId) throws SQLException {
         Map<String, List<Map<String, Object>>> out = new LinkedHashMap<>();
@@ -1678,7 +1814,7 @@ public class JdbcRecordStore implements RecordStore {
 
     // ---- Change log ----
 
-    private void writeChangeLog(Connection conn, ActorContext actor,
+    void writeChangeLog(Connection conn, ActorContext actor,
                                 DefinitionSnapshot def, UUID recordId,
                                 ChangeLogEntry.Op op,
                                 List<String> changedFields,
@@ -1689,7 +1825,7 @@ public class JdbcRecordStore implements RecordStore {
                 before, after, now, null, null);
     }
 
-    private void writeChangeLog(Connection conn, ActorContext actor,
+    void writeChangeLog(Connection conn, ActorContext actor,
                                 DefinitionSnapshot def, UUID recordId,
                                 ChangeLogEntry.Op op,
                                 List<String> changedFields,
@@ -1783,7 +1919,7 @@ public class JdbcRecordStore implements RecordStore {
 
     // ---- Ánh xạ hàng / JSON ----
 
-    private Row loadRow(Connection conn, UUID id, boolean forUpdate)
+    Row loadRow(Connection conn, UUID id, boolean forUpdate)
             throws SQLException {
         String sql = "SELECT " + COLUMNS + " FROM record_instance WHERE id = ?"
                 + (forUpdate ? " FOR UPDATE" : "");
@@ -1833,7 +1969,7 @@ public class JdbcRecordStore implements RecordStore {
         return out.toString();
     }
 
-    private RecordView toView(DefinitionSnapshot def, Row row) {
+    RecordView toView(DefinitionSnapshot def, Row row) {
         Map<String, Object> stored = parseData(row.dataJson());
         if (def.fields().isEmpty()) {
             return new RecordView(row.id(), row.tenantId(), row.typeKey(),
@@ -1914,7 +2050,7 @@ public class JdbcRecordStore implements RecordStore {
         }
     }
 
-    private String serializeChecked(Map<String, Object> data) {
+    String serializeChecked(Map<String, Object> data) {
         try {
             String json = mapper.writeValueAsString(data);
             if (json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
@@ -1938,5 +2074,84 @@ public class JdbcRecordStore implements RecordStore {
         for (int i = 0; i < params.size(); i++) {
             ps.setObject(i + 1, params.get(i));
         }
+    }
+
+    // ---- GĐ3 API: biến động / đảo ngược / đối soát / rollup ----
+
+    @Override
+    public List<MovementApi.MovementResult> appendMovements(
+            ActorContext actor,
+            List<MovementApi.AppendCommand> commands) {
+        return inTx(conn -> movementEngine.append(conn, actor, commands));
+    }
+
+    @Override
+    public List<MovementApi.MovementResult> reverseMovementsOf(
+            ActorContext actor, MovementApi.ReverseCommand command) {
+        return inTx(conn -> movementEngine.reverseOf(conn, actor, command));
+    }
+
+    @Override
+    public MovementApi.MovementResult reverseMovement(
+            ActorContext actor, UUID movementId, String reason,
+            boolean guardOverride) {
+        return inTx(conn -> movementEngine.reverseOne(conn, actor,
+                movementId, reason, guardOverride));
+    }
+
+    @Override
+    public List<MovementApi.MovementEntry> movements(
+            ActorContext actor, String typeKey, UUID targetId,
+            String fieldKey, Long beforeSeq, int limit) {
+        return inTx(conn -> movementEngine.history(conn, actor, typeKey,
+                targetId, fieldKey, beforeSeq, limit));
+    }
+
+    @Override
+    public List<MovementApi.BalanceView> balances(
+            ActorContext actor, String typeKey, UUID targetId) {
+        return inTx(conn -> movementEngine.balances(conn, actor, typeKey,
+                targetId));
+    }
+
+    @Override
+    public MovementApi.ReconciliationRun reconcile(
+            ActorContext actor, MovementApi.ScopeKind scopeKind,
+            String typeKey, String fieldKey) {
+        requireReconciliationAdmin(actor);
+        return inTx(conn -> scopeKind == MovementApi.ScopeKind.ROLLUP
+                ? rollupEngine.reconcile(conn, actor, typeKey, fieldKey)
+                : movementEngine.reconcile(conn, actor, typeKey, fieldKey));
+    }
+
+    @Override
+    public MovementApi.Finding repairFinding(
+            ActorContext actor, UUID findingId,
+            MovementApi.RepairResolution resolution, String reason) {
+        requireReconciliationAdmin(actor);
+        return inTx(conn -> movementEngine.repair(conn, actor, findingId,
+                resolution, reason));
+    }
+
+    @Override
+    public MovementApi.RollupExplanation rollupSources(
+            ActorContext actor, String typeKey, UUID targetId,
+            String fieldKey, int limit) {
+        return inTx(conn -> rollupEngine.explain(conn, actor, typeKey,
+                targetId, fieldKey, limit));
+    }
+
+    @Override
+    public Optional<RecordView> findByBusinessKey(
+            ActorContext actor, String typeKey, String businessKey) {
+        return inTx(conn -> movementEngine.findByBusinessKey(conn, actor,
+                typeKey, businessKey));
+    }
+
+    @Override
+    public RecordView createOrGetByBusinessKey(
+            ActorContext actor, MovementApi.CreateOrGetCommand command) {
+        return inTx(conn -> movementEngine.createOrGet(conn, actor,
+                command));
     }
 }

@@ -98,7 +98,8 @@ class DataActionExecutorPgTest {
             for (String file : List.of("V32__record_core.sql",
                     "V34__record_index_shape.sql",
                     "V35__record_change_log_transitioned.sql",
-                    "V36__data_action_execution.sql")) {
+                    "V36__data_action_execution.sql",
+                    "V38__record_movement_rollup.sql")) {
                 st.execute(Files.readString(migrations.resolve(file)));
             }
         }
