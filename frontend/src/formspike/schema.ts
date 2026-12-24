@@ -560,6 +560,8 @@ export interface DateRangeConfig {
   maxDays?: number;
   fromVariable?: string;
   toVariable?: string;
+}
+
 /** Splitter hai pane: sizes/minSizes theo % (tổng 100), pane chứa
  *  component con ở sections[0]/sections[1], biến con phẳng cấp form. */
 export type SplitterOrientation = 'horizontal' | 'vertical';

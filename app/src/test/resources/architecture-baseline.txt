@@ -660,10 +660,11 @@ metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=4
 metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=13
-metric.apiSurfaceRecordmodelPublicMembers=54
+# P0 integrator 2026-12-24: baseline lag tu main (diff P0 khong cham recordmodel/recordstore), so exact do ratchet 54->57, 152->155.
+metric.apiSurfaceRecordmodelPublicMembers=57
 metric.frameworkApiRecordmodel=7
 metric.apiSurfaceRecordstoreClasses=48
-metric.apiSurfaceRecordstorePublicMembers=152
+metric.apiSurfaceRecordstorePublicMembers=155
 metric.frameworkApiRecordstore=6
 edge.action->cmmn=2
 edge.action->engineshared=2
