@@ -8,7 +8,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 
@@ -540,6 +542,7 @@ public final class DefaultEvaluator implements Evaluator {
                 case "daysBetween" -> BigDecimal.valueOf(ChronoUnit.DAYS.between(
                         Values.requireDate(args.get(0), "Hàm daysBetween"),
                         Values.requireDate(args.get(1), "Hàm daysBetween")));
+                case "workingDays" -> workingDays(args);
                 case "addDays" -> addDays(args);
                 case "year" -> BigDecimal.valueOf(
                         Values.requireDate(args.get(0), "Hàm year").getYear());
@@ -590,6 +593,52 @@ public final class DefaultEvaluator implements Evaluator {
             } catch (DateTimeParseException e) {
                 throw Values.evalError("Ngày không hợp lệ (cần YYYY-MM-DD): " + text);
             }
+        }
+
+        /**
+         * Số ngày làm việc (thứ Hai–thứ Sáu) trong khoảng đóng
+         * [from, to]; tham số thứ ba tuỳ chọn là danh sách ngày lễ
+         * cấu hình ở định nghĩa, dạng chuỗi ISO cách nhau dấu phẩy
+         * (vd {@code '2027-01-01,2027-04-30'}), ngày lễ rơi cuối
+         * tuần không trừ hai lần. {@code to < from} cho số âm đối
+         * xứng để guard/computed phía trên chặn khoảng ngược.
+         * Trần 3660 ngày giữ chi phí đánh giá bị chặn.
+         */
+        private BigDecimal workingDays(List<Object> args) {
+            LocalDate from = Values.requireDate(args.get(0),
+                    "Hàm workingDays");
+            LocalDate to = Values.requireDate(args.get(1),
+                    "Hàm workingDays");
+            Set<LocalDate> holidays = new HashSet<>();
+            if (args.size() > 2) {
+                String text = Values.requireString(args.get(2),
+                        "Hàm workingDays");
+                for (String part : text.split(",")) {
+                    String item = part.trim();
+                    if (!item.isEmpty()) {
+                        holidays.add(parseDate(item));
+                    }
+                }
+            }
+            long span = ChronoUnit.DAYS.between(from, to);
+            if (Math.abs(span) > 3660) {
+                throw Values.evalError(
+                        "Hàm workingDays: khoảng ngày vượt 3660 ngày");
+            }
+            if (span < 0) {
+                return workingDays(List.of(to, from,
+                        args.size() > 2 ? args.get(2) : ""))
+                        .negate();
+            }
+            long count = 0;
+            for (LocalDate day = from; !day.isAfter(to);
+                    day = day.plusDays(1)) {
+                int dow = day.getDayOfWeek().getValue();
+                if (dow <= 5 && !holidays.contains(day)) {
+                    count++;
+                }
+            }
+            return BigDecimal.valueOf(count);
         }
 
         private LocalDate addDays(List<Object> args) {

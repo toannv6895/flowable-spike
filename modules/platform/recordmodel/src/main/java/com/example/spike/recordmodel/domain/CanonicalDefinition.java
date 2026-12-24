@@ -12,6 +12,7 @@ import java.util.TreeMap;
 
 import com.example.spike.expression.api.ExpressionSource;
 import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.RecordConstraint;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordmodel.api.StateTransition;
 
@@ -81,9 +82,38 @@ public final class CanonicalDefinition {
                     node.put("callerGroups",
                             sortedUnique(t.safeCallerGroups()));
                 }
+                if (t.actionOnlyFlag()) {
+                    node.put("actionOnly", true);
+                }
                 transitionNodes.add(node);
             }
             root.put("transitions", transitionNodes);
+        }
+        if (!definition.safeConstraints().isEmpty()) {
+            List<RecordConstraint> constraints = new ArrayList<>();
+            for (RecordConstraint c : definition.safeConstraints()) {
+                if (c != null) {
+                    constraints.add(c);
+                }
+            }
+            constraints.sort(Comparator.comparing(
+                    c -> c.name() == null ? "" : c.name()));
+            List<Object> constraintNodes = new ArrayList<>();
+            for (RecordConstraint c : constraints) {
+                Map<String, Object> node = new TreeMap<>();
+                node.put("name", trim(c.name()));
+                node.put("kind", trim(c.kind()));
+                node.put("expression", trim(c.expression()));
+                node.put("groupFields",
+                        c.safeGroupFields().stream()
+                                .map(CanonicalDefinition::trim).toList());
+                node.put("startField", trim(c.startField()));
+                node.put("endField", trim(c.endField()));
+                node.put("statuses", sortedUnique(c.safeStatuses()));
+                node.put("messages", sortedLabels(c.safeMessages()));
+                constraintNodes.add(node);
+            }
+            root.put("constraints", constraintNodes);
         }
         StringBuilder out = new StringBuilder();
         write(out, root);

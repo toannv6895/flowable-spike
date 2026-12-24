@@ -53,7 +53,7 @@ class TemplateDefinitionsContractTest {
 
     @Test
     void leaveRequestDefinitionsMatchPackage() throws Exception {
-        checkPackage("leave-request", 2, 2);
+        checkPackage("leave-request", 3, 7);
     }
 
     @Test

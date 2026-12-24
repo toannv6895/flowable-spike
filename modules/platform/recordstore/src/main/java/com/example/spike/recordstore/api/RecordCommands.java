@@ -50,6 +50,13 @@ public final class RecordCommands {
      * kèm lý do. Chiếm trạng thái nguyên tử trong giao dịch.
      */
     public record TransitionRecordCommand(UUID id, long rowVersion,
-                                          String transitionName) {
+                                          String transitionName,
+                                          boolean viaAction) {
+
+        /** Gọi trực tiếp (HTTP/CRUD): cạnh actionOnly bị chặn. */
+        public TransitionRecordCommand(UUID id, long rowVersion,
+                                       String transitionName) {
+            this(id, rowVersion, transitionName, false);
+        }
     }
 }

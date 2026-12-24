@@ -1223,7 +1223,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                     Operation.TRANSITION);
             RecordView view = store.transition(actor,
                     new RecordCommands.TransitionRecordCommand(current.id(),
-                            current.rowVersion(), step.transitionName()));
+                            current.rowVersion(), step.transitionName(),
+                            true));
             countWritten(step.stepId());
             transitions.add(new DataActionResult.TransitionRef(
                     view.typeKey(), view.id(), current.status(),
@@ -1864,6 +1865,73 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             record.put("rowVersion",
                     BigDecimal.valueOf(current.rowVersion()));
             record.put("id", current.id().toString());
+            // Reference một cấp nạp thành map như guard transition
+            // (F-04) để assert đọc được trường đích, vd trần theo
+            // lương của nhân viên được tham chiếu. Đọc qua store nên
+            // mặt nạ trường của actor vẫn áp: trường ẩn vắng mặt
+            // thành null tường minh, assert fail-closed thay vì
+            // thành oracle đọc dữ liệu ẩn.
+            if (definition != null) {
+                for (FieldDef field : definition.safeFields()) {
+                    if (field.effectiveKind()
+                            != com.example.spike.recordmodel.api
+                                    .FieldKind.REFERENCE
+                            || field.reference() == null) {
+                        continue;
+                    }
+                    Object raw = current.data().get(field.name());
+                    if (!(raw instanceof String text)
+                            || text.isBlank()) {
+                        record.put(field.name(), null);
+                        continue;
+                    }
+                    try {
+                        UUID refId = UUID.fromString(text.trim());
+                        RecordView refView = store.get(actor,
+                                field.reference().targetTypeKey(), refId)
+                                .orElse(null);
+                        if (refView == null) {
+                            record.put(field.name(), null);
+                            continue;
+                        }
+                        Map<String, Object> ref =
+                                new LinkedHashMap<>();
+                        RecordTypeDefinition refDef = store
+                                .definition(actor, refView.typeKey())
+                                .orElse(null);
+                        if (refDef != null) {
+                            for (FieldDef refField
+                                    : refDef.safeFields()) {
+                                ref.put(refField.name(), null);
+                            }
+                        }
+                        for (Map.Entry<String, Object> e
+                                : refView.data().entrySet()) {
+                            Object value = e.getValue();
+                            FieldDef refField = refDef == null ? null
+                                    : refDef.field(e.getKey());
+                            if (refField != null
+                                    && value instanceof String s
+                                    && refField.typeRef() != null
+                                    && NUMERIC_REFS.contains(refField
+                                            .typeRef().trim()
+                                            .toLowerCase())) {
+                                try {
+                                    value = new BigDecimal(s);
+                                } catch (NumberFormatException ignored) {
+                                    value = s;
+                                }
+                            }
+                            ref.put(e.getKey(), value);
+                        }
+                        ref.put("status", refView.status());
+                        ref.put("id", refView.id().toString());
+                        record.put(field.name(), ref);
+                    } catch (IllegalArgumentException badId) {
+                        record.put(field.name(), null);
+                    }
+                }
+            }
             return record;
         }
 

@@ -214,7 +214,8 @@ public class JdbcRecordDefinitionRepository implements RecordDefinitionRepositor
                 stored.initialStatus(),
                 rs.getString("content_hash"),
                 stored.safeLabels(),
-                stored.safeTransitions());
+                stored.safeTransitions(),
+                stored.safeConstraints());
     }
 
     private String toJson(Object value) {
