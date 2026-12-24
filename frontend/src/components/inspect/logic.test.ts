@@ -323,3 +323,25 @@ describe('inspect deep-link selection (adv-7)', () => {
     expect(guard.isLatest(token)).toBe(false);
   });
 });
+
+import { wrapNodeLabel } from './logic';
+
+describe('wrapNodeLabel (UI9C node 2 dòng)', () => {
+  it('tên ngắn giữ một dòng', () => {
+    expect(wrapNodeLabel('Bắt đầu')).toEqual(['Bắt đầu']);
+  });
+  it('tên bước dài xuống 2 dòng, không cắt giữa chừng', () => {
+    const lines = wrapNodeLabel(
+      'Phê duyệt hồ sơ đề nghị mua sắm thiết bị văn phòng');
+    expect(lines).toHaveLength(2);
+    expect(lines[0].length).toBeLessThanOrEqual(24);
+    expect(lines.join(' ')).toContain('Phê duyệt hồ sơ');
+  });
+  it('tên cực dài cắt ellipsis ở dòng cuối', () => {
+    const lines = wrapNodeLabel(
+      'Quy trình phê duyệt đề nghị mua sắm thiết bị vật tư '
+      + 'và dịch vụ thuê ngoài cho toàn bộ chi nhánh phía Nam');
+    expect(lines).toHaveLength(2);
+    expect(lines[1].endsWith('…')).toBe(true);
+  });
+});
