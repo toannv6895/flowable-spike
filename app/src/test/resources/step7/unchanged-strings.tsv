@@ -14,8 +14,8 @@ ${serviceRegistryTask}	5
 spike.modeling.http.allowed-hosts	4
 spike.modeling.http.timeout-seconds	2
 spike.modeling.http.max-response-bytes	2
-access-modeling-write	11
-access-modeling	18
-/api/modeling	2
+access-modeling-write	17
+access-modeling	26
+/api/modeling	3
 modeling_definition	2
 modeling_lock	2

@@ -235,12 +235,15 @@ class RbacControllerTest {
                 List.of(new Grant("sla:sla:view", "allow",
                         Scope.tenant())));
         controller.saveDraft("admin-1", "tenant-a", "admin",
-                "sla-viewer", definition);
+                "sla-viewer", definition, null);
         controller.publish("admin-1", "tenant-a", "admin",
-                "sla-viewer");
+                "sla-viewer", null);
         controller.assign("admin-1", "tenant-a", "admin",
                 "sla-viewer",
-                new AssignRequest("user", "u-sla", null));
+                new AssignRequest("user", "u-sla", null,
+                        java.time.Instant.now()
+                                .plusSeconds(86400),
+                        "qa sla viewer"), null);
         assertThat((List<String>) controller.myPermissions("u-sla",
                 "tenant-a", "access-forms").get("permissions"))
                 .contains("sla:sla:view");

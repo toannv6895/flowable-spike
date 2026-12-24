@@ -101,7 +101,8 @@ public class OidcClientService {
 
     private record PendingLogin(String nonce, String codeVerifier,
                                 String returnTo, Instant expiresAt,
-                                String tenantId) {
+                                String tenantId,
+                                String environmentKey) {
     }
 
     /** HTTP seam to the IdP; tests substitute a fake IdP transport. */
@@ -137,6 +138,17 @@ public class OidcClientService {
     private final ClusterSessionStore pendingStore;
     private final ObjectProvider<TenantProviderRegistry> registry;
     private final EgressGuard egressGuard;
+    private com.example.spike.identity.environment
+            .EnvironmentRegistryService environmentRegistry;
+
+    /** Optional: login-by-host environment binding resolver. */
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setEnvironmentRegistry(
+            com.example.spike.identity.environment
+                    .EnvironmentRegistryService registryService) {
+        this.environmentRegistry = registryService;
+    }
     private final Map<String, Endpoints> discoveredByFingerprint =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, JWKSet> jwkSetByFingerprint =
@@ -234,6 +246,32 @@ public class OidcClientService {
             }
         }
         return properties.getOidc();
+    }
+
+    /**
+     * Client that must exchange this pending login's code. An
+     * environment-bound login resolves the environment binding
+     * again and fails closed when it vanished or was disabled —
+     * never a silent fallback to the tenant default client.
+     */
+    private IdentityProperties.Oidc oidcForPending(
+            PendingLogin login) {
+        IdentityProperties.Oidc base = oidcForTenant(
+                login.tenantId());
+        if (login.environmentKey() == null
+                || login.environmentKey().isBlank()) {
+            return base;
+        }
+        if (environmentRegistry == null) {
+            throw new IdentityException(ERR_NOT_CONFIGURED, 503,
+                    "Environment login binding is unavailable");
+        }
+        return environmentRegistry.loginOidc(login.tenantId(),
+                        login.environmentKey(), base)
+                .orElseThrow(() -> new IdentityException(
+                        ERR_NOT_CONFIGURED, 503,
+                        "Environment login client is no longer"
+                                + " available"));
     }
 
     private static String fingerprint(IdentityProperties.Oidc oidc) {
@@ -592,6 +630,20 @@ public class OidcClientService {
                                  IdentityProperties.Oidc oidc,
                                  String loginHint,
                                  java.util.List<String> acrValues) {
+        return startLogin(returnTo, tenantId, oidc, loginHint,
+                acrValues, null);
+    }
+
+    /**
+     * Login started on an environment host: the pending row binds
+     * tenant + environment so the callback exchanges the code at
+     * exactly the client that issued it, never the tenant default.
+     */
+    public LoginStart startLogin(String returnTo, String tenantId,
+                                 IdentityProperties.Oidc oidc,
+                                 String loginHint,
+                                 java.util.List<String> acrValues,
+                                 String environmentKey) {
         requireBffConfigured(oidc);
         Endpoints endpoints = endpoints(oidc);
         if (isBlank(endpoints.authorizationUri())) {
@@ -605,7 +657,8 @@ public class OidcClientService {
         String verifier = randomToken() + randomToken();
         pendingStore.putPending(state, new ClusterSessionStore.PendingRow(
                 nonce, verifier, safeReturnTo(returnTo),
-                Instant.now().plus(PENDING_TTL), tenantId));
+                Instant.now().plus(PENDING_TTL), tenantId,
+                environmentKey));
         String url = endpoints.authorizationUri()
                 + (endpoints.authorizationUri().contains("?") ? "&" : "?")
                 + "response_type=code"
@@ -637,10 +690,21 @@ public class OidcClientService {
      * token override them, in that order.
      */
     public CompletedLogin completeLogin(String code, String state) {
+        return completeLogin(code, state, null);
+    }
+
+    /**
+     * Callback on a resolved environment host: a pending login
+     * bound to another environment is rejected before any token
+     * exchange (host is a selector, the pending binding decides).
+     */
+    public CompletedLogin completeLogin(String code, String state,
+                                        String hostEnvironmentKey) {
         PendingLogin login = pendingStore
                 .consumePending(state, Instant.now())
                 .map(row -> new PendingLogin(row.nonce(), row.codeVerifier(),
-                        row.returnTo(), row.expiresAt(), row.tenantId()))
+                        row.returnTo(), row.expiresAt(), row.tenantId(),
+                        row.environmentKey()))
                 .orElse(null);
         if (login == null) {
             throw new IdentityException(ERR_STATE, 400,
@@ -650,7 +714,15 @@ public class OidcClientService {
             throw new IdentityException(ERR_STATE, 400,
                     "OIDC callback has no code");
         }
-        IdentityProperties.Oidc oidc = oidcForTenant(login.tenantId());
+        if (hostEnvironmentKey != null
+                && !hostEnvironmentKey.isBlank()
+                && login.environmentKey() != null
+                && !hostEnvironmentKey.equals(
+                        login.environmentKey())) {
+            throw new IdentityException(ERR_STATE, 403,
+                    "Login was started in another environment");
+        }
+        IdentityProperties.Oidc oidc = oidcForPending(login);
         requireBffConfigured(oidc);
         TokenResponse tokens = tokenRequest(oidc, Map.of(
                 "grant_type", "authorization_code",

@@ -5,6 +5,7 @@ import viVN from 'antd/locale/vi_VN';
 import enUS from 'antd/locale/en_US';
 import { setLocale, useLocale } from './i18n';
 import { DEFAULT_TENANT_ID, Identity, normalizeTenantId } from './api/types';
+import { useVisibleAreas } from './api/rbacPermissions';
 import { DesignShell, UtilityView } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
 import { EnvironmentBanner } from './components/EnvironmentPanel';
@@ -142,6 +143,7 @@ export default function App() {
   // Menu Design: Models/Organization/Identity/Logs/Import OpenAPI nằm
   // trong dropdown của nút Design, không còn thanh tab riêng.
   const [designView, setDesignView] = useState<UtilityView>('models');
+  const visibleAreas = useVisibleAreas(identity);
   // Ctrl+K document hit: Work > Documents opens its drawer.
   const [pendingDocument, setPendingDocument] =
     useState<DocumentItem | null>(null);
@@ -309,6 +311,7 @@ export default function App() {
         </div>
         <nav className="tabs topbar-nav" data-region="shell.nav"
           aria-label={tr('app.mainArea')}>
+          {visibleAreas.design && (
           <div className="design-menu-wrap" ref={designMenuRef}>
             <Btn variant="ghost" className={`tab${area === 'design' ? ' active' : ''}`}
               aria-haspopup="menu" aria-expanded={designMenuOpen}
@@ -345,14 +348,20 @@ export default function App() {
               </div>
             )}
           </div>
+          )}
+          {visibleAreas.work && (
           <Btn variant="ghost" className={`tab${area === 'work' ? ' active' : ''}`}
             onClick={() => setArea('work')}>
             <InboxOutlined aria-hidden /> {tr('common.work')}
           </Btn>
+          )}
+          {visibleAreas.hub && (
           <Btn variant="ghost" className={`tab${area === 'hub' ? ' active' : ''}`}
             onClick={() => setArea('hub')}>
             <ToolOutlined aria-hidden /> {tr('common.hub')}
           </Btn>
+          )}
+          {visibleAreas.inspect && (
           <Btn variant="ghost" className={`tab${area === 'inspect' ? ' active' : ''}`}
             onClick={() => {
               setArea('inspect');
@@ -362,6 +371,7 @@ export default function App() {
             }}>
             <BugOutlined aria-hidden /> {tr('common.inspect')}
           </Btn>
+          )}
         </nav>
         <div className="row topbar-actions">
           <LocaleSelect value={locale} onChange={setLocale} />
