@@ -100,14 +100,18 @@ export const PALETTE: PaletteItem[] = [
   { type: 'masked', label: { vi: 'Nhập theo mẫu', en: 'Masked input' }, variableBase: 'masked' },
   { type: 'currency', label: { vi: 'Tiền tệ', en: 'Currency' }, variableBase: 'amount' },
   { type: 'dateRange', label: { vi: 'Khoảng ngày', en: 'Date range' }, variableBase: 'dateRange' },
+  { type: 'miniChart', label: { vi: 'Biểu đồ nhỏ', en: 'Mini chart' } },
+  { type: 'orgChart', label: { vi: 'Sơ đồ tổ chức', en: 'Org chart' } },
+  { type: 'chatThread', label: { vi: 'Trao đổi', en: 'Chat thread' }, variableBase: 'messages' },
+  { type: 'a11yToolbar', label: { vi: 'Thanh trợ năng', en: 'Accessibility toolbar' } },
 ];
 
-/** Palette theo model type: Form 69, Page 71. Page trừ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
+/** Palette theo model type: Form 73, Page 75. Page trừ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
  *  pageOnly datatable/kpi/scopeDetail. work-action có ở cả hai:
  *  component [observed], đặt ở cả hai palette là [own-decision]
  *  (chốt nhãn 2026-12-21, finding form-page-qa-ui-4; số 58/60 cũ là
  *  trước khi work-action vào palette; +1 record field-first A2;
- *  +3 lát B P0 gridData/propertyGrid/splitter). */
+ *  +3 lát B P0 gridData/propertyGrid/splitter; +4 P1 cụm C). */
 export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
   return PALETTE.filter((item) => modelType === 'page'
     ? item.type !== 'userEventListenerButton'
@@ -115,12 +119,12 @@ export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
 }
 
 
-/** Nhóm palette theo mục đích để editor thân thiện (69/71 type không còn một danh sách dài). */export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
+/** Nhóm palette theo mục đích để editor thân thiện (73/75 type không còn một danh sách dài). */export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
 export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
 export const PALETTE_GROUPS: PaletteGroup[] = [
-  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange'] },
+  { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','chatThread'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
-  { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
+  { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','miniChart','orgChart','a11yToolbar'] },
   { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter'] },
   { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
@@ -176,6 +180,10 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   masked: { vi: 'Theo mẫu', en: 'Masked' },
   currency: { vi: 'Tiền tệ', en: 'Currency' },
   dateRange: { vi: 'Khoảng ngày', en: 'Date range' },
+  miniChart: { vi: 'Biểu đồ nhỏ', en: 'Mini chart' },
+  orgChart: { vi: 'Sơ đồ tổ chức', en: 'Org chart' },
+  chatThread: { vi: 'Trao đổi', en: 'Chat' },
+  a11yToolbar: { vi: 'Trợ năng', en: 'Accessibility' },
 };
 /**
  * Chữ hiển thị trên canvas: binding {{...}} được thay bằng giá trị mẫu
@@ -205,7 +213,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
   button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄', 'work-action':'⚡',
   dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧', record:'▤',
-  lookup:'⌕', tagbox:'◇◇', treeSelect:'⑂', masked:'▭', currency:'₫', dateRange:'▦↔',
+  lookup:'⌕', tagbox:'◇◇', treeSelect:'⑂', masked:'▭', currency:'₫', dateRange:'▦↔', miniChart:'◔', orgChart:'⑂', chatThread:'◍', a11yToolbar:'◎',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -544,6 +552,10 @@ export function createComponent(
         component.fileIds = [];
         component.previewType = 'gallery';
         component.openDocument = true;
+        component.documentGallery = {
+          layout: 'grid', filterByType: true, search: true,
+          lightbox: true, pageSize: 12,
+        };
         break;
       case 'pdfViewer':
         component.src = '';
@@ -676,6 +688,33 @@ export function createComponent(
       case 'record':
         component.recordBinding = { view: 'list', typeKey: '' };
         break;
+      case 'miniChart':
+        component.miniChart = {
+          kind: 'gauge', min: 0, max: 100, unit: '%', showValues: true,
+          points: [{ label: { vi: 'Đạt', en: 'Met' }, value: 72 }],
+        };
+        break;
+      case 'orgChart':
+        component.orgChart = {
+          orientation: 'vertical', showPresence: true,
+          nodes: [
+            { id: 'lead', name: { vi: 'Trưởng nhóm', en: 'Team lead' },
+              title: { vi: 'Quản lý', en: 'Manager' }, presence: 'online' },
+            { id: 'member1', name: { vi: 'Thành viên 1', en: 'Member 1' },
+              title: { vi: 'Chuyên viên', en: 'Specialist' },
+              parentId: 'lead', presence: 'online' },
+            { id: 'member2', name: { vi: 'Thành viên 2', en: 'Member 2' },
+              title: { vi: 'Chuyên viên', en: 'Specialist' },
+              parentId: 'lead', presence: 'away' },
+          ],
+        };
+        break;
+      case 'a11yToolbar':
+        component.a11yToolbar = {
+          fontScale: true, contrast: true, reducedMotion: true,
+          focusHighlight: true, shortcutHelp: true, persist: true,
+        };
+        break;
       default:
         break;
     }
@@ -718,6 +757,12 @@ export function createComponent(
       break;
     case 'dateRange':
       component.dateRange = {};
+      break;
+    case 'chatThread':
+      component.chatThread = {
+        participants: [], allowMention: true,
+        maxMessages: 200, maxLength: 1000,
+      };
       break;
     case 'slider':
       component.min = 0;

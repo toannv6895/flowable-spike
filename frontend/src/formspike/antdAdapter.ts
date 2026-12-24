@@ -253,7 +253,8 @@ export const ALL_COMPONENT_TYPES = [
   'serviceModelTable', 'attachmentList', 'imageGallery',
   'datatable', 'kpi', 'scopeDetail', 'work-action', 'record',
   'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
-  'gridData', 'propertyGrid', 'splitter',] as const;
+  'gridData', 'propertyGrid', 'splitter',
+  'miniChart', 'orgChart', 'chatThread', 'a11yToolbar',] as const;
 
 export function staticOptions(
   ds: Datasource | undefined, locale: Locale,

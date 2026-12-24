@@ -295,7 +295,8 @@ public class FormSubmissionValidator {
             boolean hiddenType = ComponentTypes.HIDDEN.equals(type);
             // Element P0 có permissionGroups: caller ngoài nhóm không
             // được nộp giá trị (fail-closed), required cũng không bắt.
-            boolean elementPermitted = !FormElementValidator.isElement(type)
+            boolean elementPermitted = (!FormElementValidator.isElement(type)
+                    && !FormP1VizValidator.isChatThread(type))
                     || FormElementValidator.permissionAllowed(component,
                             caller(state).groups(), caller(state).system());
             if (!elementPermitted && !ignoreValidation
@@ -915,6 +916,10 @@ public class FormSubmissionValidator {
     /** Returns the (possibly coerced) value, or null after recording a problem. */
     private JsonNode checkType(JsonNode component, String type, JsonNode value, String path,
                                List<ValidationProblem> problems) {
+        if (FormP1VizValidator.isChatThread(type)) {
+            return FormP1VizValidator.checkChatValue(
+                    component, value, path, problems);
+        }
         if (FormElementValidator.isElement(type)) {
             JsonNode elementValue = FormElementValidator.checkValue(
                     component, type, value, path, problems);

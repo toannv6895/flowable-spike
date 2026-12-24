@@ -13,6 +13,7 @@ import {
   validateCurrencyValue, validateDateRangeValue,
 } from './p0Elements';
 import { validatePropertyGrid } from './p0Grid';
+import { validateChatValue } from './p1Viz';
 // Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
 // Thuần hàm, không React/antd.
@@ -217,6 +218,10 @@ export function validateValue(
     && validateDateRangeValue(value, component.dateRange) !== null) {
     errors.push(MESSAGES[locale].pattern(label));
   }
+  if (component.type === 'chatThread'
+    && validateChatValue(value, component.chatThread) !== null) {
+    errors.push(MESSAGES[locale].pattern(label));
+  }
   if (component.type === 'tagbox'
     && component.tagbox?.maxTags
     && Array.isArray(value) && value.length > component.tagbox.maxTags) {
@@ -355,7 +360,8 @@ export function validateComponents(
         || evaluateCondition(component.requiredWhen, scope, false, options);
       if (!required && !hasValidations(component)
         && component.type !== 'file'
-        && component.type !== 'propertyGrid') continue;
+        && component.type !== 'propertyGrid'
+        && component.type !== 'chatThread') continue;
       for (const message of validateValue(
         component, value, scope, locale,
         { required, expressionOptions: options })) {

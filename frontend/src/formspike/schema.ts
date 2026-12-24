@@ -57,7 +57,11 @@ export type ComponentType =
   | 'dateRange'
   // P0 desktop lát B: gridData/propertyGrid bind variable;
   // splitter là container hai pane (sections), biến con phẳng.
-  | 'gridData' | 'propertyGrid' | 'splitter';
+  | 'gridData' | 'propertyGrid' | 'splitter'
+  // P1 cụm C viz/collab/a11y (own-decision): miniChart/orgChart/
+  // a11yToolbar display (variable tuỳ chọn chỉ đọc như progress),
+  // chatThread bind mảng tin nhắn (append ở runtime).
+  | 'miniChart' | 'orgChart' | 'chatThread' | 'a11yToolbar';
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
   'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
@@ -68,6 +72,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
   'datatable', 'kpi', 'scopeDetail', 'work-action', 'record', 'splitter',
+  'miniChart', 'orgChart', 'a11yToolbar',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -659,6 +664,85 @@ export interface MasterDetailConfig {
   rowKeyField?: string;
   pageSize?: number;}
 
+/** miniChart: biểu đồ nhỏ tĩnh/biến tham chiếu, không vào payload.
+ *  points dùng chung ChartPoint; gauge lấy điểm đầu hoặc biến số. */
+export type MiniChartKind = 'gauge' | 'sparkline' | 'heatmap' | 'funnel';
+export const MINI_CHART_KINDS: readonly MiniChartKind[] = [
+  'gauge', 'sparkline', 'heatmap', 'funnel',
+];
+export interface MiniChartConfig {
+  kind?: MiniChartKind;
+  points?: ChartPoint[];
+  min?: number;
+  max?: number;
+  unit?: string;
+  showValues?: boolean;
+  height?: number;
+}
+
+export type PresenceState = 'online' | 'away' | 'offline';
+export const PRESENCE_STATES: readonly PresenceState[] = [
+  'online', 'away', 'offline',
+];
+
+/** Một người trong orgChart; parentId trống = gốc, id duy nhất. */
+export interface OrgChartNode {
+  id: string;
+  name: LocalizedText;
+  title?: LocalizedText;
+  parentId?: string;
+  presence?: PresenceState;
+}
+export interface OrgChartConfig {
+  nodes?: OrgChartNode[];
+  orientation?: 'vertical' | 'horizontal';
+  showPresence?: boolean;
+}
+
+export interface ChatParticipant {
+  id: string;
+  name: LocalizedText;
+  presence?: PresenceState;
+}
+/** chatThread: giá trị là mảng ChatMessage, runtime chỉ thêm cuối. */
+export interface ChatThreadConfig {
+  participants?: ChatParticipant[];
+  allowMention?: boolean;
+  maxMessages?: number;
+  maxLength?: number;
+}
+export interface ChatMessage {
+  id: string;
+  authorId: string;
+  authorName?: string;
+  text: string;
+  /** ISO date-time lúc gửi. */
+  at: string;
+  mentions?: string[];
+}
+
+/** a11yToolbar: bật/tắt từng công cụ; lựa chọn người dùng lưu cục bộ
+ *  (persist mặc định true), không vào payload. */
+export interface A11yToolbarConfig {
+  fontScale?: boolean;
+  contrast?: boolean;
+  reducedMotion?: boolean;
+  focusHighlight?: boolean;
+  shortcutHelp?: boolean;
+  persist?: boolean;
+}
+
+/** documentGallery nâng cấp: lưới/danh sách, lọc theo loại, tìm kiếm,
+ *  xem lớn (lightbox) có trước/sau. Vắng mặt = hành vi nâng cấp mặc
+ *  định (lọc + tìm + xem lớn bật, layout theo previewType). */
+export interface DocumentGalleryConfig {
+  layout?: 'grid' | 'list';
+  filterByType?: boolean;
+  search?: boolean;
+  lightbox?: boolean;
+  pageSize?: number;
+}
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -885,7 +969,14 @@ export interface FormComponent {
   /** splitter: cấu hình hai pane; pane con ở sections. */
   splitter?: SplitterConfig;
   /** masterDetail: layout splitter/truy vấn server (xem MasterDetailConfig). */
-  masterDetail?: MasterDetailConfig;  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
+  masterDetail?: MasterDetailConfig;
+  /** P1 cụm C: cấu hình riêng theo type (xem interface trên). */
+  miniChart?: MiniChartConfig;
+  orgChart?: OrgChartConfig;
+  chatThread?: ChatThreadConfig;
+  a11yToolbar?: A11yToolbarConfig;
+  documentGallery?: DocumentGalleryConfig;
+  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
    *  như cũ (mỗi component một hàng). span+offset không được vượt 12. */

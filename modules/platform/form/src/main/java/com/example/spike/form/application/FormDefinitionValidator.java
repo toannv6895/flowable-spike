@@ -696,6 +696,9 @@ public class FormDefinitionValidator {
             // Element P0 lát A: cấu hình riêng từng element.
             FormElementValidator.validateDefinition(component, type, problems);
         }
+        // P1 cụm C: cấu hình viz/collab/a11y + documentGallery nâng cấp
+        // (tự chặn config đặt sai type, nên gọi cho mọi component).
+        FormP1VizValidator.validateDefinition(component, type, problems);
         if (FormP0GridValidator.isP0GridType(type)) {
             FormP0GridValidator.validateDefinition(component, type, problems);
             if (ComponentTypes.GRID_DATA.equals(type)) {

@@ -14,7 +14,8 @@ import {
   GlobalOutlined, GroupOutlined, IdcardOutlined,
   InsertRowBelowOutlined, LayoutOutlined, LinkOutlined, LockOutlined,
   MenuOutlined, MinusOutlined, NumberOutlined, OrderedListOutlined,
-  PaperClipOutlined, PartitionOutlined,
+  EyeOutlined as A11yEyeOutlined, HeatMapOutlined, MessageOutlined,
+  PaperClipOutlined, PartitionOutlined, ShareAltOutlined,
   PictureOutlined, PlayCircleOutlined, PlaySquareOutlined, PlusCircleOutlined,
   ProfileOutlined, PushpinOutlined, ReadOutlined, RiseOutlined,
   ScheduleOutlined, SearchOutlined, SlidersOutlined,
@@ -102,6 +103,10 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   masked: BarcodeOutlined,
   currency: DollarOutlined,
   dateRange: FieldTimeOutlined,
+  miniChart: HeatMapOutlined,
+  orgChart: ShareAltOutlined,
+  chatThread: MessageOutlined,
+  a11yToolbar: A11yEyeOutlined,
   hidden: EyeInvisibleOutlined,
 };
 
