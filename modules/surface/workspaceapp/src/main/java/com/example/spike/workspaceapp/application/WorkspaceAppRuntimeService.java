@@ -32,8 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
  * page-key access check the page data API uses so a Workspace App viewer
  * does not need the Design-side access-forms permission.
  *
- * <p>Unknown or disabled app/page urls are 404; a known url the user
- * may not see is 403. Everything is tenant-scoped.
+ * <p>Unknown, disabled or not-visible app/page urls are all 404:
+ * a deep link must not reveal that a sensitive app/page exists.
+ * Everything is tenant-scoped.
  */
 @Service
 public class WorkspaceAppRuntimeService {
@@ -202,8 +203,8 @@ public class WorkspaceAppRuntimeService {
                 .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
                         "WorkspaceApp '" + appUrl + "' not found"));
         if (!canSeeApp(config, user, groups)) {
-            throw new WorkspaceAppException(ErrorCodes.FORBIDDEN, 403,
-                    "No access to WorkspaceApp '" + appUrl + "'");
+            throw new WorkspaceAppException(ErrorCodes.NOT_FOUND, 404,
+                    "WorkspaceApp '" + appUrl + "' not found");
         }
         WorkspaceAppPageMount mount = codec.decodePages(config.getPagesJson()).stream()
                 .filter(m -> m.urlSegment().equals(pageUrl))
@@ -211,8 +212,8 @@ public class WorkspaceAppRuntimeService {
                 .orElseThrow(() -> new WorkspaceAppException(ErrorCodes.PAGE_NOT_FOUND, 404,
                         "Page '" + pageUrl + "' not found in WorkspaceApp '" + appUrl + "'"));
         if (!WorkspaceAppAccessPolicy.canSeePage(mount, groups)) {
-            throw new WorkspaceAppException(ErrorCodes.FORBIDDEN, 403,
-                    "No access to page '" + pageUrl + "' in WorkspaceApp '" + appUrl + "'");
+            throw new WorkspaceAppException(ErrorCodes.PAGE_NOT_FOUND, 404,
+                    "Page '" + pageUrl + "' not found in WorkspaceApp '" + appUrl + "'");
         }
         return new Resolved(config, mount);
     }

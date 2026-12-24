@@ -96,6 +96,27 @@ public class RbacSurfaceGate {
     }
 
     private static String hubPermission(String p, boolean write) {
+        // Đường nhạy cảm/query tường minh trước luật contains
+        // chung: rebuild/backfill audit không rơi vào audit:read,
+        // app-logs/search/panels không rơi vào access chung.
+        if (p.contains("/audit-index/rebuild")) {
+            return "hub:index:rebuild";
+        }
+        if (p.contains("/audit-backfill")) {
+            return "hub:audit:backfill";
+        }
+        if (p.contains("/audit-index")) {
+            return "hub:index:read";
+        }
+        if (p.contains("/app-logs")) {
+            return "hub:log:read";
+        }
+        if (p.endsWith("/search") || p.contains("/panels/")) {
+            return "hub:access:read";
+        }
+        if (p.contains("/domain-events")) {
+            return "hub:incident:read";
+        }
         if (p.contains("/indexes/rebuild")
                 || p.contains("/indexes/purge")) {
             return "hub:index:rebuild";
