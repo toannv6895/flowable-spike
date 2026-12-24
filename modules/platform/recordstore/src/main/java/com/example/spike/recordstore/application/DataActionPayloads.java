@@ -31,6 +31,11 @@ public final class DataActionPayloads {
 
     public static final int MAX_STEPS = 50;
     public static final int MAX_INPUT_BYTES = 256 * 1024;
+    /** Trần governor GĐ2-B (thiết kế 02 mục 5): chỉ hạ thấp được. */
+    public static final int MAX_FOREACH_ELEMENTS = 200;
+    public static final int MAX_EXPANDED_STEPS = 500;
+    public static final int MAX_RECORDS_WRITTEN = 500;
+    public static final int MAX_LOCKED_RECORDS = 1_000;
 
     private static final Pattern ACTION_KEY =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_.-]{0,99}$");
@@ -89,7 +94,7 @@ public final class DataActionPayloads {
             if (!seen.add(step.stepId())) {
                 throw invalid("Trùng stepId " + step.stepId());
             }
-            validateStep(command, step, createdSteps);
+            validateStep(command, step, createdSteps, false);
             if (step instanceof DataActionCommand.Step.CreateStep) {
                 createdSteps.add(step.stepId());
             }
@@ -104,9 +109,21 @@ public final class DataActionPayloads {
 
     private static void validateStep(DataActionCommand command,
                                      DataActionCommand.Step step,
-                                     Set<String> createdSteps) {
+                                     Set<String> createdSteps,
+                                     boolean inForEach) {
         switch (step) {
+            case DataActionCommand.Step.ForEachStep forEach -> {
+                if (inForEach) {
+                    throw invalid("forEach không lồng nhau (một cấp): "
+                            + step.stepId());
+                }
+                validateForEach(command, forEach, createdSteps);
+            }
             case DataActionCommand.Step.AssertStep assertStep -> {
+                if (inForEach) {
+                    throw invalid("Bước assert không nằm trong forEach: "
+                            + step.stepId());
+                }
                 if (blank(assertStep.expression())) {
                     throw invalid("Bước assert " + step.stepId()
                             + " thiếu biểu thức");
@@ -128,21 +145,28 @@ public final class DataActionPayloads {
                             + " trỏ parentStepId chưa tạo: "
                             + create.parentStepId());
                 }
+                if (inForEach && (!blank(create.businessKey())
+                        || !blank(create.externalId()))) {
+                    throw invalid("Bước create trong forEach "
+                            + step.stepId() + " không khai "
+                            + "businessKey/externalId hằng (trùng mọi "
+                            + "phần tử); khoá theo phần tử là mở rộng sau");
+                }
                 validateFieldValues(step, create.fieldValues(),
-                        createdSteps);
+                        createdSteps, inForEach);
             }
             case DataActionCommand.Step.UpdateStep update -> {
                 requireTarget(command, step, update.typeKey(),
-                        update.targetId());
+                        update.targetId(), inForEach);
                 validateFieldValues(step, update.fieldValues(),
-                        createdSteps);
+                        createdSteps, inForEach);
             }
             case DataActionCommand.Step.DeleteStep delete ->
                     requireTarget(command, step, delete.typeKey(),
-                            delete.targetId());
+                            delete.targetId(), inForEach);
             case DataActionCommand.Step.TransitionStep transition -> {
                 requireTarget(command, step, transition.typeKey(),
-                        transition.targetId());
+                        transition.targetId(), inForEach);
                 if (blank(transition.transitionName())) {
                     throw invalid("Bước transition " + step.stepId()
                             + " thiếu transitionName");
@@ -151,9 +175,93 @@ public final class DataActionPayloads {
         }
     }
 
+    private static void validateForEach(DataActionCommand command,
+                                        DataActionCommand.Step.ForEachStep
+                                                forEach,
+                                        Set<String> createdSteps) {
+        if (forEach.source() == null || forEach.inner() == null) {
+            throw invalid("Bước forEach " + forEach.stepId()
+                    + " thiếu source/inner");
+        }
+        if (!forEach.stepId().equals(forEach.inner().stepId())) {
+            throw invalid("Bước trong của forEach " + forEach.stepId()
+                    + " phải mang cùng stepId");
+        }
+        switch (forEach.source()) {
+            case DataActionCommand.ForEachSource.InputArray array -> {
+                if (blank(array.inputName())) {
+                    throw invalid("forEach " + forEach.stepId()
+                            + " thiếu inputName");
+                }
+                Object value = command.safeInput().get(array.inputName());
+                if (value != null && !(value instanceof List<?>)) {
+                    throw invalid("Đầu vào " + array.inputName()
+                            + " của forEach " + forEach.stepId()
+                            + " phải là mảng");
+                }
+                if (value instanceof List<?> list
+                        && list.size() > MAX_FOREACH_ELEMENTS) {
+                    throw new RecordStoreException(
+                            ErrorCodes.ACTION_GOVERNOR_LIMIT,
+                            "forEach " + forEach.stepId() + " có "
+                                    + list.size() + " phần tử, vượt trần "
+                                    + MAX_FOREACH_ELEMENTS);
+                }
+            }
+            case DataActionCommand.ForEachSource.ChildCollection child -> {
+                if (blank(child.childField())) {
+                    throw invalid("forEach " + forEach.stepId()
+                            + " thiếu childField");
+                }
+                if (child.parentId() != null
+                        && child.parentStepId() != null) {
+                    throw invalid("forEach " + forEach.stepId()
+                            + " chỉ khai một trong parentId/parentStepId");
+                }
+                if (child.parentStepId() != null
+                        && !createdSteps.contains(child.parentStepId())) {
+                    throw invalid("forEach " + forEach.stepId()
+                            + " trỏ parentStepId chưa tạo: "
+                            + child.parentStepId());
+                }
+                if (child.parentId() == null
+                        && child.parentStepId() == null
+                        && command.targetId() == null) {
+                    throw invalid("forEach " + forEach.stepId()
+                            + " thiếu cha (parentId/parentStepId/đích "
+                            + "chính)");
+                }
+                if (forEach.inner() instanceof
+                        DataActionCommand.Step.CreateStep create
+                        && (create.parentId() != null
+                        || create.parentStepId() != null)) {
+                    throw invalid("Bước create trong forEach tập con "
+                            + forEach.stepId() + " không khai cha riêng "
+                            + "(cha là từng dòng con)");
+                }
+            }
+        }
+        validateStep(command, forEach.inner(), createdSteps, true);
+    }
+
     private static void requireTarget(DataActionCommand command,
                                       DataActionCommand.Step step,
-                                      String typeKey, UUID targetId) {
+                                      String typeKey, UUID targetId,
+                                      boolean inForEach) {
+        if (inForEach) {
+            // Đích lấy từ phần tử: typeKey bắt buộc để kiểm loại,
+            // targetId hằng bị cấm (lặp cùng đích mọi phần tử).
+            if (blank(typeKey)) {
+                throw invalid("Bước " + step.stepId()
+                        + " trong forEach thiếu typeKey của đích");
+            }
+            if (targetId != null) {
+                throw invalid("Bước " + step.stepId()
+                        + " trong forEach không khai targetId hằng "
+                        + "(đích lấy từ phần tử)");
+            }
+            return;
+        }
         boolean hasOwn = !blank(typeKey) && targetId != null;
         boolean hasCommandTarget = !blank(command.targetTypeKey())
                 && command.targetId() != null;
@@ -167,7 +275,7 @@ public final class DataActionPayloads {
     private static void validateFieldValues(
             DataActionCommand.Step step,
             Map<String, DataActionCommand.FieldValue> fieldValues,
-            Set<String> createdSteps) {
+            Set<String> createdSteps, boolean inForEach) {
         if (fieldValues == null) {
             return;
         }
@@ -194,6 +302,12 @@ public final class DataActionPayloads {
                     && blank(ref.expression())) {
                 throw invalid("Bước " + step.stepId()
                         + " có Expression trống");
+            }
+            if (entry.getValue()
+                    instanceof DataActionCommand.FieldValue.ItemRef
+                    && !inForEach) {
+                throw invalid("Bước " + step.stepId()
+                        + " dùng ItemRef ngoài forEach");
             }
         }
     }
@@ -241,6 +355,17 @@ public final class DataActionPayloads {
                 scope.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Id xác định cho phần tử thứ {@code index} của bước forEach. */
+    public static UUID deterministicCreateId(ActorContext actor,
+                                             DataActionCommand command,
+                                             String stepId, int index) {
+        String scope = actor.tenantId() + "|" + command.actionKey()
+                + "|" + command.idempotencyKey() + "|" + stepId
+                + "|" + index;
+        return UUID.nameUUIDFromBytes(
+                scope.getBytes(StandardCharsets.UTF_8));
+    }
+
     private static Map<String, Object> stepNode(
             DataActionCommand.Step step) {
         Map<String, Object> node = new TreeMap<>();
@@ -279,6 +404,26 @@ public final class DataActionPayloads {
                 node.put("targetId", uuid(s.targetId()));
                 node.put("transitionName", s.transitionName());
             }
+            case DataActionCommand.Step.ForEachStep s -> {
+                node.put("kind", "forEach");
+                Map<String, Object> source = new TreeMap<>();
+                switch (s.source()) {
+                    case DataActionCommand.ForEachSource.InputArray a -> {
+                        source.put("kind", "inputArray");
+                        source.put("inputName", a.inputName());
+                    }
+                    case DataActionCommand.ForEachSource.ChildCollection c -> {
+                        source.put("kind", "childCollection");
+                        source.put("parentId", uuid(c.parentId()));
+                        source.put("parentStepId", c.parentStepId());
+                        source.put("childField", c.childField());
+                    }
+                    case null -> source.put("kind", null);
+                }
+                node.put("source", source);
+                node.put("inner", s.inner() == null ? null
+                        : stepNode(s.inner()));
+            }
         }
         return node;
     }
@@ -308,6 +453,10 @@ public final class DataActionPayloads {
                 case DataActionCommand.FieldValue.StepRef v -> {
                     node.put("kind", "step");
                     node.put("stepId", v.stepId());
+                }
+                case DataActionCommand.FieldValue.ItemRef v -> {
+                    node.put("kind", "item");
+                    node.put("fieldName", v.fieldName());
                 }
             }
             out.put(entry.getKey(), node);

@@ -30,9 +30,17 @@ public final class ErrorCodes {
     /** Đầu vào/bước hành động không hợp lệ. */
     public static final String ACTION_INPUT_INVALID =
             "ACTION_INPUT_INVALID";
+    /** Hành động/version không tồn tại hoặc ngoài quyền gọi. */
+    public static final String ACTION_NOT_FOUND = "ACTION_NOT_FOUND";
+    /** Định nghĩa hành động không qua kiểm tĩnh khi publish. */
+    public static final String ACTION_DEFINITION_INVALID =
+            "ACTION_DEFINITION_INVALID";
     /** Vượt trần governor của executor. */
     public static final String ACTION_GOVERNOR_LIMIT =
             "ACTION_GOVERNOR_LIMIT";
+    /** Deadlock/hết hạn chờ khoá hàng sau khi đã thử lại trần. */
+    public static final String ACTION_LOCK_CONFLICT =
+            "ACTION_LOCK_CONFLICT";
 
     private ErrorCodes() {
     }

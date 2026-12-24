@@ -14,19 +14,23 @@ import com.example.spike.recordstore.api.RecordStoreException;
  * Ánh xạ error code ổn định → HTTP status. Thông điệp không lộ UUID
  * nội bộ/SQL; ngoài quyền và không tồn tại cùng 404 (cổng E4).
  */
-@RestControllerAdvice(assignableTypes = RecordController.class)
+@RestControllerAdvice(assignableTypes = {RecordController.class,
+        DataActionController.class})
 public class RecordExceptionHandler {
 
     @ExceptionHandler(RecordStoreException.class)
     public ResponseEntity<Map<String, String>> handle(
             RecordStoreException e) {
         HttpStatus status = switch (e.errorCode()) {
-            case ErrorCodes.NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case ErrorCodes.NOT_FOUND, ErrorCodes.ACTION_NOT_FOUND ->
+                    HttpStatus.NOT_FOUND;
             case ErrorCodes.VERSION_CONFLICT, ErrorCodes.UNIQUE_VIOLATION,
                     ErrorCodes.REFERENCE_BLOCKED, ErrorCodes.STATE_LOCKED,
-                    ErrorCodes.ACTION_IDEMPOTENCY_CONFLICT ->
+                    ErrorCodes.ACTION_IDEMPOTENCY_CONFLICT,
+                    ErrorCodes.ACTION_LOCK_CONFLICT ->
                     HttpStatus.CONFLICT;
-            case ErrorCodes.TRANSITION_FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case ErrorCodes.TRANSITION_FORBIDDEN, "RECORD_FORBIDDEN" ->
+                    HttpStatus.FORBIDDEN;
             case ErrorCodes.ACTION_GUARD_BLOCKED,
                     ErrorCodes.ACTION_GOVERNOR_LIMIT,
                     ErrorCodes.INVALID_TRANSITION ->

@@ -78,6 +78,108 @@ class DataActionPayloadsTest {
         DataActionPayloads.validate(command(Map.of(), "key-0001"));
     }
 
+    private DataActionCommand forEachCommand(
+            DataActionCommand.Step inner,
+            DataActionCommand.ForEachSource source,
+            Map<String, Object> input) {
+        return new DataActionCommand("document.create", 1,
+                List.of("staff"), "document", target, null, input,
+                List.of(new DataActionCommand.Step.ForEachStep("lines",
+                        null, source, inner)),
+                "key-foreach", null);
+    }
+
+    @Test
+    void validateForEachShape() {
+        var create = new DataActionCommand.Step.CreateStep("lines", null,
+                "document_line", null, null, null, null,
+                Map.of("amount", new DataActionCommand.FieldValue
+                        .ItemRef("amount")));
+        var array = new DataActionCommand.ForEachSource.InputArray(
+                "lines");
+        DataActionPayloads.validate(forEachCommand(create, array,
+                Map.of("lines", List.of(Map.of("amount", "1")))));
+        // Lồng forEach, assert trong forEach, ItemRef ngoài forEach.
+        assertThrows(RecordStoreException.class, () ->
+                DataActionPayloads.validate(forEachCommand(
+                        new DataActionCommand.Step.ForEachStep("lines",
+                                null, array, create), array, Map.of())));
+        assertThrows(RecordStoreException.class, () ->
+                DataActionPayloads.validate(forEachCommand(
+                        new DataActionCommand.Step.AssertStep("lines",
+                                null, "true", null, null), array,
+                        Map.of())));
+        DataActionCommand itemOutside = new DataActionCommand(
+                "note.create", 1, List.of("staff"), null, null, null,
+                Map.of(),
+                List.of(new DataActionCommand.Step.CreateStep("note",
+                        null, "note", null, null, null, null,
+                        Map.of("text", new DataActionCommand.FieldValue
+                                .ItemRef("text")))),
+                "key-item-out", null);
+        assertThrows(RecordStoreException.class, () ->
+                DataActionPayloads.validate(itemOutside));
+        // targetId hằng / thiếu typeKey trong forEach update.
+        assertThrows(RecordStoreException.class, () ->
+                DataActionPayloads.validate(forEachCommand(
+                        new DataActionCommand.Step.UpdateStep("lines",
+                                null, "note", target, Map.of()), array,
+                        Map.of())));
+        assertThrows(RecordStoreException.class, () ->
+                DataActionPayloads.validate(forEachCommand(
+                        new DataActionCommand.Step.UpdateStep("lines",
+                                null, null, null, Map.of()), array,
+                        Map.of())));
+        // businessKey hằng trong forEach create.
+        assertThrows(RecordStoreException.class, () ->
+                DataActionPayloads.validate(forEachCommand(
+                        new DataActionCommand.Step.CreateStep("lines",
+                                null, "document_line", null, null, "BK",
+                                null, Map.of()), array, Map.of())));
+        // stepId bước trong lệch, nguồn không phải mảng, 201 phần tử.
+        assertThrows(RecordStoreException.class, () ->
+                DataActionPayloads.validate(forEachCommand(
+                        new DataActionCommand.Step.CreateStep("other",
+                                null, "document_line", null, null, null,
+                                null, Map.of()), array, Map.of())));
+        assertThrows(RecordStoreException.class, () ->
+                DataActionPayloads.validate(forEachCommand(create, array,
+                        Map.of("lines", "không phải mảng"))));
+        java.util.List<Object> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 201; i++) {
+            many.add(Map.of("amount", "1"));
+        }
+        RecordStoreException governor = assertThrows(
+                RecordStoreException.class, () -> DataActionPayloads
+                        .validate(forEachCommand(create, array,
+                                Map.of("lines", many))));
+        assertEquals(ErrorCodes.ACTION_GOVERNOR_LIMIT,
+                governor.errorCode());
+    }
+
+    @Test
+    void hashDistinguishesForEachSourceAndItemRef() {
+        var array = new DataActionCommand.ForEachSource.InputArray(
+                "lines");
+        var create = new DataActionCommand.Step.CreateStep("lines", null,
+                "document_line", null, null, null, null,
+                Map.of("amount", new DataActionCommand.FieldValue
+                        .ItemRef("amount")));
+        String base = DataActionPayloads.payloadHash(actor,
+                forEachCommand(create, array, Map.of()));
+        var otherField = new DataActionCommand.Step.CreateStep("lines",
+                null, "document_line", null, null, null, null,
+                Map.of("amount", new DataActionCommand.FieldValue
+                        .ItemRef("total")));
+        assertNotEquals(base, DataActionPayloads.payloadHash(actor,
+                forEachCommand(otherField, array, Map.of())));
+        assertNotEquals(base, DataActionPayloads.payloadHash(actor,
+                forEachCommand(create,
+                        new DataActionCommand.ForEachSource
+                                .ChildCollection(null, null, "lines"),
+                        Map.of())));
+    }
+
     @Test
     void deterministicCreateIdScopedByKeyAndStep() {
         DataActionCommand command = command(Map.of(), "key-0001");
@@ -89,5 +191,14 @@ class DataActionPayloadsTest {
                         command, "line"),
                 DataActionPayloads.deterministicCreateId(actor,
                         command(Map.of(), "key-0002"), "line"));
+        // Phần tử forEach: xác định theo chỉ số, khác nhau từng dòng.
+        assertEquals(DataActionPayloads.deterministicCreateId(actor,
+                        command, "line", 0),
+                DataActionPayloads.deterministicCreateId(actor, command,
+                        "line", 0));
+        assertNotEquals(DataActionPayloads.deterministicCreateId(actor,
+                        command, "line", 0),
+                DataActionPayloads.deterministicCreateId(actor, command,
+                        "line", 1));
     }
 }

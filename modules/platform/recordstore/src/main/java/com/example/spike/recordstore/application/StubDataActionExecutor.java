@@ -31,6 +31,12 @@ public class StubDataActionExecutor implements DataActionExecutor {
     }
 
     @Override
+    public DataActionResult dryRun(ActorContext actor,
+                                   DataActionCommand command) {
+        throw unavailable();
+    }
+
+    @Override
     public Optional<DataActionResult> execution(ActorContext actor,
                                                 UUID executionId) {
         throw unavailable();

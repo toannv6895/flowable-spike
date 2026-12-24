@@ -9,6 +9,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -224,6 +226,16 @@ public class JdbcRecordStore implements RecordStore {
     }
 
     private RecordStoreException translate(SQLException e) {
+        if ("40P01".equals(e.getSQLState())
+                || "55P03".equals(e.getSQLState())) {
+            // Deadlock / lock_timeout: giao dịch đã rollback toàn bộ,
+            // executor thử lại có trần; quá trần trả mã rõ 409.
+            LOG.warn("recordstore xung đột khoá {}: {}", e.getSQLState(),
+                    e.getMessage());
+            return new RecordStoreException(
+                    ErrorCodes.ACTION_LOCK_CONFLICT,
+                    "Bản ghi đang bị giao dịch khác khoá, thử lại sau");
+        }
         if ("23505".equals(e.getSQLState())) {
             return new RecordStoreException(ErrorCodes.UNIQUE_VIOLATION,
                     "Giá trị duy nhất đã tồn tại");
@@ -955,6 +967,97 @@ public class JdbcRecordStore implements RecordStore {
                 return Optional.empty();
             }
             return Optional.of(toView(def, row));
+        });
+    }
+
+    /**
+     * lockAll (GĐ2-B): một câu SELECT ... ORDER BY id FOR UPDATE với
+     * predicate tenant + chưa xoá mềm ngay trong SQL, nên không bao
+     * giờ khoá hàng của tenant khác. Trước khi khoá, đọc type_key
+     * không khoá để loại đích ngoài quyền loại (không khoá rồi mới
+     * từ chối); sau khi khoá kiểm lại quyền trên bản mới nhất —
+     * quyền đổi giữa chừng thì đích vắng mặt và caller rollback,
+     * khoá được giải phóng. Thứ tự id tăng dần là thứ tự khoá toàn
+     * cục: hai giao dịch chạm cùng tập đích theo thứ tự bước ngược
+     * nhau vẫn khoá cùng thứ tự nên không tạo vòng chờ.
+     */
+    @Override
+    public List<RecordView> lockAll(ActorContext actor,
+                                    Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> sorted = ids.stream().filter(Objects::nonNull)
+                .distinct().sorted(Comparator.naturalOrder()).toList();
+        if (sorted.isEmpty()) {
+            return List.of();
+        }
+        return inTx(conn -> {
+            // Pha 1: loại đích ngoài quyền loại trước khi khoá.
+            Map<UUID, String> typeById = new LinkedHashMap<>();
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT id, type_key FROM record_instance "
+                            + "WHERE tenant_id = ? AND deleted_at IS NULL "
+                            + "AND id = ANY(?::uuid[])")) {
+                ps.setString(1, actor.tenantId());
+                ps.setArray(2, conn.createArrayOf("uuid",
+                        sorted.toArray()));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        typeById.put(rs.getObject(1, UUID.class),
+                                rs.getString(2));
+                    }
+                }
+            }
+            Map<String, Boolean> allowedByType = new LinkedHashMap<>();
+            List<UUID> lockable = new ArrayList<>();
+            for (UUID id : sorted) {
+                String typeKey = typeById.get(id);
+                if (typeKey == null) {
+                    continue;
+                }
+                Boolean allowed = allowedByType.get(typeKey);
+                if (allowed == null) {
+                    allowed = definitions.latestPublished(conn,
+                                    actor.tenantId(), typeKey)
+                            .map(def -> def.actorAllowed(actor))
+                            .orElse(false);
+                    allowedByType.put(typeKey, allowed);
+                }
+                if (allowed) {
+                    lockable.add(id);
+                }
+            }
+            if (lockable.isEmpty()) {
+                return List.of();
+            }
+            // Pha 2: khoá một lượt theo id tăng dần.
+            List<Row> rows = new ArrayList<>();
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT " + COLUMNS + " FROM record_instance "
+                            + "WHERE tenant_id = ? AND deleted_at IS NULL "
+                            + "AND id = ANY(?::uuid[]) "
+                            + "ORDER BY id FOR UPDATE")) {
+                ps.setString(1, actor.tenantId());
+                ps.setArray(2, conn.createArrayOf("uuid",
+                        lockable.toArray()));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        rows.add(mapRow(rs));
+                    }
+                }
+            }
+            List<RecordView> views = new ArrayList<>();
+            for (Row row : rows) {
+                DefinitionSnapshot def = shapeDefinition(conn, actor, row);
+                try {
+                    requireAllowedLatest(conn, actor, row.typeKey(), def);
+                } catch (RecordStoreException e) {
+                    continue;
+                }
+                views.add(toView(def, row));
+            }
+            return List.copyOf(views);
         });
     }
 
