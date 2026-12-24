@@ -511,7 +511,6 @@ export function DesignShell({ identity, utility, onUtilityChange,
         })
         .catch(() => {
           if (hashRouteSeq.current !== seq) return;
-          toastWarning(tr('design.modelLinkNotFound'));
           setLinkNotFound(link.key);
           setScreen('editor');
         });
@@ -578,7 +577,6 @@ export function DesignShell({ identity, utility, onUtilityChange,
           setSelected(target);
           setScreen('editor');
         } else {
-          toastWarning(tr('design.modelLinkNotFound'));
           setLinkNotFound(deep.key);
           setScreen('editor');
         }
@@ -942,14 +940,21 @@ export function DesignShell({ identity, utility, onUtilityChange,
         </div>
         )}
 
-        {screen === 'home' && (
+        {screen === 'home' && (() => {
+          const groupSet = new Set((identity.groups ?? '')
+            .split(',').map((g) => g.trim()).filter(Boolean));
+          const canDesign = !loadError && (groupSet.size === 0
+            ? false
+            : ['access-design', 'access-modeling-write', 'admin',
+              'managers'].some((g) => groupSet.has(g)));
+          return (
           <section className="design-home" data-region="design.home"
             aria-label={tr('design.designHome')}>
             <div className="design-home-head">
               <h2>{tr('design.designHome')}</h2>
               {/* Tenant rỗng: bước 1 ở khối Bắt đầu là lối vào duy
                   nhất của "tạo workspace" — không lặp nút ở đầu trang. */}
-              {(loading || workspaces.length > 0 || apps.length > 0) && (
+              {canDesign && (loading || workspaces.length > 0 || apps.length > 0) && (
               <Btn variant="primary"
                 onClick={() => {
                   setScreen('scope');
@@ -968,6 +973,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <small aria-busy={loading && workspaces.length === 0}>
                   {loading && workspaces.length === 0
                     ? tr('common.loading01fc')
+                    : loadError ? '—'
                     : `${workspaces.length} ${tr('design.workspaceec4f')} ${apps.length} ${tr('design.application').toLowerCase()}`}
                 </small>
               </Btn>
@@ -1090,7 +1096,12 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 </section>
               </div>
             )}
-            {!loading && workspaces.length === 0 && apps.length === 0 && (
+            {!loading && !canDesign && !loadError && workspaces.length === 0 && apps.length === 0 && (
+              <div className="design-recent-empty" role="status">
+                <p className="muted">{tr('design.noDesignPermission')}</p>
+              </div>
+            )}
+            {!loading && canDesign && workspaces.length === 0 && apps.length === 0 && (
               <section className="design-home-start"
                 aria-label={tr('common.start')}>
                 <div className="design-empty-label">
@@ -1129,7 +1140,8 @@ export function DesignShell({ identity, utility, onUtilityChange,
             )}
             </div>
           </section>
-        )}
+          );
+        })()}
 
         {screen === 'scope' && (
           <section className="design-scope" data-region="design.scope"
@@ -1352,10 +1364,12 @@ export function DesignShell({ identity, utility, onUtilityChange,
               <Hint text={tr('design.deployAllAppModelsAsOnePackage')} />
             </div>
             <TextField id="design-search" type="search"
+              className="design-model-search"
               aria-label={tr('design.searchModels')} value={query}
               placeholder={tr('design.searchModels9c81')}
               onChange={(e) => setQuery(e.target.value)} />
             <SelectField id="design-type-filter"
+              className="design-model-typefilter"
               aria-label={tr('design.modelType')} title={tr('design.modelType')}
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}>
@@ -1961,13 +1975,22 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
   const [error, setError] = useState<string | null>(null);
   usePublishEditorVersion(`${model.type}/${model.key}`, definition?.version);
 
+  const [notFound, setNotFound] = useState(false);
   const load = useCallback(async () => {
     setError(null);
     try {
       setDefinition(await api.getDefinition(identity, model.refKey));
+      setNotFound(false);
     } catch (e) {
       setDefinition(null);
-      setError(describe(e));
+      // Chua co definition la trang thai trong binh thuong cua model
+      // moi, khong phai loi: hien CTA tao thay banner do + key tho.
+      if (e instanceof ApiError && e.status === 404) {
+        setNotFound(true);
+      } else {
+        setNotFound(false);
+        setError(describe(e));
+      }
     }
   }, [identity, model.refKey]);
 
@@ -1979,6 +2002,7 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
     try {
       const deployed = await api.deployDefinition(identity, next);
       setDefinition(deployed);
+      setNotFound(false);
       setMode('view');
       onDirtyChange?.(false);
       toastSuccess(tr('design.savedV', [deployed.key, deployed.version]));
@@ -2008,8 +2032,13 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
         <InlineError error={error} onRetry={() => void load()}
           onDismiss={() => setError(null)} />
       )}
-      {mode === 'edit' && definition ? (
-        <DefinitionEditor initial={definition} saving={saving}
+      {mode === 'edit' && (definition || notFound) ? (
+        <DefinitionEditor
+          initial={definition ?? {
+            ...newDefinition(identity.tenant),
+            key: model.refKey, name: model.name,
+          }}
+          saving={saving}
           saveTabId={`${model.type}/${model.key}`} saveLabel={model.name}
           onDirtyChange={onDirtyChange}
           onSave={save}
@@ -2030,11 +2059,22 @@ function ServiceModelEditor({ identity, model, onDirtyChange }: {
           onDelete={() => void remove()}
           onTest={(operationKey) => { setTestOperation(operationKey); setMode('test'); }} />
       ) : (
-        <section className="card empty-state">
-          <ApiOutlined aria-hidden /><span>{tr('design.noDefinitionYet')} <code>{model.refKey}</code></span>
-          <DsIconBtn label={tr('common.refresh')}
-            icon={<CanonicalIcon action="refresh" />} dataIcon="refresh"
-            onClick={() => void load()} />
+        <section className="card empty-state design-service-empty"
+          role="status">
+          <ApiOutlined aria-hidden />
+          <p className="muted">{tr('design.noDefinitionYet')}</p>
+          <div className="row">
+            <Btn variant="primary" size="sm"
+              onClick={() => setMode('edit')}>
+              <PlusOutlined aria-hidden />
+              {tr('design.createDefinition')}
+            </Btn>
+            <Btn variant="secondary" size="sm"
+              onClick={() => void load()}>
+              <CanonicalIcon action="refresh" />
+              {tr('common.refresh')}
+            </Btn>
+          </div>
         </section>
       )}
     </div>
@@ -2354,6 +2394,7 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
           {items.map((item, i) => (
             <Btn variant="ghost" key={`${item.kind}/${item.label}/${item.hint}/${i}`}
               className={`quick-search-item${i === index ? ' active' : ''}`}
+              title={`${item.label} — ${item.hint}`}
               onMouseEnter={() => setIndex(i)}
               onClick={item.run}>
               <span className="badge">{item.kind}</span>

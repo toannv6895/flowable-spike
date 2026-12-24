@@ -26,7 +26,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
   const [query, setQuery] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
   const [editing, setEditing] = useState<DataObjectInstance | null>(null);
-  const [editor, setEditor] = useState('{\n  "id": "C-100",\n  "name": "Acme Ltd"\n}');
+  const [editor, setEditor] = useState('{\n  "id": "",\n  "name": ""\n}');
   const [lookupId, setLookupId] = useState('');
   const [lookupResult, setLookupResult] = useState<string | null>(null);
   const [definitionEditor, setDefinitionEditor] = useState('');
@@ -182,7 +182,7 @@ export function DataObjectsPanel({ identity, saveTabId, saveLabel, onDirtyChange
           <h2>{tr('common.instances')}{selected ? ` · ${selected.key}` : ''}</h2>
           <div className="row">
             <div style={{ flex: 1 }}>
-              <TextField placeholder={tr('common.search7bed')} aria-label={tr('dataObject.searchInstances')} value={query}
+              <TextField placeholder={tr('dataObject.searchInstances')} aria-label={tr('dataObject.searchInstances')} value={query}
                 onChange={(e) => { setQuery(e.target.value); setPageIndex(0); }} />
             </div>
             <IconBtn label={tr('common.search')} onClick={() => void loadInstances()}><SearchOutlined /></IconBtn>

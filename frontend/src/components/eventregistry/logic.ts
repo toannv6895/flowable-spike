@@ -256,8 +256,8 @@ export function defaultMappings(
 
 export function newEvent(): EventDefinition {
   return {
-    key: 'newEvent',
-    name: 'New event',
+    key: '',
+    name: '',
     description: '',
     fields: [
       { name: 'id', type: 'string', correlation: true },
@@ -268,17 +268,17 @@ export function newEvent(): EventDefinition {
 
 export function newChannel(): ChannelDefinition {
   return {
-    key: 'newChannel',
-    name: 'New channel',
+    key: '',
+    name: '',
     description: '',
     direction: 'inbound',
     type: 'internal',
-    eventKey: 'loanApproved',
+    eventKey: '',
     format: 'json',
     eventKeyDetectionMode: 'fixed',
-    eventKeyDetectionValue: 'loanApproved',
+    eventKeyDetectionValue: '',
     tenantDetectionMode: 'fixed',
-    tenantDetectionValue: 'default',
+    tenantDetectionValue: '',
     payloadMappings: [],
     authMode: 'none',
     options: {},
@@ -287,11 +287,11 @@ export function newChannel(): ChannelDefinition {
 
 export function newMapping(): MappingDefinition {
   return {
-    key: 'newMapping',
-    name: 'New mapping',
+    key: '',
+    name: '',
     scope: 'bpmnStart',
-    eventKey: 'loanApproved',
-    channelKey: 'loanInternalInbound',
+    eventKey: '',
+    channelKey: '',
     mappings: [],
   };
 }

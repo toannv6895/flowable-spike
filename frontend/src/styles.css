@@ -5665,3 +5665,45 @@ section[data-region="sla.failed-signals"]{padding-block:12px}
 @media (max-width:900px){
   .dashboard-head-select{min-width:0}
 }
+/* ===== UI9 Design/Editor/Builder desktop (2026-12-24) =====
+   Lop chung: tile gon, scope CTA gan tieu de, loc mo hinh mot hang,
+   CtrlK mot dong, trang thai kem chu, contrast badge/empty table,
+   editor lap chieu cao thay trang trong nua duoi. */
+.design-home-tile{min-height:84px;padding:14px 16px;gap:4px}
+.design-home-tile .anticon{font-size:22px}
+.design-scope-head{justify-content:flex-start;gap:12px}
+.create-type-tile{height:52px;min-height:52px;align-items:center}
+.create-type-tile>span:last-child{display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden}
+.quick-search-item{display:grid;grid-template-columns:148px minmax(0,1.2fr) minmax(0,1fr);
+  align-items:center}
+.quick-search-item>.badge{justify-self:start;max-width:148px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.quick-search-item>span:not(.badge){overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;min-width:0}
+.status-with-label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.problem-badge{background:#92400e}
+.ant-table-placeholder .ant-empty-description,
+.ant-table-cell .ant-empty-description{color:#52606d}
+.design-editor{min-height:calc(100dvh - 150px)}
+.design-editor .card.empty-state{min-height:300px;justify-content:center}
+.design-service-empty .anticon{font-size:26px}
+.modeling-editor{min-height:calc(100dvh - 170px)}
+@media (min-width:900px){
+  .design-models>.design-model-search{display:inline-block;vertical-align:top;
+    width:calc(68% - 8px);margin-right:8px}
+  .design-models>.design-model-typefilter{display:inline-block;vertical-align:top;
+    width:32%}
+}
+
+/* UI9 round2: icon trong nut empty-state khong theo co icon trang tri,
+   tile tao mo hinh du rong cho nhan 2 dong, bang trong doc duoc,
+   CMMN empty can giua chieu cao editor. */
+.design-service-empty .ds-btn .anticon,
+.card.empty-state .ds-btn .anticon{font-size:14px}
+.create-type-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+.create-type-tile{height:56px;min-height:56px;font-size:13px}
+.ant-table-placeholder>td,.ant-table-placeholder .ant-empty,
+.ant-table-wrapper .ant-empty-description{color:#52606d}
+.lifecycle-empty-state{min-height:calc(100dvh - 300px);display:flex;
+  flex-direction:column;align-items:center;justify-content:center;gap:10px}

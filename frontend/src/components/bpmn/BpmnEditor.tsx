@@ -1432,21 +1432,6 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
                 role="status">
                 <SelectOutlined aria-hidden className="editor-empty-icon" />
                 <p className="muted">{tr('bpmn.selectNodeFlow')}</p>
-                <span className="bpmn-properties-actions">
-                  <Btn variant="secondary" size="sm" className="builder-mini"
-                    aria-pressed={showSim}
-                    onClick={() => {
-                      setShowSim((v) => !v);
-                      if (!showSim && !simRef.current) resetSim();
-                    }}>
-                    {tr('bpmn.simulate')}
-                  </Btn>
-                  <Btn variant="secondary" size="sm" className="builder-mini"
-                    aria-pressed={showStart}
-                    onClick={() => setShowStart((v) => !v)}>
-                    {tr('bpmn.startTest')}
-                  </Btn>
-                </span>
               </div>
             </>
           )}

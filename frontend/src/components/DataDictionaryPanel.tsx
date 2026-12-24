@@ -6,10 +6,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { Hint, IconBtn, InlineError } from './ui';
 import { useSaveAllRegistration } from './saveAll';
 import { Btn, TextAreaField, TextField } from '../ui';
-const SAMPLE_VALUE = JSON.stringify(
-  { id: 'C-100', name: 'Acme Ltd', email: 'a@acme.example', risk: { tier: 'HIGH', score: 87 }, tags: ['vip'] },
-  null, 2,
-);
+const SAMPLE_VALUE = JSON.stringify({ id: '', name: '' }, null, 2);
 
 export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyChange }: {
   identity: Identity;
@@ -21,7 +18,7 @@ export function DataDictionaryPanel({ identity, saveTabId, saveLabel, onDirtyCha
   const [selected, setSelected] = useState<DataDictionaryDefinition | null>(null);
   const [editor, setEditor] = useState('');
   const [baseline, setBaseline] = useState('');
-  const [typeName, setTypeName] = useState('Customer');
+  const [typeName, setTypeName] = useState('');
   const [value, setValue] = useState(SAMPLE_VALUE);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
