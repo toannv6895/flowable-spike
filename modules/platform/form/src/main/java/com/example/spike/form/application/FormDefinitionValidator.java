@@ -2008,6 +2008,10 @@ public class FormDefinitionValidator {
                     type + " component requires a non-empty " + field + " array"));
             return;
         }
+        if (ComponentTypes.TABS.equals(type)) {
+            validateTabConfig(component.get(FormFields.TAB_CONFIG), problems);
+        }
+        java.util.Set<String> tabKeys = new java.util.HashSet<>();
         for (int i = 0; i < groups.size(); i++) {
             JsonNode group = groups.get(i);
             if (group == null || !group.isObject()) {
@@ -2026,6 +2030,9 @@ public class FormDefinitionValidator {
                     validateCondition(condition, problems, 0);
                 }
             }
+            if (ComponentTypes.TABS.equals(type)) {
+                validateTabFields(group, field, i, tabKeys, problems);
+            }
             JsonNode nested = group.get(FormFields.COMPONENTS);
             if (nested == null || !nested.isArray()) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENTS,
@@ -2033,6 +2040,102 @@ public class FormDefinitionValidator {
             } else {
                 validateComponents(nested, problems, componentIds, variables, depth + 1);
             }
+        }
+    }
+
+
+    /** Tab doanh nghiệp: tabConfig enum/boolean/variable hợp lệ. */
+    private void validateTabConfig(JsonNode config,
+                                   List<ValidationProblem> problems) {
+        if (config == null || config.isNull()) {
+            return;
+        }
+        if (!config.isObject()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "tabConfig must be an object"));
+            return;
+        }
+        validateEnumField(config, "position",
+                List.of("top", "bottom", "left", "right"), problems);
+        validateEnumField(config, "type",
+                List.of("line", "card", "editable-card"), problems);
+        validateEnumField(config, "size",
+                List.of("small", "middle", "large"), problems);
+        for (String boolField : List.of("lazy", "destroyInactive",
+                "closable", "addable", "centered")) {
+            JsonNode value = config.get(boolField);
+            if (value != null && !value.isNull() && !value.isBoolean()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "tabConfig." + boolField + " must be a boolean"));
+            }
+        }
+        for (String textField : List.of("defaultTabKey", "activeVariable")) {
+            JsonNode value = config.get(textField);
+            if (value != null && !value.isNull()
+                    && (!value.isString() || value.asString().isBlank())) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        "tabConfig." + textField
+                                + " must be a non-blank string"));
+            }
+        }
+    }
+
+    private void validateEnumField(JsonNode config, String field,
+                                   List<String> allowed,
+                                   List<ValidationProblem> problems) {
+        JsonNode value = config.get(field);
+        if (value != null && !value.isNull()
+                && (!value.isString() || !allowed.contains(value.asString()))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    "tabConfig." + field + " must be one of " + allowed));
+        }
+    }
+
+    /** Tab doanh nghiệp: key duy nhất, badge/groups đúng kiểu. */
+    private void validateTabFields(JsonNode group, String field, int i,
+                                   java.util.Set<String> tabKeys,
+                                   List<ValidationProblem> problems) {
+        JsonNode key = group.get(FormFields.TAB_KEY);
+        if (key != null && !key.isNull()) {
+            if (!key.isString() || key.asString().isBlank()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        field + "[" + i + "] key must be a non-blank string"));
+            } else if (!tabKeys.add(key.asString())) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        field + "[" + i + "] duplicate tab key "
+                                + key.asString()));
+            }
+        }
+        for (String textField : List.of(FormFields.BADGE_TEXT,
+                FormFields.BADGE_VARIABLE)) {
+            JsonNode value = group.get(textField);
+            if (value != null && !value.isNull() && !value.isString()) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        field + "[" + i + "] " + textField
+                                + " must be a string"));
+            }
+        }
+        JsonNode groupsNode = group.get(FormFields.PERMISSION_GROUPS);
+        if (groupsNode != null && !groupsNode.isNull()) {
+            boolean valid = groupsNode.isArray();
+            if (valid) {
+                for (JsonNode entry : groupsNode) {
+                    if (!entry.isString() || entry.asString().isBlank()) {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            if (!valid) {
+                problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                        field + "[" + i + "] permissionGroups must be an"
+                                + " array of non-blank strings"));
+            }
+        }
+        JsonNode closable = group.get(FormFields.CLOSABLE);
+        if (closable != null && !closable.isNull() && !closable.isBoolean()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    field + "[" + i + "] closable must be a boolean"));
         }
     }
 

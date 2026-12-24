@@ -70,6 +70,11 @@ public final class FormFields {
     public static final String SRC = "src";
     public static final String LEVEL = "level";
     public static final String TABS = "tabs";
+    public static final String TAB_CONFIG = "tabConfig";
+    public static final String TAB_KEY = "key";
+    public static final String BADGE_TEXT = "badgeText";
+    public static final String BADGE_VARIABLE = "badgeVariable";
+    public static final String CLOSABLE = "closable";
     public static final String SPAN = "span";
     public static final String OFFSET = "offset";
     // Base props shared by every component

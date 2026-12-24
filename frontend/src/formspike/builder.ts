@@ -398,6 +398,7 @@ export function createComponent(
       case 'tabs':
         component.tabs = [
           {
+            key: 'tab-1',
             label: { vi: 'Tab 1', en: 'Tab 1' },
             components: [{
               id: uniqueId([...existing, component]),
@@ -406,7 +407,7 @@ export function createComponent(
               variable: uniqueVariable(existing, 'tabField'),
             }],
           },
-          { label: { vi: 'Tab 2', en: 'Tab 2' }, components: [] },
+          { key: 'tab-2', label: { vi: 'Tab 2', en: 'Tab 2' }, components: [] },
         ];
         break;
       case 'wizard':

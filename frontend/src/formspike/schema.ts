@@ -117,11 +117,41 @@ export interface ComponentStyle {
 export interface FormTab {
   label: LocalizedText;
   components: FormComponent[];
+  /** Khóa ổn định của tab (deep-link/biến active/badge); thiếu = tab-{n}. */
+  key?: string;
+  /** Badge tĩnh cạnh nhãn; ưu tiên hơn badgeVariable. */
+  badgeText?: string;
+  /** Biến form cấp badge: mảng = độ dài, số/chuỗi hiện nguyên. */
+  badgeVariable?: string;
+  /** Chỉ hiện tab khi user thuộc một trong các nhóm này. */
+  permissionGroups?: string[];
+  /** Cho đóng tab lúc chạy (chỉ khi tabConfig.type editable-card). */
+  closable?: boolean;
   /** Điều kiện hiện tab (backend tôn trọng khi submit: ẩn = loại biến con). */
   visibleWhen?: Condition;
   /** Bật khi điều kiện đúng; sai thì con chỉ đọc, không bắt required. */
   enabledWhen?: Condition;
   disabled?: boolean;
+}
+
+/** Cấu hình tab container doanh nghiệp (component type tabs). */
+export interface TabConfig {
+  position?: 'top' | 'bottom' | 'left' | 'right';
+  type?: 'line' | 'card' | 'editable-card';
+  size?: 'small' | 'middle' | 'large';
+  /** Tab mở mặc định theo FormTab.key. */
+  defaultTabKey?: string;
+  /** Biến form giữ khóa tab đang mở (đọc lúc vào, ghi khi chuyển). */
+  activeVariable?: string;
+  /** Chỉ render nội dung tab khi mở lần đầu (mặc định render hết). */
+  lazy?: boolean;
+  /** Hủy nội dung tab khi rời tab (mất state con; mặc định giữ). */
+  destroyInactive?: boolean;
+  /** Cho đóng mọi tab (editable-card); từng tab ghi đè bằng closable. */
+  closable?: boolean;
+  /** Hiện nút thêm tab lúc chạy (editable-card). */
+  addable?: boolean;
+  centered?: boolean;
 }
 
 /** Một bước wizard / một mục accordion: biến con phẳng ở cấp form. */
@@ -524,6 +554,8 @@ export interface FormComponent {
   grid?: SubformGridConfig;
   /** tabs: các tab, biến của component con trong mọi tab nằm phẳng. */
   tabs?: FormTab[];
+  /** tabs: cấu hình vị trí/kiểu/lazy/đóng-thêm/tab mặc định. */
+  tabConfig?: TabConfig;
   /** wizard: các bước, biến con phẳng. accordion: các mục, biến con phẳng. */
   steps?: FormStepSection[];
   sections?: FormStepSection[];
