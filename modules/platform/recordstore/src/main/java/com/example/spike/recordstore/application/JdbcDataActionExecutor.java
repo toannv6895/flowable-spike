@@ -107,6 +107,39 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         }
     }
 
+    @Override
+    public DataActionResult dryRun(ActorContext actor,
+                                   DataActionCommand command) {
+        // Khoá tổng hợp riêng: dry-run không tiêu khoá của bề mặt,
+        // id bản ghi tạo dự báo không trùng id lần chạy thật.
+        DataActionCommand probe = new DataActionCommand(
+                command.actionKey(), command.actionVersion(),
+                command.callerGroups(), command.targetTypeKey(),
+                command.targetId(), command.expectedRowVersion(),
+                command.input(), command.steps(),
+                "dry-run-" + RecordIds.newUuidV7(),
+                command.correlationId());
+        DataActionPayloads.validate(probe);
+        requireCaller(actor, probe);
+        return tx.execute(status -> {
+            status.setRollbackOnly();
+            UUID executionId = RecordIds.newUuidV7();
+            Instant startedAt = Instant.now();
+            UUID previousBinding = ExecutionBinding.bind(executionId);
+            try {
+                Run run = new Run(actor, probe, startedAt);
+                run.lockTarget();
+                for (DataActionCommand.Step step : probe.safeSteps()) {
+                    run.step(step);
+                }
+                return run.result(executionId, Instant.now(),
+                        DataActionResult.Status.DRY_RUN, true);
+            } finally {
+                ExecutionBinding.restore(previousBinding);
+            }
+        });
+    }
+
     private void requireCaller(ActorContext actor,
                                DataActionCommand command) {
         if (actor.groups().contains(DefinitionSnapshot.ADMIN_GROUP)) {
@@ -136,7 +169,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 run.step(step);
             }
             Instant finishedAt = Instant.now();
-            DataActionResult result = run.result(executionId, finishedAt);
+            DataActionResult result = run.result(executionId, finishedAt,
+                    DataActionResult.Status.SUCCEEDED, false);
             closeExecution(executionId, result, finishedAt);
             return result;
         } finally {
@@ -562,10 +596,11 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             return record;
         }
 
-        DataActionResult result(UUID executionId, Instant finishedAt) {
+        DataActionResult result(UUID executionId, Instant finishedAt,
+                                DataActionResult.Status status,
+                                boolean dryRun) {
             return new DataActionResult(executionId, command.actionKey(),
-                    command.actionVersion(),
-                    DataActionResult.Status.SUCCEEDED, false,
+                    command.actionVersion(), status, false, dryRun,
                     target == null ? null : ref(target),
                     List.copyOf(created), List.copyOf(updated),
                     List.copyOf(deleted), List.copyOf(transitions),
@@ -586,6 +621,7 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         node.put("actionKey", result.actionKey());
         node.put("actionVersion", result.actionVersion());
         node.put("status", result.status().name());
+        node.put("dryRun", result.dryRun());
         node.put("target", refNode(result.target()));
         node.put("created", result.created().stream()
                 .map(this::refNode).toList());
@@ -636,6 +672,7 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 DataActionResult.Status.valueOf(
                         node.get("status").asText()),
                 false,
+                node.has("dryRun") && node.get("dryRun").asBoolean(),
                 parseRef(node.get("target")),
                 parseRefs(node.get("created")),
                 parseRefs(node.get("updated")),

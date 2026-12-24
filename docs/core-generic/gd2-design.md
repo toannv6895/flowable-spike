@@ -113,3 +113,58 @@ Chưa làm ở lát B: định nghĩa hành động publish (cụm A ánh xạ s
 signal/bot qua outbox (GĐ4), dry-run, forEach, lockAll nhiều đích
 (khoá đích chính + từng đích bước), job dọn retention. GĐ2 vẫn
 PARTIAL theo §4.
+
+## 6. Lát A publish/HTTP/dry-run đã thi công (2026-12-24, branch core-gd2a-publish-http-dryrun)
+
+Định nghĩa hành động publish từ DB trong `recordstore` (cùng chỗ
+executor lát B, không module mới tránh trigger C4; lệch bảng cụm
+§3 ghi tại đây): bảng `data_action_definition` V37 vòng đời
+draft → validate → publish đóng băng + `contentHash` SHA-256 →
+retired, một draft duy nhất mỗi (tenant, actionKey) như
+`record_definition`. Bước dùng chung hình dạng
+`DataActionCommand.Step` (JSON `kind` assert/create/update/
+delete/transition, fieldValue literal/input/expression/step) —
+một hình dạng duy nhất cho định nghĩa và executor. Validate
+publish: cấu trúc bước (trần 50, stepId duy nhất, đích), đầu vào
+khai báo (InputRef phải khai, đầu vào lạ/thiếu bắt buộc bị từ
+chối khi thi hành), biểu thức parse sạch (engine vắng = chặn),
+loại chạm tới đã publish. Sửa draft/publish/retire chỉ admin
+tenant; đọc bản published theo quyền gọi, ngoài quyền
+`ACTION_NOT_FOUND` 404 thống nhất; thi hành vẫn giao nhau sàn
+loại GĐ1 ở executor (ADR-0003).
+
+HTTP `/api/record-actions/**` (mappings 594 → 606): draft CRUD,
+validate, publish, retire, versions, `POST /{key}/execute`
+(header `Idempotency-Key` bắt buộc), `POST /{key}/dry-run`,
+`GET /executions/{id}`, `GET /available?targetTypeKey=` cho nút
+hành động. Thân execute chỉ mang đích + đầu vào, bước chỉ từ
+định nghĩa đã publish. Ghim `version` thi hành đúng bản đã
+publish đó (kể cả đã bị thay thế) chừng nào còn bản hiện hành;
+retire gỡ bản hiện hành là công tắc tắt mọi thi hành mới.
+
+Dry-run: bước chạy thật trong một giao dịch (guard/assert/
+quyền/khoá hàng như thi hành thật) rồi rollback toàn bộ — không
+execution record, không change log, không tiêu khoá idempotency
+(khoá tổng hợp riêng, id bản ghi tạo dự báo không trùng lần chạy
+thật); kết quả `status=DRY_RUN, dryRun=true` là tập ghi dự báo
+theo dữ liệu lúc xem trước, bước bị chặn ném cùng lỗi thi hành
+thật. Frontend tối thiểu: client `api/recordActions.ts` +
+component `RecordActionButtons` (Btn secondary text-only + ghost
+"Chạy thử", khoá idempotency theo ý định bấm) — chưa có màn
+hình bản ghi để gắn, mount khi builder/màn hình bản ghi tới
+(GĐ6), không tuyên bố đã hiện trên UI sản phẩm.
+
+Bằng chứng: unit service 4/4, PostgreSQL 17 thật
+`DataActionPublishPgTest` 2/2 (publish/execute/replay/dry-run
+đếm hàng không đổi/guard chặn không ghi/retire/tenant) +
+executor regression 9/9, HTTP probe `qa/gd2/gd2a_http_probe.py`
+21/21 trên app profile postgres cổng riêng, targeted
+expression/recordmodel/recordstore/dataobject PASS, arch-gate
+PASS (baseline delta đo đúng ghi ở đầu
+`architecture-baseline.txt`, integrator duyệt khi merge),
+inventory mappings 606, frontend vitest recordActions + ui PASS
+(i18n 1 lỗi tồn đọng sẵn trên main `form.exprTempOutsideForm`),
+tsc PASS. Chưa làm: test headless given/when/then trong định
+nghĩa, diff version, startProcess/signal/bot outbox (GĐ4),
+forEach, lockAll, job dọn retention, builder UI. GĐ2 vẫn
+PARTIAL theo §4.
