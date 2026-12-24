@@ -79,23 +79,24 @@ public class NotificationTriggerService {
      * afterCommit synchronizations run), so at pool-size concurrency
      * every request held one connection and waited for a second.
      * Submitting to this executor releases the caller connection
-     * first. CallerRuns is the backpressure last resort when the
-     * queue is full: the work then runs inline again (and may wait
-     * for a connection, bounded by the pool connection-timeout)
-     * rather than being silently dropped.
+     * first. The queue is unbounded and submission never runs
+     * inline (ADR-0004): a bounded queue with CallerRuns
+     * reintroduces the inline second-connection wait once
+     * sustained concurrency fills it, because the executor
+     * threads are themselves starved of pool connections by the
+     * request threads holding theirs in afterCommit. Queued
+     * triggers drain as the pool frees; nothing is dropped.
      */
     private final java.util.concurrent.ThreadPoolExecutor afterCommitExecutor =
-            new java.util.concurrent.ThreadPoolExecutor(2, 4, 60,
+            new java.util.concurrent.ThreadPoolExecutor(4, 4, 60,
                     java.util.concurrent.TimeUnit.SECONDS,
-                    new java.util.concurrent.LinkedBlockingQueue<>(512),
+                    new java.util.concurrent.LinkedBlockingQueue<>(),
                     runnable -> {
                         Thread thread = new Thread(runnable,
                                 "notification-after-commit");
                         thread.setDaemon(true);
                         return thread;
-                    },
-                    new java.util.concurrent.ThreadPoolExecutor
-                            .CallerRunsPolicy());
+                    });
 
     @jakarta.annotation.PreDestroy
     void shutdownAfterCommitExecutor() {

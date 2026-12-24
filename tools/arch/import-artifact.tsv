@@ -86,3 +86,4 @@ ch.qos.logback.core	ch.qos.logback:logback-core
 org.slf4j	org.slf4j:slf4j-api
 org.apache.ibatis	org.mybatis:mybatis	work catches PersistenceException; not in design table
 org.postgresql	org.postgresql:postgresql	recordstore PG integration test only
+com.zaxxer.hikari	com.zaxxer:HikariCP	engineshared TenantDeployLock dedicated advisory-lock pool (ADR-0004); already runtime via starter-data-jpa
