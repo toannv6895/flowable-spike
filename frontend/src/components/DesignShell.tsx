@@ -24,6 +24,7 @@ import { LogsPanel } from './LogsPanel';
 import { MasterDataPanel } from './MasterDataPanel';
 import { OpenApiImport } from './OpenApiImport';
 import { SlaPanel } from './SlaPanel';
+import { useSlaAllowed } from '../api/rbacPermissions';
 import { EventRegistryPanel } from './eventregistry/EventRegistryPanel';
 import { DocumentModelEditor } from './documents/DocumentModelEditor';
 import { TemplateModelEditor } from './documents/TemplateModelEditor';
@@ -255,6 +256,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
   /** Ctrl+K document hit: App switches to Work > Documents. */
   onOpenDocument?: (item: DocumentItem) => void;
 }) {
+  const slaAllowed = useSlaAllowed(identity);
   const [workspaces, setWorkspaces] = useState<DesignWorkspace[]>([]);
   const [apps, setApps] = useState<DesignApp[]>([]);
   const [models, setModels] = useState<DesignModel[]>([]);
@@ -1243,7 +1245,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                         <p className="create-type-group-label">
                           {tr(group.labelKey as never)}</p>
                         <div className="create-type-grid">
-                          {group.types.map((type) => {
+                          {group.types.filter((type) => slaAllowed || type !== 'sla').map((type) => {
                             const label = TYPE_LABEL.get(type) ?? type;
                             return (
                               <Btn variant="ghost" key={type} role="radio"
