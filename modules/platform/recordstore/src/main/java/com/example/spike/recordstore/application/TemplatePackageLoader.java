@@ -14,6 +14,7 @@ import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.DataActionDefinition;
 import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.RecordApprovalBinding;
 import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.api.TemplateErrorCodes;
 import tools.jackson.core.type.TypeReference;
@@ -46,6 +47,7 @@ public class TemplatePackageLoader {
     public static final String PRINT_TEMPLATES = "print-templates.json";
     public static final String SAMPLE = "sample.json";
     public static final String DEFINITIONS = "definitions.json";
+    public static final String APPROVALS = "approvals.json";
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -79,12 +81,16 @@ public class TemplatePackageLoader {
                 });
         List<TemplatePackage.ScreenDefinition> screens =
                 screens(files);
+        List<RecordApprovalBinding> approvals = convertList(files,
+                APPROVALS, new TypeReference<
+                        List<RecordApprovalBinding>>() {
+                        });
         TemplatePackage pkg = new TemplatePackage(key, version,
                 stringMap(manifest.get("labels")),
                 stringMap(manifest.get("descriptions")),
                 stringMap(manifest.get("domainLabels")),
                 topoSort(types), actions, grants, reports, prints,
-                sample, screens);
+                sample, screens, approvals);
         validate(pkg);
         return pkg;
     }

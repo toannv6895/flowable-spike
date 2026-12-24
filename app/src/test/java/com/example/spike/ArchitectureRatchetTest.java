@@ -677,9 +677,12 @@ class ArchitectureRatchetTest {
             // Hub RBAC lat2: recordstore SubjectAttributes provider
             // reads org profile; security reads membership/step-up.
             // Architect ratify at merge.
+            // Slice C 2026-12-24: work resolves approval scope
+            // (org unit members) for generic record approvals.
             Map.entry("com.example.spike.org.api.OrgDirectory",
                     Set.of("org", "assignment", "sla", "security", "form",
-                            "notification", "identity", "recordstore")),
+                            "notification", "identity", "recordstore",
+                            "work")),
             // Core-define integrator 2026-12-24: design so hash
             // canonical khi publish man hinh template (khong ghi
             // de trung ma khac noi dung).
@@ -705,8 +708,10 @@ class ArchitectureRatchetTest {
                     Set.of("identity", "comments", "form", "hub")),
             Map.entry("com.example.spike.identity.api.StepUpGuard",
                     Set.of("identity", "design", "security")),
+            // Slice C 2026-12-24: work resolves approver group
+            // members for generic record approvals.
             Map.entry("com.example.spike.identity.api.GroupMembers",
-                    Set.of("identity", "notification")),
+                    Set.of("identity", "notification", "work")),
             // Step 8a-3 #8: org routing reaches availability only
             // through its own driven port; the identity query is
             // identity-internal now, adapter in identity.

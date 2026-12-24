@@ -1,3 +1,4 @@
+# Record approval generic (slice C 2026-12-24): work->recordstore/notification/org edges, cross 1128->1142, moduleEdges 198->201, kernel 131->134, recordstore api 48/152->51/155, notification api 7->8. Architect-reviewed exact, no buffer.
 # Lat C DMN native record field (ADR-0010) 2026-12-24: executor
 # boc RuleEngineExecutor trong dmn.application, contract
 # RecordFieldRuleEngine o dmn.api (+1 lop), namespace binding
@@ -547,8 +548,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1128
-metric.moduleEdges=198
+metric.crossModuleImports=1142
+metric.moduleEdges=201
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -556,7 +557,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=131
+metric.kernelImports=134
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -613,7 +614,7 @@ metric.frameworkApiDecisionservice=2
 metric.apiSurfaceSearchClasses=3
 metric.apiSurfaceSearchPublicMembers=0
 metric.frameworkApiSearch=0
-metric.apiSurfaceNotificationClasses=7
+metric.apiSurfaceNotificationClasses=8
 metric.apiSurfaceNotificationPublicMembers=24
 metric.frameworkApiNotification=2
 metric.apiSurfaceEventregistryClasses=5
@@ -652,9 +653,9 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=13
 metric.apiSurfaceRecordmodelPublicMembers=54
 metric.frameworkApiRecordmodel=7
-metric.apiSurfaceRecordstoreClasses=48
-metric.apiSurfaceRecordstorePublicMembers=152
-metric.frameworkApiRecordstore=6
+metric.apiSurfaceRecordstoreClasses=51
+metric.apiSurfaceRecordstorePublicMembers=155
+metric.frameworkApiRecordstore=7
 edge.action->cmmn=2
 edge.action->engineshared=2
 edge.action->form=2
@@ -842,13 +843,16 @@ edge.work->bpmn=1
 edge.work->cmmn=1
 edge.work->content=4
 edge.work->engineshared=4
-edge.work->form=13
-edge.work->identity=4
+edge.work->form=14
+edge.work->identity=5
+edge.work->notification=1
+edge.work->org=1
 edge.work->page=1
+edge.work->recordstore=9
 edge.work->search=2
 edge.work->security=5
 edge.work->sla=9
-edge.work->web=1
+edge.work->web=2
 edge.workspaceapp->design=6
 edge.workspaceapp->engineshared=2
 edge.workspaceapp->governance=1

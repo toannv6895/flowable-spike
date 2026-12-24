@@ -7,7 +7,7 @@ import {
   type ReportRunResult,
 } from '../../api/recordReports';
 import type { Identity } from '../../api/types';
-import { Btn, IconBtn, SelectField } from '../../ui';
+import { Btn, IconBtn, SelectField, TextField } from '../../ui';
 import { CanonicalIcon } from '../../icons';
 import { useRecordReportStrings } from './strings';
 import {
@@ -39,6 +39,12 @@ export function ReportRunPanel({ identity, initialKey }: {
   const [key, setKey] = useState(initialKey ?? '');
   const [result, setResult] = useState<ReportRunResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState('');
+  const [groupValue, setGroupValue] = useState('');
+  const [periodFrom, setPeriodFrom] = useState('');
+  const [periodTo, setPeriodTo] = useState('');
+  const [typeDefs, setTypeDefs] = useState<
+    Awaited<ReturnType<typeof recordReportsApi.definitions>>>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,6 +53,8 @@ export function ReportRunPanel({ identity, initialKey }: {
     setError(null);
     try {
       const list = await recordReportsApi.reports(identity);
+      recordReportsApi.definitions(identity)
+        .then(setTypeDefs).catch(() => setTypeDefs([]));
       const published = list.filter(
         (report) => report.status === 'PUBLISHED');
       setReports(published);
@@ -62,13 +70,42 @@ export function ReportRunPanel({ identity, initialKey }: {
   useEffect(() => { void load(); }, [load]);
 
   const definition = reports.find((report) => report.reportKey === key);
+  const sourceDef = typeDefs.find(
+    (def) => def.typeKey === definition?.sourceTypeKey);
+  const statuses = Array.from(new Set([
+    ...(sourceDef?.initialStatus ? [sourceDef.initialStatus] : []),
+    ...(sourceDef?.transitions.flatMap((t) => t.fromStatuses ?? []) ?? []),
+    ...(sourceDef?.transitions.map((t) => t.toStatus) ?? []),
+  ]));
+  const dateField = definition?.timeField
+    ?? sourceDef?.fields.find((f) => f.typeRef === 'date')?.name
+    ?? null;
+  const buildFilter = (): Record<string, unknown> | null => {
+    const clauses: Record<string, unknown>[] = [];
+    if (status) {
+      clauses.push({ field: 'status', op: 'eq', value: status });
+    }
+    if (groupValue.trim() && definition?.groupByField) {
+      clauses.push({ field: definition.groupByField, op: 'eq',
+        value: groupValue.trim() });
+    }
+    if (dateField && periodFrom) {
+      clauses.push({ field: dateField, op: 'gte', value: periodFrom });
+    }
+    if (dateField && periodTo) {
+      clauses.push({ field: dateField, op: 'lte', value: periodTo });
+    }
+    if (clauses.length === 0) return null;
+    return clauses.length === 1 ? clauses[0] : { and: clauses };
+  };
 
   const run = async () => {
     if (!key) return;
     setRunning(true);
     setError(null);
     try {
-      setResult(await recordReportsApi.runReport(identity, key, locale));
+      setResult(await recordReportsApi.runReport(identity, key, locale,
+        buildFilter()));
     } catch (e) {
       setError(e instanceof Error ? e.message : s('loadFailed'));
       setResult(null);
@@ -77,12 +114,21 @@ export function ReportRunPanel({ identity, initialKey }: {
     }
   };
 
+  const autoRan = useState(() => ({ done: false }))[0];
+  useEffect(() => {
+    if (key && !autoRan.done) {
+      autoRan.done = true;
+      void run();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
   const exportFile = async () => {
     if (!key) return;
     setError(null);
     try {
       const blob = await recordReportsApi.exportReport(
-        identity, key, locale);
+        identity, key, locale, buildFilter());
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -131,6 +177,37 @@ export function ReportRunPanel({ identity, initialKey }: {
           onClick={() => void run()}>{s('run')}</Btn>
         <Btn variant="secondary" disabled={!key}
           onClick={() => void exportFile()}>{s('exportFile')}</Btn>
+      </div>
+
+      <div style={toolbarStyle} data-region="record-report.filters">
+        <div style={{ minWidth: 180 }}>
+          <SelectField label={s('statusFilter')} value={status}
+            options={[
+              { value: '', label: s('defaultStatus') },
+              ...statuses.map((value) => ({ value, label: value })),
+            ]}
+            onChange={(e) => setStatus(e.target.value)} />
+        </div>
+        {definition?.groupByField && (
+          <div style={{ minWidth: 180 }}>
+            <TextField label={s('groupValue')} value={groupValue}
+              onChange={(e) => setGroupValue(e.target.value)} />
+          </div>
+        )}
+        {dateField && (
+          <>
+            <div style={{ minWidth: 150 }}>
+              <TextField label={s('periodFrom')} type="date"
+                value={periodFrom}
+                onChange={(e) => setPeriodFrom(e.target.value)} />
+            </div>
+            <div style={{ minWidth: 150 }}>
+              <TextField label={s('periodTo')} type="date"
+                value={periodTo}
+                onChange={(e) => setPeriodTo(e.target.value)} />
+            </div>
+          </>
+        )}
       </div>
 
       <Notice kind="info">{s('viewerScopeNote')}</Notice>

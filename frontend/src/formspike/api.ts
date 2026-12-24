@@ -171,6 +171,22 @@ export const workApi = {
     requestJson<Record<string, unknown>>(identity, taskActionsUrl(taskId), {
       method: 'POST', body: JSON.stringify(body),
     }),
+  taskApproval: (identity: Identity, taskId: string) =>
+    requestJson<Record<string, unknown>>(
+      identity, `${taskDetailUrl(taskId)}/approval`),
+  taskApprovalDecision: (identity: Identity, taskId: string,
+    decision: string) =>
+    requestJson<Record<string, unknown>>(
+      identity,
+      `${taskDetailUrl(taskId)}/approval/${encodeURIComponent(decision)}`,
+      { method: 'POST' }),
+  notificationInbox: (identity: Identity) =>
+    requestJson<Record<string, unknown>>(
+      identity, '/api/notifications/inbox?limit=50'),
+  notificationRead: (identity: Identity, id: string) =>
+    requestJson<Record<string, unknown>>(
+      identity, `/api/notifications/inbox/${encodeURIComponent(id)}/read`,
+      { method: 'POST' }),
   createSubtask: (identity: Identity, taskId: string, body: Record<string, unknown>) =>
     requestJson<Record<string, unknown>>(identity, taskSubtasksUrl(taskId), {
       method: 'POST', body: JSON.stringify(body),

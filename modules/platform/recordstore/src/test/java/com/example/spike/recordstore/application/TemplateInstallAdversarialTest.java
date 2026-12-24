@@ -629,14 +629,16 @@ class TemplateInstallAdversarialTest {
         reportRepo.drafts.put("tenant-a|leave_days_by_unit",
                 new ReportDefinition("tenant-a", "leave_days_by_unit",
                         3, ReportDefinition.Status.DRAFT,
-                        Map.of("vi", "Ngày phép theo đơn vị",
+                        Map.of("vi", "Ngày phép theo đơn vị (đã duyệt)",
                                 "en", "Leave days by unit"),
                         "leave_request", "orgUnit",
                         List.of(new ReportDefinition.Measure("sum",
                                         "days", Map.of()),
                                 new ReportDefinition.Measure("count",
                                         null, Map.of())),
-                        null, null, null, "bar", null));
+                        Map.of("field", "status", "op", "eq",
+                                "value", "APPROVED"),
+                        null, null, "bar", null));
         printRepo.drafts.put("tenant-a|leave_request_print",
                 new PrintTemplateDefinition("tenant-a",
                         "leave_request_print", 2,

@@ -192,6 +192,7 @@
       {
         "name": "cancel",
         "fromStatuses": [
+          "PENDING",
           "APPROVED"
         ],
         "toStatus": "CANCELLED",
@@ -202,7 +203,8 @@
         },
         "callerGroups": [
           "manager",
-          "hr"
+          "hr",
+          "staff"
         ]
       }
     ]

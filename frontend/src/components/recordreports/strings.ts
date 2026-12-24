@@ -107,6 +107,11 @@ const STRINGS = {
     noPrintTemplate: 'Chưa có mẫu in cho loại này',
     children: 'Dòng con',
     formHint: 'Trường ẩn theo phân quyền không hiện ở đây.',
+    statusFilter: 'Trạng thái',
+    defaultStatus: 'Mặc định của báo cáo',
+    groupValue: 'Đơn vị / nhóm',
+    periodFrom: 'Từ ngày',
+    periodTo: 'Đến ngày',
   },
   en: {
     reports: 'Reports',
@@ -207,6 +212,11 @@ const STRINGS = {
     noPrintTemplate: 'No print template for this type yet',
     children: 'Child rows',
     formHint: 'Fields hidden by access rights do not appear here.',
+    statusFilter: 'Status',
+    defaultStatus: 'Report default',
+    groupValue: 'Unit / group',
+    periodFrom: 'From date',
+    periodTo: 'To date',
   },
 } as const;
 

@@ -6,6 +6,7 @@ import java.util.Map;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.DataActionDefinition;
 import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.RecordApprovalBinding;
 import com.example.spike.recordstore.api.RecordTemplateSummary;
 
 /**
@@ -25,7 +26,25 @@ public record TemplatePackage(String templateKey, int version,
                               List<NamedDefinition> reports,
                               List<NamedDefinition> printTemplates,
                               List<SampleRow> sampleRows,
-                              List<ScreenDefinition> screens) {
+                              List<ScreenDefinition> screens,
+                              List<RecordApprovalBinding> approvals) {
+
+    /** Tương thích gói chưa khai hàng đợi duyệt. */
+    public TemplatePackage(String templateKey, int version,
+                           Map<String, String> labels,
+                           Map<String, String> descriptions,
+                           Map<String, String> domainLabels,
+                           List<RecordTypeDefinition> types,
+                           List<DataActionDefinition> actions,
+                           List<DataGrant> grants,
+                           List<NamedDefinition> reports,
+                           List<NamedDefinition> printTemplates,
+                           List<SampleRow> sampleRows,
+                           List<ScreenDefinition> screens) {
+        this(templateKey, version, labels, descriptions,
+                domainLabels, types, actions, grants, reports,
+                printTemplates, sampleRows, screens, List.of());
+    }
 
     /** Định nghĩa báo cáo/mẫu in đóng gói: khoá + nhãn + thân JSON. */
     public record NamedDefinition(String key,
@@ -82,6 +101,8 @@ public record TemplatePackage(String templateKey, int version,
         sampleRows = sampleRows == null ? List.of()
                 : List.copyOf(sampleRows);
         screens = screens == null ? List.of() : List.copyOf(screens);
+        approvals = approvals == null ? List.of()
+                : List.copyOf(approvals);
     }
 
     public RecordTemplateSummary summary() {

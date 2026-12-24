@@ -552,9 +552,20 @@ public class RecordReportService {
     private RecordQuery.FilterNode combineFilter(
             Map<String, Object> definitionFilter,
             Map<String, Object> requestFilter) {
-        RecordQuery.FilterNode first = definitionFilter == null
-                || definitionFilter.isEmpty() ? null
-                : filterNode(definitionFilter);
+        // Bộ lọc trạng thái tường minh của người chạy thay mặc
+        // định trạng thái của định nghĩa (vd báo cáo mặc định chỉ
+        // đã duyệt, người xem chọn chờ duyệt thì xem chờ duyệt,
+        // không AND thành rỗng). Các lọc khác vẫn AND.
+        Map<String, Object> effectiveDefinition = definitionFilter;
+        if (requestFilter != null
+                && filterFields(requestFilter).contains("status")
+                && definitionFilter != null) {
+            effectiveDefinition = stripFieldClauses(
+                    definitionFilter, "status");
+        }
+        RecordQuery.FilterNode first = effectiveDefinition == null
+                || effectiveDefinition.isEmpty() ? null
+                : filterNode(effectiveDefinition);
         RecordQuery.FilterNode second = requestFilter == null
                 || requestFilter.isEmpty() ? null
                 : filterNode(requestFilter);
@@ -565,6 +576,41 @@ public class RecordReportService {
             return first;
         }
         return new RecordQuery.FilterNode.And(List.of(first, second));
+    }
+
+
+    /** Bỏ các lá lọc trên một trường khỏi AST (giữ phần còn lại). */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> stripFieldClauses(
+            Map<String, Object> node, String field) {
+        if (node == null || node.isEmpty()) {
+            return null;
+        }
+        if (field.equals(node.get("field"))) {
+            return null;
+        }
+        for (String key : List.of("and", "or")) {
+            if (node.get(key) instanceof List<?> children) {
+                List<Map<String, Object>> kept = new ArrayList<>();
+                for (Object child : children) {
+                    if (child instanceof Map<?, ?> map) {
+                        Map<String, Object> stripped =
+                                stripFieldClauses(
+                                        (Map<String, Object>) map,
+                                        field);
+                        if (stripped != null) {
+                            kept.add(stripped);
+                        }
+                    }
+                }
+                if (kept.isEmpty()) {
+                    return null;
+                }
+                return kept.size() == 1 ? kept.get(0)
+                        : Map.of(key, kept);
+            }
+        }
+        return node;
     }
 
     static RecordQuery.FilterNode filterNode(Map<String, Object> node) {

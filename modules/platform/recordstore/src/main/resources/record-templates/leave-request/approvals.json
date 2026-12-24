@@ -1,0 +1,41 @@
+[
+  {
+    "bindingKey": "leave_approval",
+    "labels": {
+      "vi": "Duyệt đơn phép",
+      "en": "Leave approval"
+    },
+    "typeKey": "leave_request",
+    "pendingStatuses": [
+      "PENDING"
+    ],
+    "approverGroups": [
+      "manager"
+    ],
+    "scopeField": "orgUnit",
+    "approveActionKey": "approve_leave",
+    "rejectTransition": "reject",
+    "cancelTransition": "cancel",
+    "approvedStatuses": [
+      "APPROVED"
+    ],
+    "rejectedStatuses": [
+      "REJECTED"
+    ],
+    "cancelledStatuses": [
+      "CANCELLED"
+    ],
+    "dueHours": 48,
+    "atRiskHours": 4,
+    "titleField": "code",
+    "detailFields": [
+      "code",
+      "employeeCode",
+      "orgUnit",
+      "days",
+      "fromDate",
+      "toDate",
+      "status"
+    ]
+  }
+]
