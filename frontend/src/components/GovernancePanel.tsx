@@ -181,6 +181,10 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
   const [fromSeq, setFromSeq] = useState<number | undefined>();
   const [toSeq, setToSeq] = useState<number | undefined>();
   const [diff, setDiff] = useState<GovDiff | null>(null);
+  // Mô hình chưa có nội dung -> chưa có phiên bản nào để so sánh.
+  // Backend mới trả diff rỗng; backend cũ trả 404 cho cả revisions/diff.
+  // Cả hai đều là trạng thái trống trung tính, không toast lỗi.
+  const [diffEmpty, setDiffEmpty] = useState(false);
   const [policy, setPolicy] = useState<GovPolicy | null>(null);
   const [approvals, setApprovals] = useState<GovApproval[]>([]);
   const [selectedApproval, setSelectedApproval] =
@@ -233,16 +237,36 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
 
   const loadDiff = useCallback(async (target: DesignModel,
     from?: number, to?: number) => {
-    const [history, result] = await Promise.all([
-      governanceApi.revisions(identity, appKey, workspaceKey,
-        target.type, target.key),
-      governanceApi.diff(identity, appKey, workspaceKey,
-        target.type, target.key, from, to),
-    ]);
-    setRevisions(history);
-    setDiff(result);
-    setFromSeq(result.from.seq);
-    setToSeq(result.to.seq);
+    try {
+      const [history, result] = await Promise.all([
+        governanceApi.revisions(identity, appKey, workspaceKey,
+          target.type, target.key),
+        governanceApi.diff(identity, appKey, workspaceKey,
+          target.type, target.key, from, to),
+      ]);
+      setRevisions(history);
+      if (!result.from || !result.to || history.length === 0) {
+        setDiff(null);
+        setFromSeq(undefined);
+        setToSeq(undefined);
+        setDiffEmpty(true);
+        return;
+      }
+      setDiffEmpty(false);
+      setDiff(result);
+      setFromSeq(result.from.seq);
+      setToSeq(result.to.seq);
+    } catch (e) {
+      if ((e as { status?: number })?.status === 404) {
+        setRevisions([]);
+        setDiff(null);
+        setFromSeq(undefined);
+        setToSeq(undefined);
+        setDiffEmpty(true);
+        return;
+      }
+      throw e;
+    }
   }, [identity, appKey, workspaceKey]);
 
   const loadAll = useCallback(async (scopeOverride?: string) => {
@@ -370,7 +394,8 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                   onChange={setModelId} />
                 <span className="muted">{tr('gov.from')}</span>
                 <Select aria-label={tr('gov.from')} className="gov-version-select" popupMatchSelectWidth={false}
-                  value={fromSeq} options={revisionOptions}
+                  value={fromSeq} options={revisionOptions} disabled={diffEmpty}
+                  placeholder={diffEmpty ? tr('gov.noRevisions') : undefined}
                   onChange={(value) => {
                     setFromSeq(value);
                     if (model) void run(() => loadDiff(model, value, toSeq));
@@ -378,13 +403,14 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                 <span aria-hidden>→</span>
                 <span className="muted">{tr('gov.to')}</span>
                 <Select aria-label={tr('gov.to')} className="gov-version-select" popupMatchSelectWidth={false}
-                  value={toSeq} options={revisionOptions}
+                  value={toSeq} options={revisionOptions} disabled={diffEmpty}
+                  placeholder={diffEmpty ? tr('gov.noRevisions') : undefined}
                   onChange={(value) => {
                     setToSeq(value);
                     if (model) void run(() => loadDiff(model, fromSeq, value));
                   }} />
                 <Button type="primary" icon={<HistoryOutlined />}
-                  loading={busy} disabled={!model || !can('edit')}
+                  loading={busy} disabled={!model || !can('edit') || diffEmpty}
                   onClick={() => model && void run(async () => {
                     await governanceApi.capture(identity, appKey,
                       workspaceKey, model.type, model.key);
@@ -394,6 +420,13 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                 </Button>
                 {diff && <Tag>{diffSummary(diff)}</Tag>}
               </div>
+              {diffEmpty && !diff && (
+                <div className="gov-empty">
+                  <HistoryOutlined aria-hidden />
+                  <strong>{tr('gov.noRevisionsTitle')}</strong>
+                  <p>{tr('gov.noRevisionsHint')}</p>
+                </div>
+              )}
               {diff && <DiffView changes={diff.changes} />}
             </div>
           ),
@@ -474,6 +507,13 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                   {tr('gov.savePolicy')}
                 </Button>
               </div>
+              {approvals.length === 0 ? (
+                <div className="gov-empty">
+                  <InboxOutlined aria-hidden />
+                  <strong>{tr('gov.noApprovals')}</strong>
+                  <p>{tr('gov.noApprovalsHint')}</p>
+                </div>
+              ) : (
               <div className="row">
                 <Select aria-label={tr('gov.approvals')}
                   style={{ minWidth: 340 }}
@@ -511,6 +551,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                   </>
                 )}
               </div>
+              )}
               {selectedApproval?.overview && (
                 <div className="gov-overview"
                   aria-label={tr('gov.overview')}>
@@ -1157,6 +1198,7 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
               </div>
               <div className="row">
                 <Select aria-label={tr('gov.roles')} style={{ width: 200 }}
+                  placeholder={tr('gov.selectRole')}
                   value={assignRole || undefined}
                   options={(roles?.roles ?? []).map((role) => ({
                     value: role.key, label: role.name,

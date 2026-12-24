@@ -165,7 +165,7 @@ export function DefinitionList({ title, items, selectedKey, loading, emptyText,
   return (
     <section className="card db-list-card">
       <div className="db-list-head">
-        <h2>{title}</h2>
+        <h2 title={typeof title === 'string' ? title : undefined}>{title}</h2>
         <span className="db-count">{items.length}</span>
         <span className="db-spacer" />
         <IconBtn label={tr('common.refresh')} onClick={onRefresh} disabled={loading}>
@@ -180,7 +180,8 @@ export function DefinitionList({ title, items, selectedKey, loading, emptyText,
       {items.length > 3 && (
         <div className="db-search">
           <SearchOutlined aria-hidden className="db-search-icon" />
-          <TextField aria-label={tr('common.search')} placeholder={tr('common.search')}
+          <TextField aria-label={`${tr('common.search')} ${title.toLowerCase()}`}
+            placeholder={`${tr('common.search')} ${title.toLowerCase()}…`}
             style={{ paddingLeft: 30 }}
             value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
@@ -190,6 +191,7 @@ export function DefinitionList({ title, items, selectedKey, loading, emptyText,
           <button type="button" key={item.key} role="option"
             aria-selected={item.key === selectedKey}
             className={`db-list-item${item.key === selectedKey ? ' selected' : ''}`}
+            title={item.name ? `${item.name} · ${item.key}` : item.key}
             onClick={() => onSelect(item.key)}>
             <span className="db-list-main">
               <span className="db-list-name">{item.name || item.key}</span>
@@ -255,7 +257,7 @@ export function BuilderHeader({ title, version, dirty, tab, onTab, jsonError,
   return (
     <div className="db-head">
       <div className="db-head-title">
-        <h2>{title}</h2>
+        <h2 title={typeof title === 'string' ? title : undefined}>{title}</h2>
         {version > 0 && <span className="badge">v{version}</span>}
         {dirty && <span className="db-dirty">{tr('dataBuilder.unsaved')}</span>}
       </div>

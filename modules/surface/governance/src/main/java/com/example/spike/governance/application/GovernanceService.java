@@ -1223,7 +1223,7 @@ public class GovernanceService implements GovernanceAccess {
                 GovernanceConstants.VIEW);
         AppPackages.ModelRef ref = requireModel(identity,
                 workspaceKey, appKey, type, key);
-        captureIfChanged(identity, ref, "auto");
+        captureIfDefined(identity, ref);
         return revisions
                 .findByTenantIdAndWorkspaceKeyAndAppKeyAndModelTypeAndModelKeyOrderBySeqDesc(
                         identity.effectiveTenant(), ref.workspaceKey(),
@@ -1279,16 +1279,28 @@ public class GovernanceService implements GovernanceAccess {
                 GovernanceConstants.VIEW);
         AppPackages.ModelRef ref = requireModel(identity,
                 workspaceKey, appKey, type, key);
-        captureIfChanged(identity, ref, "auto");
+        captureIfDefined(identity, ref);
         List<GovRevisionEntity> history = revisions
                 .findByTenantIdAndWorkspaceKeyAndAppKeyAndModelTypeAndModelKeyOrderBySeqDesc(
                         identity.effectiveTenant(), ref.workspaceKey(),
                         appKey, type, key);
         if (history.isEmpty()) {
-            throw new DesignException(
-                    GovernanceConstants.ERR_NOT_FOUND, 404,
-                    "No revisions captured for " + type + "/" + key
-                    + " yet");
+            // Registry-only model (no definition saved yet): an
+            // empty diff is the honest state, not a 404. The UI
+            // renders a neutral empty state from from/to = null.
+            Map<String, Object> empty = new LinkedHashMap<>();
+            empty.put("type", type);
+            empty.put("key", key);
+            empty.put("name", ref.name());
+            empty.put("from", null);
+            empty.put("to", null);
+            empty.put("added", 0);
+            empty.put("removed", 0);
+            empty.put("changed", 0);
+            empty.put("total", 0);
+            empty.put("truncated", false);
+            empty.put("changes", List.of());
+            return empty;
         }
         GovRevisionEntity to = pick(history, toSeq, history.get(0));
         GovRevisionEntity from = pick(history, fromSeq,
@@ -1323,6 +1335,22 @@ public class GovernanceService implements GovernanceAccess {
                         identity.effectiveTenant(), ref.workspaceKey(),
                         ref.appKey(), ref.type(), ref.key())
                 .map(GovRevisionEntity::getSeq).orElse(0);
+    }
+
+    /**
+     * Lazy auto-capture for read paths: a registry-only model has
+     * nothing to capture yet, so reads return the (empty) history
+     * instead of failing 404. Explicit capture still 404s.
+     */
+    private void captureIfDefined(EngineAccess.Identity identity,
+                                  AppPackages.ModelRef ref) {
+        try {
+            captureIfChanged(identity, ref, "auto");
+        } catch (DesignException e) {
+            if (e.getStatus() != 404) {
+                throw e;
+            }
+        }
     }
 
     GovRevisionEntity captureIfChanged(
