@@ -1,5 +1,7 @@
 package com.example.spike.sla.phase1.domain;
 
+import com.example.spike.sla.api.MlConstants;
+
 /**
  * SLA phase-1 (repeating escalation, urgency, overview) constants.
  * Additive layer over the existing SLA core: nothing here changes core
@@ -63,7 +65,7 @@ public final class Phase1Constants {
     public static final int MAX_TOTAL_SPAN_DAYS = 365;
 
     public static final int MAX_URGENCY_INCREMENT = 50;
-    public static final int URGENCY_CAP = 100;
+    public static final int URGENCY_CAP = MlConstants.URGENCY_MAX;
     public static final int DEFAULT_INBOX_LIMIT = 50;
     public static final int MAX_INBOX_LIMIT = 200;
     /**

@@ -16,6 +16,10 @@ public final class AuditEventTypes {
     public static final String COMPLETION_BREACHED = "COMPLETION_BREACHED";
     public static final String COMPLETED = "COMPLETED";
     public static final String ACTION_FAILED = "ACTION_FAILED";
+    /** Classic<->multilevel suspend/resume/extension sync outcome. */
+    public static final String CLOCK_SYNC = "CLOCK_SYNC";
+    /** Approved multilevel override extension applied to classic due. */
+    public static final String EXTENSION_APPLIED = "EXTENSION_APPLIED";
     /** Pending signal exhausted its replay budget (S5/S6). */
     public static final String PENDING_SIGNAL_FAILED = "PENDING_SIGNAL_FAILED";
     /** Operator requeued a FAILED pending signal (F-QA-5). */

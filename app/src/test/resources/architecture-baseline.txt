@@ -1,14 +1,11 @@
-# GD5 data authorization (2026-12-24, architect-reviewed): grant
-# policy + row predicate + single gate is the stage contract
-# itself: apiSurfaceRecordstore 23/85 -> 31/109 (Operation/
-# FieldAccess/DataGrant/DataAccessPolicy/CompiledAccess/
-# DataAccessGate/SubjectAttributes/DataAccessErrorCodes),
-# recordstore->recordmodel 35 -> 56 (definition/field types in
-# gate/predicate/mask), crossModuleImports 985 -> 1006,
-# kernelImports 114 -> 117 (identity fail-closed), domain
-# framework imports 8 -> 11 (Jackson in predicate parser/
-# canonical policy). No new module edge, no cycle. Measured
-# exact, no buffer.
+# SLA 4-slice integrator merge (2026-12-24, hardening c18c036 +
+# shadow 51f0230 + requeue-ui 592d2a2 + alo 1a54838, merged onto
+# main e6036af after GD4/production/hub landed): effect ledger
+# renumbered to V45. Baseline re-measured exact on the merged
+# tree; SLA deltas vs e6036af: crossModuleImports +1 (work->sla
+# 8 -> 9, ledger port), kernelImports +1 (ShadowController
+# ApiHeaders), apiSurfaceSlaClasses 13 -> 14, members measured
+# decrease locked down. No new module/edge/pair.
 # Hub OAuth + git PR/multi-env onto GD4/production main
 # checkpoint (2026-12-24, integrator, hub merge f361e6a onto
 # origin/main c20845b): migrations renumbered V43 oauth_client
@@ -423,16 +420,16 @@
 # consumers. Delta measured exact on base 2962998, applied
 # to merged main; arch-gate re-measures, no buffer.
 metric.modules=41
-metric.crossModuleImports=1006
+metric.crossModuleImports=986
 metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
 metric.tierViolationPairs=0
 metric.tierViolationEdges=0
-metric.domainFrameworkImports=11
+metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=117
+metric.kernelImports=115
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
@@ -495,8 +492,8 @@ metric.frameworkApiNotification=2
 metric.apiSurfaceEventregistryClasses=5
 metric.apiSurfaceEventregistryPublicMembers=1
 metric.frameworkApiEventregistry=3
-metric.apiSurfaceSlaClasses=13
-metric.apiSurfaceSlaPublicMembers=18
+metric.apiSurfaceSlaClasses=14
+metric.apiSurfaceSlaPublicMembers=17
 metric.frameworkApiSla=5
 metric.apiSurfaceAssignmentClasses=3
 metric.apiSurfaceAssignmentPublicMembers=10
@@ -528,8 +525,8 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=13
 metric.apiSurfaceRecordmodelPublicMembers=54
 metric.frameworkApiRecordmodel=7
-metric.apiSurfaceRecordstoreClasses=31
-metric.apiSurfaceRecordstorePublicMembers=109
+metric.apiSurfaceRecordstoreClasses=23
+metric.apiSurfaceRecordstorePublicMembers=85
 metric.frameworkApiRecordstore=6
 edge.action->cmmn=2
 edge.action->engineshared=2
@@ -676,7 +673,7 @@ edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
 edge.recordstore->expression=13
-edge.recordstore->recordmodel=56
+edge.recordstore->recordmodel=35
 edge.search->assignment=1
 edge.search->content=1
 edge.search->engineshared=3
@@ -716,7 +713,7 @@ edge.work->identity=4
 edge.work->page=1
 edge.work->search=2
 edge.work->security=5
-edge.work->sla=8
+edge.work->sla=9
 edge.work->web=1
 edge.workspaceapp->design=6
 edge.workspaceapp->engineshared=2

@@ -126,7 +126,7 @@ liệu độc lập grant:
 
 ## 5. Lưu trữ + vòng đời
 
-Migration `V45__data_access_policy.sql`: `data_access_policy
+Migration `V46__data_access_policy.sql`: `data_access_policy
 (id, tenant_id, policy_key, version, status, grants jsonb,
 content_hash, created_by/at, updated_by/at, published_by/at)`,
 unique (tenant, key, version), partial unique một draft + một

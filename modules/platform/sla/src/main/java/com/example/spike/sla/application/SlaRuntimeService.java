@@ -22,6 +22,9 @@ import com.example.spike.sla.domain.SlaDefinition;
 import com.example.spike.sla.api.SlaException;
 import com.example.spike.sla.domain.SlaTypes;
 import com.example.spike.sla.domain.SuspendLimitTypes;
+import com.example.spike.sla.shadow.ClockCoreSemantics;
+import com.example.spike.sla.shadow.ShadowConstants;
+import com.example.spike.sla.shadow.ShadowDifferentialService;
 import com.example.spike.sla.domain.TimerKinds;
 import com.example.spike.sla.domain.WorkingSchedule;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
@@ -84,6 +87,10 @@ public class SlaRuntimeService {
      * to the pending-signal caller, which retries the ML half.
      */
     private final TransactionTemplate classicCompletionTx;
+    private final ClockCoreSemantics semantics;
+    // Shadow differential observer; null until Spring wires it,
+    // and a no-op unless the fail-closed gate allows the tenant.
+    private ShadowDifferentialService shadow;
 
     public SlaRuntimeService(SlaDefinitionService definitionService,
                              HolidayCalendarService holidayCalendarService,
@@ -118,6 +125,12 @@ public class SlaRuntimeService {
         this.classicCompletionTx = new TransactionTemplate(transactionManager);
         this.classicCompletionTx.setPropagationBehavior(
                 TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.semantics = new ClockCoreSemantics(calendarEngine);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setShadowDifferential(ShadowDifferentialService shadow) {
+        this.shadow = shadow;
     }
 
     /**
@@ -373,10 +386,54 @@ public class SlaRuntimeService {
         audit(instance, AuditEventTypes.REACTION, actor, null);
     }
 
+    /**
+     * Classic suspend input. {@code reason} is the free-text audit
+     * reason existing clients send; {@code reasonCode} optionally
+     * carries the shared closed pause reason (MlConstants) and is
+     * validated when present. {@code note}/{@code approverId}/
+     * {@code plannedBusinessMinutes} are forwarded to the paired
+     * multilevel pause so its long-pause approver rule applies to the
+     * classic path too.
+     */
+    public record SuspendCommand(String reason, String reasonCode,
+                                 String note, String approverId,
+                                 String plannedBusinessMinutes) {
+    }
+
     @Transactional
-    public SlaInstanceEntity suspend(Long instanceId, String tenantId, String actor, Set<String> actorGroups, String reason) {
-        SlaInstanceEntity instance = getRequired(instanceId, tenantId);
-        SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
+    public SlaInstanceEntity suspend(Long instanceId, String tenantId,
+                                     String actor,
+                                     Set<String> actorGroups,
+                                     String reason) {
+        return suspend(instanceId, tenantId, actor, actorGroups,
+                new SuspendCommand(reason, null, null, null, null));
+    }
+
+    @Transactional
+    public SlaInstanceEntity suspend(Long instanceId, String tenantId,
+                                     String actor,
+                                     Set<String> actorGroups,
+                                     SuspendCommand command) {
+        return suspendInternal(getRequired(instanceId, tenantId), actor,
+                actorGroups, command, true);
+    }
+
+    private SlaInstanceEntity suspendInternal(SlaInstanceEntity instance,
+                                              String actor,
+                                              Set<String> actorGroups,
+                                              SuspendCommand command,
+                                              boolean syncMultilevel) {
+        SuspendCommand cmd = command == null
+                ? new SuspendCommand(null, null, null, null, null)
+                : command;
+        if (cmd.reasonCode() != null && !cmd.reasonCode().isBlank()
+                && !MlConstants.PAUSE_REASONS.contains(cmd.reasonCode())) {
+            throw new SlaException(MlConstants.ERR_INVALID, 422,
+                    "reasonCode must be one of the closed set "
+                            + MlConstants.PAUSE_REASONS);
+        }
+        SlaDefinition definition = definitionService.fromJson(
+                instance.getDefinitionSnapshot());
         if (!definition.suspendAllowedEffective()) {
             throw new SlaException(ErrorCodes.SUSPEND_NOT_ALLOWED, 409,
                     "Suspend is not allowed for SLA " + definition.key());
@@ -384,43 +441,113 @@ public class SlaRuntimeService {
         if (InstanceStates.COMPLETED.equals(instance.getState())
                 || InstanceStates.SUSPENDED.equals(instance.getState())) {
             throw new SlaException(ErrorCodes.INSTANCE_STATE_INVALID, 409,
-                    "SLA instance cannot be suspended in state " + instance.getState());
+                    "SLA instance cannot be suspended in state "
+                            + instance.getState());
         }
         requireSuspendRole(instance, definition, actor, actorGroups);
 
         Instant now = now();
         WorkingSchedule schedule = scheduleOf(definition);
-        HolidayCalendar holidays = holidayCalendarService.find(instance.getTenantId(),
-                definition.holidayCalendarKey());
+        HolidayCalendar holidays = holidayCalendarService.find(
+                instance.getTenantId(), definition.holidayCalendarKey());
         ZoneId zone = ZoneId.of(instance.getTimezone());
-        if (instance.getReactionDue() != null && instance.getReactionActual() == null) {
-            instance.setRemainingReactionSeconds(remainingSeconds(now, instance.getReactionDue(),
-                    zone, schedule, holidays));
+        if (instance.getReactionDue() != null
+                && instance.getReactionActual() == null) {
+            instance.setRemainingReactionSeconds(remainingSeconds(now,
+                    instance.getReactionDue(), zone, schedule, holidays));
         }
         if (instance.getCompletionDue() != null) {
-            instance.setRemainingCompletionSeconds(remainingSeconds(now, instance.getCompletionDue(),
-                    zone, schedule, holidays));
+            instance.setRemainingCompletionSeconds(remainingSeconds(now,
+                    instance.getCompletionDue(), zone, schedule, holidays));
         }
         timerScheduler.cancelAll(instance.getId());
         instance.setState(InstanceStates.SUSPENDED);
         instance.setSuspendedAt(now);
         instance.setSuspendCount(instance.getSuspendCount() + 1);
         instanceRepository.save(instance);
-        audit(instance, AuditEventTypes.SUSPENDED, actor, reason);
+        audit(instance, AuditEventTypes.SUSPENDED, actor,
+                suspendAuditDetail(cmd));
 
-        Instant autoResumeAt = suspendLimitInstant(instance, definition, now);
+        Instant autoResumeAt = suspendLimitInstant(instance, definition,
+                now);
         if (autoResumeAt != null) {
-            timerScheduler.schedule(instance.getId(), TimerKinds.AUTO_RESUME, null, autoResumeAt);
+            timerScheduler.schedule(instance.getId(),
+                    TimerKinds.AUTO_RESUME, null, autoResumeAt);
+        }
+        if (syncMultilevel) {
+            // Same transaction: if the multilevel pause is rejected
+            // (e.g. planned long pause without approver) the classic
+            // suspend rolls back too -- the pair never diverges
+            // silently. No paired clock / already paused is a
+            // converged no-op recorded in the sync audit.
+            ClockCoordinates coordinates = coordinatesOf(null, instance);
+            String result = clockFacade.pauseScope(instance.getTenantId(),
+                    actor, coordinates.level(), coordinates.subjectId(),
+                    coordinates.scopeKey(),
+                    new MlRequests.Pause(
+                            cmd.reasonCode() == null
+                                    || cmd.reasonCode().isBlank()
+                                    ? MlConstants.PAUSE_REASON_CLASSIC_SUSPEND
+                                    : cmd.reasonCode(),
+                            pauseNote(cmd), now, null, null,
+                            cmd.plannedBusinessMinutes(),
+                            cmd.approverId()));
+            audit(instance, AuditEventTypes.CLOCK_SYNC, actor,
+                    "multilevelPause=" + result + " level="
+                            + coordinates.level() + " subject="
+                            + coordinates.subjectId());
         }
         return instance;
     }
 
-    @Transactional
-    public SlaInstanceEntity resume(Long instanceId, String tenantId, String actor) {
-        return resumeInternal(getRequired(instanceId, tenantId), actor, false);
+    private String suspendAuditDetail(SuspendCommand cmd) {
+        StringBuilder detail = new StringBuilder();
+        if (cmd.reasonCode() != null && !cmd.reasonCode().isBlank()) {
+            detail.append("reasonCode=").append(cmd.reasonCode());
+        }
+        if (cmd.reason() != null && !cmd.reason().isBlank()) {
+            if (!detail.isEmpty()) {
+                detail.append(' ');
+            }
+            detail.append(cmd.reason());
+        }
+        return detail.isEmpty() ? null : detail.toString();
     }
 
-    private SlaInstanceEntity resumeInternal(SlaInstanceEntity instance, String actor, boolean automatic) {
+    private String pauseNote(SuspendCommand cmd) {
+        if (cmd.note() != null && !cmd.note().isBlank()) {
+            return cmd.note();
+        }
+        if (cmd.reason() != null && !cmd.reason().isBlank()) {
+            return cmd.reason();
+        }
+        return "classic suspend";
+    }
+
+    @Transactional
+    public SlaInstanceEntity resume(Long instanceId, String tenantId,
+                                    String actor) {
+        return resume(instanceId, tenantId, actor, null);
+    }
+
+    @Transactional
+    public SlaInstanceEntity resume(Long instanceId, String tenantId,
+                                    String actor, String approverId) {
+        return resumeInternal(getRequired(instanceId, tenantId), actor,
+                false, approverId, true);
+    }
+
+    private SlaInstanceEntity resumeInternal(SlaInstanceEntity instance,
+                                             String actor,
+                                             boolean automatic) {
+        return resumeInternal(instance, actor, automatic, null, true);
+    }
+
+    private SlaInstanceEntity resumeInternal(SlaInstanceEntity instance,
+                                             String actor,
+                                             boolean automatic,
+                                             String approverId,
+                                             boolean syncMultilevel) {
         if (!InstanceStates.SUSPENDED.equals(instance.getState())) {
             if (automatic) {
                 return instance;
@@ -428,50 +555,264 @@ public class SlaRuntimeService {
             throw new SlaException(ErrorCodes.INSTANCE_STATE_INVALID, 409,
                     "SLA instance is not suspended");
         }
-        SlaDefinition definition = definitionService.fromJson(instance.getDefinitionSnapshot());
+        SlaDefinition definition = definitionService.fromJson(
+                instance.getDefinitionSnapshot());
         Instant now = now();
         WorkingSchedule schedule = scheduleOf(definition);
-        HolidayCalendar holidays = holidayCalendarService.find(instance.getTenantId(),
-                definition.holidayCalendarKey());
+        HolidayCalendar holidays = holidayCalendarService.find(
+                instance.getTenantId(), definition.holidayCalendarKey());
         ZoneId zone = ZoneId.of(instance.getTimezone());
 
         if (instance.getSuspendedAt() != null) {
-            instance.setSuspendedTotalSeconds(instance.getSuspendedTotalSeconds()
-                    + Math.max(0, Duration.between(instance.getSuspendedAt(), now).getSeconds()));
+            instance.setSuspendedTotalSeconds(
+                    instance.getSuspendedTotalSeconds() + Math.max(0,
+                            Duration.between(instance.getSuspendedAt(), now)
+                                    .getSeconds()));
         }
-        instance.setReactionDue(shiftDue(now, instance.getRemainingReactionSeconds(),
-                instance.isReactionBreached(), instance.getReactionDue(), zone, schedule, holidays));
-        instance.setCompletionDue(shiftDue(now, instance.getRemainingCompletionSeconds(),
-                instance.isCompletionBreached(), instance.getCompletionDue(), zone, schedule, holidays));
+        Instant suspendedAt = instance.getSuspendedAt();
+        Instant completionDueBefore = instance.getCompletionDue();
+        instance.setReactionDue(shiftDue(now,
+                instance.getRemainingReactionSeconds(),
+                instance.isReactionBreached(), instance.getReactionDue(),
+                zone, schedule, holidays));
+        instance.setCompletionDue(shiftDue(now,
+                instance.getRemainingCompletionSeconds(),
+                instance.isCompletionBreached(),
+                instance.getCompletionDue(), zone, schedule, holidays));
         instance.setRemainingReactionSeconds(null);
         instance.setRemainingCompletionSeconds(null);
         instance.setSuspendedAt(null);
         instance.setState(InstanceStates.ACTIVE);
         instanceRepository.save(instance);
-        if (instance.getTaskId() != null && instance.getCompletionDue() != null) {
+        if (instance.getTaskId() != null
+                && instance.getCompletionDue() != null) {
             setTaskDueDate(instance, instance.getCompletionDue());
         }
-        audit(instance, automatic ? AuditEventTypes.AUTO_RESUMED : AuditEventTypes.RESUMED, actor, null);
+        audit(instance, automatic ? AuditEventTypes.AUTO_RESUMED
+                : AuditEventTypes.RESUMED, actor, null);
         scheduleTimers(instance, definition);
+        if (syncMultilevel) {
+            ClockCoordinates coordinates = coordinatesOf(null, instance);
+            if (automatic) {
+                // Auto-resume is definition policy, not a human
+                // decision: a multilevel resume that still needs a
+                // long-pause approver must not roll the classic
+                // auto-resume back into a timer retry loop. It runs
+                // in its own transaction; failure is audited and the
+                // clock stays paused for a human resume with approver.
+                try {
+                    String result = clockFacade.resumeScopeSeparate(
+                            instance.getTenantId(),
+                            actor == null
+                                    ? SlaDefaults.SYSTEM_ACTOR : actor,
+                            coordinates.level(), coordinates.subjectId(),
+                            coordinates.scopeKey(), approverId, null, now);
+                    audit(instance, AuditEventTypes.CLOCK_SYNC, actor,
+                            "multilevelResume=" + result);
+                } catch (RuntimeException e) {
+                    audit(instance, AuditEventTypes.ACTION_FAILED, actor,
+                            "multilevel auto-resume sync failed: "
+                                    + e.getMessage());
+                }
+            } else {
+                // Manual resume is atomic with the multilevel resume:
+                // a long pause without approver fails both halves.
+                String result = clockFacade.resumeScope(
+                        instance.getTenantId(), actor, coordinates.level(),
+                        coordinates.subjectId(), coordinates.scopeKey(),
+                        approverId, null, now);
+                audit(instance, AuditEventTypes.CLOCK_SYNC, actor,
+                        "multilevelResume=" + result);
+            }
+        }
+        if (shadow != null && suspendedAt != null) {
+            shadow.observeResume(instance.getTenantId(),
+                    ShadowConstants.SOURCE_CLASSIC, suspendedAt, now,
+                    completionDueBefore, instance.isCompletionBreached(),
+                    instance.getCompletionDue(), zone, schedule, holidays);
+        }
+        return instance;
+    }
+
+    // ------------------------------------------------------------------
+    // Paired-instance operations called by MlClockLifecycleFacade when
+    // the multilevel side drives (pause/resume/extension). They join
+    // the facade transaction. A classic gate that forbids suspend
+    // (definition or role) does not fail the multilevel operation:
+    // the divergence is then by definition/policy and is audited on
+    // the classic instance instead of being silent.
+    // ------------------------------------------------------------------
+
+    @Transactional
+    public String suspendPairedClock(String tenantId, String actor,
+                                     Set<String> actorGroups,
+                                     String level, String subjectId,
+                                     String scopeKey, String taskId,
+                                     MlRequests.Pause request) {
+        SlaInstanceEntity instance = findPairedInstance(tenantId, level,
+                subjectId, taskId);
+        if (instance == null) {
+            return "NO_INSTANCE";
+        }
+        if (InstanceStates.SUSPENDED.equals(instance.getState())) {
+            return "ALREADY_SUSPENDED";
+        }
+        if (InstanceStates.COMPLETED.equals(instance.getState())) {
+            return "INSTANCE_COMPLETED";
+        }
+        try {
+            suspendInternal(instance, actor, actorGroups,
+                    new SuspendCommand(request == null ? null
+                            : request.note(),
+                            request == null ? null : request.reasonCode(),
+                            request == null ? null : request.note(),
+                            request == null ? null : request.approverId(),
+                            request == null ? null
+                                    : request.plannedBusinessMinutes()),
+                    false);
+            return "SUSPENDED";
+        } catch (SlaException e) {
+            audit(instance, AuditEventTypes.CLOCK_SYNC, actor,
+                    "classicSuspendSkipped=" + e.getMessage());
+            return "SKIPPED";
+        }
+    }
+
+    @Transactional
+    public String resumePairedClock(String tenantId, String actor,
+                                    String level, String subjectId,
+                                    String scopeKey, String taskId,
+                                    String approverId) {
+        SlaInstanceEntity instance = findPairedInstance(tenantId, level,
+                subjectId, taskId);
+        if (instance == null) {
+            return "NO_INSTANCE";
+        }
+        if (!InstanceStates.SUSPENDED.equals(instance.getState())) {
+            return "NOT_SUSPENDED";
+        }
+        resumeInternal(instance, actor, false, approverId, false);
+        return "RESUMED";
+    }
+
+    /**
+     * Apply an approved multilevel extension to the paired classic
+     * completion due (same business amount, classic calendar).
+     * Suspended instances grow their remaining time instead; recorded
+     * breach history is kept.
+     */
+    @Transactional
+    public String extendPairedClock(String tenantId, String actor,
+                                    String level, String subjectId,
+                                    String scopeKey, String taskId,
+                                    long extensionBusinessMinutes) {
+        SlaInstanceEntity instance = findPairedInstance(tenantId, level,
+                subjectId, taskId);
+        if (instance == null) {
+            return "NO_INSTANCE";
+        }
+        if (InstanceStates.COMPLETED.equals(instance.getState())) {
+            audit(instance, AuditEventTypes.CLOCK_SYNC, actor,
+                    "classicExtensionSkipped=instance completed");
+            return "INSTANCE_COMPLETED";
+        }
+        if (instance.getCompletionDue() == null
+                && instance.getRemainingCompletionSeconds() == null) {
+            return "NO_COMPLETION_DUE";
+        }
+        if (InstanceStates.SUSPENDED.equals(instance.getState())) {
+            if (instance.getRemainingCompletionSeconds() != null) {
+                instance.setRemainingCompletionSeconds(
+                        instance.getRemainingCompletionSeconds()
+                                + extensionBusinessMinutes * 60L);
+            }
+            instanceRepository.save(instance);
+        } else {
+            SlaDefinition definition = definitionService.fromJson(
+                    instance.getDefinitionSnapshot());
+            WorkingSchedule schedule = scheduleOf(definition);
+            HolidayCalendar holidays = holidayCalendarService.find(
+                    instance.getTenantId(),
+                    definition.holidayCalendarKey());
+            Instant before = instance.getCompletionDue();
+            instance.setCompletionDue(calendarEngine.addWorkingTime(
+                    before, Duration.ofMinutes(extensionBusinessMinutes),
+                    ZoneId.of(instance.getTimezone()), schedule, holidays));
+            instanceRepository.save(instance);
+            timerScheduler.cancelAll(instance.getId());
+            scheduleTimers(instance, definition);
+            if (instance.getTaskId() != null) {
+                setTaskDueDate(instance, instance.getCompletionDue());
+            }
+            audit(instance, AuditEventTypes.EXTENSION_APPLIED, actor,
+                    "extensionBusinessMinutes="
+                            + extensionBusinessMinutes + " completionDue "
+                            + before + " -> "
+                            + instance.getCompletionDue());
+            return "EXTENDED";
+        }
+        audit(instance, AuditEventTypes.EXTENSION_APPLIED, actor,
+                "extensionBusinessMinutes=" + extensionBusinessMinutes
+                        + " applied to remaining suspended time");
+        return "EXTENDED_SUSPENDED";
+    }
+
+    /**
+     * Inverse of {@link #coordinatesOf}: the classic instance paired
+     * with a multilevel clock, or null when there is none (standalone
+     * clock) or the pairing is ambiguous. STAGE clocks carry the
+     * stage definition id as scopeKey while the classic instance
+     * carries the stage instance id, so STAGE pairing falls back to
+     * the single non-completed stage instance of the case; several
+     * parallel stages are ambiguous and sync is skipped (audited by
+     * the caller) until pairing coordinates are stored on the
+     * instance.
+     */
+    private SlaInstanceEntity findPairedInstance(String tenantId,
+                                                 String level,
+                                                 String subjectId,
+                                                 String taskId) {
+        SlaInstanceEntity instance = switch (level == null ? "" : level) {
+            case MlConstants.LEVEL_CASE -> instanceRepository
+                    .findFirstByScopeTypeAndScopeIdOrderByIdDesc(
+                            ScopeTypes.CASE, subjectId).orElse(null);
+            case MlConstants.LEVEL_PROCESS -> instanceRepository
+                    .findFirstByScopeTypeAndScopeIdOrderByIdDesc(
+                            ScopeTypes.BPMN, subjectId).orElse(null);
+            case MlConstants.LEVEL_STEP, MlConstants.LEVEL_TASK ->
+                    taskId == null ? null : instanceRepository
+                            .findFirstByTaskIdOrderByIdDesc(taskId)
+                            .orElse(null);
+            case MlConstants.LEVEL_STAGE -> {
+                List<SlaInstanceEntity> stages = instanceRepository
+                        .findByTenantIdAndScopeTypeAndCaseInstanceIdOrderByIdDesc(
+                                tenantId, SCOPE_STAGE, subjectId)
+                        .stream()
+                        .filter(i -> !InstanceStates.COMPLETED
+                                .equals(i.getState()))
+                        .toList();
+                yield stages.size() == 1 ? stages.get(0) : null;
+            }
+            default -> null;
+        };
+        if (instance != null
+                && !tenantId.equals(instance.getTenantId())) {
+            return null;
+        }
         return instance;
     }
 
     /** Remaining working seconds, rounded up so resume never moves due earlier. */
     private long remainingSeconds(Instant now, Instant due, ZoneId zone,
                                   WorkingSchedule schedule, HolidayCalendar holidays) {
-        long seconds = calendarEngine.workingSecondsBetween(now, due, zone, schedule, holidays);
-        return due.isAfter(now) && seconds >= 0 ? seconds + 1 : seconds;
+        return semantics.classicRemainingSeconds(now, due, zone, schedule,
+                holidays);
     }
 
     private Instant shiftDue(Instant now, Long remainingSeconds, boolean breached, Instant currentDue,
                              ZoneId zone, WorkingSchedule schedule, HolidayCalendar holidays) {
-        if (remainingSeconds == null || currentDue == null) {
-            return currentDue;
-        }
-        if (breached || remainingSeconds < 0) {
-            return currentDue;
-        }
-        return calendarEngine.addWorkingTime(now, Duration.ofSeconds(remainingSeconds), zone, schedule, holidays);
+        return semantics.classicShiftDue(now, remainingSeconds, breached,
+                currentDue, zone, schedule, holidays);
     }
 
     /** Timer callback entry point used by the scheduler implementation. */

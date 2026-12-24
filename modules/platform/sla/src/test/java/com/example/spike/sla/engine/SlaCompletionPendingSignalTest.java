@@ -9,6 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+
 import com.example.spike.sla.application.SlaPendingSignalService;
 import com.example.spike.sla.application.SlaRuntimeService;
 import com.example.spike.sla.domain.ScopeTypes;
@@ -51,6 +53,11 @@ class SlaCompletionPendingSignalTest {
         SlaPendingSignalService pending = mock(SlaPendingSignalService.class);
         when(pending.recordCompletion(any(), any(), any(), any(), any(),
                 any(), any(), any())).thenReturn("dedupe-task-1");
+        when(pending.claimFastPath("dedupe-task-1")).thenReturn(
+                new SlaPendingSignalService.Claim(
+                        SlaPendingSignalService.ClaimStatus.CLAIMED,
+                        "dedupe-task-1",
+                        Instant.parse("2026-12-24T03:02:00Z")));
         SlaBpmnEventListener listener = new SlaBpmnEventListener(
                 mock(ProcessEngineConfigurationImpl.class),
                 mock(RepositoryService.class), runtime, pending);
@@ -73,6 +80,14 @@ class SlaCompletionPendingSignalTest {
                 : TransactionSynchronizationManager.getSynchronizations()) {
             sync.afterCommit();
         }
+        // Fast path runs on the AfterCommit executor; give it a
+        // bounded window so positive and negative verifies below
+        // observe the settled outcome, not the queue.
+        try {
+            Thread.sleep(400);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Test
@@ -93,9 +108,11 @@ class SlaCompletionPendingSignalTest {
         fireAfterCommit();
 
         InOrder order = inOrder(fixture.runtime(), fixture.pending());
+        order.verify(fixture.pending()).claimFastPath("dedupe-task-1");
         order.verify(fixture.runtime()).onScopeCompleted(ScopeTypes.TASK,
                 "task-1", "alice", null, null, null, null);
-        order.verify(fixture.pending()).markDone("dedupe-task-1");
+        order.verify(fixture.pending()).markDoneClaimed(any(
+                SlaPendingSignalService.Claim.class));
     }
 
     @Test
@@ -110,7 +127,28 @@ class SlaCompletionPendingSignalTest {
         fixture.listener().onEvent(taskCompletedEvent());
         fireAfterCommit();
 
-        verify(fixture.pending(), never()).markDone(any());
+        verify(fixture.pending(), never()).markDoneClaimed(any());
+        verify(fixture.pending()).releaseClaim(any(
+                SlaPendingSignalService.Claim.class));
+    }
+
+    @Test
+    void lostClaimStandsDownForSweeperOwner() {
+        Fixture fixture = fixture();
+        when(fixture.pending().claimFastPath("dedupe-task-1"))
+                .thenReturn(new SlaPendingSignalService.Claim(
+                        SlaPendingSignalService.ClaimStatus
+                                .CLAIMED_BY_OTHER,
+                        "dedupe-task-1", null));
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+
+        fixture.listener().onEvent(taskCompletedEvent());
+        fireAfterCommit();
+
+        verify(fixture.runtime(), never()).onScopeCompleted(any(), any(),
+                any(), any(), any(), any(), any());
+        verify(fixture.pending(), never()).markDoneClaimed(any());
     }
 
     @Test
@@ -127,6 +165,7 @@ class SlaCompletionPendingSignalTest {
 
         verify(fixture.runtime(), never()).onScopeCompleted(any(), any(),
                 any(), any(), any(), any(), any());
-        verify(fixture.pending(), never()).markDone(any());
+        verify(fixture.pending(), never()).markDoneClaimed(any());
+        verify(fixture.pending(), never()).claimFastPath(any());
     }
 }

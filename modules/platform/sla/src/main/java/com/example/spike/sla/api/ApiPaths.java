@@ -17,6 +17,8 @@ public final class ApiPaths {
     public static final String HOLIDAY_CALENDARS = "/holiday-calendars";
     public static final String HOLIDAY_CALENDAR = "/holiday-calendars/{key}";
     public static final String HOLIDAY_CALENDAR_IMPORT = "/holiday-calendars/{key}/import";
+    /** FAILED pending signals for the operator surface (F-QA-5 UI). */
+    public static final String PENDING_SIGNALS = "/pending-signals";
     /** Operator requeue of a FAILED pending signal (F-QA-5). */
     public static final String PENDING_SIGNAL_REQUEUE = "/pending-signals/{id}/requeue";
 

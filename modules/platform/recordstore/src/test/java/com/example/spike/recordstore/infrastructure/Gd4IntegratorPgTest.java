@@ -92,7 +92,7 @@ class Gd4IntegratorPgTest {
                     "V37__data_action_definition.sql",
                     "V38__record_movement_rollup.sql",
                     "V39__event_outbox.sql",
-                    "V45__data_access_policy.sql",
+                    "V46__data_access_policy.sql",
                     "V41__record_projection.sql",
                     "V40__event_delivery_relay.sql",
                     "V42__external_call_journal.sql")) {

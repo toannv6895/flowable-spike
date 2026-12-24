@@ -43,6 +43,7 @@ import com.example.spike.recordstore.domain.SubjectAttributeResolver;
  * hash thuộc tính) là việc lát B khi đo hiệu năng.
  */
 @Component
+@org.springframework.context.annotation.Profile("postgres")
 public class DefaultDataAccessGate implements DataAccessGate {
 
     private final DataAccessPolicyRepository policies;

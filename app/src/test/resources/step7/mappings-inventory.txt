@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=636
+# total=632
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -264,14 +264,11 @@ GET /api/record-actions/definitions
 GET /api/record-actions/definitions/{key}
 GET /api/record-actions/definitions/{key}/versions
 GET /api/record-actions/executions/{executionId}
-GET /api/records/data-access-policies
-GET /api/records/data-access-policies/{policyKey}
 GET /api/records/definitions
 GET /api/records/definitions/{key}
 GET /api/records/definitions/{key}/versions
 GET /api/records/projection/admin/status
 GET /api/records/projection/history
-GET /api/records/{typeKey}/export
 GET /api/records/{typeKey}/instances
 GET /api/records/{typeKey}/instances/{id}
 GET /api/records/{typeKey}/instances/{id}/balances
@@ -309,6 +306,8 @@ GET /api/sla/multilevel/clocks/{id}/pauses
 GET /api/sla/multilevel/report
 GET /api/sla/operational-timeouts
 GET /api/sla/operational-timeouts/{id}
+GET /api/sla/pending-signals
+GET /api/sla/shadow/metrics
 GET /api/sla/urgency/inbox
 GET /api/table-preferences/{scopeKey}/{componentId}
 GET /api/work/actions
@@ -506,9 +505,6 @@ POST /api/record-actions/definitions/{key}/retire
 POST /api/record-actions/definitions/{key}/validate
 POST /api/record-actions/{key}/dry-run
 POST /api/record-actions/{key}/execute
-POST /api/records/data-access-policies/simulate
-POST /api/records/data-access-policies/{policyKey}/publish
-POST /api/records/data-access-policies/{policyKey}/retire
 POST /api/records/definitions
 POST /api/records/definitions/{key}/dirty-check
 POST /api/records/definitions/{key}/publish
@@ -562,6 +558,7 @@ POST /api/sla/operational-timeouts/{id}/complete
 POST /api/sla/operational-timeouts/{id}/fail
 POST /api/sla/operational-timeouts/{id}/heartbeat
 POST /api/sla/pending-signals/{id}/requeue
+POST /api/sla/shadow/corpus/run
 POST /api/work/audit-trail
 POST /api/work/definitions/{kind}/{key}/start
 POST /api/work/sample-case/deploy
@@ -622,7 +619,6 @@ PUT /api/platform-api/template-models/{key}
 PUT /api/platform-api/test-models/{key}
 PUT /api/platform-api/user-models/{key}
 PUT /api/record-actions/definitions/{key}
-PUT /api/records/data-access-policies/{policyKey}/draft
 PUT /api/records/definitions/{key}
 PUT /api/records/{typeKey}/instances/{id}
 PUT /api/records/{typeKey}/instances/{id}/relations/{relationKey}

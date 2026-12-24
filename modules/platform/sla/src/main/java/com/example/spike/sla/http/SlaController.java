@@ -81,6 +81,24 @@ public class SlaController {
      * management endpoints. 404 for an id outside the caller's
      * tenant, 409 when the signal is not FAILED.
      */
+    /**
+     * FAILED pending signals of the caller's tenant (F-QA-5 UI):
+     * same access-slas permission and tenant scoping as requeue.
+     */
+    @GetMapping(ApiPaths.PENDING_SIGNALS)
+    public List<SlaPendingSignalOpsService.FailedView>
+            listFailedPendingSignals(
+            @RequestParam(required = false, defaultValue = "50")
+            int limit,
+            @RequestHeader(value = ApiHeaders.USER, required = false) String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+        var identity = accessControl.identity(user, tenant, groups);
+        accessControl.requireAccessSlas(identity);
+        return pendingSignalOps.listFailed(
+                identity.effectiveTenant(), limit);
+    }
+
     @PostMapping(ApiPaths.PENDING_SIGNAL_REQUEUE)
     public SlaPendingSignalOpsService.RequeueView requeuePendingSignal(
             @PathVariable Long id,
@@ -242,17 +260,28 @@ public class SlaController {
                                    @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
                                    @RequestBody(required = false) SuspendRequest request) {
         var identity = accessControl.identity(user, tenant, groups);
-        return SlaInstanceViews.of(runtimeService.suspend(id, identity.effectiveTenant(), identity.userId(), identity.groups(),
-                request == null ? null : request.reason()));
+        return SlaInstanceViews.of(runtimeService.suspend(id,
+                identity.effectiveTenant(), identity.userId(),
+                identity.groups(),
+                new SlaRuntimeService.SuspendCommand(
+                        request == null ? null : request.reason(),
+                        request == null ? null : request.reasonCode(),
+                        request == null ? null : request.note(),
+                        request == null ? null : request.approverId(),
+                        request == null ? null
+                                : request.plannedBusinessMinutes())));
     }
 
     @PostMapping(ApiPaths.INSTANCE_RESUME)
     public SlaInstanceView resume(@PathVariable Long id,
                                   @RequestHeader(value = ApiHeaders.USER, required = false) String user,
                                   @RequestHeader(value = ApiHeaders.TENANT, required = false) String tenant,
-                                  @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups) {
+                                  @RequestHeader(value = ApiHeaders.GROUPS, required = false) String groups,
+                                  @RequestBody(required = false) SuspendRequest request) {
         var identity = accessControl.identity(user, tenant, groups);
-        return SlaInstanceViews.of(runtimeService.resume(id, identity.effectiveTenant(), user));
+        return SlaInstanceViews.of(runtimeService.resume(id,
+                identity.effectiveTenant(), identity.userId(),
+                request == null ? null : request.approverId()));
     }
 
     @GetMapping(ApiPaths.AUDIT_INSTANCES)

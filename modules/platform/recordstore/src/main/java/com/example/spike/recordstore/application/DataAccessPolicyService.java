@@ -28,6 +28,7 @@ import com.example.spike.recordstore.domain.LegacyDataPolicy;
  * được thì publish bị chặn, không publish mù.
  */
 @Service
+@org.springframework.context.annotation.Profile("postgres")
 public class DataAccessPolicyService {
 
     /** Định nghĩa loại published theo (tenant, typeKey), null nếu không có. */

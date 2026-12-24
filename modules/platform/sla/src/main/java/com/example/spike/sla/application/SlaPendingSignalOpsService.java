@@ -2,6 +2,9 @@ package com.example.spike.sla.application;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
+
+import org.springframework.data.domain.PageRequest;
 
 import com.example.spike.sla.api.SlaDefaults;
 import com.example.spike.sla.api.SlaException;
@@ -48,6 +51,45 @@ public class SlaPendingSignalOpsService {
         this.signals = signals;
         this.auditWriter = auditWriter;
         this.wallClock = wallClock;
+    }
+
+    /** Hard cap for the operator FAILED list. */
+    static final int MAX_LIST = 100;
+    /** Last-error excerpt cap: enough to recognise, never a dump. */
+    static final int MAX_ERROR_CHARS = 200;
+
+    /**
+     * One FAILED row for the operator list. Deliberately narrow:
+     * no dedupe key / payload ids, last error flattened + capped.
+     */
+    public record FailedView(long id, String kind, int attempts,
+                             String lastError, Instant updatedAt) {
+    }
+
+    /** FAILED rows of the caller's tenant, newest first. */
+    public List<FailedView> listFailed(String tenantId, int limit) {
+        String tenant = tenantId == null || tenantId.isBlank()
+                ? SlaDefaults.DEFAULT_TENANT : tenantId;
+        int capped = Math.max(1, Math.min(limit, MAX_LIST));
+        return signals
+                .findByTenantIdAndStateOrderByUpdatedAtDescIdDesc(
+                        tenant, SlaPendingSignalEntity.STATE_FAILED,
+                        PageRequest.of(0, capped))
+                .stream()
+                .map(row -> new FailedView(row.getId(), row.getKind(),
+                        row.getAttempts(),
+                        flattenError(row.getLastError()),
+                        row.getUpdatedAt()))
+                .toList();
+    }
+
+    private static String flattenError(String lastError) {
+        if (lastError == null || lastError.isBlank()) {
+            return null;
+        }
+        String flat = lastError.replaceAll("\\s+", " ").strip();
+        return flat.length() <= MAX_ERROR_CHARS
+                ? flat : flat.substring(0, MAX_ERROR_CHARS) + "…";
     }
 
     /** Outcome of a successful requeue, for the API response. */
