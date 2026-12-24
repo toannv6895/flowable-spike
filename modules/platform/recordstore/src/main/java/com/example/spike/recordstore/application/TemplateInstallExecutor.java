@@ -1606,12 +1606,28 @@ public class TemplateInstallExecutor {
                                 com.example.spike.recordmodel.api
                                         .StateTransition::name))
                         .toList(),
-                type.safeConstraints());
+                type.safeConstraints().stream()
+                        .map(c -> new com.example.spike.recordmodel.api
+                                .RecordConstraint(c.name(), c.kind(),
+                                        c.expression() == null ? null
+                                                : c.expression().trim(),
+                                        c.safeGroupFields().stream()
+                                                .sorted().toList(),
+                                        c.startField(), c.endField(),
+                                        c.safeStatuses().stream()
+                                                .sorted().toList(),
+                                        new java.util.TreeMap<>(
+                                                c.safeMessages())))
+                        .sorted(java.util.Comparator.comparing(
+                                com.example.spike.recordmodel.api
+                                        .RecordConstraint::name))
+                        .toList());
         return mapper.writeValueAsString(normalized);
     }
 
     private static FieldDef normalizeField(FieldDef f) {
-        return new FieldDef(f.name(), f.typeRef(), f.effectiveKind(),
+        return new FieldDef(f.name(),
+                f.effectiveKind() == com.example.spike.recordmodel.api.FieldKind.REFERENCE ? null : f.typeRef(), f.effectiveKind(),
 f.required(), f.unique(), f.indexed(), f.searchable(),
                 f.aggregatable(), normalizeExpr(f.defaultExpression()),
                 normalizeExpr(f.computedExpression()), f.pattern(),

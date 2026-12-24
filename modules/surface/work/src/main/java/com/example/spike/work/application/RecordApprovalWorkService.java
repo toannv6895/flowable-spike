@@ -379,12 +379,16 @@ public class RecordApprovalWorkService implements InitializingBean {
                 taskService.addUserIdentityLink(task.getId(),
                         approver, "candidate");
             }
-        } else {
+        } else if (binding.scopeField() == null
+                || binding.scopeField().isBlank()) {
             for (String group : binding.approverGroups()) {
                 taskService.addGroupIdentityLink(task.getId(),
                         group, "candidate");
             }
         }
+        // Co scopeField ma khong resolve duoc nguoi duyet dung don
+        // vi: fail-closed, khong giao theo nhom (manager don vi
+        // khac se thay viec).
         taskService.setVariablesLocal(task.getId(), Map.of(
                 "recordApprovalBinding", binding.bindingKey(),
                 "recordTypeKey", binding.typeKey(),
@@ -519,7 +523,7 @@ public class RecordApprovalWorkService implements InitializingBean {
         }
         members.remove(record.createdBy());
         if (binding.scopeField() == null
-                || binding.scopeField().isBlank() || members.isEmpty()) {
+                || binding.scopeField().isBlank()) {
             return List.copyOf(members);
         }
         Object scope = record.data().get(binding.scopeField());
@@ -530,17 +534,58 @@ public class RecordApprovalWorkService implements InitializingBean {
             var unit = org.unitByCode(tenant,
                     String.valueOf(scope).trim());
             if (unit == null) {
-                return List.copyOf(members);
+                return orgFallback(tenant, record, null);
             }
+            var profiles = org.profilesByUnit(tenant, unit.id());
             Set<String> inUnit = new LinkedHashSet<>();
-            org.profilesByUnit(tenant, unit.id())
-                    .forEach(p -> inUnit.add(p.userId()));
+            profiles.forEach(p -> inUnit.add(p.userId()));
             List<String> scoped = members.stream()
                     .filter(inUnit::contains).toList();
-            return scoped.isEmpty() ? List.copyOf(members) : scoped;
+            if (!scoped.isEmpty()) {
+                return scoped;
+            }
+            // Thanh vien nhom duyet chua duoc dong bo (vd org overlay
+            // chua co canonical membership): suy nguoi duyet tu quan
+            // he quan ly trong dung don vi, khong mo rong ra nhom.
+            return orgFallback(tenant, record, profiles);
         } catch (RuntimeException e) {
-            return List.copyOf(members);
+            return List.of();
         }
+    }
+
+    private List<String> orgFallback(String tenant,
+            RecordView record,
+            List<com.example.spike.org.api.OrgProfileSync.ProfileData>
+                    unitProfiles) {
+        Set<String> out = new LinkedHashSet<>();
+        try {
+            var creator = org.profileByUserId(tenant,
+                    record.createdBy());
+            if (creator != null && creator.managerUserId() != null
+                    && !creator.managerUserId().isBlank()
+                    && !creator.managerUserId()
+                            .equals(record.createdBy())) {
+                out.add(creator.managerUserId());
+            }
+        } catch (RuntimeException ignored) {
+        }
+        if (unitProfiles != null) {
+            Set<String> inUnit = new LinkedHashSet<>();
+            unitProfiles.forEach(p -> inUnit.add(p.userId()));
+            out.removeIf(u -> !inUnit.contains(u));
+            if (out.isEmpty()) {
+                unitProfiles.forEach(p -> {
+                    if (p.managerUserId() != null
+                            && inUnit.contains(p.managerUserId())
+                            && !p.managerUserId()
+                                    .equals(record.createdBy())) {
+                        out.add(p.managerUserId());
+                    }
+                });
+            }
+        }
+        out.remove(record.createdBy());
+        return List.copyOf(out);
     }
 
     private List<String> notifyTargets(String tenant,
