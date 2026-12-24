@@ -1,5 +1,6 @@
 package com.example.spike.recordstore.api;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -59,6 +60,23 @@ public interface RecordStore {
      */
     Optional<RecordView> getForUpdate(ActorContext actor, String typeKey,
                                       UUID id);
+
+    /**
+     * Khoá nhiều đích một lượt chống deadlock (GĐ2-B): khử trùng,
+     * sắp id tăng dần, {@code SELECT ... FOR UPDATE} một câu với
+     * predicate tenant trong SQL (không khoá hàng tenant khác rồi
+     * mới lọc). Trả các bản ghi khoá được theo thứ tự id tăng dần;
+     * id không tồn tại/tenant khác/đã xoá mềm/ngoài quyền loại
+     * vắng mặt trong kết quả (caller so số lượng và trả NOT_FOUND
+     * thống nhất, không oracle tồn tại). Mọi đường ghi nhiều đích
+     * phải khoá qua đây trước khi ghi để thứ tự khoá toàn cục
+     * không tạo vòng chờ; khoá giữ tới hết giao dịch của caller.
+     */
+    default List<RecordView> lockAll(ActorContext actor,
+                                     Collection<UUID> ids) {
+        throw new UnsupportedOperationException(
+                "lockAll cần kho bản ghi PostgreSQL");
+    }
 
     RecordPage query(ActorContext actor, String typeKey, RecordQuery query);
 

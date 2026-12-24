@@ -1,5 +1,6 @@
 package com.example.spike.recordstore.infrastructure;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -85,6 +86,12 @@ public class StubRecordStore implements RecordStore {
     @Override
     public Optional<RecordView> getForUpdate(ActorContext actor,
                                              String typeKey, UUID id) {
+        throw unavailable();
+    }
+
+    @Override
+    public List<RecordView> lockAll(ActorContext actor,
+                                    Collection<UUID> ids) {
         throw unavailable();
     }
 

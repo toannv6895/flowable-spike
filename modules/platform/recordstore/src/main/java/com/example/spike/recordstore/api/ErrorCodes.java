@@ -33,6 +33,9 @@ public final class ErrorCodes {
     /** Vượt trần governor của executor. */
     public static final String ACTION_GOVERNOR_LIMIT =
             "ACTION_GOVERNOR_LIMIT";
+    /** Deadlock/hết hạn chờ khoá hàng sau khi đã thử lại trần. */
+    public static final String ACTION_LOCK_CONFLICT =
+            "ACTION_LOCK_CONFLICT";
 
     private ErrorCodes() {
     }

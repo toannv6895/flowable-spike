@@ -1,3 +1,9 @@
+# Core generic GD2-B forEach/lockAll/retention checkpoint
+# (2026-12-24, team B, on main c88a31a): no new module/edge;
+# apiSurfaceRecordstorePublicMembers 25 -> 26 (RecordStore.lockAll
+# + DataActionExecutor.purgeExpiredExecutions + ForEachStep/
+# ForEachSource/ItemRef nested in existing api classes, counted
+# exact by ratchet). Integrator/architect reviews at merge.
 # Integrator review 2026-12-24 (merge A gd1-close e897463 +
 # B gd2-executor 4d86709 + C gd2-race f3232d1 onto main 4686e1b):
 # delta below approved as measured exact on the merged tree
@@ -377,7 +383,7 @@ metric.apiSurfaceRecordmodelClasses=12
 metric.apiSurfaceRecordmodelPublicMembers=41
 metric.frameworkApiRecordmodel=5
 metric.apiSurfaceRecordstoreClasses=11
-metric.apiSurfaceRecordstorePublicMembers=25
+metric.apiSurfaceRecordstorePublicMembers=26
 metric.frameworkApiRecordstore=0
 edge.action->cmmn=2
 edge.action->engineshared=2
