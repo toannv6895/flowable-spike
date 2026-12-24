@@ -6,8 +6,36 @@
 # identity->secrets 17 -> 18 (SecretResolver, tenant-bound
 # directory secret), identity->web 26 -> 28 (EgressGuard +
 # HttpTransport, guarded directory HTTP), crossModuleImports
-# 952 -> 955. Observability (app module) and ci/ add no arch
-# delta. Measured exact by ratchet on merged tree, no buffer.
+# 952 -> 955 on 6d48088; merged onto GD4 main 1870096
+# (cross 959) gives crossModuleImports 962. Observability
+# (app module) and ci/ add no arch delta. Measured exact by
+# ratchet on merged tree, no buffer.
+# Core generic GD4 integrator checkpoint (2026-12-24, merge
+# A outbox 79601db + B relay 7b9c581 + C projection d56b215 +
+# D journal 90c707e onto main 6d48088, migrations V39-V42,
+# fan-out registration + journal sink glue): no new module, no
+# new edge, bidirectionalPairs stays 0. Growth is the GD4
+# contract itself: apiSurfaceRecordstore 14/50 -> 23/85
+# (ProjectionApi + external-call journal api classes/members),
+# recordstore->recordmodel 30 -> 35 and ->expression 12 -> 13
+# (projection definitions/policy), crossModuleImports 953 -> 959,
+# kernelImports 110 -> 113 (ApiException/ApiHeaders in relay
+# ops/registry + projection controller). Measured exact by
+# ratchet on merged tree, no buffer; integrator review recorded
+# in docs/core-generic/gd4-integrator-2026-12-24.md.
+# Core generic GD4 Dev A outbox checkpoint (2026-12-24, branch
+# core-gd4-outbox-20261224 on main d47bd39): event_outbox V39 +
+# standard record/movement events in source transaction, payload
+# allowlist/taint (QA F9), retroactive desensitization (F10),
+# tenant-scoped writer/maintenance (F12). No new module, no new
+# edge, bidirectionalPairs stays 0; growth only on existing
+# recordstore->recordmodel edge 29 -> 30 (FieldSensitivity in
+# EventOutboxWriter), crossModuleImports 952 -> 953;
+# apiSurfaceRecordstore
+# classes 13 -> 14 (RecordEvent envelope, publicMembers stays
+# 50), apiSurfaceRecordmodel 12/52 -> 13/54 (FieldSensitivity
+# taint contract shared by validator + writer). Measured exact
+# by ratchet, no buffer; integrator/architect reviews at merge.
 # Core generic GD3 merge checkpoint (2026-12-24, integrator,
 # branch core-gd3b-rollup-reverse-reconcile 617ff59 on main
 # 2962998): rollup + movement reversal + reconciliation +
@@ -330,7 +358,7 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 metric.modules=41
-metric.crossModuleImports=955
+metric.crossModuleImports=962
 metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -339,7 +367,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=110
+metric.kernelImports=113
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
@@ -432,11 +460,11 @@ metric.frameworkApiEngineshared=26
 metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=4
 metric.frameworkApiExpression=0
-metric.apiSurfaceRecordmodelClasses=12
-metric.apiSurfaceRecordmodelPublicMembers=52
+metric.apiSurfaceRecordmodelClasses=13
+metric.apiSurfaceRecordmodelPublicMembers=54
 metric.frameworkApiRecordmodel=7
-metric.apiSurfaceRecordstoreClasses=13
-metric.apiSurfaceRecordstorePublicMembers=50
+metric.apiSurfaceRecordstoreClasses=23
+metric.apiSurfaceRecordstorePublicMembers=85
 metric.frameworkApiRecordstore=6
 edge.action->cmmn=2
 edge.action->engineshared=2
@@ -580,8 +608,8 @@ edge.query->search=2
 edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
-edge.recordstore->expression=12
-edge.recordstore->recordmodel=29
+edge.recordstore->expression=13
+edge.recordstore->recordmodel=35
 edge.search->assignment=1
 edge.search->content=1
 edge.search->engineshared=3
