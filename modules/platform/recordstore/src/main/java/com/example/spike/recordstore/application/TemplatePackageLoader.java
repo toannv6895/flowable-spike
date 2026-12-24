@@ -135,7 +135,7 @@ public class TemplatePackageLoader {
                     type.dictionaryKey(), fields,
                     type.safeAllowedGroups(), type.initialStatus(),
                     type.contentHash(), type.safeLabels(),
-                    type.safeTransitions()));
+                    type.safeTransitions(), type.safeLockedStatuses()));
         }
         return out;
     }

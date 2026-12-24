@@ -1345,11 +1345,13 @@ public class TemplateInstallExecutor {
                                                         ? Map.of()
                                                         : t.labels()),
                                         t.safeCallerGroups().stream()
-                                                .sorted().toList()))
+                                                .sorted().toList(),
+                                        t.safeActionOnly()))
                         .sorted(java.util.Comparator.comparing(
                                 com.example.spike.recordmodel.api
                                         .StateTransition::name))
-                        .toList());
+                        .toList(),
+                type.safeLockedStatuses().stream().sorted().toList());
         return mapper.writeValueAsString(normalized);
     }
 
@@ -1406,7 +1408,7 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                 RecordTypeDefinition.DefinitionStatus.DRAFT, type.dictionaryKey(),
                 type.safeFields(), type.safeAllowedGroups(),
                 type.initialStatus(), null, type.safeLabels(),
-                type.safeTransitions());
+                type.safeTransitions(), type.safeLockedStatuses());
     }
 
     private static TemplateInstallResult.Step step(

@@ -85,11 +85,28 @@ export function RecordActionButtons({
     };
   }, [identity, targetTypeKey, actionKey]);
 
+  // Không khai inputs ở element: lấy inputs của chính hành động
+  // (vd receive_stock.qty) để luôn có form số lượng.
+  const derivedInputs: RecordBindingInput[] = inputs?.length
+    ? inputs
+    : [...new Map(actions.flatMap((action) => action.inputs ?? [])
+      .map((item) => [item.name, item])).values()]
+      .map((item) => ({
+        name: item.name,
+        required: item.required,
+        label: item.name === 'qty'
+          ? { vi: 'Số lượng', en: 'Quantity' }
+          : item.name === 'days'
+            ? { vi: 'Số ngày', en: 'Days' } : item.name,
+        validations: [{ type: 'min' as const, value: 0.000001,
+          message: { vi: 'Phải lớn hơn 0', en: 'Must be positive' } }],
+      }));
+
   /** Kiểm inputs khai kèm; trả payload hoặc null kèm lỗi đã hiện. */
   const collectInputs = useCallback((): Record<string, unknown> | null => {
-    if (!inputs?.length) return { ...(input ?? {}) };
+    if (!derivedInputs.length) return { ...(input ?? {}) };
     const payload: Record<string, unknown> = { ...(input ?? {}) };
-    for (const field of inputs) {
+    for (const field of derivedInputs) {
       const raw = (inputValues[field.name] ?? '').trim();
       if (!raw) {
         if (field.required) {
@@ -131,7 +148,7 @@ export function RecordActionButtons({
       payload[field.name] = value;
     }
     return payload;
-  }, [inputs, input, inputValues, locale]);
+  }, [derivedInputs, input, inputValues, locale]);
 
   const run = useCallback(async (
     definition: RecordActionDefinition,
@@ -194,7 +211,7 @@ export function RecordActionButtons({
 
   return (
     <div>
-      {inputs?.map((field) => {
+      {derivedInputs.map((field) => {
         const numeric = (field.validations ?? []).some(
           (rule) => rule.type === 'min' || rule.type === 'max');
         const fieldLabel = resolveLabel(field.label, locale) || field.name;

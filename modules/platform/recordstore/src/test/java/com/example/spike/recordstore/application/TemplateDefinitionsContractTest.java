@@ -48,7 +48,7 @@ class TemplateDefinitionsContractTest {
 
     @Test
     void miniManagementDefinitionsMatchPackage() throws Exception {
-        checkPackage("mini-management", 4, 2);
+        checkPackage("mini-management", 6, 5);
     }
 
     @Test

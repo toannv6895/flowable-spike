@@ -80,6 +80,24 @@ public class RecordController {
     public record TransitionRequest(Long rowVersion) {
     }
 
+    public record MyAccessView(String typeKey,
+                               java.util.List<String> operations) {
+    }
+
+    @GetMapping(ApiPaths.MY_ACCESS)
+    public MyAccessView myAccess(
+            @PathVariable String typeKey,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        ActorContext actor = actors.actor(user, tenant, groups);
+        return new MyAccessView(typeKey,
+                store.myOperations(actor, typeKey));
+    }
+
     @PostMapping(ApiPaths.INSTANCES)
     public ResponseEntity<RecordView> create(
             @PathVariable String typeKey,
@@ -208,7 +226,7 @@ public class RecordController {
         requireTypeMatches(actor, typeKey, id);
         long rowVersion = request == null || request.rowVersion() == null
                 ? 0 : request.rowVersion();
-        return store.transition(actor,
+        return store.transitionDirect(actor,
                 new RecordCommands.TransitionRecordCommand(
                         id, rowVersion, name));
     }

@@ -96,6 +96,7 @@ export function starterDefinition(
     contentHash: null,
     labels,
     transitions: [],
+    lockedStatuses: [],
   };
   if (template === 'catalog') {
     base.fields = [
@@ -527,7 +528,7 @@ export function lifecycleStatuses(
 export function emptyTransition(): StateTransitionDef {
   return {
     name: '', fromStatuses: [], toStatus: '', guardExpression: null,
-    labels: {}, callerGroups: [],
+    labels: {}, callerGroups: [], actionOnly: false,
   };
 }
 

@@ -101,6 +101,15 @@ export function RecordListPanel({ identity, initialTypeKey,
   const [error, setError] = useState<string | null>(null);
   const [referenceLabels, setReferenceLabels] = useState<
     Record<string, string>>({});
+  const [operations, setOperations] = useState<string[]>([]);
+  useEffect(() => {
+    if (!typeKey) return;
+    let cancelled = false;
+    recordReportsApi.myAccess(identity, typeKey)
+      .then((access) => { if (!cancelled) setOperations(access.operations); })
+      .catch(() => { if (!cancelled) setOperations([]); });
+    return () => { cancelled = true; };
+  }, [identity, typeKey]);
 
   const pageSize = Math.max(1, Math.min(200,
     config?.pageSize ?? DEFAULT_PAGE_SIZE));
@@ -278,9 +287,11 @@ export function RecordListPanel({ identity, initialTypeKey,
           <IconBtn label={s('refresh')} dataIcon="refresh"
             icon={<CanonicalIcon action="refresh" />}
             onClick={() => void load()} />
+          {operations.includes('CREATE') && (
           <Btn variant="primary" dataIcon="plus" disabled={!definition}
             icon={<CanonicalIcon action="plus" context="primary" />}
             onClick={() => setCreating(true)}>{s('newRecord')}</Btn>
+          )}
         </span>
       )}>{s('records')}</PanelTitle>
 
