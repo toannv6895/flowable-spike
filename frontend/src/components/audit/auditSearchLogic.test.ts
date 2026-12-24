@@ -112,6 +112,29 @@ describe('nhãn action VI (ui-3 vòng 2)', () => {
     expect(resourceLabel({ resourceType: 'hubInstance' }))
       .toBe('Phiên chạy');
   });
+
+  it('action Hub thật không còn Khác/mã thô (ui9c)', () => {
+    expect(auditActionLabel('oauth-client.list'))
+      .toBe('Xem danh sách client OAuth');
+    expect(auditActionLabel('oauth-client.put'))
+      .toBe('Lưu client OAuth');
+    expect(auditActionLabel('secret.list'))
+      .toBe('Xem danh sách bí mật');
+    expect(auditActionLabel('app.bootstrap.owner'))
+      .toBe('Khởi tạo chủ ứng dụng');
+    expect(auditActionLabel('ENVIRONMENT_CREATED'))
+      .toBe('Đã tạo môi trường');
+    expect(auditActionLabel('sla.multilevel.clock_created'))
+      .toBe('Đã tạo đồng hồ SLA nhiều cấp');
+    expect(resourceLabel({ resourceType: 'hubSecret' }))
+      .toBe('Bí mật');
+    expect(resourceLabel({ resourceType: 'oauth-client' }))
+      .toBe('client OAuth');
+    expect(auditDetailText('error=Tenant secret store is disabled: '
+      + 'no encryption key configured '
+      + '(spike.secrets.tenant.encryption-key-ref)'))
+      .toBe('Kho bí mật chưa bật nên thao tác chưa thực hiện được.');
+  });
 });
 
 describe('detail tiếng người + degraded (runtime-4/ui-2/ui-3)', () => {

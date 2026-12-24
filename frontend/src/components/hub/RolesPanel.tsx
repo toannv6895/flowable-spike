@@ -554,16 +554,20 @@ export function RolesPanel({ identity, canWrite }: {
                 )}
                 {diff?.added.map((g) => (
                   <span key={`+${g.permission}|${g.effect}`}
-                    className="hub-chip hub-chip-add">
-                    + {g.permission}
+                    className="hub-chip hub-chip-add"
+                    title={g.permission}>
+                    + {catalog.find((c) => c.key === g.permission)
+                      ?.description ?? g.permission}
                     {g.effect === 'deny'
                       ? ` (${tr('hub.permDeny')})` : ''}
                   </span>
                 ))}
                 {diff?.removed.map((g) => (
                   <span key={`-${g.permission}|${g.effect}`}
-                    className="hub-chip hub-chip-remove">
-                    − {g.permission}
+                    className="hub-chip hub-chip-remove"
+                    title={g.permission}>
+                    − {catalog.find((c) => c.key === g.permission)
+                      ?.description ?? g.permission}
                     {g.effect === 'deny'
                       ? ` (${tr('hub.permDeny')})` : ''}
                   </span>
@@ -957,6 +961,11 @@ export function RolesPanel({ identity, canWrite }: {
               setFeatureKey(value); setPreview(null);
             }} />
         )}
+        {!loading && roles.length > 0 && (
+          <span className="muted hub-count-note">
+            {tr('hub.roleCount', [roles.length])}
+          </span>
+        )}
         <Tag color={canWrite ? 'blue' : 'default'}>
           {canWrite ? tr('hub.roleLevelAdmin')
             : tr('hub.roleLevelRead')}
@@ -999,8 +1008,22 @@ export function RolesPanel({ identity, canWrite }: {
                     {tr('hub.roleMembers', [
                       role.userIds.length, role.groupIds.length,
                     ])}
-                    {' · '}
-                    {tr('hub.roleVersion', [role.version])}
+                    {' · v'}{role.version}
+                    {(() => {
+                      const count = catalog.length > 0
+                        ? catalog.filter((def) => def.sensitive
+                          && grantEffect(role.grants ?? [], def.key)
+                            === 'allow').length
+                        : (role.grants ?? []).filter((g) =>
+                          g.effect === 'allow'
+                          && isSensitivePermission(g.permission)).length;
+                      return count > 0 ? (
+                        <span className="hub-sensitive-count"
+                          title={tr('hub.roleSensitiveCount', [count])}>
+                          {' · '}<LockOutlined aria-hidden /> {count}
+                        </span>
+                      ) : null;
+                    })()}
                   </span>
                 </button>
                 {role.status !== 'published'
@@ -1008,15 +1031,6 @@ export function RolesPanel({ identity, canWrite }: {
                 {role.draftVersion != null && (
                   <Tag color="gold">
                     {tr('hub.roleDraftPending', [role.draftVersion])}
-                  </Tag>
-                )}
-                {(role.grants ?? []).some((g) => g.effect === 'allow'
-                  && isSensitivePermission(g.permission,
-                    catalog.length > 0
-                      ? catalogSensitive : undefined)) && (
-                  <Tag color="red">
-                    <LockOutlined aria-hidden />{' '}
-                    {tr('hub.permSensitive')}
                   </Tag>
                 )}
                 {role.system && <Tag>{tr('hub.roleSystem')}</Tag>}
@@ -1069,7 +1083,7 @@ export function RolesPanel({ identity, canWrite }: {
                   {tr('hub.roleNameTaken')}
                 </p>
               )}
-              <Input className="hub-rbac-desc"
+              <Input className="hub-rbac-desc hub-rbac-desc-inline"
                 value={draft.description ?? ''} disabled={locked}
                 aria-label={tr('hub.roleDescription')}
                 placeholder={tr('hub.roleDescription')}
@@ -1146,6 +1160,7 @@ export function RolesPanel({ identity, canWrite }: {
                       {tr('hub.permDeny')}
                     </span>
                   </div>
+                  <div className="hub-rbac-matrix-grid">
                   {catalogGroups.map((group) => (
                     <div key={group.module}
                       className="hub-rbac-matrix-wrap hub-rbac-module-table">
@@ -1220,6 +1235,7 @@ export function RolesPanel({ identity, canWrite }: {
                       </table>
                     </div>
                   ))}
+                  </div>
                   {extraGrants.length > 0 && (
                     <div className="hub-rbac-extra">
                       <h4>{tr('hub.roleExtraGrants')}</h4>

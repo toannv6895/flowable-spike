@@ -5903,3 +5903,52 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
   .form-builder-root .builder-layout>.scroll-cue-wrap>.scroll-cue.builder-properties{
     min-height:max(240px,calc(100dvh - 176px))}
 }
+
+/* UI9C Hub: mat do panel — vai tro/OAuth/bi mat/moi truong/phien
+   chay/kiem toan. Chi class hub-*/audit-*, token san co. */
+.hub-count-note{font-size:12px;white-space:nowrap}
+.hub-sensitive-count{color:var(--ds-danger);font-weight:600;white-space:nowrap}
+.hub-rbac-list{max-height:calc(100dvh - 252px);position:sticky;top:12px}
+.hub-rbac-row{padding:7px 8px;row-gap:2px}
+.hub-rbac-desc-inline{max-width:none;width:100%}
+.hub-rbac-matrix-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(430px,100%),1fr));gap:10px;align-items:start;min-width:0}
+.hub-rbac-matrix-grid .hub-rbac-module-table{margin-bottom:0}
+.hub-rbac-catalog{min-width:0}
+.hub-rbac-catalog th:first-child{width:118px;min-width:118px}
+.hub-rbac-catalog th:not(:first-child),.hub-rbac-catalog td{width:58px}
+.hub-rbac-matrix th,.hub-rbac-matrix td{padding:4px 6px}
+.hub-rbac-cell{width:32px;height:24px}
+.hub-oauth-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,430px);gap:16px;align-items:start;min-width:0}
+.hub-oauth-split>.hub-list{min-height:180px}
+.hub-oauth-detail{position:static;max-height:none}
+.hub-detail-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.hub-secret-ref{display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--ds-border-mid);border-radius:999px;padding:2px 10px;background:var(--surface-2,var(--ds-surface-2))}
+.hub-secret-ref-note{display:block;font-size:12px;margin-top:4px}
+.hub-list-empty{min-height:300px;display:flex;align-items:center;justify-content:center}
+.hub-env-grid{align-items:stretch;flex:1 1 auto;min-height:0}
+.hub-env-card{display:flex;flex-direction:column;min-width:0}
+.hub-env-card .hub-env-fields{flex:0 1 auto}
+@media (max-width:900px){
+  .hub-oauth-split{grid-template-columns:minmax(0,1fr)}
+  .hub-rbac-list{position:static;max-height:300px}
+}
+
+/* UI9C vong2 desktop: panel lap day chieu cao, danh sach vai tro
+   khong cat day khi co the cho duyet. */
+.hub-panel:has(.hub-rbac-pending) .hub-rbac-list{max-height:calc(100dvh - 492px);min-height:220px}
+.hub-oauth-split{flex:1 1 auto;align-items:stretch;min-height:0}
+.hub-oauth-split>.hub-list{min-height:0}
+.hub-oauth-detail{display:flex;flex-direction:column}
+.hub-oauth-detail .hub-detail-actions{margin-top:auto;padding-top:14px}
+.hub-list-empty{flex:1 1 auto;min-height:280px}
+.hub-env-summary{margin-top:auto;padding-top:16px}
+.hub-env-summary .hub-meta-row:last-child{border-bottom:none}
+
+/* UI9C vong3 desktop: hub-shell lap day viewport, panel trong
+   keo theo thay vi dung o chieu cao noi dung. */
+.hub-shell{grid-template-rows:minmax(0,1fr)}
+.hub-panel .hub-list-empty{flex:1 1 auto;min-height:280px}
+.hub-oauth-split>.hub-list{display:flex;flex-direction:column}
+.hub-list-foot{margin:auto 6px 10px;padding-top:12px;font-size:12px}
+.audit-detail{display:flex;flex-direction:column;height:100%;box-sizing:border-box}
+.audit-detail .hub-tech{margin-top:auto;padding-top:14px}
