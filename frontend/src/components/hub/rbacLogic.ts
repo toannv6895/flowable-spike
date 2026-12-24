@@ -769,7 +769,7 @@ const PERM_LABELS: Record<string, [string, string]> = {
   group: ['Nhóm', 'Group'], oauth: ['OAuth', 'OAuth'],
   'tenant-variable': ['Biến tổ chức', 'Tenant variable'],
   git: ['Git', 'Git'], housekeeping: ['Dọn dữ liệu', 'Housekeeping'],
-  workpool: ['Hàng việc', 'Work pool'], backfill: ['Bổ sung', 'Backfill'],
+  workpool: ['Hàng việc', 'Work pool'], backfill: ['Bù dữ liệu', 'Backfill'],
   complete: ['Hoàn thành', 'Complete'], move: ['Chuyển', 'Move'],
   rebuild: ['Dựng lại', 'Rebuild'], reschedule: ['Đổi lịch', 'Reschedule'],
   retry: ['Thử lại', 'Retry'], activate: ['Kích hoạt', 'Activate'],
@@ -782,9 +782,6 @@ const PERM_LABELS: Record<string, [string, string]> = {
   admin: ['Quản trị', 'Admin'], execute: ['Chạy', 'Execute'],
   assign: ['Gán', 'Assign'], read: ['Đọc', 'Read'],
   write: ['Ghi', 'Write'], manage: ['Quản lý', 'Manage'],
-  backfill: ['Bù dữ liệu', 'Backfill'],
-  housekeeping: ['Dọn dữ liệu', 'Housekeeping'],
-  oauth: ['OAuth', 'OAuth'],
 };
 export function permLabel(value: string, locale: string): string {
   if (value === '*') return locale.startsWith('en') ? 'All' : 'Tất cả';
