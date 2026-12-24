@@ -181,7 +181,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 41 module, 237 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
+Tổng: 41 module, 240 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
 
 ```mermaid
 flowchart LR
@@ -461,7 +461,10 @@ flowchart LR
   work --> form
   work --> identity
   work --> kernel
+  work --> notification
+  work --> org
   work --> page
+  work --> recordstore
   work --> search
   work --> security
   work --> sla
@@ -514,7 +517,7 @@ flowchart LR
 | `inspect` | `audit`, `bpmn`, `cmmn`, `design`, `engineshared`, `kernel`, `testmodel`, `web` |
 | `testmodel` | `bpmn`, `cmmn`, `design`, `dmn`, `form`, `kernel` |
 | `usermodel` | `design`, `kernel` |
-| `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `page`, `search`, `security`, `sla`, `web` |
+| `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
 | `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page` |
 | `app` (assembly, ngoài 41) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->
