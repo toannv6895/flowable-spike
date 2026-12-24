@@ -68,7 +68,6 @@
           "en": "Email"
         },
         "sensitive": true,
-        "searchable": true,
         "order": 5,
         "projectable": false
       },
@@ -101,7 +100,6 @@
           "en": "Owner"
         },
         "indexed": true,
-        "searchable": true,
         "order": 8
       },
       {
@@ -174,7 +172,6 @@
           "en": "Email"
         },
         "sensitive": true,
-        "searchable": true,
         "order": 4,
         "projectable": false
       },
@@ -328,7 +325,6 @@
           "en": "Owner"
         },
         "indexed": true,
-        "searchable": true,
         "order": 9
       },
       {
