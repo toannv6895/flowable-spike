@@ -14,6 +14,7 @@ import com.example.spike.sla.infrastructure.persistence.SlaPendingSignalEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaPendingSignalRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -37,9 +38,15 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * escalation dedupe ledger already uses).
  *
  * <p>{@code next_attempt_at} starts at {@code created + staleDelay}
- * so the sweeper never races the fast path for a fresh signal; a
- * signal whose fast path failed becomes sweepable after that delay,
- * a crashed one likewise after restart.
+ * so the sweeper does not race a fresh fast path; the fast path
+ * additionally takes the same claim lease the sweeper uses
+ * ({@link #claimFastPath}) before running its effect, so even a
+ * fast path slower than the stale delay cannot execute
+ * concurrently with a sweeper replay — one of them wins the
+ * conditional claim, the other stands down. A signal whose fast
+ * path failed (lease released) or crashed (lease expired) becomes
+ * sweepable after that delay/lease, and the consumer effect
+ * ledger suppresses a duplicate database effect on replay.
  *
  * <p>Payload overflow (F-QA-6): every payload column has a finite
  * length, and an oversized value must not fail the source
@@ -72,15 +79,49 @@ public class SlaPendingSignalService {
     private final SlaPendingSignalRepository signals;
     private final Clock wallClock;
     private final Duration staleDelay;
+    private final Duration claimLease;
 
+    @Autowired
     public SlaPendingSignalService(
             SlaPendingSignalRepository signals,
             @Qualifier(SlaClockConfig.BEAN_NAME) Clock wallClock,
             @Value("${sla.pending-signal.stale-seconds:60}")
-            long staleSeconds) {
+            long staleSeconds,
+            @Value("${sla.pending-signal.claim-lease-seconds:120}")
+            long claimLeaseSeconds) {
         this.signals = signals;
         this.wallClock = wallClock;
         this.staleDelay = Duration.ofSeconds(Math.max(0, staleSeconds));
+        this.claimLease = Duration.ofSeconds(
+                Math.max(1, claimLeaseSeconds));
+    }
+
+    /** Test/legacy constructor with the default claim lease. */
+    public SlaPendingSignalService(
+            SlaPendingSignalRepository signals,
+            Clock wallClock, long staleSeconds) {
+        this(signals, wallClock, staleSeconds, 120);
+    }
+
+    /** Outcome of a fast-path claim attempt. */
+    public enum ClaimStatus {
+        /** This caller holds the lease and must execute. */
+        CLAIMED,
+        /** Already DONE/FAILED: stand down, effect already settled. */
+        ALREADY_SETTLED,
+        /** Another executor (sweeper/fast path) holds the lease. */
+        CLAIMED_BY_OTHER,
+        /** No pending row (legacy/manual signal): execute untracked. */
+        UNTRACKED
+    }
+
+    /** A fast-path claim; {@code leaseUntil} fences finalisation. */
+    public record Claim(ClaimStatus status, String dedupeKey,
+                        Instant leaseUntil) {
+        public boolean mayExecute() {
+            return status == ClaimStatus.CLAIMED
+                    || status == ClaimStatus.UNTRACKED;
+        }
     }
 
     /**
@@ -235,24 +276,97 @@ public class SlaPendingSignalService {
     }
 
     /**
-     * Fast path succeeded: PENDING → DONE in its own transaction
-     * (the caller runs after the source commit). A failure to mark
+     * Claim a signal for fast-path execution before its effect
+     * runs. Fail-closed: a claim-store failure propagates so the
+     * caller leaves the row PENDING for the sweeper instead of
+     * executing unclaimed next to a possible sweeper replay.
+     */
+    public Claim claimFastPath(String dedupeKey) {
+        if (dedupeKey == null || dedupeKey.isBlank()) {
+            return new Claim(ClaimStatus.UNTRACKED, dedupeKey, null);
+        }
+        String bounded = boundedKey(dedupeKey);
+        Instant now = wallClock.instant();
+        Instant leaseUntil = now.plus(claimLease);
+        int updated = signals.claimByDedupeKey(bounded,
+                SlaPendingSignalEntity.STATE_PENDING, now, leaseUntil);
+        if (updated == 1) {
+            return new Claim(ClaimStatus.CLAIMED, bounded, leaseUntil);
+        }
+        String state = signals.findStateByDedupeKey(bounded).orElse(null);
+        if (state == null) {
+            return new Claim(ClaimStatus.UNTRACKED, bounded, null);
+        }
+        ClaimStatus status = SlaPendingSignalEntity.STATE_PENDING
+                .equals(state)
+                ? ClaimStatus.CLAIMED_BY_OTHER
+                : ClaimStatus.ALREADY_SETTLED;
+        LOG.info("Pending signal fast-path claim lost status={} state={} "
+                + "dedupeKey={} (standing down)", status, state, bounded);
+        return new Claim(status, bounded, null);
+    }
+
+    /**
+     * Fast path succeeded under its claim: fenced PENDING → DONE.
+     * Losing the fence (lease expired, takeover settled the row)
+     * is logged, never silent; the effect ledger keeps the
+     * takeover replay from duplicating the effect.
+     */
+    public void markDoneClaimed(Claim claim) {
+        if (claim == null || claim.status() == ClaimStatus.UNTRACKED) {
+            return;
+        }
+        try {
+            int updated = signals.markDoneClaimedByDedupeKey(
+                    claim.dedupeKey(),
+                    SlaPendingSignalEntity.STATE_PENDING,
+                    SlaPendingSignalEntity.STATE_DONE,
+                    claim.leaseUntil(), wallClock.instant());
+            if (updated != 1) {
+                LOG.warn("Pending signal fast-path mark-done lost the "
+                        + "claim fence dedupeKey={} (takeover outcome "
+                        + "stands)", claim.dedupeKey());
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Pending signal mark-done failed dedupeKey={}: {} "
+                    + "(sweeper will replay; effect ledger suppresses "
+                    + "the duplicate)", claim.dedupeKey(), e.getMessage());
+        }
+    }
+
+    /**
+     * Fast path failed: release only this holder's lease so the
+     * sweeper can replay at the stale threshold instead of waiting
+     * out the lease. Best-effort — an unreleased lease simply
+     * expires — but a failure is logged, never silent.
+     */
+    public void releaseClaim(Claim claim) {
+        if (claim == null || claim.status() != ClaimStatus.CLAIMED) {
+            return;
+        }
+        try {
+            signals.releaseClaimByDedupeKey(claim.dedupeKey(),
+                    SlaPendingSignalEntity.STATE_PENDING,
+                    claim.leaseUntil(), wallClock.instant());
+        } catch (RuntimeException e) {
+            LOG.warn("Pending signal claim release failed dedupeKey={}: "
+                    + "{} (lease will expire)", claim.dedupeKey(),
+                    e.getMessage());
+        }
+    }
+
+    /**
+     * Unclaimed fast-path completion (legacy callers): PENDING →
+     * DONE only while no claim lease is held. A failure to mark
      * done is not fatal — the row stays PENDING and the sweeper
-     * replays idempotently — but it is logged, never silent.
+     * replays — but it is logged, never silent.
      */
     public void markDone(String dedupeKey) {
         if (dedupeKey == null) {
             return;
         }
         try {
-            // An oversized canonical key was recorded in hashed
-            // form; bound the lookup the same way so mark-done
-            // still finds the row.
-            String kind = dedupeKey.startsWith(
-                    SlaPendingSignalEntity.KIND_COMPLETION)
-                    ? SlaPendingSignalEntity.KIND_COMPLETION
-                    : SlaPendingSignalEntity.KIND_ESCALATION_ACTION;
-            signals.markDoneByDedupeKey(boundDedupeKey(kind, dedupeKey),
+            signals.markDoneByDedupeKey(boundedKey(dedupeKey),
                     SlaPendingSignalEntity.STATE_PENDING,
                     SlaPendingSignalEntity.STATE_DONE, wallClock.instant());
         } catch (RuntimeException e) {
@@ -260,6 +374,17 @@ public class SlaPendingSignalService {
                     + "(sweeper will replay idempotently)",
                     dedupeKey, e.getMessage());
         }
+    }
+
+    /** Bound a canonical key the way recording bounded it. */
+    private static String boundedKey(String dedupeKey) {
+        // An oversized canonical key was recorded in hashed form;
+        // bound the lookup the same way so it still finds the row.
+        String kind = dedupeKey.startsWith(
+                SlaPendingSignalEntity.KIND_COMPLETION)
+                ? SlaPendingSignalEntity.KIND_COMPLETION
+                : SlaPendingSignalEntity.KIND_ESCALATION_ACTION;
+        return boundDedupeKey(kind, dedupeKey);
     }
 
     private void stampNew(SlaPendingSignalEntity signal, Instant now) {

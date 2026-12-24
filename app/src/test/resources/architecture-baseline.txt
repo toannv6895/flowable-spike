@@ -1,3 +1,10 @@
+# SLA at-least-once duplicate-effect slice (2026-12-24, branch
+# sla-alo-duplicate-effect-20261224 on main 2962998): fast-path
+# claim/lease + consumer effect ledger (SlaSignalEffectLedger in
+# sla.api). No new module, no new edge, bidirectionalPairs stays
+# 0; existing edge only: work->sla 8 -> 9 (ledger port import in
+# SlaAssignmentActionListener), crossModuleImports 949 -> 950.
+# Measured exact, no buffer; integrator reviews at merge.
 # Integrator merge A+B checkpoint (2026-12-24, merge
 # core-gd2a-publish-http-dryrun 56a8e7f + slice-B merge 49aeacd
 # on main aedc0b3): baseline re-measured on the merged tree.
@@ -303,7 +310,7 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 metric.modules=41
-metric.crossModuleImports=949
+metric.crossModuleImports=950
 metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -375,7 +382,7 @@ metric.frameworkApiNotification=2
 metric.apiSurfaceEventregistryClasses=5
 metric.apiSurfaceEventregistryPublicMembers=1
 metric.frameworkApiEventregistry=3
-metric.apiSurfaceSlaClasses=13
+metric.apiSurfaceSlaClasses=14
 metric.apiSurfaceSlaPublicMembers=18
 metric.frameworkApiSla=5
 metric.apiSurfaceAssignmentClasses=3
@@ -594,7 +601,7 @@ edge.work->identity=4
 edge.work->page=1
 edge.work->search=2
 edge.work->security=5
-edge.work->sla=8
+edge.work->sla=9
 edge.work->web=1
 edge.workspaceapp->design=6
 edge.workspaceapp->engineshared=2

@@ -280,11 +280,24 @@ public class SlaCmmnEventListener implements FlowableEventListener {
                 scopeType, scopeId, actor, clockLevel, clockSubjectId,
                 clockScopeKey, clockOutcome);
         AfterCommit.run(() -> {
+            SlaPendingSignalService.Claim claim = null;
             try {
+                // Claim before the effect so a slow fast path and
+                // a sweeper replay never close the same scope
+                // concurrently; a lost claim means the other
+                // executor owns (or already settled) the signal.
+                claim = pendingSignals.claimFastPath(dedupeKey);
+                if (!claim.mayExecute()) {
+                    return;
+                }
                 runtimeService.onScopeCompleted(scopeType, scopeId, actor,
                         clockLevel, clockSubjectId, clockScopeKey, clockOutcome);
-                pendingSignals.markDone(dedupeKey);
+                pendingSignals.markDoneClaimed(claim);
             } catch (Exception e) {
+                // Release so the AfterCommit retry (transient lock
+                // failure) or the sweeper can claim again instead
+                // of waiting out the lease.
+                pendingSignals.releaseClaim(claim);
                 // Rethrow so AfterCommit can retry transient lock
                 // failures; on final failure the pending signal
                 // stays PENDING for sweeper replay.

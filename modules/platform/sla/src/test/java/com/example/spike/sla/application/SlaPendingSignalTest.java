@@ -402,6 +402,10 @@ class SlaPendingSignalTest {
             SlaNotificationSender sender, AuditTrail audit,
             ApplicationEventPublisher publisher,
             SlaPendingSignalService pending) {
+        when(pending.claimFastPath(any())).thenReturn(
+                new SlaPendingSignalService.Claim(
+                        SlaPendingSignalService.ClaimStatus.CLAIMED,
+                        "dedupe-1", NOW.plusSeconds(120)));
         return new MlEscalationActionListener(sender, audit,
                 mock(OrgDirectory.class), publisher, pending);
     }
@@ -426,7 +430,90 @@ class SlaPendingSignalTest {
         verify(sender).sendEmail(eq("tenant-1"), eq(null),
                 eq(List.of("lead@example.com")), eq(List.of()),
                 any(), any(), eq("text/plain"));
-        verify(pending).markDone("dedupe-1");
+        verify(pending).claimFastPath("dedupe-1");
+        verify(pending).markDoneClaimed(any(
+                SlaPendingSignalService.Claim.class));
+        verify(pending, never()).releaseClaim(any());
+    }
+
+    @Test
+    void escalationFastPathLosingClaimStandsDown() {
+        SlaNotificationSender sender = mock(SlaNotificationSender.class);
+        SlaPendingSignalService pending =
+                mock(SlaPendingSignalService.class);
+        when(pending.claimFastPath("dedupe-1")).thenReturn(
+                new SlaPendingSignalService.Claim(
+                        SlaPendingSignalService.ClaimStatus
+                                .CLAIMED_BY_OTHER,
+                        "dedupe-1", null));
+        AuditTrail audit = mock(AuditTrail.class);
+
+        new MlEscalationActionListener(sender, audit,
+                mock(OrgDirectory.class),
+                mock(ApplicationEventPublisher.class), pending)
+                .onEscalationAction(notifyEvent());
+
+        // Sweeper owns the signal: no duplicate effect, no
+        // mark-done stealing its outcome, suppression audited.
+        verify(sender, never()).sendEmail(any(), any(), any(), any(),
+                any(), any(), any());
+        verify(pending, never()).markDoneClaimed(any());
+        ArgumentCaptor<AuditTrail.AuditEvent> captor =
+                ArgumentCaptor.forClass(AuditTrail.AuditEvent.class);
+        verify(audit).record(captor.capture());
+        assertThat(captor.getValue().detail())
+                .contains("duplicateSuppressed")
+                .contains("CLAIMED_BY_OTHER");
+    }
+
+    @Test
+    void claimFastPathDistinguishesSettledClaimedAndAbsent() {
+        SlaPendingSignalRepository signals =
+                mock(SlaPendingSignalRepository.class);
+        SlaPendingSignalService service =
+                new SlaPendingSignalService(signals, CLOCK, 60);
+        when(signals.claimByDedupeKey(any(), any(), eq(NOW),
+                eq(NOW.plusSeconds(120)))).thenReturn(0);
+        when(signals.findStateByDedupeKey("dedupe-done"))
+                .thenReturn(Optional.of(
+                        SlaPendingSignalEntity.STATE_DONE));
+        when(signals.findStateByDedupeKey("dedupe-live"))
+                .thenReturn(Optional.of(
+                        SlaPendingSignalEntity.STATE_PENDING));
+        when(signals.findStateByDedupeKey("dedupe-absent"))
+                .thenReturn(Optional.empty());
+
+        assertThat(service.claimFastPath("dedupe-done").status())
+                .isEqualTo(SlaPendingSignalService.ClaimStatus
+                        .ALREADY_SETTLED);
+        assertThat(service.claimFastPath("dedupe-live").status())
+                .isEqualTo(SlaPendingSignalService.ClaimStatus
+                        .CLAIMED_BY_OTHER);
+        assertThat(service.claimFastPath("dedupe-absent").status())
+                .isEqualTo(SlaPendingSignalService.ClaimStatus
+                        .UNTRACKED);
+        assertThat(service.claimFastPath(null).mayExecute()).isTrue();
+    }
+
+    @Test
+    void claimFastPathWinsLeaseAndFencesFinalisation() {
+        SlaPendingSignalRepository signals =
+                mock(SlaPendingSignalRepository.class);
+        SlaPendingSignalService service =
+                new SlaPendingSignalService(signals, CLOCK, 60);
+        when(signals.claimByDedupeKey(eq("dedupe-1"), any(), eq(NOW),
+                eq(NOW.plusSeconds(120)))).thenReturn(1);
+
+        SlaPendingSignalService.Claim claim =
+                service.claimFastPath("dedupe-1");
+        service.markDoneClaimed(claim);
+        service.releaseClaim(claim);
+
+        assertThat(claim.mayExecute()).isTrue();
+        verify(signals).markDoneClaimedByDedupeKey(eq("dedupe-1"),
+                any(), any(), eq(NOW.plusSeconds(120)), eq(NOW));
+        verify(signals).releaseClaimByDedupeKey(eq("dedupe-1"), any(),
+                eq(NOW.plusSeconds(120)), eq(NOW));
     }
 
     @Test
@@ -441,8 +528,11 @@ class SlaPendingSignalTest {
                 mock(ApplicationEventPublisher.class), pending)
                 .onEscalationAction(notifyEvent());
 
-        // Not marked done: the sweeper replays it (at-least-once).
-        verify(pending, never()).markDone(any());
+        // Not marked done and the claim is released: the sweeper
+        // replays it at the stale threshold (at-least-once).
+        verify(pending, never()).markDoneClaimed(any());
+        verify(pending).releaseClaim(any(
+                SlaPendingSignalService.Claim.class));
         verify(audit).record(any(AuditTrail.AuditEvent.class));
     }
 
@@ -467,7 +557,8 @@ class SlaPendingSignalTest {
                 published.getValue();
         assertThat(assignment.dedupeKey()).isEqualTo("dedupe-2");
         assertThat(assignment.action()).isEqualTo(MlConstants.ACTION_REASSIGN);
-        verify(pending).markDone("dedupe-2");
+        verify(pending).markDoneClaimed(any(
+                SlaPendingSignalService.Claim.class));
     }
 
     // ---------------------------------------------------------------
@@ -571,9 +662,14 @@ class SlaPendingSignalTest {
     private MlEscalationActionListener notifyListener(
             OrgDirectory org, SlaNotificationSender sender,
             AuditTrail audit) {
+        SlaPendingSignalService pending =
+                mock(SlaPendingSignalService.class);
+        when(pending.claimFastPath(any())).thenReturn(
+                new SlaPendingSignalService.Claim(
+                        SlaPendingSignalService.ClaimStatus.CLAIMED,
+                        "dedupe-1", NOW.plusSeconds(120)));
         return new MlEscalationActionListener(sender, audit, org,
-                mock(ApplicationEventPublisher.class),
-                mock(SlaPendingSignalService.class));
+                mock(ApplicationEventPublisher.class), pending);
     }
 
     private MlEscalationEvents.EscalationActionRequested userNotifyEvent() {
