@@ -1,6 +1,8 @@
 import type { ComponentType as ReactComponentType } from 'react';
 import {
   AlignLeftOutlined, ApartmentOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined,
+  BellOutlined, CheckSquareFilled, DiffOutlined, HistoryOutlined,
+  ImportOutlined, SaveOutlined,
   BarChartOutlined, BoldOutlined, BorderOutlined,
   BarcodeOutlined, BarsOutlined, BlockOutlined, BorderInnerOutlined,
   BorderlessTableOutlined, CalendarOutlined,
@@ -102,6 +104,12 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   masked: BarcodeOutlined,
   currency: DollarOutlined,
   dateRange: FieldTimeOutlined,
+  savedView: SaveOutlined,
+  activityTimeline: HistoryOutlined,
+  approvalChecklist: CheckSquareFilled,
+  importWizard: ImportOutlined,
+  auditDiff: DiffOutlined,
+  notificationCenter: BellOutlined,
   hidden: EyeInvisibleOutlined,
 };
 

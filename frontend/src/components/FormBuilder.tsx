@@ -1829,6 +1829,145 @@ function P0ElementPropertyEditor({ component, onPatch }: {
   }
 }
 
+/** Thuộc tính riêng element P1 cụm A workflow/data; danh sách mục
+ *  (views/steps/fields/events/entries/items) sửa trong JSON biểu mẫu,
+ *  permissionGroups dùng tab Nâng cao chung. */
+function P1WorkflowPropertyEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const numField = (
+    id: string, label: string, value: number | undefined,
+    apply: (next: number | undefined) => void,
+  ) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <TextField id={id} type="number" min={0} value={value ?? ''}
+        onChange={(event) => apply(event.target.value
+          ? Number(event.target.value) : undefined)} />
+    </div>
+  );
+  const checkField = (
+    label: string, checked: boolean, apply: (next: boolean) => void,
+  ) => (
+    <CheckboxField className="builder-check builder-check-mb12"
+      label={label} checked={checked}
+      onChange={(event) => apply(event.target.checked)} />
+  );
+  const hint = <Hint text={tr('formBuilder.p1ListHint')} />;
+  switch (component.type) {
+    case 'savedView':
+      return (<>
+        {checkField(tr('formBuilder.p1AllowSaveView'),
+          component.savedView?.allowSave === true,
+          (allowSave) => onPatch({
+            savedView: { ...component.savedView, allowSave },
+          }))}
+        {numField('prop-saved-view-max-filters',
+          tr('formBuilder.p1MaxFilters'),
+          component.savedView?.maxFilters,
+          (maxFilters) => onPatch({
+            savedView: { ...component.savedView, maxFilters },
+          }))}
+        {hint}
+      </>);
+    case 'activityTimeline':
+      return (<>
+        {checkField(tr('formBuilder.p1ShowActor'),
+          component.activityTimeline?.showActor !== false,
+          (showActor) => onPatch({
+            activityTimeline: { ...component.activityTimeline, showActor },
+          }))}
+        {numField('prop-activity-max-items',
+          tr('formBuilder.p1MaxItems'),
+          component.activityTimeline?.maxItems,
+          (maxItems) => onPatch({
+            activityTimeline: { ...component.activityTimeline, maxItems },
+          }))}
+        {hint}
+      </>);
+    case 'approvalChecklist':
+      return (<>
+        {checkField(tr('formBuilder.p1RequireNote'),
+          component.approvalChecklist?.requireNote === true,
+          (requireNote) => onPatch({
+            approvalChecklist: {
+              ...component.approvalChecklist, requireNote,
+            },
+          }))}
+        {hint}
+      </>);
+    case 'importWizard':
+      return (<>
+        {numField('prop-import-max-rows', tr('formBuilder.p1MaxRows'),
+          component.importWizard?.maxRows,
+          (maxRows) => onPatch({
+            importWizard: { ...component.importWizard, maxRows },
+          }))}
+        {checkField(tr('formBuilder.p1AllowImportErrors'),
+          component.importWizard?.allowErrors === true,
+          (allowErrors) => onPatch({
+            importWizard: { ...component.importWizard, allowErrors },
+          }))}
+        {checkField(tr('formBuilder.p1ShowJobCenter'),
+          component.importWizard?.showJobCenter === true,
+          (showJobCenter) => onPatch({
+            importWizard: { ...component.importWizard, showJobCenter },
+          }))}
+        {hint}
+      </>);
+    case 'auditDiff':
+      return (<>
+        <div className="field">
+          <label htmlFor="prop-audit-mode">
+            {tr('formBuilder.p1AuditMode')}</label>
+          <SelectField id="prop-audit-mode"
+            value={component.auditDiff?.mode ?? 'audit-diff'}
+            onChange={(event) => onPatch({
+              auditDiff: {
+                ...component.auditDiff,
+                mode: event.target.value as NonNullable<
+                  FormComponent['auditDiff']>['mode'],
+              },
+            })}>
+            <option value="audit-diff">
+              {tr('form.p1AuditModeAuditDiff')}</option>
+            <option value="version-compare">
+              {tr('form.p1AuditModeVersionCompare')}</option>
+            <option value="permission-preview">
+              {tr('form.p1AuditModePermissionPreview')}</option>
+            <option value="data-quality">
+              {tr('form.p1AuditModeDataQuality')}</option>
+            <option value="duplicate">
+              {tr('form.p1AuditModeDuplicate')}</option>
+          </SelectField>
+        </div>
+        {hint}
+      </>);
+    case 'notificationCenter':
+      return (<>
+        {checkField(tr('formBuilder.p1AllowMarkAll'),
+          component.notificationCenter?.allowMarkAll === true,
+          (allowMarkAll) => onPatch({
+            notificationCenter: {
+              ...component.notificationCenter, allowMarkAll,
+            },
+          }))}
+        {numField('prop-notification-max-items',
+          tr('formBuilder.p1MaxItems'),
+          component.notificationCenter?.maxItems,
+          (maxItems) => onPatch({
+            notificationCenter: {
+              ...component.notificationCenter, maxItems,
+            },
+          }))}
+        {hint}
+      </>);
+    default:
+      return null;
+  }
+}
+
 function PropertyPanel({ identity, locale, component, components, variables, onPatch }: {
   identity: Identity;
   locale: Locale;
@@ -2039,6 +2178,7 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
       )}
       <ParityPropertyEditor identity={identity} component={component} onPatch={onPatch} />
       <P0ElementPropertyEditor component={component} onPatch={onPatch} />
+      <P1WorkflowPropertyEditor component={component} onPatch={onPatch} />
       <P0GridPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
         <Hint text={tr('formBuilder.showsTheFormSCurrentValidationErrors')} />
       )}
@@ -5189,6 +5329,110 @@ function CanvasMock({ component, locale, currentUser }: {
               aria-hidden><i /></span>
           ))}
         </span>
+      );
+    }
+    case 'savedView': {
+      const views = component.savedView?.views ?? [];
+      return (
+        <MockControl kind="saved-view" className="builder-mock mock-options">
+          {(views.length ? views.slice(0, 3) : [null]).map((view, index) => (
+            <span key={index} className="mock-option">
+              <MockPart part="prefix" slot={0} className="mock-input-prefix">
+                <CanonicalIcon action="filter" />
+              </MockPart>
+              <MockPart part="value" slot={1}>
+                {view ? canvasDisplayText(
+                  resolveLabel(view.label, locale), currentUser) : label}
+              </MockPart>
+            </span>
+          ))}
+        </MockControl>
+      );
+    }
+    case 'activityTimeline': {
+      const events = component.activityTimeline?.events ?? [];
+      return (
+        <MockControl kind="activity-timeline"
+          className="builder-mock mock-options">
+          {(events.length ? events.slice(0, 3) : [null]).map(
+            (event, index) => (
+              <span key={index} className="mock-option">
+                <MockPart part="handle" slot={0}
+                  className="mock-radio is-checked" />
+                <MockPart part="value" slot={1}>
+                  {event ? canvasDisplayText(
+                    resolveLabel(event.title, locale), currentUser) : label}
+                </MockPart>
+              </span>
+            ))}
+        </MockControl>
+      );
+    }
+    case 'approvalChecklist': {
+      const steps = component.approvalChecklist?.steps ?? [];
+      return (
+        <MockControl kind="approval-checklist"
+          className="builder-mock mock-options">
+          {(steps.length ? steps.slice(0, 3) : [null]).map((step, index) => (
+            <span key={index} className="mock-option">
+              <MockPart part="handle" slot={0} className="mock-checkbox" />
+              <MockPart part="value" slot={1}>
+                {step ? canvasDisplayText(
+                  resolveLabel(step.label, locale), currentUser) : label}
+              </MockPart>
+            </span>
+          ))}
+        </MockControl>
+      );
+    }
+    case 'importWizard':
+      return (
+        <MockControl kind="import-wizard"
+          className="builder-mock mock-dashed">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action="upload" />
+          </MockPart>
+          <MockPart part="value" slot={1}>{label}</MockPart>
+        </MockControl>
+      );
+    case 'auditDiff': {
+      const entries = component.auditDiff?.entries ?? [];
+      return (
+        <MockControl kind="audit-diff" className="builder-mock mock-options">
+          {(entries.length ? entries.slice(0, 3) : [null]).map(
+            (entry, index) => (
+              <span key={index} className="mock-option">
+                <MockPart part="prefix" slot={0}
+                  className="mock-input-prefix">
+                  <CanonicalIcon action="sync" />
+                </MockPart>
+                <MockPart part="value" slot={1}>
+                  {entry ? `${canvasDisplayText(
+                    resolveLabel(entry.label, locale), currentUser)}: `
+                    + `${entry.before ?? '—'} → ${entry.after ?? '—'}`
+                    : label}
+                </MockPart>
+              </span>
+            ))}
+        </MockControl>
+      );
+    }
+    case 'notificationCenter': {
+      const items = component.notificationCenter?.items ?? [];
+      const unread = items.filter((item) => !item.read).length;
+      return (
+        <MockControl kind="notification-center"
+          className="builder-mock mock-input mock-select">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action="bell" />
+          </MockPart>
+          <MockPart part="value" slot={1} className="mock-input-text">
+            {label}
+          </MockPart>
+          <MockPart part="suffix" slot={3} className="mock-input-suffix">
+            {unread > 0 ? String(unread) : ''}
+          </MockPart>
+        </MockControl>
       );
     }
     case 'gridData': case 'propertyGrid':

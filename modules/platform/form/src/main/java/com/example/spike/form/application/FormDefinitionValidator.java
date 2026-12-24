@@ -696,6 +696,9 @@ public class FormDefinitionValidator {
             // Element P0 lát A: cấu hình riêng từng element.
             FormElementValidator.validateDefinition(component, type, problems);
         }
+        // Element P1 cụm A: config riêng + khóa lạ/sai type fail-closed
+        // (kể cả display type không qua nhánh input ở trên).
+        FormP1WorkflowValidator.validateDefinition(component, type, problems);
         if (FormP0GridValidator.isP0GridType(type)) {
             FormP0GridValidator.validateDefinition(component, type, problems);
             if (ComponentTypes.GRID_DATA.equals(type)) {

@@ -57,7 +57,12 @@ export type ComponentType =
   | 'dateRange'
   // P0 desktop lát B: gridData/propertyGrid bind variable;
   // splitter là container hai pane (sections), biến con phẳng.
-  | 'gridData' | 'propertyGrid' | 'splitter';
+  | 'gridData' | 'propertyGrid' | 'splitter'
+  // Element P1 cụm A workflow/data (own-decision, desktop): savedView/
+  // approvalChecklist/importWizard bind variable; activityTimeline/
+  // auditDiff/notificationCenter display-only (không vào payload).
+  | 'savedView' | 'activityTimeline' | 'approvalChecklist'
+  | 'importWizard' | 'auditDiff' | 'notificationCenter';
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
   'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
@@ -68,6 +73,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
   'datatable', 'kpi', 'scopeDetail', 'work-action', 'record', 'splitter',
+  'activityTimeline', 'auditDiff', 'notificationCenter',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -592,6 +598,131 @@ export interface DateRangeConfig {
   toVariable?: string;
 }
 
+/** savedView: góc nhìn đã lưu + chip lọc. Giá trị nộp là object lọc
+ *  {viewId?, filters:[{field,operator,value}]}; field phải thuộc
+ *  fields[] khi có khai (backend fail-closed). */
+export type SavedViewOperator =
+  | 'eq' | 'ne' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte'
+  | 'empty' | 'notEmpty';
+export interface SavedViewFilter {
+  field: string;
+  operator: SavedViewOperator;
+  value?: string;
+}
+export interface SavedViewField {
+  name: string;
+  label: LocalizedText;
+  operators?: SavedViewOperator[];
+}
+export interface SavedViewDef {
+  id: string;
+  label: LocalizedText;
+  filters: SavedViewFilter[];
+}
+export interface SavedViewConfig {
+  views?: SavedViewDef[];
+  fields?: SavedViewField[];
+  allowSave?: boolean;
+  maxFilters?: number;
+}
+export interface SavedViewValue {
+  viewId?: string;
+  filters: SavedViewFilter[];
+}
+
+/** activityTimeline: dòng thời gian hoạt động, display-only. */
+export interface ActivityEvent {
+  id: string;
+  title: LocalizedText;
+  description?: LocalizedText;
+  actor?: string;
+  at?: string;
+  kind?: BadgeLevel;
+}
+export interface ActivityTimelineConfig {
+  events?: ActivityEvent[];
+  maxItems?: number;
+  showActor?: boolean;
+}
+
+/** approvalChecklist: bước phê duyệt + danh sách kiểm tra. Giá trị
+ *  nộp là mảng trạng thái [{stepId, checked, note?}]; bước required
+ *  chưa tích làm giá trị không hợp lệ khi nộp. */
+export interface ApprovalStep {
+  id: string;
+  label: LocalizedText;
+  description?: LocalizedText;
+  required?: boolean;
+  assignee?: string;
+}
+export interface ApprovalChecklistConfig {
+  steps?: ApprovalStep[];
+  requireNote?: boolean;
+}
+export interface ApprovalChecklistItem {
+  stepId: string;
+  checked: boolean;
+  note?: string;
+}
+
+/** importWizard: ánh xạ cột, xem trước, lỗi dòng và danh sách việc
+ *  nhập. Giá trị nộp là object kết quả (không chứa dữ liệu dòng thô). */
+export interface ImportField {
+  name: string;
+  label: LocalizedText;
+  required?: boolean;
+}
+export interface ImportWizardConfig {
+  fields?: ImportField[];
+  maxRows?: number;
+  allowErrors?: boolean;
+  showJobCenter?: boolean;
+}
+export interface ImportWizardValue {
+  fileName?: string;
+  totalRows: number;
+  validRows: number;
+  errorRows: number;
+  mapping: Record<string, string>;
+  status: 'ready' | 'partial' | 'invalid';
+}
+
+/** auditDiff: so sánh/đối chiếu, display-only. mode quyết định cách
+ *  đọc entries (trước/sau, quyền, chất lượng, trùng lặp). */
+export type AuditDiffMode =
+  | 'audit-diff' | 'version-compare' | 'permission-preview'
+  | 'data-quality' | 'duplicate';
+export interface AuditDiffEntry {
+  id: string;
+  label: LocalizedText;
+  before?: string;
+  after?: string;
+  detail?: LocalizedText;
+  level?: BadgeLevel;
+  score?: number;
+}
+export interface AuditDiffConfig {
+  mode?: AuditDiffMode;
+  entries?: AuditDiffEntry[];
+  showUnchanged?: boolean;
+}
+
+/** notificationCenter: hộp thông báo, display-only; đánh dấu đã đọc
+ *  là trạng thái phiên hiển thị, không ghi payload. */
+export interface NotificationItem {
+  id: string;
+  title: LocalizedText;
+  body?: LocalizedText;
+  at?: string;
+  level?: BadgeLevel;
+  read?: boolean;
+}
+export interface NotificationCenterConfig {
+  items?: NotificationItem[];
+  maxItems?: number;
+  allowMarkAll?: boolean;
+}
+
 /** Splitter hai pane: sizes/minSizes theo % (tổng 100), pane chứa
  *  component con ở sections[0]/sections[1], biến con phẳng cấp form. */
 export type SplitterOrientation = 'horizontal' | 'vertical';
@@ -896,6 +1027,13 @@ export interface FormComponent {
   propertyGrid?: PropertyGridConfig;
   /** splitter: cấu hình hai pane; pane con ở sections. */
   splitter?: SplitterConfig;
+  /** Element P1 cụm A: cấu hình riêng theo type (xem interface trên). */
+  savedView?: SavedViewConfig;
+  activityTimeline?: ActivityTimelineConfig;
+  approvalChecklist?: ApprovalChecklistConfig;
+  importWizard?: ImportWizardConfig;
+  auditDiff?: AuditDiffConfig;
+  notificationCenter?: NotificationCenterConfig;
   /** masterDetail: layout splitter/truy vấn server (xem MasterDetailConfig). */
   masterDetail?: MasterDetailConfig;  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên

@@ -295,7 +295,8 @@ public class FormSubmissionValidator {
             boolean hiddenType = ComponentTypes.HIDDEN.equals(type);
             // Element P0 có permissionGroups: caller ngoài nhóm không
             // được nộp giá trị (fail-closed), required cũng không bắt.
-            boolean elementPermitted = !FormElementValidator.isElement(type)
+            boolean elementPermitted = (!FormElementValidator.isElement(type)
+                    && !FormP1WorkflowValidator.isInput(type))
                     || FormElementValidator.permissionAllowed(component,
                             caller(state).groups(), caller(state).system());
             if (!elementPermitted && !ignoreValidation
@@ -915,6 +916,10 @@ public class FormSubmissionValidator {
     /** Returns the (possibly coerced) value, or null after recording a problem. */
     private JsonNode checkType(JsonNode component, String type, JsonNode value, String path,
                                List<ValidationProblem> problems) {
+        if (FormP1WorkflowValidator.isInput(type)) {
+            return FormP1WorkflowValidator.checkValue(
+                    component, type, value, path, problems);
+        }
         if (FormElementValidator.isElement(type)) {
             JsonNode elementValue = FormElementValidator.checkValue(
                     component, type, value, path, problems);
@@ -1511,7 +1516,14 @@ public class FormSubmissionValidator {
                 || (value.isArray() && value.isEmpty())
                 || (value.isObject() && value.has(FormElementValidator.FROM)
                         && value.path(FormElementValidator.FROM).asString("").isBlank()
-                        && value.path(FormElementValidator.TO).asString("").isBlank());
+                        && value.path(FormElementValidator.TO).asString("").isBlank())
+                // P1 cụm A: savedView chưa lọc / import chưa có dòng = rỗng.
+                || (value.isObject() && value.has("filters")
+                        && value.path("filters").isArray()
+                        && value.path("filters").isEmpty()
+                        && value.path("viewId").asString("").isBlank())
+                || (value.isObject() && value.has("totalRows")
+                        && value.path("totalRows").asLong(-1) == 0);
     }
 
     private boolean isTrue(JsonNode value) {
