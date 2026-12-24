@@ -57,7 +57,14 @@ export type ComponentType =
   | 'dateRange'
   // P0 desktop lát B: gridData/propertyGrid bind variable;
   // splitter là container hai pane (sections), biến con phẳng.
-  | 'gridData' | 'propertyGrid' | 'splitter';
+  | 'gridData' | 'propertyGrid' | 'splitter'
+  // Element P1 cụm B layout/input (own-decision): cardList thẻ chọn
+  // (giá trị chuỗi id thẻ, tắt selectable = chỉ hiển thị + ignored),
+  // smartInput chuỗi theo kind, barcode chuỗi mã quét/nhập,
+  // mapPicker {lat,lng,address}, unitDuration object theo mode,
+  // codeEditor chuỗi formula/json/markdown.
+  | 'cardList' | 'smartInput' | 'barcode' | 'mapPicker'
+  | 'unitDuration' | 'codeEditor';
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
   'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
@@ -659,6 +666,91 @@ export interface MasterDetailConfig {
   rowKeyField?: string;
   pageSize?: number;}
 
+/** Một thẻ của cardList: avatar chữ tắt / ảnh, badge, trạng thái,
+ *  tiến độ 0-100. id là giá trị ghi vào variable khi chọn. */
+export interface CardListItem {
+  id: string;
+  title: LocalizedText;
+  subtitle?: LocalizedText;
+  description?: LocalizedText;
+  avatarText?: string;
+  imageSrc?: string;
+  badge?: LocalizedText;
+  status?: BadgeLevel;
+  progress?: number;
+  disabled?: boolean;
+}
+
+/** cardList: bố cục thẻ/thư viện/đoạn; selectable=false chỉ hiển thị
+ *  (builder đặt ignored để không vào payload, backend chặn giá trị). */
+export interface CardListConfig {
+  layout?: 'card' | 'gallery' | 'section';
+  columns?: 1 | 2 | 3 | 4;
+  selectable?: boolean;
+  items?: CardListItem[];
+}
+
+export type SmartInputKind =
+  | 'phone' | 'email' | 'address' | 'otp' | 'segmented' | 'color';
+
+/** smartInput: một trường chuỗi theo kind. phone chuẩn hoá VN
+ *  (+84/0 + 9 số, đầu 3/5/7/8/9); otp đúng otpLength chữ số;
+ *  segmented chọn trong options; color #rrggbb (swatches tuỳ chọn). */
+export interface SmartInputConfig {
+  kind: SmartInputKind;
+  otpLength?: number;
+  options?: { label: LocalizedText; value: string }[];
+  swatches?: string[];
+  maxLength?: number;
+}
+
+/** barcode: hiển thị QR svg (adapter antd QRCode) hoặc
+ *  mã vạch Code39-subset svg tự vẽ từ displayValue/biến; ô quét/nhập ghi
+ *  chuỗi vào variable. pattern tuỳ chọn kiểm mã quét (regex). */
+export interface BarcodeConfig {
+  format?: 'qr' | 'barcode';
+  displayValue?: string;
+  showScanInput?: boolean;
+  pattern?: string;
+  size?: number;
+}
+
+/** mapPicker: chọn toạ độ trên lưới toạ độ tự vẽ (không tile/CDN
+ *  ngoài) quanh tâm center với bán kính span độ; địa chỉ nhập tay. */
+export interface MapPickerConfig {
+  centerLat?: number;
+  centerLng?: number;
+  spanDegrees?: number;
+  requireAddress?: boolean;
+  height?: number;
+}
+
+export type UnitDurationMode = 'unit' | 'duration' | 'recurring';
+
+/** unitDuration: unit {quantity,unit} chọn trong units;
+ *  duration {amount,unit minute|hour|day|week};
+ *  recurring {frequency,interval,weekdays?,time?,endDate?}. */
+export interface UnitDurationConfig {
+  mode: UnitDurationMode;
+  units?: { label: LocalizedText; value: string }[];
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+export type CodeEditorKind = 'formula' | 'json' | 'markdown';
+
+/** codeEditor: chuỗi formula/json/markdown. formula chỉ tham chiếu
+ *  biến trong refs (khi khai) + hàm an toàn; json phải parse được;
+ *  markdown xem trước đã khử HTML. rows = chiều cao ô soạn. */
+export interface CodeEditorConfig {
+  kind: CodeEditorKind;
+  refs?: string[];
+  rows?: number;
+  maxLength?: number;
+  showPreview?: boolean;
+}
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -885,7 +977,14 @@ export interface FormComponent {
   /** splitter: cấu hình hai pane; pane con ở sections. */
   splitter?: SplitterConfig;
   /** masterDetail: layout splitter/truy vấn server (xem MasterDetailConfig). */
-  masterDetail?: MasterDetailConfig;  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
+  masterDetail?: MasterDetailConfig;
+  /** Element P1 cụm B: cấu hình riêng theo type (xem interface trên). */
+  cardList?: CardListConfig;
+  smartInput?: SmartInputConfig;
+  barcode?: BarcodeConfig;
+  mapPicker?: MapPickerConfig;
+  unitDuration?: UnitDurationConfig;
+  codeEditor?: CodeEditorConfig;  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
    *  như cũ (mỗi component một hàng). span+offset không được vượt 12. */

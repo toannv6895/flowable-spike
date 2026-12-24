@@ -1046,6 +1046,15 @@ public class FormSubmissionValidator {
                                     context, state);
             case ComponentTypes.GRID_DATA ->
                     gridDataVerdict(component, value, context, state);
+            case ComponentTypes.CARD_LIST ->
+                    staticOptionValues(component) != null
+                            || component.path("cardList").path("items")
+                                    .isArray()
+                            && !component.path("cardList").path("items")
+                                    .isEmpty()
+                            ? PickerExistenceLookup.Verdict.EXISTS
+                            : recordVerdict(component,
+                                    scalarValues(value), context, state);
             default -> PickerExistenceLookup.Verdict.EXISTS;
         };
         if (verdict == PickerExistenceLookup.Verdict.NOT_FOUND) {
