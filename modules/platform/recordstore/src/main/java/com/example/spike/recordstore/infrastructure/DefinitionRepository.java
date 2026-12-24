@@ -121,7 +121,10 @@ final class DefinitionRepository {
                     text(root, "initialStatus"), text(root, "contentHash"),
                     parseLabels(root.get("labels")),
                     parseTransitions(root.get("transitions")),
-                    parseConstraints(root.get("constraints")));
+                    parseConstraints(root.get("constraints")),
+                    parseStringList(root.has("lockedStatuses")
+                            ? root.get("lockedStatuses").toString()
+                            : null));
             return new DefinitionSnapshot(definition);
         } catch (Exception e) {
             throw new IllegalStateException(

@@ -287,7 +287,7 @@ public class RecordDefinitionServiceImpl implements RecordDefinitionService {
                 contentHash,
                 source.safeLabels(),
                 source.safeTransitions(),
-                source.safeConstraints());
+                source.safeConstraints(), source.safeLockedStatuses());
     }
 
     private void requireActor(String tenantId, String userId) {

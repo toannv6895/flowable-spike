@@ -323,6 +323,9 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
               ? new Set(items.map(rowKey)) : new Set())}>
             {tr('hub.selectAll')}
           </Checkbox>
+          <span className="muted hub-count-note">
+            {tr('hub.instanceTotal', [total])}
+          </span>
           {checked.size > 0 && (
             <>
               <span className="muted">
@@ -438,10 +441,28 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
                 ))}
               </span>
             </div>
+            <MetaRow label={tr('common.type')}>
+              {typeLabel(detail.type)}
+              {detail.definitionName
+                && detail.definitionName !== detail.name
+                ? ` · ${detail.definitionName}` : ''}
+              {detail.definitionVersion != null
+                ? ` v${detail.definitionVersion}` : ''}
+            </MetaRow>
             <MetaRow label={tr('common.started')}>
               {formatDateTime(detail.startTime)}
               {detail.startedBy ? ` · ${detail.startedBy}` : ''}
             </MetaRow>
+            {detail.assignee && (
+              <MetaRow label={tr('common.assignee')}>
+                {detail.assignee}
+              </MetaRow>
+            )}
+            {detail.dueDate && (
+              <MetaRow label={tr('hub.dueAt')}>
+                {formatDateTime(detail.dueDate)}
+              </MetaRow>
+            )}
             {detail.endTime && (
               <MetaRow label={tr('hub.ended')}>{formatDateTime(detail.endTime)}</MetaRow>
             )}

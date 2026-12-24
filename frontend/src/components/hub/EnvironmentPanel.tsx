@@ -5,7 +5,7 @@ import {
 } from 'antd';
 import {
   CheckCircleOutlined, CloseCircleOutlined, GlobalOutlined,
-  KeyOutlined, SaveOutlined,
+  KeyOutlined, LockOutlined, SaveOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
@@ -16,7 +16,7 @@ import {
   ssoError, subdomainError,
 } from './rbacLogic';
 import { groupLabel, hubApiPending } from './logic';
-import { HubEmpty, HubError } from './shared';
+import { HubEmpty, HubError, MetaRow } from './shared';
 
 // Hub → Môi trường: subdomain của tenant + cấu hình SSO.
 // API thật /api/identity/admin/environments qua adapter hubApi.
@@ -217,6 +217,30 @@ export function EnvironmentPanel({ identity, canWrite }: {
           {!subError && (
             <p className="muted hub-env-preview">{preview}</p>
           )}
+          <div className="hub-env-summary">
+            <MetaRow label={tr('hub.envAddress')}>
+              {preview.replace('https://', '')}
+            </MetaRow>
+            <MetaRow label={tr('hub.oauthStatus')}>
+              {env.enabled === false
+                ? tr('hub.envDisabled') : tr('hub.envEnabled')}
+              {' · '}
+              {env.production
+                ? tr('hub.envProduction')
+                : tr('hub.envNonProduction')}
+            </MetaRow>
+            <MetaRow label={tr('hub.envBaseDomain')}>
+              {domain}
+            </MetaRow>
+            <MetaRow label={tr('hub.envSso')}>
+              {env.sso.mode === 'off'
+                ? tr('hub.envSsoOff')
+                : env.sso.mode.toUpperCase()}
+            </MetaRow>
+            <MetaRow label={tr('hub.envConfigVersion')}>
+              v{env.version}
+            </MetaRow>
+          </div>
           {((env.accessGroups?.length ?? 0) > 0
             || (env.adminGroups?.length ?? 0) > 0) && (
             <div className="hub-env-fields">
@@ -279,13 +303,19 @@ export function EnvironmentPanel({ identity, canWrite }: {
               )}
               {env.sso.mode === 'oidc' && field(
                 tr('hub.oauthSecretRef'),
-                <Input value={env.sso.clientSecretRef ?? ''}
-                  disabled={!canWrite}
-                  aria-label={tr('hub.oauthSecretRef')}
-                  placeholder="secret://tenant/ten-bi-mat"
-                  onChange={(event) => patchSso({
-                    clientSecretRef: event.target.value,
-                  })} />,
+                <>
+                  <Input value={env.sso.clientSecretRef ?? ''}
+                    disabled={!canWrite}
+                    prefix={<LockOutlined aria-hidden />}
+                    aria-label={tr('hub.oauthSecretRef')}
+                    placeholder="secret://tenant/ten-bi-mat"
+                    onChange={(event) => patchSso({
+                      clientSecretRef: event.target.value,
+                    })} />
+                  <span className="muted hub-secret-ref-note">
+                    {tr('hub.secretRefOnly')}
+                  </span>
+                </>,
               )}
               {env.sso.mode === 'oidc' && field(
                 tr('hub.oauthScope'),

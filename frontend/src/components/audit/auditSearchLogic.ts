@@ -23,6 +23,7 @@ export interface AuditSearchItem {
   correlationId?: string | null;
   outcome?: string | null;
   detail?: string | null;
+  sensitive?: boolean | null;
 }
 
 /** Id rút gọn phân biệt được dòng, không UUID thô. */
@@ -55,6 +56,8 @@ const KNOWN_TOKENS = new Set([
   'deprovision', 'check', 'pull', 'push', 'commit', 'branch',
   'restore', 'backfill', 'git', 'oidc', 'saml', 'abac',
   'sla', 'claimed', 'breached', 'resumed', 'escalated',
+  'oauth', 'client', 'environment', 'form', 'deploy', 'deployed',
+  'multilevel', 'clock', 'bootstrap', 'owner', 'list', 'put',
 ]);
 
 function tokensOf(value: string): string[] {
@@ -69,6 +72,8 @@ const COMPACT_TOKEN_KEYS: Record<string, MessageKey> = {
   hubdeployment: 'audit.tokDeployment',
   hubdefinition: 'audit.tokDefinition',
   hubindex: 'audit.tokIndex',
+  hubsecret: 'audit.tokSecret',
+  oauthclient: 'audit.tokOauthclient',
 };
 
 export function auditTokenLabel(token: string): string | null {
@@ -87,6 +92,20 @@ const ACTION_PHRASES: Record<string, MessageKey> = {
   'housekeeping.run': 'audit.actHousekeepingRun',
   'housekeeping.stop': 'audit.actHousekeepingStop',
   'audit-backfill.run': 'audit.actAuditBackfill',
+  'oauth-client.list': 'audit.actOauthList',
+  'oauth-client.put': 'audit.actOauthPut',
+  'secret.list': 'audit.actSecretList',
+  'secret.put': 'audit.actSecretPut',
+  'app.bootstrap.owner': 'audit.actAppBootstrapOwner',
+  'environment_created': 'audit.actEnvironmentCreated',
+  'environment.created': 'audit.actEnvironmentCreated',
+  'sla.multilevel.clock_created': 'audit.actSlaMultilevelClock',
+  'sla.definition_deployed': 'audit.actSlaDefinitionDeployed',
+  'form.deploy': 'audit.actFormDeploy',
+  'rbac-role.create': 'audit.actRbacRoleCreate',
+  'rbac-role.approve': 'audit.actRbacRoleApprove',
+  'rbac-role.role-change': 'audit.actRbacRoleChange',
+  'rbac.deny': 'audit.actRbacDeny',
 };
 
 /** Token động từ đứng cuối action key (job.delete, variable.set…). */
@@ -197,6 +216,10 @@ export function auditDetailText(detail?: string | null): string {
   // Raw engine phrases never reach the panel: a failure detail
   // like "armyTerm instance not found" becomes one human sentence
   // in the current locale (wave1 ui-1).
+  if (/secret store is disabled/i.test(detail)
+    || /no encryption key configured/i.test(detail)) {
+    return tr('audit.detailSecretStoreDisabled');
+  }
   if (/\bnot found\b/i.test(detail)) {
     return tr('audit.detailNotFound');
   }

@@ -233,10 +233,10 @@ describe('UI-army round4 editor shell/discoverability/glyph/panel', () => {
     expect(block).toContain('.toolbar-run-btn.active');
   });
 
-  it('panel phai BPMN khong chet: an where-used rong, empty co CTA', () => {
+  it('panel phai BPMN khong chet: an where-used rong, tong quan quy trinh thay empty', () => {
     const bpmn = read('src/components/bpmn/BpmnEditor.tsx');
     expect(bpmn).toContain('{whereUsed.length > 0 && (');
-    expect(bpmn).toContain('bpmn-properties-empty');
+    expect(bpmn).toContain('<BpmnOverview');
     // UI9: Mo phong/Chay thu chi o toolbar, panel trong khong lap lai.
     expect(bpmn).not.toContain('bpmn-properties-actions');
     const css = read('src/styles.css');

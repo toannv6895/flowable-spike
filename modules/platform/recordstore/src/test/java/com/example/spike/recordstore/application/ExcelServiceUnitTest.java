@@ -253,6 +253,67 @@ class ExcelServiceUnitTest {
     }
 
     @Test
+    void importPreviewDetectsUniqueDuplicatesInFileAndDb()
+            throws Exception {
+        // Finding CRM: preview từng báo hợp lệ, confirm mới lỗi
+        // trùng mã unique với DB và trùng trong file.
+        store.seed("asset", "B0",
+                Map.of("name", "Cũ", "code", "KH-001"));
+        byte[] file = importFile(new String[][] {
+                {"businessKey", "Mã", "Tên"},
+                {"B0", "KH-009", "Trùng khoá DB"},
+                {"B1", "KH-001", "Trùng mã DB"},
+                {"B2", "KH-002", "Mới"},
+                {"B3", "KH-002", "Trùng mã trong file"},
+                {"B4", "KH-003", "Mới hai"},
+        });
+        ExcelImportPreview preview = service.previewImport(staff,
+                "asset", "create", "nhap.xlsx", file);
+        assertEquals(5, preview.totalRows());
+        assertEquals(2, preview.validRows());
+        assertEquals(3, preview.errorRows());
+        assertTrue(preview.errors().stream()
+                .anyMatch(e -> e.rowNumber() == 2
+                        && e.message().contains("đã tồn tại")));
+        assertTrue(preview.errors().stream()
+                .anyMatch(e -> e.rowNumber() == 3
+                        && e.column().equals("Mã")
+                        && e.message().contains("đã tồn tại")));
+        assertTrue(preview.errors().stream()
+                .anyMatch(e -> e.rowNumber() == 5
+                        && e.message().contains("trùng trong file")));
+        ExcelImportResult result = service.confirmImport(staff,
+                "asset", preview.previewId(), preview.fileHash());
+        assertEquals(2, result.createdRows());
+        assertEquals(3, result.errorRows(),
+                "confirm khớp preview, không lỗi trùng bất ngờ");
+    }
+
+    @Test
+    void importUpdatePreviewUniqueSelfOkOtherRecordBlocked()
+            throws Exception {
+        store.seed("asset", "B1",
+                Map.of("name", "Một", "code", "KH-001"));
+        store.seed("asset", "B2",
+                Map.of("name", "Hai", "code", "KH-002"));
+        byte[] file = importFile(new String[][] {
+                {"businessKey", "Mã", "Số tiền"},
+                {"B1", "KH-001", "99"},
+                {"B2", "KH-001", "88"},
+        });
+        ExcelImportPreview preview = service.previewImport(staff,
+                "asset", "update", "cap-nhat.xlsx", file);
+        assertEquals(1, preview.validRows(),
+                "giữ mã của chính bản ghi là hợp lệ");
+        assertEquals(1, preview.errorRows());
+        assertTrue(preview.errors().stream()
+                .anyMatch(e -> e.rowNumber() == 3
+                        && (e.message().contains("đã tồn tại")
+                                || e.message()
+                                        .contains("trùng"))));
+    }
+
+    @Test
     void importLimitsEnforced() {
         byte[] big = new byte[ExcelLimits.MAX_IMPORT_BYTES + 1];
         RecordStoreException e = assertThrows(
@@ -284,6 +345,11 @@ class ExcelServiceUnitTest {
         List<FieldDef> fields = List.of(
                 field("name", "text", true, false,
                         Map.of("vi", "Tên", "en", "Name")),
+                new FieldDef("code", "text", FieldKind.SCALAR,
+                        false, true, false, false, false, null, null,
+                        null, null, null, null, null, null,
+                        Map.of("vi", "Mã", "en", "Code"), null, true,
+                        false, null, null),
                 field("amount", "decimal", false, false,
                         Map.of("vi", "Số tiền", "en", "Amount")),
                 field("dueDate", "date", false, false,
@@ -402,9 +468,9 @@ class ExcelServiceUnitTest {
                         ErrorCodes.ACCESS_FORBIDDEN,
                         "Không có quyền " + operation);
             }
-            Set<String> readable = Set.of("name", "amount", "dueDate",
+            Set<String> readable = Set.of("name", "code", "amount", "dueDate",
                     "total", "rollupSum");
-            Set<String> writable = Set.of("name", "amount", "dueDate");
+            Set<String> writable = Set.of("name", "code", "amount", "dueDate");
             return new CompiledAccess(true, operation, "TRUE",
                     List.of(), readable, writable, Set.of(),
                     Set.of("cost", "salary"), Set.of("salary"),
@@ -463,6 +529,24 @@ class ExcelServiceUnitTest {
                 return new RecordCommands.CreateOutcome(
                         byClientId.get(command.clientId()), true);
             }
+            // Store thật chặn unique/businessKey khi ghi; fake
+            // phải giống để confirm khớp preview.
+            for (RecordView existing : records.values()) {
+                if (!existing.typeKey().equals(command.typeKey())) {
+                    continue;
+                }
+                boolean dupKey = command.businessKey() != null
+                        && command.businessKey()
+                                .equals(existing.businessKey());
+                Object code = command.data().get("code");
+                boolean dupCode = code != null
+                        && code.equals(existing.data().get("code"));
+                if (dupKey || dupCode) {
+                    throw new RecordStoreException(
+                            ErrorCodes.UNIQUE_VIOLATION,
+                            "Giá trị duy nhất đã tồn tại");
+                }
+            }
             RecordView view = view(
                     command.clientId() == null ? UUID.randomUUID()
                             : command.clientId(),
@@ -473,6 +557,31 @@ class ExcelServiceUnitTest {
                 byClientId.put(command.clientId(), view);
             }
             return new RecordCommands.CreateOutcome(view, false);
+        }
+
+        @Override
+        public java.util.Set<Object> existingUniqueValues(
+                ActorContext actor, String typeKey, String fieldName,
+                java.util.Collection<?> values,
+                java.util.Collection<String> excludeBusinessKeys) {
+            java.util.Set<Object> found = new java.util.HashSet<>();
+            for (RecordView view : records.values()) {
+                if (!view.typeKey().equals(typeKey)
+                        || (excludeBusinessKeys != null
+                                && excludeBusinessKeys.contains(
+                                        view.businessKey()))) {
+                    continue;
+                }
+                Object existing = switch (fieldName) {
+                    case "businessKey" -> view.businessKey();
+                    case "externalId" -> view.externalId();
+                    default -> view.data().get(fieldName);
+                };
+                if (existing != null && values.contains(existing)) {
+                    found.add(existing);
+                }
+            }
+            return found;
         }
 
         @Override

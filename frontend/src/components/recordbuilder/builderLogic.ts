@@ -97,6 +97,7 @@ export function starterDefinition(
     labels,
     transitions: [],
     constraints: [],
+    lockedStatuses: [],
   };
   if (template === 'catalog') {
     base.fields = [

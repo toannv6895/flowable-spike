@@ -117,6 +117,26 @@ class DataAccessPolicyServiceTest {
     }
 
     @Test
+    void publishNonDefaultPolicyKeyBlocked() {
+        FakeRepository repository = new FakeRepository();
+        DataAccessPolicyService service = service(repository);
+        service.saveDraft(admin, new DataAccessPolicy("tenant-a",
+                "crm-branch", 0, DataAccessPolicy.Status.DRAFT,
+                List.of(), null));
+        var report = service.validate(admin, "crm-branch");
+        assertThat(report.publishable()).isFalse();
+        assertThat(report.issues().get(0))
+                .contains("không được áp vào dữ liệu")
+                .contains(DataAccessPolicy.DEFAULT_POLICY_KEY);
+        assertThatThrownBy(() -> service.publish(admin,
+                "crm-branch"))
+                .isInstanceOf(RecordStoreException.class)
+                .hasMessageContaining("record-data");
+        assertThat(repository.findPublished("tenant-a",
+                "crm-branch")).isEmpty();
+    }
+
+    @Test
     void publishBlockedBySensitivePredicateOnSearch() {
         FakeRepository repository = new FakeRepository();
         DataAccessPolicyService service = service(repository);

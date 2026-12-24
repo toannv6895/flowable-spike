@@ -147,8 +147,9 @@ class QueryCompilerTest {
     }
 
     @Test
-    void sensitiveAndTaintBannedForAdminToo() {
-        // QA GĐ5 #3: admin lọc/sắp sensitive là oracle, cấm mọi actor.
+    void sensitiveAndTaintBannedWithoutGate() {
+        // Không cổng (đường nội bộ/test cũ): fail-closed cấm cứng
+        // như QA GĐ5 #3, kể cả actor admin.
         QueryCompiler compiler = new QueryCompiler(def(), Map.of(), actor,
                 t -> null);
         assertThatThrownBy(() -> compiler.compileFilter(
@@ -201,6 +202,37 @@ class QueryCompilerTest {
                 new RecordQuery.FilterNode.Comparison("name",
                         RecordQuery.FilterOp.EQ, "x"), "r").sql())
                 .contains("name");
+    }
+
+    @Test
+    void sensitiveQueryableOnlyWithUniformReadGrant() {
+        // CRM lát B đối kháng ở compiler: có quyền đọc đồng nhất
+        // salary thì lọc được; ẩn thì chối; EXPORT chối kể cả
+        // uniform chứa salary (che xuất hàng loạt).
+        QueryCompiler allowed = new QueryCompiler(def(), Map.of(),
+                actor, t -> null, GATE,
+                access(Set.of("name", "salary"), Set.of()), t -> null);
+        assertThat(allowed.compileFilter(
+                new RecordQuery.FilterNode.Comparison("salary",
+                        RecordQuery.FilterOp.GT, "1000"), "r").sql())
+                .contains("salary");
+        QueryCompiler denied = new QueryCompiler(def(), Map.of(),
+                actor, t -> null, GATE,
+                access(Set.of("name"), Set.of("salary")), t -> null);
+        assertThatThrownBy(() -> denied.compileFilter(
+                new RecordQuery.FilterNode.Comparison("salary",
+                        RecordQuery.FilterOp.GT, "1000"), "r"))
+                .hasMessageContaining("salary");
+        CompiledAccess exportAccess = new CompiledAccess(true,
+                Operation.EXPORT, "TRUE", List.of(),
+                Set.of("name", "salary"), Set.of(), Set.of(), Set.of(),
+                Set.of("salary"), List.of(), Set.of(), true, null, 1);
+        QueryCompiler export = new QueryCompiler(def(), Map.of(),
+                actor, t -> null, GATE, exportAccess, t -> null);
+        assertThatThrownBy(() -> export.compileFilter(
+                new RecordQuery.FilterNode.Comparison("salary",
+                        RecordQuery.FilterOp.GT, "1000"), "r"))
+                .hasMessageContaining("salary");
     }
 
     @Test

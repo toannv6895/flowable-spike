@@ -278,7 +278,10 @@ public class JdbcRecordStore implements RecordStore {
             return Optional.of(authorize(actor, def, operation));
         } catch (RecordStoreException e) {
             if (ErrorCodes.NOT_FOUND.equals(e.errorCode())
-                    || ErrorCodes.ACCESS_FORBIDDEN.equals(e.errorCode())) {
+                    || ErrorCodes.ACCESS_FORBIDDEN.equals(e.errorCode())
+                    || com.example.spike.recordstore.api
+                            .DataAccessErrorCodes.ACCESS_FORBIDDEN
+                            .equals(e.errorCode())) {
                 return Optional.empty();
             }
             throw e;
@@ -784,7 +787,8 @@ public class JdbcRecordStore implements RecordStore {
                 definition.status(), definition.dictionaryKey(), fields,
                 definition.allowedGroups(), definition.initialStatus(),
                 definition.contentHash(), definition.labels(),
-                definition.transitions(), definition.constraints());
+                definition.transitions(), definition.safeConstraints(),
+                definition.safeLockedStatuses());
     }
 
     /**
@@ -924,6 +928,21 @@ public class JdbcRecordStore implements RecordStore {
                     ErrorCodes.RECONCILIATION_FORBIDDEN,
                     "Đối soát và sửa lệch chỉ dành cho quản trị tenant");
         }
+    }
+
+    @Override
+    public java.util.List<String> myOperations(ActorContext actor,
+                                               String typeKey) {
+        return inTx(conn -> {
+            DefinitionSnapshot def = latestDefinition(conn, actor, typeKey);
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (Operation operation : Operation.values()) {
+                if (tryAuthorize(actor, def, operation).isPresent()) {
+                    out.add(operation.name());
+                }
+            }
+            return out;
+        });
     }
 
     // ---- Tạo ----
@@ -1326,6 +1345,18 @@ public class JdbcRecordStore implements RecordStore {
     @Override
     public RecordView transition(ActorContext actor,
                                  RecordCommands.TransitionRecordCommand command) {
+        return transitionInternal(actor, command, false);
+    }
+
+    @Override
+    public RecordView transitionDirect(ActorContext actor,
+            RecordCommands.TransitionRecordCommand command) {
+        return transitionInternal(actor, command, true);
+    }
+
+    private RecordView transitionInternal(ActorContext actor,
+            RecordCommands.TransitionRecordCommand command,
+            boolean direct) {
         return inTx(conn -> {
             WriteTarget target = loadForWrite(conn, actor, command.id(),
                     Operation.TRANSITION, false);
@@ -1340,6 +1371,11 @@ public class JdbcRecordStore implements RecordStore {
                 throw new RecordStoreException(ErrorCodes.INVALID_TRANSITION,
                         "Loại " + row.typeKey() + " không khai transition "
                                 + command.transitionName());
+            }
+            if (direct && t.safeActionOnly()) {
+                throw new RecordStoreException(
+                        ErrorCodes.TRANSITION_FORBIDDEN,
+                        "Chuyển trạng thái này chỉ chạy qua hành động đã khai");
             }
             if (!def.callerAllowed(actor, t)) {
                 // Không liệt kê callerGroups trong lỗi (QA GĐ5 #33).
@@ -2082,20 +2118,53 @@ public class JdbcRecordStore implements RecordStore {
             List<String> selectParts = new ArrayList<>();
             selectParts.add(groupExpr + " AS group_value");
             List<String> aliases = new ArrayList<>();
+            java.util.Set<String> maskedAliases = new HashSet<>();
             if (query.measures() == null || query.measures().isEmpty()) {
                 throw DataNormalizer.validation(
                         "Aggregate cần ít nhất một measure");
             }
             for (AggregateQuery.Measure measure : query.measures()) {
-                if (measure.field() != null
-                        && !measure.field().equals("*")) {
-                    gate.assertFieldQueryable(access, measure.field());
-                }
                 String alias = measure.function().name().toLowerCase()
                         + (measure.field() == null ? "" : "_" + measure.field());
                 aliases.add(alias);
+                boolean fieldMeasure = measure.field() != null
+                        && !measure.field().equals("*");
+                if (fieldMeasure && !access.readableFieldsUniform()
+                        .contains(measure.field())) {
+                    // CRM lát B: measure trên trường thiếu quyền đọc
+                    // đồng nhất (vd tổng amount nhạy cảm) bị che
+                    // null thay vì cấm cứng cả aggregate. Vẫn kiểm
+                    // hình dạng (trường có thật, số đã promotion)
+                    // để lỗi soạn không bị che thành null lặng lẽ;
+                    // không đưa biểu thức vào SQL nên không oracle.
+                    FieldDef maskedField = def.field(measure.field());
+                    if (maskedField == null) {
+                        throw QueryCompiler.notAllowed("Trường "
+                                + measure.field()
+                                + " không có trong định nghĩa loại "
+                                + def.typeKey());
+                    }
+                    if (measure.function()
+                            != AggregateQuery.AggregateFunction.COUNT
+                            && (!FieldTypes.isPromoted(maskedField)
+                            || FieldTypes.storageKind(maskedField)
+                                    != FieldTypes.StorageKind.NUMERIC)) {
+                        throw QueryCompiler.notAllowed("Trường "
+                                + measure.field()
+                                + " phải là trường số đã promotion mới aggregate được");
+                    }
+                    maskedAliases.add(alias);
+                    continue;
+                }
+                if (fieldMeasure) {
+                    gate.assertFieldQueryable(access, measure.field());
+                }
                 selectParts.add(measureExpression(compiler, def, measure)
                         + " AS " + alias);
+            }
+            if (selectParts.size() == 1) {
+                // Mọi measure bị che: vẫn cần hàng nhóm + count nội bộ.
+                selectParts.add("count(*) AS masked_dummy_count");
             }
             QueryCompiler.CompiledFilter filter =
                     compiler.compileFilter(query.filter(), "r");
@@ -2119,6 +2188,10 @@ public class JdbcRecordStore implements RecordStore {
                         row.put(query.groupByField(),
                                 group == null ? null : group.toString());
                         for (String alias : aliases) {
+                            if (maskedAliases.contains(alias)) {
+                                row.put(alias, null);
+                                continue;
+                            }
                             Object value = rs.getObject(alias);
                             row.put(alias, value instanceof BigDecimal decimal
                                     ? decimal.toPlainString() : value);
@@ -3144,7 +3217,17 @@ public class JdbcRecordStore implements RecordStore {
                 target = loadForWrite(conn, actor, targetId,
                         Operation.UPDATE, true);
             } catch (RecordStoreException e) {
-                throw movementTargetNotFound();
+                if (targets.get(targetId) != null) {
+                    throw movementTargetNotFound();
+                }
+                // Chứng từ nguồn: người duyệt huỷ có TRANSITION,
+                // không nhất thiết UPDATE.
+                try {
+                    target = loadForWrite(conn, actor, targetId,
+                            Operation.TRANSITION, true);
+                } catch (RecordStoreException e2) {
+                    throw movementTargetNotFound();
+                }
             }
             String expectedType = targets.get(targetId);
             if (expectedType != null
@@ -3455,6 +3538,132 @@ public class JdbcRecordStore implements RecordStore {
                 }
             }
         });
+    }
+
+    @Override
+    public Set<Object> existingUniqueValues(ActorContext actor,
+            String typeKey, String fieldName,
+            Collection<?> values,
+            Collection<String> excludeBusinessKeys) {
+        List<Object> wanted = values == null ? List.of()
+                : values.stream().filter(Objects::nonNull)
+                        .map(value -> (Object) value).distinct()
+                        .toList();
+        if (wanted.isEmpty()) {
+            return Set.of();
+        }
+        return inTx(conn -> {
+            DefinitionSnapshot def = definitions
+                    .latestPublished(conn, actor.tenantId(), typeKey)
+                    .orElseThrow(() -> notFound());
+            // Caller (preview nhập) đã authorize CREATE/UPDATE;
+            // kiểm lại ở đây để phương thức không thành oracle
+            // tồn tại cho actor không quyền ghi trên loại.
+            if (tryAuthorize(actor, def, Operation.CREATE).isEmpty()
+                    && tryAuthorize(actor, def,
+                            Operation.UPDATE).isEmpty()) {
+                throw new RecordStoreException(
+                        ErrorCodes.ACCESS_FORBIDDEN,
+                        "Actor không có quyền ghi trên loại "
+                                + typeKey);
+            }
+            String expr;
+            FieldDef field = null;
+            if ("businessKey".equals(fieldName)) {
+                expr = "business_key";
+            } else if ("externalId".equals(fieldName)) {
+                expr = "external_id";
+            } else {
+                field = def.fieldMap().get(fieldName);
+                if (field == null || !field.unique()
+                        || field.effectiveKind()
+                                != FieldKind.SCALAR) {
+                    return Set.of();
+                }
+                PromotionRegistry.Slot slot = registry
+                        .slots(conn, actor.tenantId(), def.typeKey())
+                        .get(field.name());
+                expr = slot != null && slot.ready() ? slot.column()
+                        : PromotionRegistry.jsonbExpression(field,
+                                "");
+            }
+            // Khoá chuẩn hoá: số bỏ scale thừa (10.50 = 10.5 như
+            // numeric DB), thời gian theo instant.
+            Map<Object, Object> bySlotValue = new LinkedHashMap<>();
+            for (Object value : wanted) {
+                Object slotValue = field == null ? value
+                        : DataNormalizer.slotValue(field, value);
+                if (slotValue != null) {
+                    bySlotValue.putIfAbsent(
+                            uniqueValueKey(slotValue), value);
+                }
+            }
+            List<Object> slotValues = new ArrayList<>();
+            for (Object value : wanted) {
+                Object slotValue = field == null ? value
+                        : DataNormalizer.slotValue(field, value);
+                if (slotValue != null
+                        && !slotValues.contains(slotValue)) {
+                    slotValues.add(slotValue);
+                }
+            }
+            Set<Object> found = new HashSet<>();
+            List<String> excluded = excludeBusinessKeys == null
+                    ? List.of()
+                    : excludeBusinessKeys.stream()
+                            .filter(Objects::nonNull).distinct()
+                            .toList();
+            for (int from = 0; from < slotValues.size();
+                    from += 500) {
+                List<Object> chunk = slotValues.subList(from,
+                        Math.min(from + 500, slotValues.size()));
+                String placeholders = String.join(", ",
+                        chunk.stream().map(v -> "?").toList());
+                String sql = "SELECT DISTINCT " + expr
+                        + " FROM record_instance"
+                        + " WHERE tenant_id = ? AND type_key = ?"
+                        + " AND deleted_at IS NULL AND " + expr
+                        + " IN (" + placeholders + ")"
+                        + (excluded.isEmpty() ? ""
+                                : " AND NOT (business_key = ANY(?))");
+                try (PreparedStatement ps = conn
+                        .prepareStatement(sql)) {
+                    int i = 1;
+                    ps.setString(i++, actor.tenantId());
+                    ps.setString(i++, typeKey);
+                    for (Object value : chunk) {
+                        ps.setObject(i++, value);
+                    }
+                    if (!excluded.isEmpty()) {
+                        ps.setArray(i, conn.createArrayOf("text",
+                                excluded.toArray()));
+                    }
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            Object hit = bySlotValue.get(
+                                    uniqueValueKey(rs.getObject(1)));
+                            if (hit != null) {
+                                found.add(hit);
+                            }
+                        }
+                    }
+                }
+            }
+            return found;
+        });
+    }
+
+    private static Object uniqueValueKey(Object slotValue) {
+        if (slotValue instanceof BigDecimal decimal) {
+            return decimal.stripTrailingZeros();
+        }
+        if (slotValue instanceof OffsetDateTime odt) {
+            return odt.toInstant();
+        }
+        if (slotValue instanceof java.sql.Timestamp ts) {
+            return ts.toInstant();
+        }
+        return slotValue;
     }
 
     @Override

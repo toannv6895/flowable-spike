@@ -90,6 +90,8 @@ public class DesignModelEntity {
     public Instant getUpdatedAt() { return updatedAt; }
     public boolean isStarred() { return starred; }
     public void setName(String name) { this.name = name; }
+    public void setWorkspaceKey(String workspaceKey) { this.workspaceKey = workspaceKey; }
+    public void setAppKey(String appKey) { this.appKey = appKey; }
     public void setStarred(boolean starred) { this.starred = starred; }
     public String getLockedBy() { return lockedBy; }
     public void setLockedBy(String lockedBy) { this.lockedBy = lockedBy; }

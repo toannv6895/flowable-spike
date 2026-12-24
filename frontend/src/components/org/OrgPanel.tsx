@@ -53,11 +53,27 @@ interface FieldDef {
 }
 
 // Empty-state chung Tổ chức: icon + một dòng + hành động chính,
-// không dấu gạch trần trình bày như lỗi (S9-O1).
-function OrgEmpty({ icon, text, actionLabel, onAction }: {
+// không dấu gạch trần trình bày như lỗi (S9-O1). Bản compact nằm
+// trong chi tiết đơn vị: một hàng ngang gọn, không khối trống lớn
+// đẩy nội dung thật xuống (UI9C Org many).
+function OrgEmpty({ icon, text, actionLabel, onAction, compact }: {
   icon: React.ReactNode; text: string;
-  actionLabel?: string; onAction?: () => void;
+  actionLabel?: string; onAction?: () => void; compact?: boolean;
 }) {
+  if (compact) {
+    return (
+      <div className="org-empty-compact" role="status">
+        {icon}
+        <span className="muted">{text}</span>
+        {actionLabel && onAction && (
+          <Btn variant="secondary" size="sm" type="button"
+            onClick={onAction}>
+            <PlusOutlined aria-hidden /> {actionLabel}
+          </Btn>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="empty-state" role="status"
       style={{ padding: '12px', width: '100%', boxSizing: 'border-box', gap: 6 }}>
@@ -71,6 +87,15 @@ function OrgEmpty({ icon, text, actionLabel, onAction }: {
     </div>
   );
 }
+
+// Placeholder tìm kiếm nêu đúng phạm vi của tab đang mở (UI9C:
+// "Tìm…" trần không nói tìm trong đơn vị/vị trí/người dùng).
+const SEARCH_PLACEHOLDER: Partial<Record<View, string>> = {
+  get units() { return tr('org.searchUnits'); },
+  get positions() { return tr('org.searchPositions'); },
+  get users() { return tr('org.searchUsers'); },
+  get delegates() { return tr('org.searchDelegates'); },
+};
 
 function describe(error: unknown): string {
   return error instanceof OrgApiError
@@ -171,7 +196,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
     [data]);
   const userLabel = useCallback((id?: string | null) => {
     const user = data?.users.find((u) => u.id === id);
-    return user ? `${user.name} (${user.id})` : id ?? '—';
+    return user ? user.name : id ?? '—';
   }, [data]);
 
   if (!data) {
@@ -560,7 +585,8 @@ export function OrgPanel({ identity }: { identity: Identity }) {
         {view !== 'resolve' && view !== 'access' && (
           <span className="org-search" style={{ flex: '1 1 140px', minWidth: 0, marginLeft: 0 }}>
             <SearchOutlined aria-hidden />
-            <TextField aria-label={tr('common.search')} placeholder={tr('common.search7bed')} value={query}
+            <TextField aria-label={SEARCH_PLACEHOLDER[view] ?? tr('common.search')}
+              placeholder={SEARCH_PLACEHOLDER[view] ?? tr('common.search7bed')} value={query}
               style={{ width: '100%', minWidth: 0 }}
               onChange={(e) => { setQuery(e.target.value); setOrgPage(0); }} />
           </span>
@@ -626,6 +652,41 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                           ? unitName(selectedUnit.parentId)
                           : <span className="muted">{tr('common.noData')}</span>}</div></div>
                     </div>
+                    {(() => {
+                      const childUnits = data.units.filter(
+                        (u) => u.parentId === selectedUnit.id);
+                      const unitPositions = data.positions.filter(
+                        (p) => p.unitId === selectedUnit.id);
+                      const unitUsers = data.users.filter(
+                        (u) => u.unitId === selectedUnit.id);
+                      return (
+                        <>
+                          <div className="org-detail-stats">
+                            <span><strong>{childUnits.length}</strong>{' '}
+                              {tr('org.childUnits')}</span>
+                            <span><strong>{unitPositions.length}</strong>{' '}
+                              {tr('org.positions')}</span>
+                            <span><strong>{unitUsers.length}</strong>{' '}
+                              {tr('common.users')}</span>
+                          </div>
+                          {childUnits.length > 0 && (
+                            <div className="org-chips org-child-chips">
+                              {childUnits.map((child) => (
+                                <Btn key={child.id} variant="ghost"
+                                  type="button" className="org-chip"
+                                  title={child.name}
+                                  onClick={() => setSelectedUnitId(child.id)}>
+                                  <ApartmentOutlined aria-hidden />
+                                  {child.name}
+                                  {child.code && (
+                                    <code>{child.code}</code>)}
+                                </Btn>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                     <div style={narrow ? undefined : {
                       display: 'grid', gap: '0 24px', alignItems: 'start',
                       gridTemplateColumns: 'minmax(0,1fr) minmax(0,1.4fr)',
@@ -642,7 +703,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                         ))}
                       {data.positions.every((p) => p.unitId !== selectedUnit.id)
                         && (
-                          <OrgEmpty icon={<IdcardOutlined aria-hidden />}
+                          <OrgEmpty compact icon={<IdcardOutlined aria-hidden />}
                             text={tr('common.noData')}
                             actionLabel={canWrite ? tr('org.positionOne') : undefined}
                             onAction={() => openForm('positions', null, {
@@ -661,7 +722,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                         {data.users.filter((u) => u.unitId === selectedUnit.id)
                           .map((u) => (
                             <tr key={u.id}>
-                              <td><strong>{u.name}</strong> <code>{u.id}</code></td>
+                              <td><strong>{u.name}</strong></td>
                               <td>{positionName(u.positionCode)}</td>
                               <td className="muted">{u.managerUserId
                                 ? userLabel(u.managerUserId)
@@ -673,7 +734,7 @@ export function OrgPanel({ identity }: { identity: Identity }) {
                     )}
                     {data.users.every((u) => u.unitId !== selectedUnit.id)
                       && (
-                        <OrgEmpty icon={<TeamOutlined aria-hidden />}
+                        <OrgEmpty compact icon={<TeamOutlined aria-hidden />}
                           text={tr('common.noData')}
                           actionLabel={canWrite ? tr('org.userOne') : undefined}
                           onAction={() => openForm('users', null, {

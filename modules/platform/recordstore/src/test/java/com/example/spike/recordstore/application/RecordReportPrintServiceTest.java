@@ -37,7 +37,8 @@ import com.example.spike.recordstore.api.ReportRunResult;
 
 /**
  * GĐ6 đội B: báo cáo chạy quyền người xem (aggregate qua store),
- * gộp kỳ thời gian đúng avg, trường sensitive bị validator chặn,
+ * gộp kỳ thời gian đúng avg, measure sensitive publish được và
+ * che theo quyền người xem (CRM lát B),
  * soạn chỉ designer, in vắng trường ẩn cả nhãn.
  */
 class RecordReportPrintServiceTest {
@@ -284,19 +285,36 @@ class RecordReportPrintServiceTest {
     }
 
     @Test
-    void viewerCannotDraftAndSensitiveMeasureBlocked() {
+    void viewerCannotDraftAndSensitiveMeasureMaskedByPermission() {
+        // Tổng pipeline trên amount/salary nhạy cảm: publish được,
+        // người xem thiếu quyền đọc salary thấy cột che null +
+        // count vẫn hiện, không lỗi cứng, không lộ tổng.
+        FakeStore store = new FakeStore();
+        store.aggregateRows = List.of(row("region", "North",
+                "sum_salary", "999999", "count", 2L));
         RecordReportService service = new RecordReportService(
-                new FakeReportRepo(), new FakeStore(), new FakeGate());
+                new FakeReportRepo(), store, new FakeGate());
         assertThrows(RecordStoreException.class,
                 () -> service.saveDraft(VIEWER, draft("region",
                         "amount")));
         service.saveDraft(DESIGNER, draft("region", "salary"));
         var report = service.validate(DESIGNER, "by_region");
-        assertFalse(report.publishable());
-        assertTrue(report.issues().stream()
-                .anyMatch(issue -> issue.contains("nhạy cảm")));
-        assertThrows(RecordStoreException.class,
-                () -> service.publish(DESIGNER, "by_region"));
+        assertTrue(report.publishable(), report.issues().toString());
+        service.publish(DESIGNER, "by_region");
+        ReportRunResult result = service.run(VIEWER, "by_region",
+                null);
+        assertEquals(1, result.rows().size());
+        assertEquals(null, result.rows().get(0).get("sum_salary"));
+        assertEquals("2", result.rows().get(0).get("count"));
+        assertTrue(result.columns().stream()
+                .filter(c -> c.key().equals("sum_salary"))
+                .allMatch(ReportRunResult.Column::masked));
+        assertTrue(result.columns().stream()
+                .filter(c -> c.key().equals("count"))
+                .noneMatch(ReportRunResult.Column::masked));
+        String csv = new String(service.exportCsv(VIEWER, "by_region",
+                null, "vi"), java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(csv.contains("999999"), csv);
     }
 
     @Test

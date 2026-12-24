@@ -1,0 +1,81 @@
+[
+  {
+    "actionKey": "qualify_opportunity",
+    "labels": {
+      "vi": "Xác nhận nhu cầu",
+      "en": "Qualify opportunity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crm_opportunity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "qualify",
+        "transitionName": "qualify"
+      }
+    ]
+  },
+  {
+    "actionKey": "win_opportunity",
+    "labels": {
+      "vi": "Thắng cơ hội",
+      "en": "Win opportunity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crm_opportunity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "win",
+        "transitionName": "win"
+      }
+    ]
+  },
+  {
+    "actionKey": "reopen_opportunity",
+    "labels": {
+      "vi": "Mở lại cơ hội",
+      "en": "Reopen opportunity"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "crm_opportunity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "reopen",
+        "transitionName": "reopen"
+      }
+    ]
+  },
+  {
+    "actionKey": "complete_activity",
+    "labels": {
+      "vi": "Hoàn thành hoạt động",
+      "en": "Complete activity"
+    },
+    "callerGroups": [
+      "sales",
+      "manager"
+    ],
+    "targetTypeKey": "crm_activity",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "complete",
+        "transitionName": "complete"
+      }
+    ]
+  }
+]

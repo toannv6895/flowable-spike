@@ -11,12 +11,12 @@ import {
 
 export const RECORD_BINDING_VIEWS: readonly RecordBindingView[] = [
   'list', 'detail', 'action', 'excelExport', 'excelImport',
-  'report', 'print', 'balances', 'history',
+  'report', 'print', 'balances', 'history', 'kanban', 'timeline',
 ];
 
 /** View cần một bản ghi cụ thể (recordId) để render. */
 export const RECORD_BINDING_ID_VIEWS: readonly RecordBindingView[] = [
-  'detail', 'action', 'print', 'balances', 'history',
+  'detail', 'action', 'print', 'balances', 'history', 'timeline',
 ];
 
 /** Element hiện có nhận field recordBinding (bảng/chi tiết/nút/link)
@@ -39,6 +39,11 @@ export function isRecordBindingComplete(
   if (!binding) return false;
   if (binding.view === 'report') return Boolean(binding.reportKey?.trim());
   if (!binding.typeKey?.trim()) return false;
+  if (binding.view === 'timeline'
+    && !(binding.sources ?? []).some((source) =>
+      source.typeKey?.trim() && source.referenceField?.trim())) {
+    return false;
+  }
   if (RECORD_BINDING_ID_VIEWS.includes(binding.view)) {
     return Boolean(binding.recordIdVariable?.trim()
       || binding.recordId?.trim());

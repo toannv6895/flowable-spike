@@ -142,28 +142,102 @@ class DefaultDataAccessGateTest {
     }
 
     @Test
-    void adminBypassButSensitiveMaskedOnExportAndAggregate() {
+    void adminSensitiveQueryableExceptExportMasked() {
+        // CRM lát B: sensitive theo quyền, không cấm cứng. Admin
+        // đọc đồng nhất mọi trường nên SEARCH/AGGREGATE/READ lọc
+        // được; EXPORT vẫn che kể cả admin.
         DefaultDataAccessGate gate = new DefaultDataAccessGate(
                 policies(null), SubjectAttributes.empty());
-        CompiledAccess read = gate.authorize(admin, definition,
-                Operation.READ);
-        assertThat(read.adminBypass()).isTrue();
-        assertThat(read.readableFieldsUniform()).contains("salary");
-        assertThatCode(() -> gate.assertFieldQueryable(read, "salary"))
-                .doesNotThrowAnyException();
-        for (Operation op : List.of(Operation.EXPORT, Operation.SEARCH,
+        for (Operation op : List.of(Operation.READ, Operation.SEARCH,
                 Operation.AGGREGATE)) {
-            CompiledAccess compiled = gate.authorize(admin, definition, op);
+            CompiledAccess compiled = gate.authorize(admin, definition,
+                    op);
             assertThat(compiled.readableFieldsUniform())
-                    .doesNotContain("salary");
-            assertThatThrownBy(() -> gate.assertFieldQueryable(compiled,
-                    "salary")).isInstanceOf(RecordStoreException.class);
+                    .contains("salary");
+            assertThatCode(() -> gate.assertFieldQueryable(compiled,
+                    "salary")).doesNotThrowAnyException();
         }
-        // Non-admin không lọc sensitive kể cả READ.
+        CompiledAccess export = gate.authorize(admin, definition,
+                Operation.EXPORT);
+        assertThat(export.readableFieldsUniform())
+                .doesNotContain("salary");
+        assertThat(export.hiddenFields()).contains("salary");
+        assertThatThrownBy(() -> gate.assertFieldQueryable(export,
+                "salary")).isInstanceOf(RecordStoreException.class);
+        // Legacy allowedGroups: trường mặc định WRITE đồng nhất,
+        // giá trị đã đọc được trên hàng nên lọc không lộ thêm.
         CompiledAccess salesRead = gate.authorize(sales, definition,
                 Operation.READ);
-        assertThatThrownBy(() -> gate.assertFieldQueryable(salesRead,
-                "salary")).isInstanceOf(RecordStoreException.class);
+        assertThatCode(() -> gate.assertFieldQueryable(salesRead,
+                "salary")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void sensitiveSearchAggregateFollowGrantFieldAccess() {
+        // Đối kháng CRM: sales bị ẩn salary, manager được đọc.
+        // Cùng grant thao tác READ/SEARCH/AGGREGATE/EXPORT, chỉ
+        // khác quyền trường — kết quả phải khác đúng theo quyền.
+        java.util.Set<Operation> ops = java.util.Set.of(
+                Operation.READ, Operation.SEARCH, Operation.AGGREGATE,
+                Operation.EXPORT);
+        DataGrant salesGrant = new DataGrant(
+                DataGrant.SubjectKind.GROUP, "sales", "salesOrder",
+                ops, null, FieldAccess.READ,
+                Map.of("salary", FieldAccess.HIDDEN), Set.of());
+        DataGrant managerGrant = new DataGrant(
+                DataGrant.SubjectKind.GROUP, "managers", "salesOrder",
+                ops, null, FieldAccess.READ,
+                Map.of("salary", FieldAccess.READ), Set.of());
+        DataAccessPolicy policy = new DataAccessPolicy("tenant-a",
+                DataAccessPolicy.DEFAULT_POLICY_KEY, 4,
+                DataAccessPolicy.Status.PUBLISHED,
+                List.of(salesGrant, managerGrant), "hash");
+        DefaultDataAccessGate gate = new DefaultDataAccessGate(
+                policies(policy), SubjectAttributes.empty());
+        ActorContext manager = new ActorContext("tenant-a", "m1",
+                Set.of("managers"), ActorContext.Source.UI);
+        for (Operation op : ops) {
+            CompiledAccess denied = gate.authorize(sales, definition,
+                    op);
+            assertThat(denied.readableFieldsUniform())
+                    .doesNotContain("salary");
+            assertThatThrownBy(() -> gate.assertFieldQueryable(denied,
+                    "salary")).isInstanceOf(RecordStoreException.class);
+            CompiledAccess allowed = gate.authorize(manager,
+                    definition, op);
+            if (op == Operation.EXPORT) {
+                // Xuất hàng loạt che sensitive kể cả có quyền đọc.
+                assertThat(allowed.readableFieldsUniform())
+                        .doesNotContain("salary");
+                assertThatThrownBy(() -> gate.assertFieldQueryable(
+                        allowed, "salary"))
+                        .isInstanceOf(RecordStoreException.class);
+            } else {
+                assertThat(allowed.readableFieldsUniform())
+                        .contains("salary");
+                assertThatCode(() -> gate.assertFieldQueryable(allowed,
+                        "salary")).doesNotThrowAnyException();
+            }
+        }
+        // Đọc được một phần hàng (partial) vẫn cấm truy vấn: hai
+        // grant cùng actor, một ẩn salary một cho đọc.
+        DataGrant ownRows = new DataGrant(DataGrant.SubjectKind.USER,
+                "u1", "salesOrder", ops,
+                "{\"op\":\"cmp\",\"field\":\"ownerId\",\"cmp\":\"eq\","
+                        + "\"subjectAttr\":\"userId\"}",
+                FieldAccess.READ, Map.of(), Set.of());
+        DataAccessPolicy partialPolicy = new DataAccessPolicy(
+                "tenant-a", DataAccessPolicy.DEFAULT_POLICY_KEY, 5,
+                DataAccessPolicy.Status.PUBLISHED,
+                List.of(salesGrant, ownRows), "hash");
+        DefaultDataAccessGate partialGate = new DefaultDataAccessGate(
+                policies(partialPolicy), SubjectAttributes.empty());
+        CompiledAccess partial = partialGate.authorize(sales,
+                definition, Operation.SEARCH);
+        assertThat(partial.partialFields()).contains("salary");
+        assertThatThrownBy(() -> partialGate.assertFieldQueryable(
+                partial, "salary"))
+                .isInstanceOf(RecordStoreException.class);
     }
 
     @Test

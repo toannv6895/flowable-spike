@@ -56,6 +56,11 @@ public record StateTransition(String name, List<String> fromStatuses,
                 callerGroups, null);
     }
 
+    /** Cạnh chỉ chạy qua hành động khai báo, không gọi trực tiếp. */
+    public boolean safeActionOnly() {
+        return Boolean.TRUE.equals(actionOnly);
+    }
+
     public boolean actionOnlyFlag() {
         return Boolean.TRUE.equals(actionOnly);
     }

@@ -96,10 +96,56 @@ public class TemplatePackageLoader {
                 stringMap(manifest.get("labels")),
                 stringMap(manifest.get("descriptions")),
                 stringMap(manifest.get("domainLabels")),
+                workspaceApp(manifest),
                 topoSort(types), actions, grants, reports, prints,
                 sample, screens, surfaceAccess, approvals);
         validate(pkg);
         return pkg;
+    }
+
+    /**
+     * Workspace/app đích tuỳ chọn trong manifest: khai thì phải đủ
+     * cả hai, mã đúng dạng mã Design và có nhãn hiển thị; khai
+     * nửa vời là cấu hình chết, chặn ngay tại loader thay vì để
+     * màn hình rơi vào app mặc định lúc cài.
+     */
+    private TemplatePackage.WorkspaceApp workspaceApp(
+            JsonNode manifest) {
+        JsonNode workspace = manifest.get("workspace");
+        JsonNode app = manifest.get("app");
+        boolean hasWorkspace = workspace != null
+                && !workspace.isNull();
+        boolean hasApp = app != null && !app.isNull();
+        if (!hasWorkspace && !hasApp) {
+            return null;
+        }
+        if (!hasWorkspace || !hasApp || !workspace.isObject()
+                || !app.isObject()) {
+            throw invalid("Manifest khai workspace/app phải đủ "
+                    + "cả hai dạng object");
+        }
+        String workspaceKey = text(workspace, "key");
+        String appKey = text(app, "key");
+        if (!validDesignKey(workspaceKey)
+                || !validDesignKey(appKey)) {
+            throw invalid("Mã workspace/app trong manifest phải "
+                    + "dạng [A-Za-z][A-Za-z0-9_-]*, tối đa 64 ký tự");
+        }
+        Map<String, String> workspaceLabels =
+                stringMap(workspace.get("labels"));
+        Map<String, String> appLabels =
+                stringMap(app.get("labels"));
+        if (workspaceLabels.isEmpty() || appLabels.isEmpty()) {
+            throw invalid("Workspace/app trong manifest thiếu "
+                    + "labels hiển thị");
+        }
+        return new TemplatePackage.WorkspaceApp(workspaceKey,
+                workspaceLabels, appKey, appLabels);
+    }
+
+    private static boolean validDesignKey(String key) {
+        return key != null && key.length() <= 64
+                && key.matches("[A-Za-z][A-Za-z0-9_-]*");
     }
 
     // ---- Đọc + chuẩn hoá ----
@@ -148,7 +194,8 @@ public class TemplatePackageLoader {
                     type.dictionaryKey(), fields,
                     type.safeAllowedGroups(), type.initialStatus(),
                     type.contentHash(), type.safeLabels(),
-                    type.safeTransitions(), type.safeConstraints()));
+                    type.safeTransitions(), type.safeConstraints(),
+                    type.safeLockedStatuses()));
         }
         return out;
     }

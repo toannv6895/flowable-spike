@@ -55,7 +55,9 @@ export interface PlacedConnector extends InspectConnector {
 }
 
 const STEP_W = 184;
-const STEP_H = 48;
+// Cao hơn để nhãn node xuống tối đa 2 dòng thay vì cắt một dòng
+// (UI9C: node nhỏ + nhãn cắt "Phê duyệt hồ sơ đề nghị m…").
+const STEP_H = 56;
 const SENTRY_SIZE = 26;
 const STAGE_PAD = 16;
 const STAGE_HEAD = 34;
@@ -226,9 +228,11 @@ function layoutLayered(
     if (!changed) break;
   }
   // Wide flows wrap into bands of at most 3 columns so node text
-  // stays readable at fit-to-view instead of a thin strip.
+  // stays readable at fit-to-view instead of a thin strip. Từ 5
+  // bước đã xuống băng (UI9C: 5 node một hàng ở fit chỉ còn ~0,67x,
+  // chữ node ~9px); 3 cột cho tỉ lệ ~1x trong khung desktop.
   const maxDepth = Math.max(0, ...depth.values());
-  const cols = steps.length > 6 ? Math.min(3, maxDepth + 1)
+  const cols = steps.length > 4 ? Math.min(3, maxDepth + 1)
     : maxDepth + 1;
   const rowsPerDepth = new Map<number, number>();
   steps.forEach((e) => {
@@ -539,4 +543,40 @@ export function resolveInspectSelection(input: {
   return autoSelect
     ? { kind: 'open-first', target: items[0], reason: 'auto' }
     : { kind: 'none' };
+}
+
+/**
+ * Nhãn node sơ đồ: tối đa 2 dòng theo từ, dòng cuối cắt ellipsis
+ * khi tên quá dài. Một dòng cắt ở 26 ký tự làm tên bước dài mất
+ * nghĩa (UI9C); 2 dòng giữ trọn phần lớn tên bước thật.
+ */
+export function wrapNodeLabel(
+  name: string, maxCharsPerLine = 24,
+): string[] {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  if (clean.length <= maxCharsPerLine) return [clean];
+  const words = clean.split(' ');
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (lines.length === 1
+        && current.length + 1 + word.length > maxCharsPerLine) {
+      const rest = `${current} ${word}`.trim();
+      lines.push(rest.length > maxCharsPerLine
+        ? `${rest.slice(0, maxCharsPerLine - 1).trimEnd()}…`
+        : rest);
+      return lines;
+    }
+    if (current && current.length + 1 + word.length
+        > maxCharsPerLine) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = current ? `${current} ${word}` : word;
+    }
+  }
+  if (current) lines.push(current.length > maxCharsPerLine
+    ? `${current.slice(0, maxCharsPerLine - 1).trimEnd()}…`
+    : current);
+  return lines.slice(0, 2);
 }

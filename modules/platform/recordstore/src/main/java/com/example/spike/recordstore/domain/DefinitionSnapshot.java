@@ -79,7 +79,13 @@ public record DefinitionSnapshot(RecordTypeDefinition definition) {
      * ghi. Loại chưa khai transition không khoá trạng thái nào.
      */
     public boolean isLockedStatus(String status) {
-        if (status == null || definition.safeTransitions().isEmpty()) {
+        if (status == null) {
+            return false;
+        }
+        if (definition.safeLockedStatuses().contains(status)) {
+            return true;
+        }
+        if (definition.safeTransitions().isEmpty()) {
             return false;
         }
         boolean isTarget = false;

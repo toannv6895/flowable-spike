@@ -60,13 +60,20 @@ final class TemplateScreenConverter {
             "typeKey", "recordIdVariable", "recordId", "field",
             "columns", "searchFields", "selectionVariable", "pageSize",
             "showTotal", "selectable", "fields", "mode", "limit",
-            "inputs");
+            "inputs",
+            // Kanban/timeline (lát D): cột theo trạng thái + nguồn
+            // hợp nhất mang nguyên trạng, validator form/page kiểm
+            // hình dạng lúc publish.
+            "titleField", "cardFields", "sumField", "statusOrder",
+            "statusLabels", "sources");
 
     private static final Set<String> BINDING_KEYS = Set.of(
             "view", "typeKey", "recordIdVariable", "recordId", "field",
             "columns", "searchFields", "selectionVariable", "pageSize",
             "showTotal", "selectable", "fields", "mode", "limit",
-            "inputs", "actionKey", "reportKey", "printTemplateKey");
+            "inputs", "actionKey", "reportKey", "printTemplateKey",
+            "titleField", "cardFields", "sumField", "statusOrder",
+            "statusLabels", "sources");
 
     private static final Set<String> VALUE_SOURCE_KEYS = Set.of(
             "kind", "value", "variable", "expression", "typeKey",

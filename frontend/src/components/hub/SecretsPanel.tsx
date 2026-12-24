@@ -93,16 +93,29 @@ export function SecretsPanel({ identity, canWrite }: {
     <>
       <div className="hub-filters">
         <Input className="hub-search" value={query}
-          aria-label={tr('common.search')}
-          placeholder={tr('common.search')}
+          disabled={unavailable}
+          aria-label={tr('hub.secretSearch')}
+          placeholder={tr('hub.secretSearch')}
           prefix={<SearchOutlined aria-hidden />}
           onChange={(event) => setQuery(event.target.value)} />
         {canWrite && (
           <Button type="primary" disabled={unavailable}
+            title={unavailable
+              ? tr('hub.secretUnavailableHint') : undefined}
             icon={<PlusOutlined aria-hidden />}
             onClick={() => open()}>
             {tr('hub.secretCreate')}
           </Button>
+        )}
+        {unavailable && !loading && (
+          <span className="muted hub-count-note" role="status">
+            {tr('hub.secretUnavailableHint')}
+          </span>
+        )}
+        {!unavailable && !loading && items.length > 0 && (
+          <span className="muted hub-count-note">
+            {tr('hub.secretCount', [items.length])}
+          </span>
         )}
         <RefreshBtn label={tr('hub.reload')} onClick={reload} />
       </div>
@@ -110,8 +123,9 @@ export function SecretsPanel({ identity, canWrite }: {
       {loading ? (
         <Skeleton active paragraph={{ rows: 3 }} />
       ) : unavailable ? (
-        <HubEmpty text={`${tr('hub.secretUnavailable')} ${
-          tr('hub.secretUnavailableHint')}`} />
+        <div className="hub-list hub-list-empty">
+          <HubEmpty text={tr('hub.secretUnavailable')} />
+        </div>
       ) : (
         <div className="hub-list">
           {rows.map((secret) => (

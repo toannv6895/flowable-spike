@@ -1253,7 +1253,12 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 throw invalidStep(step,
                         "reverseMovementsOf cần đích chính");
             }
-            requireRowScope(target, Operation.UPDATE);
+            try {
+                requireRowScope(target, Operation.UPDATE);
+            } catch (RecordStoreException e) {
+                // Huỷ chứng từ: người duyệt có TRANSITION, không cần UPDATE.
+                requireRowScope(target, Operation.TRANSITION);
+            }
             requireSod(target);
             String reason = resolveText(step.reason(), null);
             List<MovementApi.MovementResult> results =

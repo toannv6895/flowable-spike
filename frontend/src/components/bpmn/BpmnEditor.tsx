@@ -383,6 +383,61 @@ function BpmnMinimap({ graph, viewport, selectionId, onSelect, onPan }: {
  * Chưa có definition (model mới) thì bắt đầu từ graph khởi đầu
  * Bắt đầu → Kết thúc, không graph mẫu, không banner/popup lỗi.
  */
+/**
+ * Tổng quan quy trình khi chưa chọn phần tử (UI9C): số bước/luồng,
+ * đếm theo loại (bấm để chọn phần tử đầu tiên của loại), trạng thái
+ * kiểm tra thật (local + server problems). Trước đây panel phải
+ * trống nửa màn hình dưới ô dữ liệu đầu vào.
+ */
+function BpmnOverview({ graph, problemCount, onSelect }: {
+  graph: BpmnGraph;
+  problemCount: number;
+  onSelect: (id: string) => void;
+}) {
+  const byType = new Map<string, { count: number; firstId: string }>();
+  for (const node of graph.nodes) {
+    const entry = byType.get(node.type);
+    if (entry) entry.count += 1;
+    else byType.set(node.type, { count: 1, firstId: node.id });
+  }
+  return (
+    <div className="bpmn-overview">
+      <p className="muted bpmn-overview-hint">{tr('bpmn.overviewHint')}</p>
+      <dl className="builder-overview-stats">
+        <div>
+          <dt>{tr('bpmn.overviewSteps')}</dt>
+          <dd>{graph.nodes.length}</dd>
+        </div>
+        <div>
+          <dt>{tr('bpmn.overviewFlows')}</dt>
+          <dd>{graph.edges.length}</dd>
+        </div>
+        <div>
+          <dt>{tr('bpmn.overviewValidate')}</dt>
+          <dd>
+            <span aria-hidden
+              className={`status-dot ${problemCount ? 'dirty' : 'clean'}`} />
+            {' '}{problemCount
+              ? tr('bpmn.overviewProblems', [problemCount])
+              : tr('bpmn.overviewValid')}
+          </dd>
+        </div>
+      </dl>
+      <div className="bpmn-properties-title">{tr('bpmn.overviewByType')}</div>
+      <div className="bpmn-overview-types">
+        {[...byType.entries()].map(([type, entry]) => (
+          <Btn variant="ghost" size="sm" key={type}
+            className="bpmn-overview-type"
+            onClick={() => onSelect(entry.firstId)}>
+            <span>{BPMN_NODE_TYPES[type as BpmnNodeType]?.label ?? type}</span>
+            <span className="badge">{entry.count}</span>
+          </Btn>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
   identity: Identity;
   model: DesignModel;
@@ -687,12 +742,10 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
       },
     });
     editorRef.current = editor;
-    // UI9B fit ban đầu desktop: sàn scale 0,75 để nhãn node >=9px
-    // đọc được (graph rộng cắt phải, minimap chỉ vị trí; nút
-    // Vừa khung vẫn fit trọn). Canvas hẹp giữ fit trọn.
-    const initialFit = () => editor.zoomFit({
-      minScale: (canvasRef.current?.clientWidth ?? 0) >= 760 ? 0.75 : undefined,
-    });
+    // UI9C: fit ban đầu trọn sơ đồ, không sàn scale cắt phải graph
+    // rộng (finding UI9B: node cuối ngoài khung). Graph rất rộng
+    // nhãn nhỏ là chế độ tổng quan; nút phóng to/minimap để đọc.
+    const initialFit = () => editor.zoomFit();
     // Canvas ẩn (mode XML/tab khác): zoomFit với width 0 cho scale NaN.
     if (canvasRef.current.clientWidth > 0) initialFit();
     // Refit once layout settles: on narrow screens the palette strip
@@ -1454,11 +1507,9 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
                   </Btn>
                 ))}
               </div>
-              <div className="editor-empty-state bpmn-properties-empty"
-                role="status">
-                <SelectOutlined aria-hidden className="editor-empty-icon" />
-                <p className="muted">{tr('bpmn.selectNodeFlow')}</p>
-              </div>
+              <BpmnOverview graph={graph}
+                problemCount={problemCount}
+                onSelect={(id) => editorRef.current?.selectElement(id)} />
             </>
           )}
           {selectedNode && (

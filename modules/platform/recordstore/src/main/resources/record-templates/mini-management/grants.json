@@ -8,7 +8,7 @@
       "CREATE",
       "UPDATE"
     ],
-    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"region\", \"cmp\": \"eq\", \"subjectAttr\": \"region\"}",
+    "rowPredicate": null,
     "fieldDefault": "WRITE",
     "fieldOverrides": {},
     "actions": []
@@ -20,7 +20,7 @@
     "operations": [
       "READ"
     ],
-    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"region\", \"cmp\": \"eq\", \"subjectAttr\": \"region\"}",
+    "rowPredicate": null,
     "fieldDefault": "READ",
     "fieldOverrides": {
       "costPrice": "HIDDEN"
@@ -36,7 +36,7 @@
       "CREATE",
       "UPDATE"
     ],
-    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"region\", \"cmp\": \"eq\", \"subjectAttr\": \"region\"}",
+    "rowPredicate": null,
     "fieldDefault": "WRITE",
     "fieldOverrides": {},
     "actions": []
@@ -92,7 +92,8 @@
     "fieldDefault": "READ",
     "fieldOverrides": {},
     "actions": [
-      "approve_document"
+      "approve_document",
+      "cancel_document"
     ]
   },
   {
@@ -160,6 +161,90 @@
     "operations": [
       "READ",
       "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "stock_receipt",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "stock_receipt",
+    "operations": [
+      "READ",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_receipt",
+      "cancel_receipt"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "stock_receipt",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "stock_receipt_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE",
+      "DELETE",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "stock_receipt_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "stock_receipt_line",
+    "operations": [
+      "READ"
     ],
     "rowPredicate": null,
     "fieldDefault": "READ",

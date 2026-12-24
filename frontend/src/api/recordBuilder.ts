@@ -98,6 +98,7 @@ export interface RecordTypeDefinition {
   labels: Record<string, string>;
   transitions: StateTransitionDef[];
   constraints?: RecordConstraintDef[];
+  lockedStatuses?: string[];
 }
 
 export interface DefinitionIssue {
@@ -173,6 +174,8 @@ export interface PolicySummary {
   status: string;
   contentHash: string | null;
   grantCount: number;
+  enforced?: boolean;
+  warning?: string;
   grants?: PolicyGrant[];
   updatedBy?: string | null;
   updatedAt?: string | null;

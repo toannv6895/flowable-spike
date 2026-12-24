@@ -145,7 +145,26 @@ class RecordDefinitionValidatorTest {
                 field("note", "string").sensitive().searchable().build(),
                 field("total", "decimal").required().computedExpr("amount").build(),
                 field("amount2", "decimal").build()));
-        assertTrue(issues.size() >= 5, issues.toString());
+        // note sensitive+searchable nay chỉ warning (CRM lát B:
+        // tìm theo quyền), 4 lỗi còn lại vẫn chặn.
+        assertTrue(issues.size() >= 4, issues.toString());
+        assertTrue(issues.stream().noneMatch(
+                i -> "note".equals(i.field())), issues.toString());
+    }
+
+    @Test
+    void sensitiveSearchableAndAggregatableAreWarningsNotErrors() {
+        // CRM: phone/email sensitive+searchable, amount
+        // sensitive+aggregatable khai được; projectable vẫn lỗi.
+        var def = definition("customer",
+                field("phone", "string").sensitive().searchable().build(),
+                field("email", "string").sensitive().searchable().build(),
+                field("amount", "decimal").sensitive().aggregatable()
+                        .build());
+        assertEquals(List.of(), errors(def), errors(def).toString());
+        assertTrue(validator().validate(def, dictionary()).stream().anyMatch(
+                i -> i.severity() == DefinitionIssue.Severity.WARNING
+                        && "phone".equals(i.field())));
     }
 
     @Test

@@ -75,7 +75,7 @@ class ExcelGatePgTest {
                         ErrorCodes.ACCESS_FORBIDDEN,
                         "Không có quyền trên loại");
             }
-            Set<String> readable = Set.of("name", "ownerId", "amount");
+            Set<String> readable = Set.of("name", "code", "ownerId", "amount");
             return new CompiledAccess(true, operation,
                     "(r.data->>'ownerId' = ?)",
                     List.of(actor.userId()), readable, readable,
@@ -224,6 +224,9 @@ class ExcelGatePgTest {
                   {"name":"name","typeRef":"text","kind":"SCALAR",
                    "required":true,"projectable":true,
                    "labels":{"vi":"Tên","en":"Name"}},
+                  {"name":"code","typeRef":"text","kind":"SCALAR",
+                   "unique":true,"projectable":true,
+                   "labels":{"vi":"Mã"}},
                   {"name":"ownerId","typeRef":"text","kind":"SCALAR",
                    "projectable":true},
                   {"name":"amount","typeRef":"decimal","kind":"SCALAR",
@@ -249,10 +252,10 @@ class ExcelGatePgTest {
                 ps.setString(2, assetDef);
                 ps.executeUpdate();
             }
-            instance(conn, "A1", "{\"name\":\"Máy một\","
+            instance(conn, "A1", "{\"name\":\"Máy một\",\"code\":\"KH-001\","
                     + "\"ownerId\":\"staff-1\",\"amount\":\"10\","
                     + "\"cost\":\"5\",\"salary\":\"5000\"}");
-            instance(conn, "A2", "{\"name\":\"Máy hai\","
+            instance(conn, "A2", "{\"name\":\"Máy hai\",\"code\":\"KH-002\","
                     + "\"ownerId\":\"staff-2\",\"amount\":\"20\","
                     + "\"cost\":\"6\",\"salary\":\"6000\"}");
         }
@@ -344,5 +347,50 @@ class ExcelGatePgTest {
             assertEquals(1, rs.getInt(1),
                     "chạy lại không nhân đôi bản ghi thật");
         }
+    }
+
+    @Test
+    void importPreviewDetectsUniqueInFileAndDb()
+            throws Exception {
+        // KH-002 thuộc staff-2, ngoài predicate của staff-1:
+        // unique áp theo tenant nên preview vẫn phải báo trùng
+        // như confirm sẽ lỗi (finding CRM 2026-12-24).
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+            var sheet = workbook.createSheet("Dữ liệu");
+            String[][] rows = {
+                    {"businessKey", "Mã", "Tên", "ownerId"},
+                    {"C1", "KH-002", "Trùng DB ngoài phạm vi",
+                            "staff-1"},
+                    {"C2", "KH-003", "Mới", "staff-1"},
+                    {"C3", "KH-003", "Trùng trong file", "staff-1"},
+                    {"A1", "KH-009", "Trùng khoá DB", "staff-1"},
+            };
+            for (int r = 0; r < rows.length; r++) {
+                var row = sheet.createRow(r);
+                for (int c = 0; c < rows[r].length; c++) {
+                    row.createCell(c).setCellValue(rows[r][c]);
+                }
+            }
+            workbook.write(out);
+        }
+        ExcelImportPreview preview = service.previewImport(staff,
+                "asset", "create", "nhap.xlsx", out.toByteArray());
+        assertEquals(4, preview.totalRows());
+        assertEquals(1, preview.validRows(),
+                "errors=" + preview.errors());
+        assertEquals(3, preview.errorRows());
+        assertTrue(preview.errors().stream()
+                .anyMatch(e -> e.rowNumber() == 2
+                        && e.message().contains("đã tồn tại")));
+        assertTrue(preview.errors().stream()
+                .anyMatch(e -> e.rowNumber() == 4
+                        && e.message().contains("trùng trong file")));
+        ExcelImportResult result = service.confirmImport(staff,
+                "asset", preview.previewId(), preview.fileHash());
+        assertEquals(1, result.createdRows(),
+                "errors=" + result.errors());
+        assertEquals(3, result.errorRows(),
+                "confirm khớp preview");
     }
 }

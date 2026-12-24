@@ -1,5 +1,6 @@
 package com.example.spike.design.application;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import com.example.spike.form.api.FormDefinitions;
@@ -17,6 +18,12 @@ import tools.jackson.databind.ObjectMapper;
  * qua API. Trùng mã đúng nội dung (so hash canonical, bỏ field
  * biến động version/tenant/deployedAt) là no-op; trùng mã khác nội
  * dung là xung đột, không ghi đè — cùng luật D6-2 của cài template.
+ *
+ * <p>Gói khai workspace/app trong manifest thì model được đăng ký
+ * vào đúng app đó (tạo workspace/app nếu chưa có, chuyển model
+ * khỏi app mặc định nếu bản cài trước đã rơi vào đó); trùng mã
+ * khác nội dung không chuyển. Owner app mới bootstrap theo cấu
+ * hình như app mặc định, không first-touch.
  */
 @Component
 public class TemplateScreenPublisherAdapter
@@ -24,12 +31,29 @@ public class TemplateScreenPublisherAdapter
 
     private final FormDefinitions forms;
     private final PageDefinitions pages;
+    private final DesignRegistryService registry;
     private final ObjectMapper mapper = new ObjectMapper();
+    // Lazy provider như ModelRegistryAdapter: tránh vòng bean
+    // design -> governance -> ... -> design.
+    private ObjectProvider<
+            com.example.spike.design.api.AppPermissionPort>
+            governanceProvider;
 
     public TemplateScreenPublisherAdapter(FormDefinitions forms,
-                                          PageDefinitions pages) {
+                                          PageDefinitions pages,
+                                          DesignRegistryService registry) {
         this.forms = forms;
         this.pages = pages;
+        this.registry = registry;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(
+            required = false)
+    void setGovernance(
+            ObjectProvider<
+                    com.example.spike.design.api.AppPermissionPort>
+                    governanceProvider) {
+        this.governanceProvider = governanceProvider;
     }
 
     @Override
@@ -49,18 +73,38 @@ public class TemplateScreenPublisherAdapter
     public State publish(String tenantId, String actor,
                          Screen screen) {
         State current = state(tenantId, screen);
-        if (current != State.CREATE) {
+        if (current == State.CONFLICT) {
             return current;
         }
-        JsonNode content = mapper.readTree(screen.schemaJson());
-        if ("page".equals(screen.modelType())) {
-            pages.deployForKeyInternal(tenantId, screen.key(),
-                    content, actor);
-        } else {
-            forms.deployForKeyInternal(tenantId, screen.key(),
-                    content, actor);
+        if (current == State.CREATE) {
+            JsonNode content = mapper.readTree(screen.schemaJson());
+            if ("page".equals(screen.modelType())) {
+                pages.deployForKeyInternal(tenantId, screen.key(),
+                        content, actor);
+            } else {
+                forms.deployForKeyInternal(tenantId, screen.key(),
+                        content, actor);
+            }
         }
-        return State.CREATE;
+        if (screen.hasWorkspaceApp()) {
+            // Cả khi đã cài đúng nội dung: bản cài trước có thể đã
+            // đăng ký model vào app mặc định, cài lại phải đưa về
+            // đúng app của gói. Mọi bước idempotent.
+            registry.ensureWorkspaceApp(tenantId,
+                    screen.workspaceKey(), screen.workspaceName(),
+                    screen.appKey(), screen.appName(), actor);
+            registry.assignModelToApp(tenantId, screen.modelType(),
+                    screen.key(), screen.workspaceKey(),
+                    screen.appKey(), actor);
+            var governance = governanceProvider == null ? null
+                    : governanceProvider.getIfAvailable();
+            if (governance != null) {
+                governance.bootstrapConfiguredOwner(tenantId,
+                        screen.workspaceKey(), screen.appKey(),
+                        "template-install");
+            }
+        }
+        return current;
     }
 
     /** Bản mới nhất của đúng tenant + mã, null khi chưa có. */

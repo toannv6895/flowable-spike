@@ -23,8 +23,10 @@ import java.util.Set;
  *       truy vấn (oracle).</li>
  *   <li>{@code hiddenFields}: không grant khớp nào cho đọc.</li>
  *   <li>{@code sensitiveFields}: trường sensitive + taint suy diễn;
- *       với EXPORT/SEARCH/AGGREGATE chúng đã bị loại khỏi mọi tập
- *       đọc và nằm trong {@code hiddenFields}, kể cả admin.</li>
+ *       chỉ EXPORT loại chúng khỏi mọi tập đọc kể cả admin.
+ *       SEARCH/AGGREGATE/READ giữ chúng khi grant cho đọc đồng
+ *       nhất; thiếu quyền thì chúng nằm ở partial/hidden và cấm
+ *       truy vấn như trường ẩn thường.</li>
  *   <li>{@code policyVersion=0} + {@code policyKey="legacy:allowedGroups"}:
  *       chưa có chính sách published, grant tổng hợp từ
  *       {@code allowedGroups} (gd5-design.md §5).</li>

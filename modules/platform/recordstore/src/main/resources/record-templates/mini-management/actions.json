@@ -67,6 +67,12 @@
     ],
     "steps": [
       {
+        "kind": "assert",
+        "stepId": "qty_positive",
+        "expression": "$input.qty > 0",
+        "message": "Số lượng nhập phải lớn hơn 0"
+      },
+      {
         "kind": "appendMovement",
         "stepId": "receive",
         "targetKind": "self",
@@ -81,6 +87,121 @@
           "value": "Nhập tồn"
         },
         "guardOverride": false
+      }
+    ]
+  },
+  {
+    "actionKey": "cancel_document",
+    "labels": {
+      "vi": "Huỷ chứng từ xuất",
+      "en": "Cancel issue document"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "document",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Hoàn tồn do huỷ chứng từ xuất"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
+      }
+    ]
+  },
+  {
+    "actionKey": "approve_receipt",
+    "labels": {
+      "vi": "Duyệt chứng từ nhập",
+      "en": "Approve stock receipt"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "stock_receipt",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "issue",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue",
+          "targetKind": "itemReference",
+          "typeKey": "catalog_item",
+          "referenceField": "item",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Nhập theo chứng từ đã duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  },
+  {
+    "actionKey": "cancel_receipt",
+    "labels": {
+      "vi": "Huỷ chứng từ nhập",
+      "en": "Cancel stock receipt"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "stock_receipt",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse",
+        "allowEmpty": true,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo tồn do huỷ chứng từ nhập"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "cancel",
+        "transitionName": "cancel"
       }
     ]
   }

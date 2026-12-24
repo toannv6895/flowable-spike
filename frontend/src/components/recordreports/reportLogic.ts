@@ -8,8 +8,10 @@ import type {
  * Logic thuần màn báo cáo/in + bản ghi (test không cần server):
  * trường hiện theo dữ liệu mặt nạ, bộ lọc tìm kiếm, định dạng giá
  * trị, thang biểu đồ. Không mặt nạ phía frontend thay cổng —
- * trường ẩn vắng khỏi dữ liệu server trả, logic chỉ không chào
- * trường sensitive làm cột/lọc.
+ * trường ẩn vắng khỏi dữ liệu server trả, logic không chào trường
+ * sensitive làm cột danh sách; tìm kiếm sensitive searchable vẫn
+ * gửi lên server — cổng quyền quyết, thiếu quyền panel thử lại
+ * không kèm trường nhạy cảm (CRM lát B).
  */
 
 export function isSystemMaintained(field: RecordFieldDef): boolean {
@@ -74,9 +76,10 @@ export function formFields(
 
 export function searchableFields(
   definition: RecordTypeDef,
+  includeSensitive = true,
 ): RecordFieldDef[] {
   return sortedFields(definition).filter((field) => field.searchable
-    && !field.sensitive
+    && (includeSensitive || !field.sensitive)
     && field.kind !== 'CHILD_COLLECTION'
     && field.kind !== 'RELATION');
 }
@@ -98,10 +101,12 @@ export function sortableFields(
 export function searchFilter(
   definition: RecordTypeDef,
   keyword: string,
+  includeSensitive = true,
 ): Record<string, unknown> | null {
   const value = keyword.trim();
   if (!value) return null;
-  const fields = searchableFields(definition).filter((field) => {
+  const fields = searchableFields(definition, includeSensitive)
+    .filter((field) => {
     const ref = (field.typeRef ?? '').toLowerCase();
     return field.kind === 'REFERENCE'
       || ['string', 'text', 'enum', ''].includes(ref);
@@ -235,13 +240,17 @@ export function searchFilterForFields(
   definition: RecordTypeDef,
   searchFields: string[] | undefined,
   keyword: string,
+  includeSensitive = true,
 ): Record<string, unknown> | null {
   const value = keyword.trim();
   if (!value) return null;
-  if (!searchFields?.length) return searchFilter(definition, keyword);
+  if (!searchFields?.length) {
+    return searchFilter(definition, keyword, includeSensitive);
+  }
   const wanted = new Set(searchFields);
   const fields = definition.fields.filter((field) => {
-    if (!wanted.has(field.name) || field.sensitive
+    if (!wanted.has(field.name)
+      || (!includeSensitive && field.sensitive)
       || field.kind === "CHILD_COLLECTION"
       || field.kind === "RELATION") return false;
     const ref = (field.typeRef ?? "").toLowerCase();
@@ -259,13 +268,14 @@ export function searchFilterForFields(
 export function columnValueFilters(
   definition: RecordTypeDef,
   values: Record<string, string>,
+  includeSensitive = true,
 ): Record<string, unknown> | null {
   const fields = new Map(definition.fields.map(
     (field) => [field.name, field]));
   const clauses = Object.entries(values)
     .filter(([name, value]) => value.trim() !== ""
       && fields.get(name) != null
-      && !fields.get(name)?.sensitive)
+      && (includeSensitive || !fields.get(name)?.sensitive))
     .map(([name, value]) => {
       const ref = (fields.get(name)?.typeRef ?? "").toLowerCase();
       const exact = ["decimal", "integer", "long", "double", "float",

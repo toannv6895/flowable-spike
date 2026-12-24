@@ -82,7 +82,7 @@ public final class CanonicalDefinition {
                     node.put("callerGroups",
                             sortedUnique(t.safeCallerGroups()));
                 }
-                if (t.actionOnlyFlag()) {
+                if (t.safeActionOnly()) {
                     node.put("actionOnly", true);
                 }
                 transitionNodes.add(node);
@@ -114,6 +114,10 @@ public final class CanonicalDefinition {
                 constraintNodes.add(node);
             }
             root.put("constraints", constraintNodes);
+        }
+        if (!definition.safeLockedStatuses().isEmpty()) {
+            root.put("lockedStatuses",
+                    sortedUnique(definition.safeLockedStatuses()));
         }
         StringBuilder out = new StringBuilder();
         write(out, root);

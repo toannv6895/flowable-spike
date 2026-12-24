@@ -17,7 +17,7 @@ const VI = {
   loading: 'Đang tải…', addField: 'Thêm trường', field: 'Trường',
   label: 'Nhãn', kind: 'Kiểu', required: 'Bắt buộc', unique: 'Duy nhất',
   searchable: 'Tìm kiếm được', aggregatable: 'Tổng hợp được',
-  sensitive: 'Nhạy cảm', sensitiveHint: 'Không vào tìm kiếm, xuất file và sự kiện.',
+  sensitive: 'Nhạy cảm', sensitiveHint: 'Tìm/tổng hợp theo quyền trường; không xuất file, không vào sự kiện.',
   designerOnly: 'Chỉ quản trị hoặc người thiết kế đổi được mục này.',
   targetType: 'Loại đích', childType: 'Loại dòng con',
   onDelete: 'Khi bản ghi đích bị xoá', block: 'Chặn xoá',
@@ -28,6 +28,8 @@ const VI = {
   callerGroups: 'Nhóm được gọi', guard: 'Điều kiện',
   actionOnly: 'Chỉ qua hành động (kèm hiệu ứng)',
   lockedStatus: 'Trạng thái cuối: bản ghi không sửa/xoá được nữa.',
+  lockedStatuses: 'Trạng thái khoá sửa/xoá (cách nhau dấu phẩy)',
+  actionOnly: 'Chỉ chạy qua hành động đã khai (chặn chuyển trực tiếp)',
   preview: 'Xem trước', versions: 'Lịch sử phiên bản', diff: 'Thay đổi',
   breaking: 'Thay đổi phá vỡ tương thích', confirmPublish: 'Xác nhận phát hành',
   issues: 'Vấn đề cần sửa', noIssues: 'Không có lỗi. Sẵn sàng phát hành.',
@@ -95,6 +97,7 @@ const VI = {
   compareSimulate: 'So với lần mô phỏng trước',
   gained: 'Thêm quyền', lost: 'Mất quyền',
   grantLimit: 'Số quyền tối đa mỗi chính sách là 512.',
+  policyKeyNotEnforced: 'Mã này không được áp vào dữ liệu: chỉ mã record-data mới có hiệu lực. Đổi mã thành record-data rồi phát hành.',
 } as const;
 
 export type BuilderLabelKey = keyof typeof VI;
@@ -111,7 +114,7 @@ const EN: Record<BuilderLabelKey, string> = {
   loading: 'Loading…', addField: 'Add field', field: 'Field',
   label: 'Label', kind: 'Kind', required: 'Required', unique: 'Unique',
   searchable: 'Searchable', aggregatable: 'Aggregatable',
-  sensitive: 'Sensitive', sensitiveHint: 'Excluded from search, export and events.',
+  sensitive: 'Sensitive', sensitiveHint: 'Search/aggregate by field permission; excluded from export and events.',
   designerOnly: 'Only an admin or designer can change this.',
   targetType: 'Target type', childType: 'Child type',
   onDelete: 'When the target is deleted', block: 'Block deletion',
@@ -122,6 +125,8 @@ const EN: Record<BuilderLabelKey, string> = {
   callerGroups: 'Caller groups', guard: 'Condition',
   actionOnly: 'Action only (with side effects)',
   lockedStatus: 'Final status: records can no longer be edited or deleted.',
+  lockedStatuses: 'Statuses locked for edit/delete (comma separated)',
+  actionOnly: 'Only via a declared action (block direct transition)',
   preview: 'Preview', versions: 'Version history', diff: 'Changes',
   breaking: 'Breaking changes', confirmPublish: 'Confirm publish',
   issues: 'Issues to fix', noIssues: 'No errors. Ready to publish.',
@@ -189,6 +194,7 @@ const EN: Record<BuilderLabelKey, string> = {
   compareSimulate: 'Compared with the previous simulation',
   gained: 'Gained access', lost: 'Lost access',
   grantLimit: 'At most 512 grants per policy.',
+  policyKeyNotEnforced: 'This code is not applied to data: only record-data takes effect. Rename it to record-data before publishing.',
 };
 
 export function builderLabel(locale: AppLocale, key: BuilderLabelKey): string {

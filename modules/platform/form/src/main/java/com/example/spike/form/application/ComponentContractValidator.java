@@ -265,10 +265,11 @@ public class ComponentContractValidator {
                     "expression");
     private static final java.util.Set<String> RECORD_BINDING_VIEWS =
             java.util.Set.of("list", "detail", "action", "excelExport",
-                    "excelImport", "report", "print", "balances", "history");
+                    "excelImport", "report", "print", "balances", "history",
+                    "kanban", "timeline");
     private static final java.util.Set<String> RECORD_BINDING_ID_VIEWS =
             java.util.Set.of("detail", "action", "print", "balances",
-                    "history");
+                    "history", "timeline");
     private static final Pattern IDENTIFIER =
             Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*");
 
@@ -306,7 +307,9 @@ public class ComponentContractValidator {
                     "recordId", "field", "columns", "searchFields",
                     "selectionVariable", "pageSize", "showTotal",
                     "selectable", "fields", "mode", "limit", "inputs",
-                    "actionKey", "reportKey", "printTemplateKey");
+                    "actionKey", "reportKey", "printTemplateKey",
+                    "statusOrder", "statusLabels", "titleField",
+                    "cardFields", "sumField", "sources");
     private static final java.util.Set<String> RECORD_EVENT_KEYS =
             java.util.Set.of("onRowSelect", "onActionDone",
                     "onRecordSaved");
@@ -463,7 +466,8 @@ public class ComponentContractValidator {
             problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
                     "Component recordBinding view must be one of list, "
                             + "detail, action, excelExport, excelImport, "
-                            + "report, print, balances, history"));
+                            + "report, print, balances, history, "
+                            + "kanban, timeline"));
             return;
         }
         if ("report".equals(view)) {
@@ -477,6 +481,15 @@ public class ComponentContractValidator {
         }
         if (RECORD_BINDING_ID_VIEWS.contains(view)) {
             validateRecordIdSource(binding, "recordBinding", problems);
+        }
+        if ("timeline".equals(view)) {
+            JsonNode sources = binding.get("sources");
+            if (sources == null || !sources.isArray()
+                    || sources.isEmpty()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component recordBinding timeline requires "
+                                + "sources [{typeKey, referenceField}]"));
+            }
         }
         for (String field : List.of(ACTION_KEY,
                 REPORT_KEY, PRINT_TEMPLATE_KEY)) {
@@ -521,6 +534,98 @@ public class ComponentContractValidator {
         validateNamedArray(binding, "fields", MAX_BINDING_FIELDS,
                 false, problems);
         validateBindingInputs(binding, problems);
+        validateIdentifierField(binding, "titleField", problems);
+        validateIdentifierField(binding, "sumField", problems);
+        validateIdentifierArray(binding, "cardFields",
+                MAX_SEARCH_FIELDS, problems);
+        validateIdentifierArray(binding, "statusOrder",
+                MAX_SEARCH_FIELDS, problems);
+        validateStatusLabels(binding, problems);
+        validateTimelineSources(binding, problems);
+    }
+
+    /** Nhãn cột kanban: object trạng thái -> LocalizedText. */
+    private void validateStatusLabels(JsonNode binding,
+                                      List<ContractProblem> problems) {
+        JsonNode labels = binding.get("statusLabels");
+        if (labels == null || labels.isNull()) {
+            return;
+        }
+        if (!labels.isObject() || labels.size() > MAX_SEARCH_FIELDS) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding statusLabels must be an "
+                            + "object of at most " + MAX_SEARCH_FIELDS
+                            + " status labels"));
+            return;
+        }
+        labels.properties().forEach(entry -> {
+            if (!isLocalizedTextShape(entry.getValue())) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component recordBinding statusLabels."
+                                + entry.getKey()
+                                + " must be a string or a LocalizedText "
+                                + "object {vi, en}"));
+            }
+        });
+    }
+
+    /** Nguồn timeline: mỗi nguồn cần typeKey + referenceField trỏ
+     *  tới bản ghi neo; titleField/dateField là tên trường. */
+    private void validateTimelineSources(JsonNode binding,
+                                         List<ContractProblem> problems) {
+        JsonNode sources = binding.get("sources");
+        if (sources == null || sources.isNull()) {
+            return;
+        }
+        if (!sources.isArray() || sources.size() > MAX_SEARCH_FIELDS) {
+            problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component recordBinding sources must be an array "
+                            + "of at most " + MAX_SEARCH_FIELDS
+                            + " timeline sources"));
+            return;
+        }
+        java.util.Set<String> sourceKeys = java.util.Set.of("typeKey",
+                "referenceField", "titleField", "dateField", "label");
+        for (int i = 0; i < sources.size(); i++) {
+            JsonNode source = sources.get(i);
+            String label = "recordBinding sources[" + i + "]";
+            if (!source.isObject()) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " must be an object "
+                                + "{typeKey, referenceField, ...}"));
+                continue;
+            }
+            rejectUnknownKeys(source, sourceKeys, label, problems);
+            if (isBlank(text(source, TYPE_KEY))) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " requires typeKey"));
+            }
+            for (String field : List.of("referenceField", "titleField",
+                    "dateField")) {
+                JsonNode value = source.get(field);
+                boolean required = "referenceField".equals(field);
+                if (value == null || value.isNull()) {
+                    if (required) {
+                        problems.add(problem(
+                                ProblemIds.INVALID_COMPONENT_PROPS,
+                                "Component " + label + " requires "
+                                        + field));
+                    }
+                } else if (!value.isString() || !IDENTIFIER.matcher(
+                        value.asString().trim()).matches()) {
+                    problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component " + label + " " + field
+                                    + " must be a field name"));
+                }
+            }
+            JsonNode sourceLabel = source.get("label");
+            if (sourceLabel != null && !sourceLabel.isNull()
+                    && !isLocalizedTextShape(sourceLabel)) {
+                problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
+                        "Component " + label + " label must be a string "
+                                + "or a LocalizedText object {vi, en}"));
+            }
+        }
     }
 
     private void validateIdentifierField(JsonNode binding, String field,

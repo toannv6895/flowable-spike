@@ -201,7 +201,7 @@ public class TemplateInstallExecutor {
             items.add(printItem(actor, print));
         }
         for (TemplatePackage.ScreenDefinition screen : pkg.screens()) {
-            items.add(screenItem(actor, screen));
+            items.add(screenItem(actor, pkg, screen));
         }
         for (RecordApprovalBinding approval : pkg.approvals()) {
             items.add(approvalItem(actor, approval));
@@ -439,7 +439,7 @@ public class TemplateInstallExecutor {
         for (TemplatePackage.ScreenDefinition screen
                 : effective.screens()) {
             TemplateInstallResult.Step s =
-                    installScreen(actor, screen);
+                    installScreen(actor, effective, screen);
             steps.add(s);
             changed |= s.outcome()
                     == TemplateInstallResult.StepOutcome.CREATED;
@@ -507,14 +507,26 @@ public class TemplateInstallExecutor {
     }
 
     private TemplateScreenPublisher.Screen screenOf(
+            TemplatePackage pkg,
             TemplatePackage.ScreenDefinition screen) {
+        TemplatePackage.WorkspaceApp workspaceApp =
+                pkg.workspaceApp();
+        if (workspaceApp == null) {
+            return new TemplateScreenPublisher.Screen(screen.key(),
+                    screen.modelType(), screen.labels(),
+                    mapper.writeValueAsString(screen.schema()));
+        }
         return new TemplateScreenPublisher.Screen(screen.key(),
                 screen.modelType(), screen.labels(),
-                mapper.writeValueAsString(screen.schema()));
+                mapper.writeValueAsString(screen.schema()),
+                workspaceApp.workspaceKey(),
+                workspaceApp.workspaceName(), workspaceApp.appKey(),
+                workspaceApp.appName());
     }
 
     private TemplateInstallPreview.Item screenItem(
             ActorContext actor,
+            TemplatePackage pkg,
             TemplatePackage.ScreenDefinition screen) {
         TemplateInstallPreview.ItemKind kind = "page"
                 .equals(screen.modelType())
@@ -527,7 +539,7 @@ public class TemplateInstallExecutor {
                     "Chờ bề mặt Design sẵn sàng");
         }
         return switch (publisher.state(actor.tenantId(),
-                screenOf(screen))) {
+                screenOf(pkg, screen))) {
             case CREATE -> item(kind, screen.key(),
                     TemplateInstallPreview.ItemAction.CREATE,
                     "Tạo mới + publish");
@@ -544,6 +556,7 @@ public class TemplateInstallExecutor {
 
     private TemplateInstallResult.Step installScreen(
             ActorContext actor,
+            TemplatePackage pkg,
             TemplatePackage.ScreenDefinition screen) {
         String kind = "page".equals(screen.modelType())
                 ? "PAGE" : "FORM";
@@ -555,7 +568,7 @@ public class TemplateInstallExecutor {
         }
         try {
             return switch (publisher.publish(actor.tenantId(),
-                    actor.userId(), screenOf(screen))) {
+                    actor.userId(), screenOf(pkg, screen))) {
                 case CREATE -> step(kind, screen.key(),
                         TemplateInstallResult.StepOutcome.CREATED,
                         "Đã tạo + publish");
@@ -1285,6 +1298,7 @@ public class TemplateInstallExecutor {
         pkg.printTemplates().forEach(p -> printKeys.add(p.key()));
         return new TemplatePackage(pkg.templateKey(), pkg.version(),
                 pkg.labels(), pkg.descriptions(), pkg.domainLabels(),
+                renamedWorkspaceApp(pkg, suffix),
                 renameList(pkg.types(), suffix, typeKeys, actionKeys,
                         reportKeys, printKeys,
                         new TypeReference<
@@ -1334,6 +1348,25 @@ public class TemplateInstallExecutor {
                 a.rejectedStatuses(), a.cancelledStatuses(),
                 a.dueHours(), a.atRiskHours(), a.titleField(),
                 a.detailFields(), a.enabled());
+    }
+
+    /**
+     * Nhân bản workspace/app theo hậu tố như mọi mã khác của gói:
+     * bản clone có workspace/app riêng, không dùng chung app gốc.
+     * Nhãn hiển thị giữ nguyên như nhãn màn hình clone.
+     */
+    private static TemplatePackage.WorkspaceApp
+            renamedWorkspaceApp(TemplatePackage pkg, String suffix) {
+        TemplatePackage.WorkspaceApp workspaceApp =
+                pkg.workspaceApp();
+        if (workspaceApp == null) {
+            return null;
+        }
+        return new TemplatePackage.WorkspaceApp(
+                workspaceApp.workspaceKey() + suffix,
+                workspaceApp.workspaceLabels(),
+                workspaceApp.appKey() + suffix,
+                workspaceApp.appLabels());
     }
 
     private DataActionDefinition renameAction(
@@ -1621,7 +1654,8 @@ public class TemplateInstallExecutor {
                         .sorted(java.util.Comparator.comparing(
                                 com.example.spike.recordmodel.api
                                         .RecordConstraint::name))
-                        .toList());
+                        .toList(),
+                type.safeLockedStatuses().stream().sorted().toList());
         return mapper.writeValueAsString(normalized);
     }
 
@@ -1679,7 +1713,8 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                 RecordTypeDefinition.DefinitionStatus.DRAFT, type.dictionaryKey(),
                 type.safeFields(), type.safeAllowedGroups(),
                 type.initialStatus(), null, type.safeLabels(),
-                type.safeTransitions(), type.safeConstraints());
+                type.safeTransitions(), type.safeConstraints(),
+                type.safeLockedStatuses());
     }
 
     private static TemplateInstallResult.Step step(

@@ -1,3 +1,4 @@
+# HR integrator merge main 60351ac9 2026-12-24: union constraints(B)+lockedStatuses(ERP) va surface/approvals+workspaceApp(CRM) -> recordmodel api members 64->67, recordstore 156->159, exact ratchet.
 # HR integrator re-measure 2026-12-24 (A+B+C on main a09345ab): cross=1156, moduleEdges=204, recordstore->recordmodel=89, recordstore api members=156, recordmodel api 14/64, frameworkApiRecordmodel=9 (RecordConstraint B). Exact ratchet, no buffer.
 # Autocomplete datasource 2026-12-24: dictionary/record types +
 # searchFields/fill fields (form api +9 public members), canh moi
@@ -664,10 +665,10 @@ metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=4
 metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=14
-metric.apiSurfaceRecordmodelPublicMembers=64
+metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
 metric.apiSurfaceRecordstoreClasses=51
-metric.apiSurfaceRecordstorePublicMembers=156
+metric.apiSurfaceRecordstorePublicMembers=159
 metric.frameworkApiRecordstore=7
 edge.action->cmmn=2
 edge.action->engineshared=2

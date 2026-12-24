@@ -23,5 +23,30 @@
         "amount"
       ]
     }
+  },
+  {
+    "key": "receipt_print",
+    "labels": {
+      "vi": "Phiếu nhập",
+      "en": "Stock receipt"
+    },
+    "definition": {
+      "typeKey": "stock_receipt",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partner",
+        "region",
+        "issuedOn",
+        "totalAmount"
+      ],
+      "childField": "lines",
+      "childFields": [
+        "item",
+        "qty",
+        "unitPrice",
+        "amount"
+      ]
+    }
   }
 ]

@@ -57,7 +57,9 @@ public class RecordDefinitionValidator implements DefinitionValidator {
 
     public static final int MAX_FIELDS = 100;
     public static final int MAX_INDEXED_NON_PROMOTED = 8;
-    public static final int MAX_SEARCHABLE = 2;
+    // 3 = tên + phone + email của loại khách hàng/liên hệ (CRM
+    // lát B); trigram đắt khi ghi nên vẫn trần cứng theo loại.
+    public static final int MAX_SEARCHABLE = 3;
 
     private static final Pattern TYPE_KEY_PATTERN =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_-]{0,99}$");
@@ -214,6 +216,18 @@ public class RecordDefinitionValidator implements DefinitionValidator {
         validateLabels(null, definition.safeLabels(), issues);
         validateTransitions(definition, dictionary, issues);
         validateConstraints(definition, dictionary, issues);
+        Set<String> locked = new HashSet<>();
+        for (String status : definition.safeLockedStatuses()) {
+            if (status == null
+                    || !STATUS_PATTERN.matcher(status.trim()).matches()) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "lockedStatuses có trạng thái không hợp lệ: "
+                                + status));
+            } else if (!locked.add(status.trim())) {
+                issues.add(error(null, ErrorCodes.DEFINITION_INVALID,
+                        "lockedStatuses trùng trạng thái " + status));
+            }
+        }
     }
 
     /** Máy trạng thái GĐ2: cạnh khai tường minh, không cạnh tự vòng. */
@@ -712,9 +726,14 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                             + " không được projectable: dữ liệu nhạy cảm không chiếu ra change log/projection"));
         }
         if (field.sensitive() && field.searchable()) {
-            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+            // CRM lát B: phone/email nhạy cảm được searchable; tìm
+            // chuỗi con chỉ chạy khi grant cho đọc đồng nhất trường
+            // này (cổng GĐ5), thiếu quyền thì lỗi không-queryable
+            // thống nhất, không oracle. Không projectable (trên)
+            // nên không vào projection/search_text/sự kiện.
+            issues.add(warning(name, ErrorCodes.DEFINITION_INVALID,
                     "Trường nhạy cảm " + name
-                            + " không được searchable: tìm chuỗi con là kênh suy luận giá trị"));
+                            + " searchable: chỉ actor được cấp đọc trường này mới tìm được"));
         }
         if (field.sensitive() && (field.indexed() || field.aggregatable() || field.unique())) {
             issues.add(warning(name, ErrorCodes.DEFINITION_INVALID,

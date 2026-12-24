@@ -29,12 +29,30 @@ public interface TemplateScreenPublisher {
      * {@code page}; {@code schemaJson} là schema Biểu mẫu/Trang mẫu
      * hợp nhất (element hiện có + {@code recordBinding}/
      * {@code valueSource}), {@code key} trong schema khớp {@code key}.
+     * {@code workspaceKey}/{@code appKey} là workspace/app đích
+     * gói khai trong manifest (null với gói cũ): publish đăng ký
+     * model vào đúng app đó thay vì app mẫu mặc định của tenant.
      */
     record Screen(String key, String modelType,
-                  Map<String, String> labels, String schemaJson) {
+                  Map<String, String> labels, String schemaJson,
+                  String workspaceKey, String workspaceName,
+                  String appKey, String appName) {
 
         public Screen {
             labels = labels == null ? Map.of() : Map.copyOf(labels);
+        }
+
+        /** Constructor tương thích gói chưa khai workspace/app. */
+        public Screen(String key, String modelType,
+                      Map<String, String> labels,
+                      String schemaJson) {
+            this(key, modelType, labels, schemaJson, null, null,
+                    null, null);
+        }
+
+        public boolean hasWorkspaceApp() {
+            return workspaceKey != null && !workspaceKey.isBlank()
+                    && appKey != null && !appKey.isBlank();
         }
     }
 

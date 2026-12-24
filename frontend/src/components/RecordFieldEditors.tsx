@@ -127,6 +127,8 @@ const VIEW_LABEL_KEYS: Record<
   print: 'formBuilder.recordViewPrint',
   balances: 'formBuilder.recordViewBalances',
   history: 'formBuilder.recordViewHistory',
+  kanban: 'formBuilder.recordViewKanban',
+  timeline: 'formBuilder.recordViewTimeline',
 };
 
 /** Field recordBinding trên element bảng/chi tiết/nút/link/record. */
@@ -339,6 +341,63 @@ export function RecordBindingEditor({ identity, locale, component,
             onChange={(event) => patchBinding({
               limit: event.target.value
                 ? Number(event.target.value) : undefined,
+            })} />
+        </div>
+      )}
+      {binding.view === 'kanban' && (
+        <>
+          <div className="field">
+            <label>{tr('formBuilder.recordKanbanTitleField')}</label>
+            <TextField aria-label={tr('formBuilder.recordKanbanTitleField')}
+              placeholder="name" value={binding.titleField ?? ''}
+              onChange={(event) => patchBinding({
+                titleField: event.target.value || undefined,
+              })} />
+          </div>
+          <div className="field">
+            <label>{tr('formBuilder.recordKanbanCardFields')}</label>
+            <TextField aria-label={tr('formBuilder.recordKanbanCardFields')}
+              placeholder="amount, owner, expectedClose"
+              value={(binding.cardFields ?? []).join(', ')}
+              onChange={(event) => patchBinding({
+                cardFields: event.target.value.split(',')
+                  .map((field) => field.trim()).filter(Boolean),
+              })} />
+          </div>
+          <div className="field">
+            <label>{tr('formBuilder.recordKanbanSumField')}</label>
+            <TextField aria-label={tr('formBuilder.recordKanbanSumField')}
+              placeholder="amount" value={binding.sumField ?? ''}
+              onChange={(event) => patchBinding({
+                sumField: event.target.value || undefined,
+              })} />
+          </div>
+        </>
+      )}
+      {binding.view === 'timeline' && (
+        <div className="field">
+          <label>{tr('formBuilder.recordTimelineSources')}</label>
+          <TextField aria-label={tr('formBuilder.recordTimelineSources')}
+            placeholder="crm_activity:customer:subject:dueOn, crm_opportunity:customer:name"
+            value={(binding.sources ?? []).map((source) =>
+              [source.typeKey, source.referenceField,
+                source.titleField ?? '', source.dateField ?? '']
+                .join(':').replace(/:+$/, '')).join(', ')}
+            onChange={(event) => patchBinding({
+              sources: event.target.value.split(',')
+                .map((part) => part.trim()).filter(Boolean)
+                .map((part) => {
+                  const [typeKey, referenceField, titleField, dateField] =
+                    part.split(':').map((item) => item.trim());
+                  return {
+                    typeKey: typeKey ?? '',
+                    referenceField: referenceField ?? '',
+                    titleField: titleField || undefined,
+                    dateField: dateField || undefined,
+                  };
+                })
+                .filter((source) => source.typeKey
+                  && source.referenceField),
             })} />
         </div>
       )}

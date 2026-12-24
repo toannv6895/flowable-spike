@@ -42,7 +42,9 @@ export interface RecordTypeDef {
     toStatus: string;
     labels: Record<string, string> | null;
     callerGroups: string[];
+    actionOnly?: boolean;
   }[];
+  lockedStatuses?: string[];
 }
 
 export interface RecordView {
@@ -93,7 +95,7 @@ export interface ReportRunResult {
   version: number;
   sourceTypeKey: string;
   groupByField: string;
-  columns: { key: string; labels: Record<string, string>; kind: string }[];
+  columns: { key: string; labels: Record<string, string>; kind: string; masked?: boolean }[];
   rows: Record<string, unknown>[];
   policyVersion: number;
   truncated: boolean;
@@ -200,17 +202,23 @@ export const recordReportsApi = {
       `/api/records/${enc(typeKey)}/instances/${enc(id)}`),
 
   create: (identity: Identity, typeKey: string,
-    data: Record<string, unknown>, businessKey?: string) =>
+    data: Record<string, unknown>, businessKey?: string,
+    parentId?: string) =>
     request<RecordView>(identity,
       `/api/records/${enc(typeKey)}/instances`,
       {
         method: 'POST',
         body: JSON.stringify({
           clientId: crypto.randomUUID(),
+          parentId: parentId || null,
           businessKey: businessKey || null,
           data,
         }),
       }),
+
+  myAccess: (identity: Identity, typeKey: string) =>
+    request<{ typeKey: string; operations: string[] }>(identity,
+      `/api/records/${enc(typeKey)}/my-access`),
 
   update: (identity: Identity, typeKey: string, id: string,
     rowVersion: number, data: Record<string, unknown>) =>

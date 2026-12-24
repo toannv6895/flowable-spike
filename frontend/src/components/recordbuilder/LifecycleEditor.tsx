@@ -49,6 +49,15 @@ export function LifecycleEditor({
             initialStatus: slugifyCode(event.target.value) || null,
           })}
         />
+        <TextField
+          label={t('lockedStatuses')}
+          value={(definition.lockedStatuses ?? []).join(' ,')}
+          onChange={(event) => onChange({
+            ...definition,
+            lockedStatuses: event.target.value.split(' ,')
+              .map((s) => slugifyCode(s)).filter(Boolean),
+          })}
+        />
       </div>
       <div className="rb-status-cards">
         {statuses.map((item, index) => (
@@ -134,6 +143,11 @@ function TransitionRow({
           })}
         />
       </div>
+      <CheckboxField
+        label={t('actionOnly')}
+        checked={transition.actionOnly === true}
+        onChange={(event) => set({ actionOnly: event.target.checked })}
+      />
       <GroupMultiPicker
         identity={identity}
         label={t('callerGroups')}

@@ -144,7 +144,7 @@ export function ReportRunPanel({ identity, initialKey }: {
     () => result?.columns.filter((column) => column.kind !== 'group')
       ?? [],
     [result]);
-  const chartColumn = measureColumns[0];
+  const chartColumn = measureColumns.find((c) => !c.masked);
   const ratios = result && chartColumn
     ? barRatios(result.rows.map(
       (row) => numericCell(row[chartColumn.key])))
@@ -288,7 +288,8 @@ export function ReportRunPanel({ identity, initialKey }: {
                         textAlign: column.kind === 'group'
                           ? 'left' : 'right',
                         fontVariantNumeric: 'tabular-nums',
-                      }}>{displayValue(row[column.key], locale)}</td>
+                      }}>{column.masked ? '•••'
+                        : displayValue(row[column.key], locale)}</td>
                     ))}
                   </tr>
                 ))}

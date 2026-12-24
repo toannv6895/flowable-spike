@@ -537,28 +537,45 @@ class DataAccessGatePgTest {
                                         AggregateQuery.AggregateFunction
                                                 .COUNT, "code")), null)))
                 .errorCode());
-        assertEquals(ErrorCodes.FIELD_NOT_QUERYABLE, assertThrows(
-                RecordStoreException.class, () -> store.aggregate(sales,
-                        "sales_order", new AggregateQuery("region",
-                                List.of(new AggregateQuery.Measure(
-                                        AggregateQuery.AggregateFunction
-                                                .SUM, "costPrice")), null)))
-                .errorCode());
-        // Sensitive/taint: cấm mọi actor kể cả admin.
-        for (ActorContext actor : List.of(sales, admin)) {
-            assertThrows(RecordStoreException.class, () -> query(actor,
-                    "sales_order", new RecordQuery.FilterNode.Comparison(
-                            "salary", RecordQuery.FilterOp.GT, "500")));
-            assertThrows(RecordStoreException.class, () -> store.query(
-                    actor, "sales_order", new RecordQuery(null,
-                            List.of(new RecordQuery.SortKey("salaryBand",
-                                    true)), null, 50, null)));
-            assertThrows(RecordStoreException.class, () -> store.aggregate(
-                    actor, "sales_order", new AggregateQuery("salary",
-                            List.of(new AggregateQuery.Measure(
-                                    AggregateQuery.AggregateFunction.COUNT,
-                                    "code")), null)));
-        }
+        // Measure thiếu quyền: che null, count vẫn hiện (CRM lát
+        // B) — không lỗi cứng, không lộ tổng costPrice.
+        AggregateQuery.AggregateResult masked = store.aggregate(sales,
+                "sales_order", new AggregateQuery("region", List.of(
+                        new AggregateQuery.Measure(
+                                AggregateQuery.AggregateFunction.SUM,
+                                "costPrice"),
+                        new AggregateQuery.Measure(
+                                AggregateQuery.AggregateFunction.COUNT,
+                                "costPrice"),
+                        new AggregateQuery.Measure(
+                                AggregateQuery.AggregateFunction.COUNT,
+                                "code")), null));
+        assertFalse(masked.rows().isEmpty());
+        assertTrue(masked.rows().stream()
+                .allMatch(row -> row.get("sum_costPrice") == null
+                        && row.get("count_costPrice") == null
+                        && row.get("count_code") != null));
+        // Sensitive/taint theo quyền: sales thiếu quyền bị chối
+        // mọi vị trí; admin đọc đồng nhất nên lọc được.
+        assertThrows(RecordStoreException.class, () -> query(sales,
+                "sales_order", new RecordQuery.FilterNode.Comparison(
+                        "salary", RecordQuery.FilterOp.GT, "500")));
+        assertThrows(RecordStoreException.class, () -> store.query(
+                sales, "sales_order", new RecordQuery(null,
+                        List.of(new RecordQuery.SortKey("salaryBand",
+                                true)), null, 50, null)));
+        assertThrows(RecordStoreException.class, () -> store.aggregate(
+                sales, "sales_order", new AggregateQuery("salary",
+                        List.of(new AggregateQuery.Measure(
+                                AggregateQuery.AggregateFunction.COUNT,
+                                "code")), null)));
+        RecordPage adminSalary = query(admin, "sales_order",
+                new RecordQuery.FilterNode.Comparison("salary",
+                        RecordQuery.FilterOp.GT, "500"));
+        assertTrue(adminSalary.totalCount() > 0);
+        assertTrue(adminSalary.items().stream().allMatch(v ->
+                new BigDecimal(v.data().get("salary").toString())
+                        .compareTo(new BigDecimal("500")) > 0));
         // Có READ không tự có AGGREGATE.
         assertEquals(ErrorCodes.ACCESS_FORBIDDEN, assertThrows(
                 RecordStoreException.class, () -> store.aggregate(clerk,
@@ -838,11 +855,13 @@ class DataAccessGatePgTest {
                         "sales_order",
                         new RecordQuery(null, List.of(), null, 50, null)))
                 .errorCode());
-        // Sensitive vẫn cấm lọc cho mọi actor ở fallback legacy.
-        assertThrows(RecordStoreException.class, () -> legacyStore.query(
-                staff, "sales_order", new RecordQuery(
-                        new RecordQuery.FilterNode.Comparison("salary",
-                                RecordQuery.FilterOp.GT, "1"),
-                        List.of(), null, 50, null)));
+        // Fallback legacy: staff thuộc allowedGroups đọc được giá
+        // trị salary trên hàng nên lọc sensitive được (CRM lát B);
+        // ngoài nhóm vẫn NOT_FOUND thống nhất.
+        RecordPage salaryPage = legacyStore.query(staff, "sales_order",
+                new RecordQuery(new RecordQuery.FilterNode.Comparison(
+                        "salary", RecordQuery.FilterOp.GT, "1"),
+                        List.of(), null, 50, null));
+        assertTrue(salaryPage.totalCount() > 0);
     }
 }

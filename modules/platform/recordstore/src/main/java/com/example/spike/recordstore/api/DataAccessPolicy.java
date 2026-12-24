@@ -9,9 +9,11 @@ import java.util.List;
  * {@code PUBLISHED} duy nhất cho mỗi (tenant, policyKey) — ràng buộc
  * ở DB (V43) và ở service publish.
  *
- * <p>Cổng phân quyền đọc chính sách published theo khoá mặc định
- * {@link #DEFAULT_POLICY_KEY}; khoá khác dành cho mô phỏng/thử
- * nghiệm, không tự áp vào đường dữ liệu.
+ * <p>Cổng phân quyền chỉ đọc chính sách published theo khoá mặc
+ * định {@link #DEFAULT_POLICY_KEY}. Khoá khác chỉ lưu được draft
+ * thử nghiệm: publish bị chặn rõ (service + HTTP) vì từng
+ * publish thành công mà không enforce là bẫy cấu hình làm lộ dữ
+ * liệu (CRM 2026-12-24).
  */
 public record DataAccessPolicy(String tenantId, String policyKey,
                                int version, Status status,
