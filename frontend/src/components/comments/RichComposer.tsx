@@ -1,5 +1,5 @@
 // Composer rich text bình luận: contentEditable + toolbar icon-only
-// chỉ hiện khi focus/có nội dung (gọn khi chưa viết). Định dạng:
+// phía trên ô nhập, chỉ hiện khi focus/có nội dung (gọn khi chưa viết). Định dạng:
 // đậm/nghiêng/gạch chân/danh sách/liên kết/@nhắc tên/emoji/đính kèm.
 // Dán (paste) chỉ nhận text thuần + tệp — HTML từ Word/web không vào
 // editor; khi gửi, richText.editorHtmlToPayload cho payload contract
@@ -283,66 +283,6 @@ export function RichComposer({
   return (
     <div className="comments-composer">
       <div className="comments-composer-box">
-        <div
-          ref={editorRef}
-          className="comments-rich-editor"
-          role="textbox"
-          aria-multiline="true"
-          aria-label={placeholder}
-          aria-disabled={disabled || undefined}
-          data-placeholder={placeholder}
-          data-empty={!hasContent || undefined}
-          contentEditable={!disabled}
-          suppressContentEditableWarning
-          onFocus={() => {
-            setFocused(true);
-            document.execCommand('styleWithCSS', false, 'false');
-            refreshFormats();
-          }}
-          onBlur={() => {
-            saveSelection();
-            window.setTimeout(() => {
-              setFocused(false);
-              setMention(null);
-            }, 150);
-          }}
-          onInput={() => { syncState(); syncMention(); refreshFormats(); }}
-          onKeyUp={() => { saveSelection(); refreshFormats(); }}
-          onMouseUp={() => { saveSelection(); refreshFormats(); syncMention(); }}
-          onPaste={(e) => {
-            e.preventDefault();
-            const pastedFiles = Array.from(e.clipboardData.files ?? []);
-            if (allowFiles && pastedFiles.length > 0) addFiles(pastedFiles);
-            const text = e.clipboardData.getData('text/plain');
-            if (text) {
-              document.execCommand('insertText', false, text);
-              saveSelection();
-              syncState();
-              syncMention();
-            }
-          }}
-          onKeyDown={(e) => {
-            if (suggestions.length > 0) {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                setActive((i) => (i
-                  + (e.key === 'ArrowDown' ? 1 : suggestions.length - 1))
-                  % suggestions.length);
-                return;
-              }
-              if (e.key === 'Enter' || e.key === 'Tab') {
-                e.preventDefault();
-                pickMention(suggestions[active]);
-                return;
-              }
-              if (e.key === 'Escape') { setMention(null); return; }
-            }
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-        />
         {toolbarVisible && (
           <div className="comments-rich-toolbar" role="toolbar"
             aria-label={tr('comments.formatToolbar')}>
@@ -441,6 +381,66 @@ export function RichComposer({
               <PaperClipOutlined />, () => fileRef.current?.click())}
           </div>
         )}
+        <div
+          ref={editorRef}
+          className="comments-rich-editor"
+          role="textbox"
+          aria-multiline="true"
+          aria-label={placeholder}
+          aria-disabled={disabled || undefined}
+          data-placeholder={placeholder}
+          data-empty={!hasContent || undefined}
+          contentEditable={!disabled}
+          suppressContentEditableWarning
+          onFocus={() => {
+            setFocused(true);
+            document.execCommand('styleWithCSS', false, 'false');
+            refreshFormats();
+          }}
+          onBlur={() => {
+            saveSelection();
+            window.setTimeout(() => {
+              setFocused(false);
+              setMention(null);
+            }, 150);
+          }}
+          onInput={() => { syncState(); syncMention(); refreshFormats(); }}
+          onKeyUp={() => { saveSelection(); refreshFormats(); }}
+          onMouseUp={() => { saveSelection(); refreshFormats(); syncMention(); }}
+          onPaste={(e) => {
+            e.preventDefault();
+            const pastedFiles = Array.from(e.clipboardData.files ?? []);
+            if (allowFiles && pastedFiles.length > 0) addFiles(pastedFiles);
+            const text = e.clipboardData.getData('text/plain');
+            if (text) {
+              document.execCommand('insertText', false, text);
+              saveSelection();
+              syncState();
+              syncMention();
+            }
+          }}
+          onKeyDown={(e) => {
+            if (suggestions.length > 0) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setActive((i) => (i
+                  + (e.key === 'ArrowDown' ? 1 : suggestions.length - 1))
+                  % suggestions.length);
+                return;
+              }
+              if (e.key === 'Enter' || e.key === 'Tab') {
+                e.preventDefault();
+                pickMention(suggestions[active]);
+                return;
+              }
+              if (e.key === 'Escape') { setMention(null); return; }
+            }
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+        />
         {suggestions.length > 0 && (
           <ul className="comments-mentions" role="listbox"
             aria-label={tr('comments.mention')}>
