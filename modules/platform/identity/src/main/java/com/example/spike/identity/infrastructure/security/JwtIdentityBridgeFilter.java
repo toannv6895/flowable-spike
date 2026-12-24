@@ -151,7 +151,7 @@ public class JwtIdentityBridgeFilter extends OncePerRequestFilter {
         return new HeaderOverrideRequest(request, headers);
     }
 
-    static void writeError(HttpServletResponse response, int status,
+    public static void writeError(HttpServletResponse response, int status,
                            String errorCode, String message)
             throws IOException {
         // Bytes + exact Content-Length + commit, same framing

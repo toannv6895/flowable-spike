@@ -7,6 +7,7 @@ import { setLocale, useLocale } from './i18n';
 import { DEFAULT_TENANT_ID, Identity, normalizeTenantId } from './api/types';
 import { DesignShell, UtilityView } from './components/DesignShell';
 import { IdentityBar } from './components/IdentityBar';
+import { EnvironmentBanner } from './components/EnvironmentPanel';
 import {
   IdentitySession,
   loadIdentitySession,
@@ -304,6 +305,7 @@ export default function App() {
       <header className="topbar" data-region="shell.topbar">
         <div className="brand">
           <h1><PartitionOutlined aria-hidden /> {tr('app.orchestrateStudio')}</h1>
+          <EnvironmentBanner />
         </div>
         <nav className="tabs topbar-nav" data-region="shell.nav"
           aria-label={tr('app.mainArea')}>

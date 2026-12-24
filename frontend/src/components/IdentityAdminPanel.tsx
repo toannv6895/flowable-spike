@@ -12,6 +12,7 @@ import { IconBtn, toastError, toastSuccess, toastWarning } from './ui';
 import { friendlyErrorText } from './errorText';
 import { AuditPanel } from './AuditPanel';
 import { AccessPanel } from './AccessPanel';
+import { EnvironmentAdminPanel } from './EnvironmentPanel';
 import { Btn, CheckboxField, SelectField, TextAreaField, TextField } from '../ui';
 type Settings = Record<string, string | boolean | null>;
 interface Check { name: string; ok: boolean; detail?: string }
@@ -658,6 +659,7 @@ export function IdentityAdminPanel({ identity }: { identity: Identity }) {
               ))}</div>}
           </div>
         </div>
+        <EnvironmentAdminPanel identity={identity} />
         <AccessPanel identity={identity} mode="admin" />
       </div>
     </section>

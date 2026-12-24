@@ -1,3 +1,11 @@
+# Environment subdomain+SSO slice (2026-12-24, branch
+# hub-env-sso-20261224 on main 0620d87b, own-decision): deployment
+# environment registry inside identity (no new module/edge/pair),
+# growth on existing identity edges only: audit 8->10,
+# secrets 18->19, web 28->31, crossModuleImports 1033->1039,
+# kernelImports 118->120 (ApiHeaders in access filter/controller).
+# Measured exact by ratchet, no buffer; integrator re-measures at
+# merge.
 # Hub integrator merge 4/4 (2026-12-24): hub-multienv
 # e453ca0 onto revoke+dns-pin+gitlab merges; migration
 # renumbered V48->V49. Baseline additive exact:
@@ -460,7 +468,7 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1033
+metric.crossModuleImports=1039
 metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -469,7 +477,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=118
+metric.kernelImports=120
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -679,10 +687,10 @@ edge.hub->secrets=2
 edge.hub->security=2
 edge.hub->sla=1
 edge.hub->web=15
-edge.identity->audit=8
+edge.identity->audit=10
 edge.identity->org=9
-edge.identity->secrets=18
-edge.identity->web=28
+edge.identity->secrets=19
+edge.identity->web=31
 edge.inspect->audit=5
 edge.inspect->bpmn=1
 edge.inspect->cmmn=2
