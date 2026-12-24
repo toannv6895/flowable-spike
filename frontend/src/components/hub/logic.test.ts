@@ -214,3 +214,30 @@ describe('wave1b hub-audit dev round 2 routing (adv-1/ui-2/ui-6/adv-8)', () => {
     expect(INSTANCE_TYPE_FILTERS[0].label).toBe('Tất cả');
   });
 });
+
+
+describe('lát 2 RBAC: cấp đọc/quản trị vai trò', () => {
+  it('identity:role:view chỉ thấy Bảo mật, không ghi được', async () => {
+    const { canAccessHub, canSeeSecurityPanel, canWriteSecurityPanel,
+      visibleHubSections, resolveHubHash } = await import('./logic');
+    expect(canAccessHub('identity:role:view')).toBe(true);
+    expect(visibleHubSections('identity:role:view'))
+      .toEqual(['security']);
+    expect(canSeeSecurityPanel('identity:role:view', 'roles'))
+      .toBe(true);
+    expect(canWriteSecurityPanel('identity:role:view', 'roles'))
+      .toBe(false);
+    expect(canSeeSecurityPanel('identity:role:view', 'secret'))
+      .toBe(false);
+    // Route không có quyền xem bị chuyển về section đọc được.
+    expect(resolveHubHash('#/hub/jobs',
+      visibleHubSections('identity:role:view'))).toEqual({
+      section: 'security', hash: '#/hub/security', badLink: false,
+    });
+  });
+  it('identity:role:admin ghi được vai trò', async () => {
+    const { canWriteSecurityPanel } = await import('./logic');
+    expect(canWriteSecurityPanel('identity:role:admin', 'roles'))
+      .toBe(true);
+  });
+});

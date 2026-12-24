@@ -33,18 +33,25 @@ import com.example.spike.security.application.RbacRoleService;
 import com.example.spike.web.api.HeaderIdentity;
 
 /**
- * API quản trị RBAC nền + mô phỏng quyết định. Chỉ admin tenant:
- * group {@code admin} hiện tại (bootstrap) hoặc permission
- * {@code identity:role:admin} mang trong group; danh tính rỗng
- * fail-closed 403 như các cổng quản trị khác. Tenant luôn lấy từ
- * danh tính, không từ body/tham số; role của tenant khác trả 404
- * như không tồn tại.
+ * API quản trị RBAC nền + mô phỏng quyết định. Cấp quản trị:
+ * group {@code admin}/{@code access-hub} (operator Hub, khớp
+ * canWriteSecurityPanel ở UI) hoặc permission
+ * {@code identity:role:admin}/{@code hub:role:write} mang trong
+ * group. Cấp đọc (lát 2 UI): thêm {@code identity:role:view}/
+ * {@code hub:role:read} chỉ cho GET + mô phỏng, ghi vẫn 403.
+ * Danh tính rỗng fail-closed 403 như các cổng quản trị khác.
+ * Tenant luôn lấy từ danh tính, không từ body/tham số; role của
+ * tenant khác trả 404 như không tồn tại.
  */
 @RestController
 @RequestMapping(ApiPaths.BASE)
 public class RbacController {
 
     private static final String ADMIN_GROUP = "admin";
+    private static final String OPERATOR_GROUP = "access-hub";
+    private static final String ROLE_WRITE = "hub:role:write";
+    private static final String ROLE_READ = "hub:role:read";
+    private static final String ROLE_VIEW = "identity:role:view";
 
     private final RbacRoleService service;
 
@@ -80,7 +87,7 @@ public class RbacController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        requireAdmin(user, tenant, groups);
+        requireReader(user, tenant, groups);
         return service.permissions();
     }
 
@@ -92,7 +99,7 @@ public class RbacController {
             String tenant,
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups) {
-        return service.listRoles(requireAdmin(user, tenant, groups)
+        return service.listRoles(requireReader(user, tenant, groups)
                 .tenantId());
     }
 
@@ -107,7 +114,7 @@ public class RbacController {
             @PathVariable String roleKey,
             @RequestParam(required = false) Integer version) {
         return service.getRole(
-                requireAdmin(user, tenant, groups).tenantId(), roleKey,
+                requireReader(user, tenant, groups).tenantId(), roleKey,
                 version);
     }
 
@@ -121,7 +128,7 @@ public class RbacController {
             String groups,
             @PathVariable String roleKey) {
         return service.listVersions(
-                requireAdmin(user, tenant, groups).tenantId(), roleKey);
+                requireReader(user, tenant, groups).tenantId(), roleKey);
     }
 
     @PutMapping(ApiPaths.ROLE_DRAFT)
@@ -191,7 +198,7 @@ public class RbacController {
             String groups,
             @PathVariable String roleKey) {
         return service.listAssignments(
-                requireAdmin(user, tenant, groups).tenantId(), roleKey);
+                requireReader(user, tenant, groups).tenantId(), roleKey);
     }
 
     @PostMapping(ApiPaths.ASSIGNMENTS)
@@ -237,7 +244,7 @@ public class RbacController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups,
             @RequestBody(required = false) SimulateRequest request) {
-        HeaderIdentity identity = requireAdmin(user, tenant, groups);
+        HeaderIdentity identity = requireReader(user, tenant, groups);
         if (request == null || request.userId() == null
                 || request.userId().isBlank()) {
             throw RbacException.invalid("userId bắt buộc");
@@ -260,7 +267,7 @@ public class RbacController {
             @RequestHeader(value = ApiHeaders.GROUPS, required = false)
             String groups,
             @RequestBody(required = false) EffectiveRequest request) {
-        HeaderIdentity identity = requireAdmin(user, tenant, groups);
+        HeaderIdentity identity = requireReader(user, tenant, groups);
         if (request == null || request.userId() == null
                 || request.userId().isBlank()) {
             throw RbacException.invalid("userId bắt buộc");
@@ -325,6 +332,16 @@ public class RbacController {
 
     private HeaderIdentity requireAdmin(String user, String tenant,
                                         String groups) {
+        return require(user, tenant, groups, true);
+    }
+
+    private HeaderIdentity requireReader(String user, String tenant,
+                                          String groups) {
+        return require(user, tenant, groups, false);
+    }
+
+    private HeaderIdentity require(String user, String tenant,
+                                   String groups, boolean write) {
         HeaderIdentity identity;
         try {
             identity = HeaderIdentity.parse(user, tenant, groups,
@@ -334,10 +351,14 @@ public class RbacController {
         }
         Set<String> callerGroups = identity.groups() == null ? Set.of()
                 : identity.groups();
+        boolean admin = callerGroups.contains(ADMIN_GROUP)
+                || callerGroups.contains(OPERATOR_GROUP)
+                || callerGroups.contains(RbacModels.ADMIN_PERMISSION)
+                || callerGroups.contains(ROLE_WRITE);
+        boolean reader = admin || callerGroups.contains(ROLE_VIEW)
+                || callerGroups.contains(ROLE_READ);
         if (identity.userId() == null || identity.userId().isBlank()
-                || !callerGroups.contains(ADMIN_GROUP)
-                        && !callerGroups.contains(
-                                RbacModels.ADMIN_PERMISSION)) {
+                || write && !admin || !write && !reader) {
             throw RbacException.forbidden();
         }
         String tenantId = identity.tenantId() == null

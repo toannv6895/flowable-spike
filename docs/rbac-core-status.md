@@ -68,3 +68,61 @@ phải parity claim.
 
 Xem báo cáo branch: test module security (engine/service/
 controller, H2 thật), arch-gate, quét credential trước push.
+
+## Lát 2 UI (2026-12-24, branch hub-rbac2-c-20261224)
+
+Hub Bảo mật → Vai trò, API thật `/api/rbac/**`, không mock:
+
+- **Cấp quản trị / chỉ đọc**: `identity:role:admin` /
+  `hub:role:write` / `access-hub` / `admin` ghi;
+  `identity:role:view` / `hub:role:read` chỉ đọc + mô phỏng
+  (backend `RbacController.requireReader`, ghi vẫn 403
+  fail-closed; shadow vẫn chỉ quản trị). Menu/route: cấp đọc chỉ
+  thấy section Bảo mật, route không có quyền Xem chuyển về
+  section đọc được (`visibleHubSections`/`resolveHubHash`).
+- **Ma trận permission** theo catalog thật
+  `GET /api/rbac/permissions` (module → resource × action), ô
+  chu trình không cấp → cho phép → chặn; grant scope hẹp giữ
+  nguyên khi sửa ô tenant. Thay ma trận màn hình cũ (map mất
+  mát nhiều màn hình trùng một permission).
+- **Gán user/group** (scope tenant ở UI; gán scope hẹp hiện
+  danh sách và không bị xoá khi lưu).
+- **Lịch sử version/diff/rollback**: `GET roles/{key}/versions`,
+  diff grant thêm/bỏ so với version trước, người tạo/phát hành,
+  hash rút gọn; rollback = nháp từ định nghĩa cũ + phát hành
+  (version mới, lịch sử giữ nguyên).
+- **Mô phỏng kiểm tra quyền**: `POST /api/rbac/simulate` +
+  `effective-permissions` (engine thật), hiện quyết định, vai
+  khớp, giải thích, quyền hiệu lực và menu thấy/ẩn theo quyền
+  Xem.
+- **Duyệt hai người / step-up hiển thị**: thêm permission nhạy
+  cảm (`identity:role:admin`, `identity:provider:admin`,
+  `governance:policy:admin`, `hub:secret:write`,
+  `hub:oauth:write`, `audit:log:export`, mọi `*:admin`) so với
+  bản đang hiệu lực → tag "Duyệt hai người: Cần" + xác nhận khi
+  lưu; trạng thái step-up thật từ
+  `GET /api/identity/access/step-up-policy` (không đọc được thì
+  "Chưa rõ"); lịch sử hiện người tạo ≠ người phát hành.
+- VI/EN đầy đủ key mới; mobile 390: tab cuộn ngang, ma trận
+  cuộn ngang trong khung, cột xếp dọc.
+
+Carry-over lát 2: backend **chưa enforce** duyệt hai người /
+step-up khi publish role (UI hiển thị + xác nhận, chưa chặn);
+enforce menu runtime theo effective-permissions RBAC chưa nối
+HubShell (menu hiện theo group/permission mang trong danh tính,
+mô phỏng hiện menu ẩn theo quyền hiệu lực); gán scope hẹp chưa
+sửa được ở UI (chỉ hiện + giữ nguyên); seed role hệ thống và
+bật enforce từng module vẫn là lát sau như trên.
+
+Đóng phần UI của QA D (D-03/D-09, 2026-12-24): xoá hẳn map
+màn hình chồng chéo `SCREEN_PERMISSIONS`/`permissionsFromGrants`
+và mô phỏng frontend `simulateUser` (bỏ deny); ma trận theo
+catalog thật, `updateRole` ghi nguyên grants nên deny/scope/
+wildcard không mất khi lưu, grant wildcard/scope hẹp hiện mục
+riêng để gỡ chủ động, ô ma trận ghi đè grant cụ thể không xoá
+wildcard; `listRoles` ở UI ưu tiên bản published, draft chờ chỉ
+gắn nhãn; tạo vai chặn trùng slug, lưu kiểm tra version
+published đã đổi thì tải lại thay vì ghi đè (backend
+`expectedVersion` vẫn carry-over). Phần backend của D-03
+(catalog permission Hub 4 segment) và D-09 (ghost assign,
+expectedVersion phía server) không thuộc lát UI này.

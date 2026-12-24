@@ -1,6 +1,9 @@
 import { Identity } from '../../api/types';
 import { fetchBlob, requestJson } from '../../formspike/api';
-import type { HubEnvironment, HubRole } from './rbacLogic';
+import { slugRoleKey } from './rbacLogic';
+import type {
+  HubEnvironment, HubRole, PermissionDef, RoleVersion,
+} from './rbacLogic';
 
 export type { HubEnvironment, HubRole } from './rbacLogic';
 
@@ -302,13 +305,26 @@ interface RbacGrant {
 }
 interface RbacRoleView {
   roleKey: string; version: number; status: string;
+  contentHash?: string | null;
   definition: {
     displayName: string; description?: string | null;
     grants: RbacGrant[];
   };
+  createdBy?: string | null; updatedBy?: string | null;
+  publishedBy?: string | null;
+  createdAt?: string | null; updatedAt?: string | null;
+  publishedAt?: string | null;
 }
 interface RbacAssignment {
   id: number; subjectType: string; subjectId: string;
+  scope?: { type: string; key: string };
+}
+export interface RbacDecision {
+  allowed: boolean; permission: string; reason?: string;
+  matchedRoleKey?: string | null;
+  matchedPermission?: string | null;
+  matchedEffect?: string | null;
+  explanation?: string[];
 }
 interface EnvView {
   envKey: string; displayName?: string; hostPrefix?: string;
@@ -319,57 +335,6 @@ interface EnvView {
   roleMapping?: Record<string, string[]>;
   accessGroups?: string[]; adminGroups?: string[];
 }
-const SCREEN_PERMISSIONS: Record<string, Record<string, string>> = {
-  'design.models': { view: 'design:model:view', edit: 'design:model:update', delete: 'design:model:delete' },
-  'design.forms': { view: 'design:model:view', edit: 'design:model:update', delete: 'design:model:delete' },
-  'design.pages': { view: 'design:model:view', edit: 'design:model:update', delete: 'design:model:delete' },
-  'design.sla': { view: 'design:model:view', edit: 'design:model:update', delete: 'design:model:delete' },
-  'work.tasks': { view: 'work:task:view', edit: 'work:task:update' },
-  'work.cases': { view: 'work:case:view', edit: 'work:case:update', delete: 'work:case:delete' },
-  'work.dashboard': { view: 'dashboard:dashboard:view', edit: 'dashboard:dashboard:update', delete: 'dashboard:dashboard:delete' },
-  'hub.instances': { view: 'hub:content:read' },
-  'hub.jobs': { view: 'hub:job:read' },
-  'hub.deployments': { view: 'hub:deployment:read' },
-  'hub.content': { view: 'hub:content:read', delete: 'hub:content:delete' },
-  'hub.audit': { view: 'audit:log:view' },
-  'hub.logs': { view: 'hub:log:read' },
-  'inspect.runtime': { view: 'inspect:instance:view', edit: 'inspect:instance:update', delete: 'inspect:instance:delete' },
-  'admin.identity': { view: 'identity:user:view', edit: 'identity:user:update' },
-  'admin.security': { view: 'identity:role:view', edit: 'identity:role:admin' },
-  'admin.environment': { view: 'identity:provider:admin', edit: 'identity:provider:admin' },
-};
-function grantsFromPermissions(
-  permissions: HubRole['permissions'],
-): RbacGrant[] {
-  const seen = new Set<string>(); const grants: RbacGrant[] = [];
-  for (const [screen, actions] of Object.entries(permissions)) {
-    for (const action of actions) {
-      const key = SCREEN_PERMISSIONS[screen]?.[action];
-      if (key && !seen.has(key)) {
-        seen.add(key);
-        grants.push({
-          permission: key, effect: 'allow',
-          scope: { type: 'tenant', key: '' },
-        });
-      }
-    }
-  }
-  return grants;
-}
-function permissionsFromGrants(
-  grants: RbacGrant[],
-): HubRole['permissions'] {
-  const permissions: HubRole['permissions'] = {};
-  const allowed = new Set(grants
-    .filter((g) => g.effect === 'allow').map((g) => g.permission));
-  for (const [screen, map] of Object.entries(SCREEN_PERMISSIONS)) {
-    const actions = Object.entries(map)
-      .filter(([, key]) => allowed.has(key))
-      .map(([action]) => action) as HubRole['permissions'][string];
-    if (actions.length) permissions[screen] = actions;
-  }
-  return permissions;
-}
 function roleFromView(
   view: RbacRoleView, assignments: RbacAssignment[],
 ): HubRole {
@@ -378,18 +343,20 @@ function roleFromView(
     name: view.definition.displayName,
     description: view.definition.description ?? null,
     version: view.version,
-    permissions: permissionsFromGrants(view.definition.grants ?? []),
+    status: view.status,
+    contentHash: view.contentHash ?? null,
+    grants: view.definition.grants ?? [],
+    assignments,
+    createdBy: view.createdBy ?? null,
+    updatedBy: view.updatedBy ?? null,
+    publishedBy: view.publishedBy ?? null,
+    publishedAt: view.publishedAt ?? null,
+    updatedAt: view.updatedAt ?? null,
     userIds: assignments.filter((a) => a.subjectType === 'user')
       .map((a) => a.subjectId),
     groupIds: assignments.filter((a) => a.subjectType === 'group')
       .map((a) => a.subjectId),
   };
-}
-function slugRoleKey(name: string): string {
-  const slug = name.toLowerCase().normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  return slug || `role-${Date.now()}`;
 }
 function envFromView(view?: EnvView): HubEnvironment {
   if (!view) {
@@ -600,15 +567,27 @@ export const hubApi = {
   // --- RBAC vai trò + Môi trường: adapter sang API thật
   // /api/rbac/** (security) và /api/identity/admin/environments
   // (identity). Ma trận màn hình <-> permission registry ở
-  // SCREEN_PERMISSIONS; không còn dữ liệu mẫu.
+  // catalog thật; grant deny/scope/wildcard giữ nguyên khi lưu.
   listRoles: async (identity: Identity): Promise<HubRole[]> => {
     const views = await requestJson<RbacRoleView[]>(
       identity, '/api/rbac/roles');
     return Promise.all(views.map(async (view) => {
-      const assignments = await requestJson<RbacAssignment[]>(
-        identity,
-        `/api/rbac/roles/${enc(view.roleKey)}/assignments`);
-      return roleFromView(view, assignments);
+      const [assignments, versions] = await Promise.all([
+        requestJson<RbacAssignment[]>(identity,
+          `/api/rbac/roles/${enc(view.roleKey)}/assignments`),
+        requestJson<RbacRoleView[]>(identity,
+          `/api/rbac/roles/${enc(view.roleKey)}/versions`)
+          .catch(() => [] as RbacRoleView[]),
+      ]);
+      // QA D-09: hiển thị bản published (engine theo published),
+      // draft chưa phát hành chỉ gắn nhãn, không thay ma trận.
+      const published = versions.find(
+        (v) => v.status === 'published');
+      const draft = versions.find((v) => v.status === 'draft');
+      const role = roleFromView(published ?? view, assignments);
+      role.draftVersion = draft && published
+        ? draft.version : null;
+      return role;
     }));
   },
 
@@ -633,7 +612,7 @@ export const hubApi = {
         body: JSON.stringify({
           displayName: role.name,
           description: role.description ?? null,
-          grants: grantsFromPermissions(role.permissions),
+          grants: role.grants ?? [],
         }),
       });
     const view = await requestJson<RbacRoleView>(
@@ -646,7 +625,9 @@ export const hubApi = {
       ...role.groupIds.map((id) => ({ type: 'group', id })),
     ];
     for (const item of current) {
-      if (!wanted.some((w) => w.type === item.subjectType
+      // Chỉ quản lý gán scope tenant ở UI; gán scope hẹp giữ nguyên.
+      if ((!item.scope || item.scope.type === 'tenant')
+          && !wanted.some((w) => w.type === item.subjectType
           && w.id === item.subjectId)) {
         await requestJson(identity,
           `/api/rbac/roles/${enc(role.id)}/assignments/${item.id}`,
@@ -676,6 +657,55 @@ export const hubApi = {
       { method: 'POST' });
     return { id, deleted: true };
   },
+
+  listPermissions: (identity: Identity) =>
+    requestJson<PermissionDef[]>(identity, '/api/rbac/permissions'),
+
+  roleVersions: (identity: Identity, id: string) =>
+    requestJson<RoleVersion[]>(
+      identity, `/api/rbac/roles/${enc(id)}/versions`),
+
+  /** Rollback = nháp từ định nghĩa version cũ rồi phát hành;
+   * lịch sử giữ nguyên, version mới đóng băng hash mới. */
+  rollbackRole: async (identity: Identity, id: string,
+                       version: RoleVersion) => {
+    await requestJson(identity, `/api/rbac/roles/${enc(id)}/draft`, {
+      method: 'PUT',
+      body: JSON.stringify(version.definition),
+    });
+    const view = await requestJson<RbacRoleView>(
+      identity, `/api/rbac/roles/${enc(id)}/publish`,
+      { method: 'POST' });
+    const assignments = await requestJson<RbacAssignment[]>(
+      identity, `/api/rbac/roles/${enc(id)}/assignments`);
+    return roleFromView(view, assignments);
+  },
+
+  simulatePermission: (identity: Identity, userId: string,
+                       groups: string[], permission: string) =>
+    requestJson<RbacDecision>(identity, '/api/rbac/simulate', {
+      method: 'POST',
+      body: JSON.stringify({
+        userId, groups, permission, scopePath: [],
+      }),
+    }),
+
+  effectivePermissions: async (identity: Identity, userId: string,
+                               groups: string[]) => {
+    const result = await requestJson<{
+      userId: string; permissions: string[];
+    }>(identity, '/api/rbac/effective-permissions', {
+      method: 'POST',
+      body: JSON.stringify({ userId, groups, scopePath: [] }),
+    });
+    return result.permissions ?? [];
+  },
+
+  /** Trạng thái step-up thật của tenant; caller không đủ quyền
+   * đọc chính sách thì panel hiện "Chưa rõ", không chặn màn hình. */
+  stepUpPolicy: (identity: Identity) =>
+    requestJson<{ enabled?: boolean; actions?: string[] }>(
+      identity, '/api/identity/access/step-up-policy'),
 
   getEnvironment: async (identity: Identity) => {
     const list = await requestJson<EnvView[]>(
