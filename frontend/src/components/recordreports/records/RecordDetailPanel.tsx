@@ -7,6 +7,10 @@ import {
   type RecordView,
 } from '../../../api/recordReports';
 import type { Identity } from '../../../api/types';
+import type {
+  RecordBindingField, RecordDetailMode,
+} from '../../../formspike/schema';
+import { resolveLabel } from '../../../formspike/schema';
 import { Btn, IconBtn } from '../../../ui';
 import { CanonicalIcon } from '../../../icons';
 import { RecordActionButtons } from '../../recordactions/RecordActionButtons';
@@ -38,13 +42,23 @@ import { RecordFormPanel } from './RecordFormPanel';
  * động khai báo, sửa/xoá/in. Tham chiếu ngoài phạm vi hiện cờ ẩn.
  */
 export function RecordDetailPanel({ identity, typeKey, recordId,
-  onBack, onPrint }: {
+  onBack, onPrint, fields: configuredFields, mode, reloadKey,
+  onSaved }: {
   identity: Identity;
   typeKey: string;
   recordId: string;
   onBack?: () => void;
   onPrint?: (typeKey: string, recordId: string) => void;
+  /** recordBinding.fields: chỉ hiện các trường này theo thứ tự. */
+  fields?: RecordBindingField[];
+  /** recordBinding.mode: view chỉ xem; edit sửa được; create tạo mới. */
+  mode?: RecordDetailMode;
+  /** Tăng để tải lại (events reload từ element kề bên). */
+  reloadKey?: number;
+  /** Lưu xong (sửa/tạo) để element kề bên làm mới. */
+  onSaved?: (recordId: string) => void;
 }) {
+  const readOnly = mode === 'view';
   const s = useRecordReportStrings();
   const locale = useLocale();
   const [definition, setDefinition] = useState<RecordTypeDef | null>(
@@ -67,14 +81,16 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
     try {
       const [types, loaded] = await Promise.all([
         recordReportsApi.definitions(identity),
-        recordReportsApi.get(identity, typeKey, recordId),
+        recordId
+          ? recordReportsApi.get(identity, typeKey, recordId)
+          : Promise.resolve(null),
       ]);
       const def = types.find((type) => type.typeKey === typeKey)
         ?? null;
       setDefinition(def);
       setAllTypes(types);
       setRecord(loaded);
-      if (def) {
+      if (def && loaded) {
         const childEntries: Record<string, RecordView[]> = {};
         await Promise.all(sortedFields(def)
           .filter((field) => field.kind === 'CHILD_COLLECTION')
@@ -112,7 +128,7 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
     }
   }, [identity, typeKey, recordId, s]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, reloadKey]);
 
   const act = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -128,6 +144,14 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
   };
 
   if (loading) return <div style={panelStyle}><StateBox kind="loading" /></div>;
+  if (mode === 'create' && !recordId && definition) {
+    return (
+      <RecordFormPanel identity={identity} definition={definition}
+        record={null}
+        onSaved={(saved) => { onSaved?.(saved.id); }}
+        onCancel={() => onBack?.()} />
+    );
+  }
   if (!record || !definition) {
     return (
       <div style={panelStyle}>
@@ -142,15 +166,31 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
     return (
       <RecordFormPanel identity={identity} definition={definition}
         record={record}
-        onSaved={() => { setEditing(false); void load(); }}
+        onSaved={(saved) => {
+          setEditing(false);
+          onSaved?.(saved.id);
+          void load();
+        }}
         onCancel={() => setEditing(false)} />
     );
   }
 
-  const transitions = definition.transitions.filter(
+  const transitions = readOnly ? [] : definition.transitions.filter(
     (transition) => record.status != null
       && transition.fromStatuses.includes(record.status));
-  const fields = detailFields(definition, record);
+  const allDetailFields = detailFields(definition, record);
+  const configured = configuredFields?.length
+    ? configuredFields : null;
+  const fields = configured
+    ? configured.flatMap((configuredField) => {
+      const field = allDetailFields.find(
+        (item) => item.name === configuredField.name);
+      return field ? [{ field, configuredField }] : [];
+    })
+    : allDetailFields.map((field) => ({ field, configuredField: null }));
+  const visibleChildren = Object.entries(children).filter(
+    ([childField]) => !configured
+      || configured.some((item) => item.name === childField));
 
   return (
     <div style={panelStyle}>
@@ -168,9 +208,12 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
               {s('print')}
             </Btn>
           )}
-          <Btn variant="secondary" onClick={() => setEditing(true)}>
-            {s('edit')}
-          </Btn>
+          {!readOnly && (
+            <Btn variant="secondary" onClick={() => setEditing(true)}>
+              {s('edit')}
+            </Btn>
+          )}
+          {!readOnly && (
           <Btn variant="danger" loading={busy}
             onClick={() => {
               if (!window.confirm(s('confirmDelete'))) return;
@@ -181,6 +224,7 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
                 onBack?.();
               });
             }}>{s('delete')}</Btn>
+          )}
         </span>
       )}>
         {record.businessKey ?? recordLabel(record)}
@@ -220,19 +264,22 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
         </div>
       )}
 
-      <RecordActionButtons identity={identity} targetTypeKey={typeKey}
-        targetId={recordId} rowVersion={record.rowVersion}
-        onDone={() => void load()} />
+      {!readOnly && (
+        <RecordActionButtons identity={identity} targetTypeKey={typeKey}
+          targetId={recordId} rowVersion={record.rowVersion}
+          onDone={() => void load()} />
+      )}
 
       <div style={cardStyle}>
         <dl style={{ display: 'grid', gap: '10px 24px', margin: 0,
           gridTemplateColumns:
             'repeat(auto-fit, minmax(220px, 1fr))' }}>
-          {fields.map((field) => (
+          {fields.map(({ field, configuredField }) => (
             <div key={field.name}>
               <dt style={{ fontSize: 12,
                 color: 'var(--ds-text-muted, #52616c)' }}>
-                {localizedLabel(field.labels, locale, field.name)}
+                {resolveLabel(configuredField?.label, locale)
+                  || localizedLabel(field.labels, locale, field.name)}
               </dt>
               <dd style={{ margin: '2px 0 0', fontWeight: 600 }}>
                 {displayValue(record.data[field.name], locale,
@@ -247,7 +294,7 @@ export function RecordDetailPanel({ identity, typeKey, recordId,
         {fields.length === 0 && <StateBox kind="empty" />}
       </div>
 
-      {Object.entries(children).map(([childField, rows]) => {
+      {visibleChildren.map(([childField, rows]) => {
         const fieldDef = definition.fields.find(
           (field) => field.name === childField);
         const childDef = allTypes.find(

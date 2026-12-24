@@ -93,6 +93,25 @@ public class RecordPrintService {
         return def;
     }
 
+    /**
+     * Draft/published tách riêng cho cài template (cùng package):
+     * cài gói phải phân biệt published đúng nội dung (đã cài, giữ
+     * nguyên draft đang soạn bản mới) với draft trùng mã khác nội
+     * dung (xung đột, không ghi đè) — list/get gộp draft-trước
+     * không đủ. Chỉ admin/designer như soạn/publish mẫu in.
+     */
+    Optional<PrintTemplateDefinition> draftOf(ActorContext actor,
+                                   String key) {
+        RecordReportService.requireDesigner(actor);
+        return repository.findDraft(actor.tenantId(), key);
+    }
+
+    Optional<PrintTemplateDefinition> publishedOf(ActorContext actor,
+                                       String key) {
+        RecordReportService.requireDesigner(actor);
+        return repository.findPublished(actor.tenantId(), key);
+    }
+
     public PrintTemplateDefinition saveDraft(ActorContext actor,
                                              PrintTemplateDefinition draft) {
         RecordReportService.requireDesigner(actor);

@@ -66,6 +66,63 @@ class RecordBindingContractTest {
     }
 
     @Test
+    void richRecordFieldsValidateOnFormAndPage() throws Exception {
+        String rich = """
+            {"key":"richPage","name":"Rich","modelType":"page",
+             "components":[
+              {"id":"grid","type":"datatable","label":"Grid",
+               "excelMode":"both",
+               "events":{"onRowSelect":[{"kind":"reload",
+                 "targetComponentId":"detail"}]},
+               "recordBinding":{"view":"list","typeKey":"order",
+                 "columns":[{"name":"code","label":{"vi":"Mã","en":"Code"},
+                   "sortable":true,"filterable":true},
+                  {"name":"total","cellType":"currency","sortable":true},
+                  {"name":"status","cellType":"badge"}],
+                 "searchFields":["code"],"selectionVariable":"selectedId",
+                 "pageSize":20,"showTotal":true,"selectable":"single"}},
+              {"id":"detail","type":"scopeDetail","label":"Detail",
+               "recordBinding":{"view":"detail","typeKey":"order",
+                 "recordIdVariable":"selectedId","mode":"view",
+                 "fields":[{"name":"code","readOnly":true},
+                   {"name":"total"}]}},
+              {"id":"approve","type":"button","label":"Approve",
+               "confirm":{"title":{"vi":"Duyệt","en":"Approve"},
+                 "message":{"vi":"Chắc chắn?","en":"Sure?"}},
+               "events":{"onActionDone":[{"kind":"reload",
+                 "targetComponentId":"grid"}]},
+               "recordBinding":{"view":"action","typeKey":"order",
+                 "recordIdVariable":"selectedId",
+                 "actionKey":"approve_order",
+                 "inputs":[{"name":"qty","required":true,
+                   "label":{"vi":"Số lượng","en":"Quantity"},
+                   "validations":[{"type":"min","value":0}]}]}},
+              {"id":"balance","type":"record","label":"Balance",
+               "recordBinding":{"view":"balances","typeKey":"order",
+                 "recordIdVariable":"selectedId","field":"onHand"}},
+              {"id":"history","type":"list","label":"History",
+               "recordBinding":{"view":"history","typeKey":"order",
+                 "recordIdVariable":"selectedId","limit":50}},
+              {"id":"total","type":"number","variable":"total",
+               "label":"Total",
+               "valueSource":{"kind":"recordField","typeKey":"order",
+                 "recordIdVariable":"selectedId","field":"total",
+                 "refreshOn":["rowSelect","actionDone","recordSaved"]}}],
+             "outcomes":[]}
+            """;
+        assertThat(pageValidator.validate(mapper.readTree(rich))).isEmpty();
+        // Form không nhận datatable/scopeDetail (page-only): cùng
+        // binding giàu gắn trên record/list vẫn validate.
+        assertThat(formValidator.validate(mapper.readTree(rich
+                .replace("\"modelType\":\"page\"",
+                        "\"modelType\":\"form\"")
+                .replace("\"type\":\"datatable\"",
+                        "\"type\":\"record\"")
+                .replace("\"type\":\"scopeDetail\"",
+                        "\"type\":\"list\"")))).isEmpty();
+    }
+
+    @Test
     void invalidRecordFieldsAreRejected() throws Exception {
         String[] invalid = {
             // record element without binding
@@ -89,6 +146,56 @@ class RecordBindingContractTest {
             // onBlur action invalid kind
             "{\"id\":\"t\",\"type\":\"text\",\"variable\":\"t\","
                 + "\"onBlur\":[{\"kind\":\"eval\"}]}",
+            // rich binding: unknown key rejected (no dead config)
+            "{\"id\":\"r\",\"type\":\"record\",\"label\":\"R\","
+                + "\"recordBinding\":{\"view\":\"list\","
+                + "\"typeKey\":\"order\",\"colunms\":[]}}",
+            // rich binding: selectable outside enum
+            "{\"id\":\"r\",\"type\":\"record\",\"label\":\"R\","
+                + "\"recordBinding\":{\"view\":\"list\","
+                + "\"typeKey\":\"order\",\"selectable\":\"many\"}}",
+            // rich binding: pageSize over cap
+            "{\"id\":\"r\",\"type\":\"record\",\"label\":\"R\","
+                + "\"recordBinding\":{\"view\":\"list\","
+                + "\"typeKey\":\"order\",\"pageSize\":5000}}",
+            // rich binding: column without field name
+            "{\"id\":\"r\",\"type\":\"record\",\"label\":\"R\","
+                + "\"recordBinding\":{\"view\":\"list\","
+                + "\"typeKey\":\"order\",\"columns\":[{\"label\":\"X\"}]}}",
+            // rich binding: detail mode outside enum
+            "{\"id\":\"r\",\"type\":\"record\",\"label\":\"R\","
+                + "\"recordBinding\":{\"view\":\"detail\","
+                + "\"typeKey\":\"order\",\"recordIdVariable\":\"oid\","
+                + "\"mode\":\"destroy\"}}",
+            // rich binding: action input validation regex broken
+            "{\"id\":\"r\",\"type\":\"record\",\"label\":\"R\","
+                + "\"recordBinding\":{\"view\":\"action\","
+                + "\"typeKey\":\"order\",\"recordIdVariable\":\"oid\","
+                + "\"inputs\":[{\"name\":\"qty\",\"validations\":"
+                + "[{\"type\":\"pattern\",\"pattern\":\"([\"}]}]}}",
+            // excelMode outside enum / without binding
+            "{\"id\":\"r\",\"type\":\"record\",\"label\":\"R\","
+                + "\"excelMode\":\"all\",\"recordBinding\":"
+                + "{\"view\":\"list\",\"typeKey\":\"order\"}}",
+            "{\"id\":\"r\",\"type\":\"datatable\",\"label\":\"R\","
+                + "\"excelMode\":\"export\"}",
+            // events unknown hook / reload without target
+            "{\"id\":\"r\",\"type\":\"record\",\"label\":\"R\","
+                + "\"recordBinding\":{\"view\":\"list\","
+                + "\"typeKey\":\"order\"},\"events\":"
+                + "{\"onHover\":[{\"kind\":\"reload\","
+                + "\"targetComponentId\":\"x\"}]}}",
+            "{\"id\":\"r\",\"type\":\"record\",\"label\":\"R\","
+                + "\"recordBinding\":{\"view\":\"list\","
+                + "\"typeKey\":\"order\"},\"events\":"
+                + "{\"onRowSelect\":[{\"kind\":\"reload\"}]}}",
+            // valueSource refreshOn unknown trigger / unknown key
+            "{\"id\":\"t\",\"type\":\"number\",\"variable\":\"t\","
+                + "\"valueSource\":{\"kind\":\"recordField\","
+                + "\"typeKey\":\"order\",\"recordIdVariable\":\"oid\","
+                + "\"field\":\"total\",\"refreshOn\":[\"hover\"]}}",
+            "{\"id\":\"t\",\"type\":\"number\",\"variable\":\"t\","
+                + "\"valueSource\":{\"kind\":\"static\",\"valeu\":1}}",
         };
         for (String component : invalid) {
             String form = "{\"key\":\"badForm\",\"name\":\"Bad\","

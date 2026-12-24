@@ -31,14 +31,17 @@ import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.DataAccessPolicy;
 import com.example.spike.recordstore.api.DataActionDefinition;
+import com.example.spike.recordstore.api.DataAccessGate;
 import com.example.spike.recordstore.api.DataActionExecutor;
 import com.example.spike.recordstore.api.DataGrant;
 import com.example.spike.recordstore.api.FieldAccess;
 import com.example.spike.recordstore.api.Operation;
+import com.example.spike.recordstore.api.PrintTemplateDefinition;
 import com.example.spike.recordstore.api.RecordCommands;
 import com.example.spike.recordstore.api.RecordStore;
 import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.api.RecordView;
+import com.example.spike.recordstore.api.ReportDefinition;
 import com.example.spike.recordstore.api.TemplateErrorCodes;
 import com.example.spike.recordstore.api.TemplateInstallPreview;
 import com.example.spike.recordstore.api.TemplateInstallResult;
@@ -49,9 +52,10 @@ import com.example.spike.recordstore.api.TemplateScreenPublisher;
  * template): cài hai lần, trùng mã không ghi đè, nhân bản mã, lỗi
  * giữa chừng chạy lại, tenant A không chạm tenant B, hợp nhất
  * chính sách không nuốt grant cũ, draft chính sách soạn dở chặn
- * hợp nhất, designer không cài được, claim đua cài. Bề mặt
- * Excel/báo cáo/in/builder thuộc đội A/B/C — ma trận đầy đủ chạy
- * khi tích hợp, ở đây chỉ khẳng định phần đội D sở hữu.
+ * hợp nhất, designer không cài được, claim đua cài, báo cáo/mẫu
+ * in nhân bản hậu tố + trùng mã published/draft + clone hai lần.
+ * Bề mặt Excel/builder thuộc đội A/C — ma trận đầy đủ chạy khi
+ * tích hợp, ở đây chỉ khẳng định phần template sở hữu.
  */
 class TemplateInstallAdversarialTest {
 
@@ -60,6 +64,8 @@ class TemplateInstallAdversarialTest {
     private FakePolicyRepo policyRepo;
     private FakeStore store;
     private TemplateInstallExecutor executor;
+    private FakeReportRepo reportRepo;
+    private FakePrintRepo printRepo;
     private TemplatePackage leave;
     private TemplatePackage mini;
 
@@ -153,6 +159,31 @@ class TemplateInstallAdversarialTest {
                                 .published(tenant, key).orElse(null));
         return new TemplateInstallExecutor(definitions,
                 actionService, provider(policyService),
+                provider(publisher), store.proxy());
+    }
+
+    /** Executor có bề mặt báo cáo/in thật trên repo giả trong bộ nhớ. */
+    private TemplateInstallExecutor executorWithReportPrint(
+            TemplateScreenPublisher publisher) {
+        reportRepo = new FakeReportRepo();
+        printRepo = new FakePrintRepo();
+        DataActionDefinitionService actionService =
+                new DataActionDefinitionService(actionRepo,
+                        proxy(DataActionExecutor.class), store.proxy(),
+                        provider(new com.example.spike.expression
+                                .application
+                                .DefaultExpressionEngine()));
+        DataAccessPolicyService policyService =
+                new DataAccessPolicyService(policyRepo,
+                        (tenant, key) -> definitions
+                                .published(tenant, key).orElse(null));
+        RecordReportService reportService = new RecordReportService(
+                reportRepo, store.proxy(), proxy(DataAccessGate.class));
+        RecordPrintService printService = new RecordPrintService(
+                printRepo, store.proxy());
+        return new TemplateInstallExecutor(definitions,
+                actionService, provider(policyService),
+                provider(reportService), provider(printService),
                 provider(publisher), store.proxy());
     }
 
@@ -288,23 +319,43 @@ class TemplateInstallAdversarialTest {
                 .count(), result.steps().toString());
         String page = publisher.screens
                 .get("tenant-a|miniDocumentPage").schemaJson();
-        // Bảng/nút duyệt/in/lịch sử/Excel thành element hiện có +
-        // recordBinding; field giàu của hợp đồng C không mang sang.
+        // Bảng/nút duyệt/in/lịch sử thành element hiện có +
+        // recordBinding, field giàu mang đủ: cột/tìm kiếm/chọn
+        // dòng/trường chi tiết/limit/confirm/events, excelMode
+        // trực tiếp trên bảng (không nút Excel riêng trong schema).
         assertTrue(page.contains("\"view\":\"list\""));
         assertTrue(page.contains("\"view\":\"action\""));
         assertTrue(page.contains(
                 "\"actionKey\":\"approve_document\""));
         assertTrue(page.contains("\"view\":\"print\""));
         assertTrue(page.contains("\"view\":\"history\""));
-        assertTrue(page.contains("\"view\":\"excelExport\""));
-        assertTrue(page.contains("\"view\":\"excelImport\""));
-        assertFalse(page.contains("selectionVariable"));
-        assertFalse(page.contains("onRowSelect"));
+        assertTrue(page.contains("\"excelMode\":\"both\""));
+        assertFalse(page.contains("\"view\":\"excelExport\""));
+        assertFalse(page.contains("\"view\":\"excelImport\""));
+        assertFalse(page.contains("docTableExcelExport"));
+        assertTrue(page.contains(
+                "\"selectionVariable\":\"selectedDocumentId\""));
+        assertTrue(page.contains("\"searchFields\""));
+        assertTrue(page.contains("\"columns\""));
+        assertTrue(page.contains("\"pageSize\":20"));
+        assertTrue(page.contains("\"showTotal\":true"));
+        assertTrue(page.contains("\"selectable\":\"single\""));
+        assertTrue(page.contains("\"fields\""));
+        assertTrue(page.contains("\"mode\":\"view\""));
+        assertTrue(page.contains("\"limit\":50"));
+        assertTrue(page.contains("\"confirm\""));
+        assertTrue(page.contains("\"onRowSelect\""));
+        assertTrue(page.contains("\"onActionDone\""));
         String form = publisher.screens
                 .get("tenant-a|miniDocumentForm").schemaJson();
         assertTrue(form.contains("\"kind\":\"recordField\""));
         assertTrue(form.contains("^CT-[0-9]+$"));
-        assertFalse(form.contains("refreshOn"));
+        assertTrue(form.contains("\"refreshOn\""));
+        assertTrue(form.contains("\"mode\":\"edit\""));
+        String catalogForm = publisher.screens
+                .get("tenant-a|miniCatalogItemForm").schemaJson();
+        assertTrue(catalogForm.contains("\"inputs\""));
+        assertTrue(catalogForm.contains("\"refreshOn\""));
         TemplateInstallResult again = withScreens.install(admin,
                 miniScreens, options(""));
         assertEquals(
@@ -348,12 +399,307 @@ class TemplateInstallAdversarialTest {
         assertTrue(page.contains("\"typeKey\":\"document_v2\""));
         assertTrue(page.contains(
                 "\"actionKey\":\"approve_document_v2\""));
-        // Báo cáo không nhân bản theo hành vi cũ: giữ mã gốc.
+        // Báo cáo/mẫu in nhân bản cùng gói: binding màn hình clone
+        // trỏ mã clone, không trỏ bản gốc trỏ loại gốc.
         String catalog = publisher.screens
                 .get("tenant-a|miniCatalogPage_v2").schemaJson();
         assertTrue(catalog.contains(
+                "\"reportKey\":\"document_total_by_region_v2\""),
+                catalog);
+        assertFalse(catalog.contains(
                 "\"reportKey\":\"document_total_by_region\""));
+        assertTrue(publisher.screens.values().stream()
+                .filter(sc -> sc.key().endsWith("_v2"))
+                .anyMatch(sc -> sc.schemaJson().contains(
+                        "\"printTemplateKey\":\"document_print_v2\"")));
+        assertTrue(publisher.screens.values().stream()
+                .filter(sc -> sc.key().endsWith("_v2"))
+                .noneMatch(sc -> sc.schemaJson().contains(
+                        "\"printTemplateKey\":\"document_print\"")));
     }
+
+    @Test
+    void cloneSuffixClonesReportPrintMiniAndRecloneIsNoop()
+            throws Exception {
+        TemplatePackage miniScreens =
+                loadPackageWithScreens("mini-management");
+        FakeScreenPublisher publisher = new FakeScreenPublisher();
+        TemplateInstallExecutor full =
+                executorWithReportPrint(publisher);
+        TemplateInstallResult first = full.install(admin, miniScreens,
+                options(""));
+        assertEquals(TemplateInstallResult.Status.INSTALLED,
+                first.status(), first.steps().toString());
+        assertEquals("document", reportRepo.published
+                .get("tenant-a|document_total_by_region")
+                .sourceTypeKey());
+        assertEquals("document", printRepo.published
+                .get("tenant-a|document_print").typeKey());
+        assertEquals(6, store.created.size());
+
+        // Xem trước clone: báo cáo/in mã clone là CREATE, bản gốc
+        // xem lại là ALREADY_INSTALLED.
+        TemplateInstallPreview clonePreview = full.preview(admin,
+                miniScreens, options("_v2"));
+        assertTrue(clonePreview.installable(),
+                clonePreview.items().toString());
+        assertTrue(clonePreview.items().stream().anyMatch(i -> i.kind()
+                == TemplateInstallPreview.ItemKind.REPORT
+                && i.key().equals("document_total_by_region_v2")
+                && i.action()
+                        == TemplateInstallPreview.ItemAction.CREATE));
+        assertTrue(clonePreview.items().stream().anyMatch(i -> i.kind()
+                == TemplateInstallPreview.ItemKind.PRINT_TEMPLATE
+                && i.key().equals("document_print_v2")
+                && i.action()
+                        == TemplateInstallPreview.ItemAction.CREATE));
+        TemplateInstallPreview againPreview = full.preview(admin,
+                miniScreens, options(""));
+        assertTrue(againPreview.items().stream()
+                .filter(i -> i.kind()
+                        == TemplateInstallPreview.ItemKind.REPORT
+                        || i.kind() == TemplateInstallPreview.ItemKind
+                                .PRINT_TEMPLATE)
+                .allMatch(i -> i.action()
+                        == TemplateInstallPreview.ItemAction
+                                .ALREADY_INSTALLED),
+                againPreview.items().toString());
+
+        TemplateInstallResult cloned = full.install(admin, miniScreens,
+                options("_v2"));
+        assertEquals(TemplateInstallResult.Status.INSTALLED,
+                cloned.status(), cloned.steps().toString());
+        // Bản clone riêng trỏ loại clone; bản gốc không bị chạm.
+        assertEquals("document_v2", reportRepo.published
+                .get("tenant-a|document_total_by_region_v2")
+                .sourceTypeKey());
+        assertEquals("document_v2", printRepo.published
+                .get("tenant-a|document_print_v2").typeKey());
+        assertEquals("document", reportRepo.published
+                .get("tenant-a|document_total_by_region")
+                .sourceTypeKey());
+        assertEquals(1, reportRepo.published
+                .get("tenant-a|document_total_by_region").version());
+        // Dữ liệu mẫu clone là bản ghi riêng của loại clone.
+        assertEquals(12, store.created.size());
+        assertEquals(6, store.created.values().stream()
+                .filter(v -> v.typeKey().endsWith("_v2")).count());
+
+        // Clone cùng hậu tố lần hai: no-op toàn bộ.
+        int reportPublishes = reportRepo.publishCount;
+        int printPublishes = printRepo.publishCount;
+        int definitionPublishes = definitions.publishCount;
+        TemplateInstallResult recloned = full.install(admin,
+                miniScreens, options("_v2"));
+        assertEquals(TemplateInstallResult.Status.ALREADY_INSTALLED,
+                recloned.status(), recloned.steps().toString());
+        assertEquals(reportPublishes, reportRepo.publishCount);
+        assertEquals(printPublishes, printRepo.publishCount);
+        assertEquals(definitionPublishes, definitions.publishCount);
+        assertEquals(12, store.created.size());
+
+        // Hậu tố khác: thêm một bản clone độc lập nữa.
+        TemplateInstallResult third = full.install(admin, miniScreens,
+                options("_v3"));
+        assertEquals(TemplateInstallResult.Status.INSTALLED,
+                third.status(), third.steps().toString());
+        assertEquals("document_v3", reportRepo.published
+                .get("tenant-a|document_total_by_region_v3")
+                .sourceTypeKey());
+        assertEquals("document_v3", printRepo.published
+                .get("tenant-a|document_print_v3").typeKey());
+        assertEquals(18, store.created.size());
+    }
+
+    @Test
+    void cloneSuffixClonesReportPrintLeaveAndRecloneIsNoop()
+            throws Exception {
+        TemplatePackage leaveScreens =
+                loadPackageWithScreens("leave-request");
+        FakeScreenPublisher publisher = new FakeScreenPublisher();
+        TemplateInstallExecutor full =
+                executorWithReportPrint(publisher);
+        assertEquals(TemplateInstallResult.Status.INSTALLED,
+                full.install(admin, leaveScreens, options(""))
+                        .status());
+        TemplateInstallResult cloned = full.install(admin,
+                leaveScreens, options("_v2"));
+        assertEquals(TemplateInstallResult.Status.INSTALLED,
+                cloned.status(), cloned.steps().toString());
+        assertEquals("leave_request_v2", reportRepo.published
+                .get("tenant-a|leave_days_by_unit_v2").sourceTypeKey());
+        assertEquals("leave_request_v2", printRepo.published
+                .get("tenant-a|leave_request_print_v2").typeKey());
+        assertEquals("leave_request", reportRepo.published
+                .get("tenant-a|leave_days_by_unit").sourceTypeKey());
+        assertTrue(publisher.screens.values().stream()
+                .filter(sc -> sc.key().endsWith("_v2"))
+                .anyMatch(sc -> sc.schemaJson().contains(
+                        "\"reportKey\":\"leave_days_by_unit_v2\"")));
+        assertTrue(publisher.screens.values().stream()
+                .filter(sc -> sc.key().endsWith("_v2"))
+                .anyMatch(sc -> sc.schemaJson().contains(
+                        "\"printTemplateKey\""
+                                + ":\"leave_request_print_v2\"")));
+        assertEquals(4, store.created.size());
+        TemplateInstallResult recloned = full.install(admin,
+                leaveScreens, options("_v2"));
+        assertEquals(TemplateInstallResult.Status.ALREADY_INSTALLED,
+                recloned.status(), recloned.steps().toString());
+        assertEquals(4, store.created.size());
+    }
+
+    @Test
+    void reportPrintPublishedConflictBlocksWholeInstall() {
+        TemplateInstallExecutor full = executorWithReportPrint(null);
+        reportRepo.published.put("tenant-a|leave_days_by_unit",
+                new ReportDefinition("tenant-a", "leave_days_by_unit",
+                        1, ReportDefinition.Status.PUBLISHED,
+                        Map.of("vi", "Bản khác"), "leave_request",
+                        "orgUnit",
+                        List.of(new ReportDefinition.Measure("count",
+                                null, Map.of())),
+                        null, null, null, "bar", "hash-khac"));
+        printRepo.published.put("tenant-a|leave_request_print",
+                new PrintTemplateDefinition("tenant-a",
+                        "leave_request_print", 1,
+                        PrintTemplateDefinition.Status.PUBLISHED,
+                        Map.of("vi", "Bản khác"), "leave_request",
+                        "code", List.of("code"), null, List.of(),
+                        List.of(), "hash-khac"));
+        TemplateInstallPreview preview = full.preview(admin, leave,
+                options(""));
+        assertFalse(preview.installable());
+        assertEquals(2, preview.items().stream()
+                .filter(i -> i.action()
+                        == TemplateInstallPreview.ItemAction.CONFLICT)
+                .count(), preview.items().toString());
+        TemplateInstallResult result = full.install(admin, leave,
+                options(""));
+        assertEquals(TemplateInstallResult.Status.BLOCKED,
+                result.status(), result.steps().toString());
+        // Không ghi đè, không cài dở phần còn lại.
+        assertEquals(0, definitions.publishCount);
+        assertEquals(0, reportRepo.publishCount);
+        assertEquals(0, printRepo.publishCount);
+        assertTrue(store.created.isEmpty());
+        assertEquals("hash-khac", reportRepo.published
+                .get("tenant-a|leave_days_by_unit").contentHash());
+        assertEquals("hash-khac", printRepo.published
+                .get("tenant-a|leave_request_print").contentHash());
+    }
+
+    @Test
+    void reportPrintDraftConflictBlocksAndKeepsDraft() {
+        TemplateInstallExecutor full = executorWithReportPrint(null);
+        ReportDefinition reportDraft = new ReportDefinition("tenant-a",
+                "leave_days_by_unit", 1,
+                ReportDefinition.Status.DRAFT, Map.of("vi", "Soạn dở"),
+                "leave_request", "orgUnit",
+                List.of(new ReportDefinition.Measure("count", null,
+                        Map.of())),
+                null, null, null, "bar", null);
+        PrintTemplateDefinition printDraft =
+                new PrintTemplateDefinition("tenant-a",
+                        "leave_request_print", 1,
+                        PrintTemplateDefinition.Status.DRAFT,
+                        Map.of("vi", "Soạn dở"), "leave_request",
+                        "code", List.of("code"), null, List.of(),
+                        List.of(), null);
+        reportRepo.drafts.put("tenant-a|leave_days_by_unit",
+                reportDraft);
+        printRepo.drafts.put("tenant-a|leave_request_print",
+                printDraft);
+        TemplateInstallResult result = full.install(admin, leave,
+                options(""));
+        assertEquals(TemplateInstallResult.Status.BLOCKED,
+                result.status(), result.steps().toString());
+        assertEquals(0, definitions.publishCount);
+        assertEquals(reportDraft, reportRepo.drafts
+                .get("tenant-a|leave_days_by_unit"));
+        assertEquals(printDraft, printRepo.drafts
+                .get("tenant-a|leave_request_print"));
+    }
+
+    @Test
+    void reportPrintDraftSameContentPublishesDraftAsIs() {
+        TemplateInstallExecutor full = executorWithReportPrint(null);
+        // Draft đúng nội dung gói (hàm chỉ tiêu viết thường như
+        // người soạn qua UI): cài publish chính draft này.
+        reportRepo.drafts.put("tenant-a|leave_days_by_unit",
+                new ReportDefinition("tenant-a", "leave_days_by_unit",
+                        3, ReportDefinition.Status.DRAFT,
+                        Map.of("vi", "Ngày phép theo đơn vị",
+                                "en", "Leave days by unit"),
+                        "leave_request", "orgUnit",
+                        List.of(new ReportDefinition.Measure("sum",
+                                        "days", Map.of()),
+                                new ReportDefinition.Measure("count",
+                                        null, Map.of())),
+                        null, null, null, "bar", null));
+        printRepo.drafts.put("tenant-a|leave_request_print",
+                new PrintTemplateDefinition("tenant-a",
+                        "leave_request_print", 2,
+                        PrintTemplateDefinition.Status.DRAFT,
+                        Map.of("vi", "In đơn phép",
+                                "en", "Print leave request"),
+                        "leave_request", "code",
+                        List.of("code", "employee", "orgUnit", "days",
+                                "fromDate", "toDate"),
+                        null, List.of(), List.of(), null));
+        TemplateInstallResult result = full.install(admin, leave,
+                options(""));
+        assertEquals(TemplateInstallResult.Status.INSTALLED,
+                result.status(), result.steps().toString());
+        assertEquals(0, reportRepo.saveCount);
+        assertEquals(0, printRepo.saveCount);
+        assertEquals(3, reportRepo.published
+                .get("tenant-a|leave_days_by_unit").version());
+        assertEquals(2, printRepo.published
+                .get("tenant-a|leave_request_print").version());
+    }
+
+    @Test
+    void reinstallKeepsNewerDraftBesidePublishedSameContent() {
+        TemplateInstallExecutor full = executorWithReportPrint(null);
+        assertEquals(TemplateInstallResult.Status.INSTALLED,
+                full.install(admin, leave, options("")).status());
+        // Người dùng soạn bản mới trên cả báo cáo lẫn mẫu in.
+        ReportDefinition reportDraft = new ReportDefinition("tenant-a",
+                "leave_days_by_unit", 2,
+                ReportDefinition.Status.DRAFT, Map.of("vi", "Bản mới"),
+                "leave_request", "orgUnit",
+                List.of(new ReportDefinition.Measure("count", null,
+                        Map.of())),
+                null, null, null, "bar", null);
+        PrintTemplateDefinition printDraft =
+                new PrintTemplateDefinition("tenant-a",
+                        "leave_request_print", 2,
+                        PrintTemplateDefinition.Status.DRAFT,
+                        Map.of("vi", "Bản mới"), "leave_request",
+                        "code", List.of("code"), null, List.of(),
+                        List.of(), null);
+        reportRepo.drafts.put("tenant-a|leave_days_by_unit",
+                reportDraft);
+        printRepo.drafts.put("tenant-a|leave_request_print",
+                printDraft);
+        int reportPublishes = reportRepo.publishCount;
+        int printPublishes = printRepo.publishCount;
+        TemplateInstallResult again = full.install(admin, leave,
+                options(""));
+        assertEquals(TemplateInstallResult.Status.ALREADY_INSTALLED,
+                again.status(), again.steps().toString());
+        // Draft soạn dở không bị ghi đè/publish hộ.
+        assertEquals(reportDraft, reportRepo.drafts
+                .get("tenant-a|leave_days_by_unit"));
+        assertEquals(printDraft, printRepo.drafts
+                .get("tenant-a|leave_request_print"));
+        assertEquals(reportPublishes, reportRepo.publishCount);
+        assertEquals(printPublishes, printRepo.publishCount);
+        assertEquals(0, reportRepo.saveCount - 1);
+        assertEquals(0, printRepo.saveCount - 1);
+    }
+
 
     @Test
     void installTenantADoesNotTouchTenantB() {
@@ -566,6 +912,174 @@ class TemplateInstallAdversarialTest {
                 screens.put(tenantId + "|" + screen.key(), screen);
             }
             return current;
+        }
+    }
+
+    /** Kho báo cáo giả: một draft + một published mỗi mã/tenant. */
+    private static final class FakeReportRepo
+            implements RecordReportService.ReportDefinitionRepository {
+        final Map<String, ReportDefinition> drafts = new HashMap<>();
+        final Map<String, ReportDefinition> published =
+                new HashMap<>();
+        int saveCount;
+        int publishCount;
+
+        private static String key(String tenant, String report) {
+            return tenant + "|" + report;
+        }
+
+        @Override
+        public Optional<ReportDefinition> findDraft(String tenantId,
+                                                    String key) {
+            return Optional.ofNullable(drafts.get(key(tenantId, key)));
+        }
+
+        @Override
+        public Optional<ReportDefinition> findPublished(String tenantId,
+                                                        String key) {
+            return Optional.ofNullable(
+                    published.get(key(tenantId, key)));
+        }
+
+        @Override
+        public List<ReportDefinition> findCurrent(String tenantId) {
+            Map<String, ReportDefinition> current = new HashMap<>();
+            published.forEach((k, v) -> {
+                if (k.startsWith(tenantId + "|")) {
+                    current.put(k, v);
+                }
+            });
+            drafts.forEach((k, v) -> {
+                if (k.startsWith(tenantId + "|")) {
+                    current.put(k, v);
+                }
+            });
+            return List.copyOf(current.values());
+        }
+
+        @Override
+        public List<ReportDefinition> findVersions(String tenantId,
+                                                   String key) {
+            return findPublished(tenantId, key).map(List::of)
+                    .orElse(List.of());
+        }
+
+        @Override
+        public int maxVersion(String tenantId, String key) {
+            int max = 0;
+            ReportDefinition draft = drafts.get(key(tenantId, key));
+            ReportDefinition pub = published.get(key(tenantId, key));
+            if (draft != null) {
+                max = Math.max(max, draft.version());
+            }
+            if (pub != null) {
+                max = Math.max(max, pub.version());
+            }
+            return max;
+        }
+
+        @Override
+        public ReportDefinition upsertDraft(ReportDefinition def,
+                                            String actorId,
+                                            Instant now) {
+            saveCount++;
+            drafts.put(key(def.tenantId(), def.reportKey()), def);
+            return def;
+        }
+
+        @Override
+        public boolean markPublished(ReportDefinition def,
+                                     String actorId, Instant now) {
+            if (drafts.remove(key(def.tenantId(), def.reportKey()))
+                    == null) {
+                return false;
+            }
+            publishCount++;
+            published.put(key(def.tenantId(), def.reportKey()), def);
+            return true;
+        }
+    }
+
+    /** Kho mẫu in giả: một draft + một published mỗi mã/tenant. */
+    private static final class FakePrintRepo
+            implements RecordPrintService.PrintTemplateRepository {
+        final Map<String, PrintTemplateDefinition> drafts =
+                new HashMap<>();
+        final Map<String, PrintTemplateDefinition> published =
+                new HashMap<>();
+        int saveCount;
+        int publishCount;
+
+        private static String key(String tenant, String template) {
+            return tenant + "|" + template;
+        }
+
+        @Override
+        public Optional<PrintTemplateDefinition> findDraft(
+                String tenantId, String key) {
+            return Optional.ofNullable(drafts.get(key(tenantId, key)));
+        }
+
+        @Override
+        public Optional<PrintTemplateDefinition> findPublished(
+                String tenantId, String key) {
+            return Optional.ofNullable(
+                    published.get(key(tenantId, key)));
+        }
+
+        @Override
+        public List<PrintTemplateDefinition> findCurrent(
+                String tenantId) {
+            Map<String, PrintTemplateDefinition> current =
+                    new HashMap<>();
+            published.forEach((k, v) -> {
+                if (k.startsWith(tenantId + "|")) {
+                    current.put(k, v);
+                }
+            });
+            drafts.forEach((k, v) -> {
+                if (k.startsWith(tenantId + "|")) {
+                    current.put(k, v);
+                }
+            });
+            return List.copyOf(current.values());
+        }
+
+        @Override
+        public int maxVersion(String tenantId, String key) {
+            int max = 0;
+            PrintTemplateDefinition draft =
+                    drafts.get(key(tenantId, key));
+            PrintTemplateDefinition pub =
+                    published.get(key(tenantId, key));
+            if (draft != null) {
+                max = Math.max(max, draft.version());
+            }
+            if (pub != null) {
+                max = Math.max(max, pub.version());
+            }
+            return max;
+        }
+
+        @Override
+        public PrintTemplateDefinition upsertDraft(
+                PrintTemplateDefinition def, String actorId,
+                Instant now) {
+            saveCount++;
+            drafts.put(key(def.tenantId(), def.templateKey()), def);
+            return def;
+        }
+
+        @Override
+        public boolean markPublished(PrintTemplateDefinition def,
+                                     String actorId, Instant now) {
+            if (drafts.remove(key(def.tenantId(), def.templateKey()))
+                    == null) {
+                return false;
+            }
+            publishCount++;
+            published.put(key(def.tenantId(), def.templateKey()), def);
+            return true;
         }
     }
 

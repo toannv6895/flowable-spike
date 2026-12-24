@@ -22,6 +22,10 @@ public final class RecordFieldBinding {
 
     public static final String ELEMENT = "recordField";
 
+    /** Namespace sr của phần tử binding (ADR-0009/0010). */
+    public static final String NAMESPACE =
+            RecordActionExtension.SR_NAMESPACE;
+
     private static final Pattern TYPE_KEY =
             Pattern.compile("[A-Za-z][A-Za-z0-9_.-]{0,127}");
     private static final Pattern VARIABLE =

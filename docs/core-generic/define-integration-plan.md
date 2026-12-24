@@ -464,18 +464,21 @@ C `9fec7005` + A `741aaf3b` + B `b6b09304` lên `main` `8e2c3c93`):
   bản đổi key màn hình + `typeKey`/`actionKey` theo hậu tố.
   Báo cáo/mẫu in không nhân bản theo hành vi cũ của executor nên
   binding báo cáo/in của màn hình nhân bản giữ mã gốc.
-- **PARTIAL còn lại** (schema A chưa có field tương ứng, không
-  mang sang bản publish): `columns`/`searchFields`/
-  `selectionVariable`/`pageSize`/`showTotal`/`selectable` của
-  bảng, `fields`/`mode` của chi tiết, `limit` của lịch sử,
-  `inputs`/`confirm` của nút hành động (lấy từ định nghĩa hành
-  động lúc chạy), `events` nối element, `refreshOn` của
-  `valueSource`, `excelMode` trên bảng (thành nút Excel riêng
-  cạnh bảng). Hệ quả: chọn dòng trên bảng chưa tự nạp id vào
-  chi tiết/nút kề bên; mở bản ghi từ bảng vẫn xem chi tiết trong
-  chính bảng. `kpi` số dư thành element `record` view
-  `balances`, `chart` báo cáo thành `record` view `report`,
-  `actionButton`/`work-action` thành `button` view `action`.
+- **Field giàu đã mang đủ** (lát A còn lại 2026-12-24):
+  `columns`/`searchFields`/`selectionVariable`/`pageSize`/
+  `showTotal`/`selectable` của bảng, `fields`/`mode` của chi
+  tiết, `limit` của lịch sử, `inputs`/`confirm` của nút hành
+  động, `field` của số dư nằm trong `recordBinding`;
+  `events`/`excelMode`/`confirm` nằm trên element, `refreshOn`
+  giữ trong `valueSource`. `excelMode` trực tiếp trên bảng (nút
+  Xuất/Nhập trên thanh công cụ bảng, không còn nút Excel riêng
+  trong schema publish). Chọn dòng ghi id vào
+  `selectionVariable` nên chi tiết/nút kề bên tự nạp; `events`
+  reload element đích; validator publish kiểm hình dạng + reject
+  key lạ trong `recordBinding`/`valueSource`/`events` (§4.2).
+  `kpi` số dư thành element `record` view `balances`, `chart`
+  báo cáo thành `record` view `report`, `actionButton`/
+  `work-action` thành `button` view `action` hiện trực tiếp.
 - Test `TemplateDefinitionsContractTest` (recordstore) kiểm JSON
   hợp lệ, tham chiếu nội gói đúng (loại/trường/cột/hành động/
   inputs/báo cáo/mẫu in/trường movement), regex biên dịch được,

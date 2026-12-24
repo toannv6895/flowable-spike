@@ -100,6 +100,7 @@ import {
   ComponentValidation, FormAction, FORM_ACTION_KINDS, VALIDATION_TYPES,
   ATTACHMENT_ALLOW_DELETE, ATTACHMENT_PREVIEW_TYPES,
   AttachmentAllowDelete, AttachmentPreviewType, GalleryScopeType,
+  RecordBinding,
 } from '../formspike/schema';
 import {
   componentClassName, componentCssStyle, isButtonComponent,
@@ -1927,6 +1928,11 @@ function DatatableOptionsEditor({ component, onPatch }: {
   component: FormComponent;
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
+  const listBinding = component.recordBinding?.view === 'list'
+    ? component.recordBinding : undefined;
+  const patchList = (patch: Partial<RecordBinding>) => listBinding
+    ? onPatch({ recordBinding: { ...listBinding, ...patch } })
+    : onPatch(patch as Partial<FormComponent>);
   const rules = component.conditionalRules ?? [];
   const setRules = (next: FormComponent['conditionalRules']) =>
     onPatch({ conditionalRules: next?.length ? next : undefined });
@@ -1937,8 +1943,8 @@ function DatatableOptionsEditor({ component, onPatch }: {
           <TextField aria-label={tr('common.groupBy')} value={component.groupBy ?? ''}
             onChange={(e) => onPatch({ groupBy: e.target.value || undefined })}  /></div>
         <div className="field"><label>{tr('formBuilder.selectRow')}</label>
-          <SelectField aria-label={tr('formBuilder.selectable')} value={component.selectable ?? 'none'}
-            onChange={(e) => onPatch({
+          <SelectField aria-label={tr('formBuilder.selectable')} value={listBinding?.selectable ?? component.selectable ?? 'none'}
+            onChange={(e) => patchList({
               selectable: e.target.value as FormComponent['selectable'],
             })}>
             <option value="none">none</option>
@@ -1947,14 +1953,14 @@ function DatatableOptionsEditor({ component, onPatch }: {
           </SelectField></div>
         <div className="field"><label>{tr('formBuilder.selectionVariable')}</label>
           <TextField aria-label={tr('formBuilder.selectionVariable')}
-            value={component.selectionVariable ?? ''}
-            onChange={(e) => onPatch({
+            value={listBinding?.selectionVariable ?? component.selectionVariable ?? ''}
+            onChange={(e) => patchList({
               selectionVariable: e.target.value || undefined,
             })}  /></div>
         <div className="field"><label>{tr('formBuilder.pageSize')}</label>
           <TextField aria-label={tr('formBuilder.pageSize')} type="number" min={1} max={200}
-            value={component.pageSize ?? ''}
-            onChange={(e) => onPatch({
+            value={listBinding?.pageSize ?? component.pageSize ?? ''}
+            onChange={(e) => patchList({
               pageSize: e.target.value ? Number(e.target.value) : undefined,
             })}  /></div>
         <div className="field"><label>{tr('formBuilder.expandableFields')}</label>
@@ -1997,7 +2003,7 @@ function DatatableOptionsEditor({ component, onPatch }: {
             })}  /></div>
       </div>
       <div className="row" style={{ marginBottom: 12 }}>
-        <CheckboxField className="builder-check" label={tr('common.total')} checked={Boolean(component.showTotal)} onChange={(e) => onPatch({ showTotal: e.target.checked || undefined })} />
+        <CheckboxField className="builder-check" label={tr('common.total')} checked={Boolean(listBinding?.showTotal ?? component.showTotal)} onChange={(e) => patchList({ showTotal: e.target.checked || undefined })} />
         <CheckboxField className="builder-check" label={tr('formBuilder.infiniteScroll')} checked={Boolean(component.infiniteScroll)} onChange={(e) => onPatch({
               infiniteScroll: e.target.checked || undefined,
             })} />
@@ -2049,9 +2055,15 @@ function ColumnsEditor({ component, onPatch }: {
   component: FormComponent;
   onPatch: (patch: Partial<FormComponent>) => void;
 }) {
-  const columns = component.columns ?? [];
+  // Bảng bản ghi: cột nằm trong recordBinding.columns (bản publish
+  // từ gói template) nên editor sửa đúng chỗ runtime đọc.
+  const listBinding = component.recordBinding?.view === 'list'
+    ? component.recordBinding : undefined;
+  const columns = listBinding?.columns ?? component.columns ?? [];
   const setColumns = (next: FormComponent['columns']) =>
-    onPatch({ columns: next });
+    listBinding
+      ? onPatch({ recordBinding: { ...listBinding, columns: next } })
+      : onPatch({ columns: next });
   return (
     <div className="field">
       <label>{tr('form.columns')} <Hint text={tr('formBuilder.nameFieldInTheDataRow')} /></label>

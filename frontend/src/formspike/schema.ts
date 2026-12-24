@@ -317,7 +317,17 @@ export interface ValueSource {
   recordId?: string;
   /** kind recordField: tên trường trong loại bản ghi. */
   field?: string;
+  /** Móc sự kiện nối element làm mới giá trị: chọn dòng trên bảng,
+   *  hành động bản ghi xong, chi tiết bản ghi lưu xong. */
+  refreshOn?: RefreshTrigger[];
 }
+
+/** Sự kiện nối element bản ghi làm mới valueSource / chạy events. */
+export type RefreshTrigger = 'rowSelect' | 'actionDone' | 'recordSaved';
+
+export const REFRESH_TRIGGERS: readonly RefreshTrigger[] = [
+  'rowSelect', 'actionDone', 'recordSaved',
+];
 
 export const VALUE_SOURCE_KINDS: readonly ValueSourceKind[] = [
   'static', 'variable', 'record', 'recordField', 'expression',
@@ -332,6 +342,26 @@ export type RecordBindingView =
  *  hiện có hoặc element `record` tối thiểu. Mọi đích đều là model
  *  Design mở được từ element (lối mở nhanh), không cấu hình sao
  *  chép định nghĩa vào form/page. */
+/** Trường chi tiết khai trong recordBinding.fields (thứ tự hiển thị). */
+export interface RecordBindingField {
+  name: string;
+  label?: LocalizedText;
+  readOnly?: boolean;
+}
+
+/** Đầu vào khai kèm nút hành động (recordBinding.inputs). */
+export interface RecordBindingInput {
+  name: string;
+  label?: LocalizedText;
+  required?: boolean;
+  validations?: ComponentValidation[];
+}
+
+export type RecordSelectable = 'none' | 'single' | 'multiple';
+export type RecordDetailMode = 'view' | 'edit' | 'create';
+/** Excel trực tiếp trên bảng: nút Xuất/Nhập trên thanh công cụ bảng. */
+export type ExcelMode = 'export' | 'import' | 'both';
+
 export interface RecordBinding {
   view: RecordBindingView;
   /** Key loại bản ghi; bắt buộc trừ view report. */
@@ -346,6 +376,36 @@ export interface RecordBinding {
   reportKey?: string;
   /** view print: key mẫu in; trống = mẫu đầu tiên khớp loại. */
   printTemplateKey?: string;
+  /** view balances: trường biến động cần hiện số dư. */
+  field?: string;
+  /** view list: cột bảng (PageColumn dùng chung datatable). */
+  columns?: PageColumn[];
+  /** view list: trường tìm kiếm theo từ khoá. */
+  searchFields?: string[];
+  /** view list: biến form nhận id dòng đang chọn. */
+  selectionVariable?: string;
+  /** view list: số dòng mỗi trang. */
+  pageSize?: number;
+  /** view list: hiện tổng số bản ghi cạnh pager. */
+  showTotal?: boolean;
+  /** view list: cách chọn dòng. */
+  selectable?: RecordSelectable;
+  /** view detail: trường hiện theo thứ tự; trống = mọi trường thấy được. */
+  fields?: RecordBindingField[];
+  /** view detail: view chỉ xem, edit sửa được, create tạo mới. */
+  mode?: RecordDetailMode;
+  /** view history: số mục lịch sử tối đa. */
+  limit?: number;
+  /** view action: đầu vào nhập kèm khi chạy hành động. */
+  inputs?: RecordBindingInput[];
+}
+
+/** Móc nối element bản ghi: chuỗi FormAction như onChange (reload
+ *  element đích được phép). */
+export interface RecordComponentEvents {
+  onRowSelect?: FormAction[];
+  onActionDone?: FormAction[];
+  onRecordSaved?: FormAction[];
 }
 
 export interface FormComponent {
@@ -539,6 +599,10 @@ export interface FormComponent {
   valueSource?: ValueSource;
   /** Binding bản ghi (element bảng/chi tiết/nút/link/record). */
   recordBinding?: RecordBinding;
+  /** Excel trực tiếp trên bảng mang recordBinding list. */
+  excelMode?: ExcelMode;
+  /** Móc nối element bản ghi (chọn dòng/hành động xong/lưu xong). */
+  events?: RecordComponentEvents;
   /** Styling an toàn (màu hex/align/style class định sẵn). */
   style?: ComponentStyle;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)

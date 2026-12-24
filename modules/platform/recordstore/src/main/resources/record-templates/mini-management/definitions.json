@@ -679,6 +679,6 @@
       }
     }
   ],
-  "note": "Biểu mẫu/Trang mẫu mẫu dựng bằng element hiện có + field binding bản ghi theo docs/core-generic/define-integration-plan.md §3. Loader template chuyển hợp đồng này sang schema element hiện có + recordBinding/valueSource của lát A và publish qua Design khi cài gói (core-define integrator 2026-12-24); field giàu chưa có tương ứng (columns/fields/events/excelMode trên bảng/selectionVariable/refreshOn) không mang sang bản publish — PARTIAL ghi ở §7 kế hoạch. Nhân bản đổi key màn hình + typeKey/actionKey theo hậu tố.",
+  "note": "Biểu mẫu/Trang mẫu mẫu dựng bằng element hiện có + field binding bản ghi theo docs/core-generic/define-integration-plan.md §3. Loader template chuyển hợp đồng này sang schema element hiện có + recordBinding/valueSource của lát A và publish qua Design khi cài gói (core-define integrator 2026-12-24); field giàu mang đủ sang bản publish (columns/searchFields/selectionVariable/pageSize/showTotal/selectable, fields/mode, limit, inputs/confirm, events, refreshOn; excelMode trực tiếp trên bảng) — lát A còn lại 2026-12-24, chọn dòng nạp id vào chi tiết/nút kề bên. Nhân bản đổi key màn hình + typeKey/actionKey theo hậu tố.",
   "status": "runtime"
 }
