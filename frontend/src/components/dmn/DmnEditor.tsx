@@ -577,7 +577,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
         <Btn variant="secondary" size="sm" className="builder-mini"
           disabled={view === 'xml'} aria-label={tr('dmn.addDecision')}
           onClick={() => onAddDecision(true)}>
-          Decision</Btn>
+          {tr('common.decision')}</Btn>
         <ToolbarSeparator />
         {view === 'table' && (
           <>
@@ -743,7 +743,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 <Btn variant="secondary" size="sm" className="builder-mini"
                   style={{ minWidth: 'max-content' }}
                   aria-label={tr('dmn.addInput')} onClick={addInput}>
-                  Input</Btn>
+                  {tr('common.input')}</Btn>
               </th>
               {content.outputs.map((output, outputIndex) => (
                 <th key={output.id} className="dmn-output-col">
@@ -796,7 +796,7 @@ export function DmnEditor({ identity, model, onDirtyChange }: {
                 <Btn variant="secondary" size="sm" className="builder-mini"
                   style={{ minWidth: 'max-content' }}
                   aria-label={tr('dmn.addOutput')} onClick={addOutput}>
-                  Output</Btn>
+                  {tr('common.output')}</Btn>
               </th>
               <th aria-label={tr('dmn.ruleActions')} />
             </tr>

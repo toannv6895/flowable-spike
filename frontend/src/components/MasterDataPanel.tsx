@@ -6,18 +6,8 @@ import { ReloadOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { Hint, IconBtn, InlineError, useToastNotice } from './ui';
 import { useSaveAllRegistration } from './saveAll';
 import { Btn, SelectField, TextAreaField, TextField } from '../ui';
-const SAMPLE_IMPORT = JSON.stringify(
-  {
-    key: 'loanTerms',
-    name: 'Loan Terms',
-    tenantId: 'default',
-    version: 0,
-    items: [
-      { id: 'T12', get label() { return tr('masterData.msg12Months'); }, value: '12', sortOrder: 1, favorite: false, attributes: {} },
-      { id: 'T24', get label() { return tr('masterData.msg24Months'); }, value: '24', sortOrder: 2, favorite: false, attributes: {} },
-      { id: 'T36', get label() { return tr('masterData.msg36Months'); }, value: '36', sortOrder: 3, favorite: true, attributes: {} },
-    ],
-  },
+const sampleImport = (tenant: string) => JSON.stringify(
+  { key: '', name: '', tenantId: tenant, version: 0, items: [] },
   null, 2,
 );
 
@@ -31,8 +21,8 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
   const [selected, setSelected] = useState<MasterDataCollection | null>(null);
   const [suggestions, setSuggestions] = useState<MasterDataItem[]>([]);
   const [query, setQuery] = useState('');
-  const [editor, setEditor] = useState(SAMPLE_IMPORT);
-  const [baseline, setBaseline] = useState(SAMPLE_IMPORT);
+  const [editor, setEditor] = useState(() => sampleImport(identity.tenant));
+  const [baseline, setBaseline] = useState(() => sampleImport(identity.tenant));
   const [mode, setMode] = useState('replace');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -176,7 +166,7 @@ export function MasterDataPanel({ identity, saveTabId, saveLabel, onDirtyChange 
         <section className="card" style={{ marginTop: 18 }}>
           <h2>{tr('masterData.autocomplete')}<Hint text={tr('masterData.simulateAFormSelect')} /></h2>
           <div className="field">
-            <TextField placeholder={tr('common.search7bed')} aria-label={tr('masterData.searchSuggestions')} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <TextField placeholder={tr('masterData.searchSuggestions')} aria-label={tr('masterData.searchSuggestions')} value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           {suggestions.length === 0 ? (
             <p className="muted">{tr('masterData.noSuggestions')}</p>

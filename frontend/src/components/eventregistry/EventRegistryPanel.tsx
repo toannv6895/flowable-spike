@@ -192,14 +192,16 @@ function EventEditor(props: SharedProps & {
   // Mở từ Design model: chọn đúng definition theo refKey; chưa có thì
   // draft sẵn key đó để deploy (dirty = chưa deploy).
   useEffect(() => {
-    if (!props.focusKey || focusApplied.current === props.focusKey) return;
+    if (!props.focusKey) return;
     const found = events.find((e) => e.key === props.focusKey);
     if (found) {
+      if (focusApplied.current !== `${props.focusKey}:found`) {
+        focusApplied.current = `${props.focusKey}:found`;
+        select(found);
+      }
+    } else if (focusApplied.current !== props.focusKey) {
       focusApplied.current = props.focusKey;
-      select(found);
-    } else if (events.length > 0) {
-      focusApplied.current = props.focusKey;
-      setDraft({ ...newEvent(), key: props.focusKey, name: props.focusKey });
+      setDraft({ ...newEvent(), key: props.focusKey, name: '' });
       setBaseline('');
     }
   }, [events, props.focusKey, select]);
@@ -272,7 +274,7 @@ function EventEditor(props: SharedProps & {
         </Card>
       </Col>
       <Col span={16}>
-        <Card title={draft.key || 'Event'}>
+        <Card title={draft.name || draft.key || tr('eventRegistry.newEvent')}>
           <Problems problems={problems} />
           <Row gutter={8}>
             <Col span={8}>
@@ -443,14 +445,16 @@ function ChannelEditor(props: SharedProps & {
   // Mở từ Design model: chọn đúng definition theo refKey; chưa có thì
   // draft sẵn key đó để deploy (dirty = chưa deploy).
   useEffect(() => {
-    if (!props.focusKey || focusApplied.current === props.focusKey) return;
+    if (!props.focusKey) return;
     const found = channels.find((c) => c.key === props.focusKey);
     if (found) {
+      if (focusApplied.current !== `${props.focusKey}:found`) {
+        focusApplied.current = `${props.focusKey}:found`;
+        select(found);
+      }
+    } else if (focusApplied.current !== props.focusKey) {
       focusApplied.current = props.focusKey;
-      select(found);
-    } else if (channels.length > 0) {
-      focusApplied.current = props.focusKey;
-      setDraft({ ...newChannel(), key: props.focusKey, name: props.focusKey });
+      setDraft({ ...newChannel(), key: props.focusKey, name: '' });
       setOptionsText('{}');
       setMappingsText('[]');
       setBaseline('');
@@ -704,7 +708,7 @@ function ChannelEditor(props: SharedProps & {
         </Card>
       </Col>
       <Col span={16}>
-        <Card title={<span>{draft.key || 'Channel'}
+        <Card title={<span>{draft.name || draft.key || tr('eventRegistry.channels')}
           <Hint text={tr('eventRegistry.pipelineSerializerEventTenantDetectionSecretAuth')} /></span>}>
           <Problems problems={problems} />
           <Row gutter={8}>
@@ -714,13 +718,18 @@ function ChannelEditor(props: SharedProps & {
             <Col span={8}>
               <label>{tr('eventRegistry.direction')}</label>
               <Select value={draft.direction} style={{ width: '100%' }}
-                options={['inbound', 'outbound'].map((v) => ({ value: v, label: v }))}
+                options={['inbound', 'outbound'].map((v) => ({ value: v,
+                  label: tr(v === 'inbound'
+                    ? 'eventRegistry.dirInbound'
+                    : 'eventRegistry.dirOutbound') }))}
                 onChange={(direction) => setDraft({ ...draft, direction })} />
             </Col>
             <Col span={8}>
               <label>{tr('common.type')}</label>
               <Select value={draft.type} style={{ width: '100%' }}
-                options={CHANNEL_TYPES.map((v) => ({ value: v, label: v }))}
+                options={CHANNEL_TYPES.map((v) => ({ value: v,
+                  label: v === 'internal'
+                    ? tr('eventRegistry.typeInternal') : v }))}
                 onChange={(type) => setDraft({ ...draft, type })} />
             </Col>
             <Col span={8}>
@@ -742,7 +751,9 @@ function ChannelEditor(props: SharedProps & {
               <label>{tr('eventRegistry.eventDetection')}</label>
               <Select value={draft.eventKeyDetectionMode ?? 'fixed'}
                 style={{ width: '100%' }}
-                options={DETECTION_MODES.map((v) => ({ value: v, label: v }))}
+                options={DETECTION_MODES.map((v) => ({ value: v,
+                  label: v === 'fixed'
+                    ? tr('eventRegistry.detectFixed') : v }))}
                 onChange={(eventKeyDetectionMode) =>
                   setDraft({ ...draft, eventKeyDetectionMode })} />
             </Col>
@@ -753,7 +764,9 @@ function ChannelEditor(props: SharedProps & {
               <label>{tr('eventRegistry.tenantDetection')}</label>
               <Select value={draft.tenantDetectionMode ?? 'fixed'}
                 style={{ width: '100%' }}
-                options={DETECTION_MODES.map((v) => ({ value: v, label: v }))}
+                options={DETECTION_MODES.map((v) => ({ value: v,
+                  label: v === 'fixed'
+                    ? tr('eventRegistry.detectFixed') : v }))}
                 onChange={(tenantDetectionMode) =>
                   setDraft({ ...draft, tenantDetectionMode })} />
             </Col>
@@ -763,7 +776,9 @@ function ChannelEditor(props: SharedProps & {
             <Col span={8}>
               <label>{tr('common.auth')}</label>
               <Select value={draft.authMode ?? 'none'} style={{ width: '100%' }}
-                options={['none', 'apiKey', 'hmac'].map((v) => ({ value: v, label: v }))}
+                options={['none', 'apiKey', 'hmac'].map((v) => ({ value: v,
+                  label: v === 'none'
+                    ? tr('eventRegistry.authNone') : v }))}
                 onChange={(authMode) => setDraft({ ...draft, authMode })} />
             </Col>
             {textField(tr('common.secretRef'), draft.authSecretRef,
@@ -876,7 +891,7 @@ function MappingEditor(props: SharedProps & {
         </Card>
       </Col>
       <Col span={16}>
-        <Card title={draft.key || 'Mapping'}>
+        <Card title={draft.name || draft.key || tr('eventRegistry.mapping')}>
           <Problems problems={problems} />
           <Row gutter={8}>
             <Col span={6}>

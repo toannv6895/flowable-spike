@@ -139,9 +139,11 @@ export function ModelExplorer({ models, user, typeIcon, onOpen,
                   {statusLabel(model)}
                 </span>
               ) : (
-                <span className={`status-dot ${model.status ?? 'modified'}`}
-                  role="img" aria-label={statusLabel(model)}
-                  title={statusLabel(model)} />
+                <span className="status-with-label">
+                  <span aria-hidden
+                    className={`status-dot ${model.status ?? 'modified'}`} />
+                  <span>{statusLabel(model)}</span>
+                </span>
               )}
               {model.lockedBy && (
                 <span className="badge">
