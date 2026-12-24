@@ -937,7 +937,12 @@ public class FormDefinitionValidator {
                 if (isBlank(text(component, FormFields.SRC))) {
                     problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                             "Image component requires a non-blank string src"));
+                } else if (!isSafeImageSrc(text(component, FormFields.SRC))) {
+                    problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                            "Image src must be an http/https URL, a relative "
+                                    + "path or a data:image URL"));
                 }
+                validateMediaFields(component, type, problems);
             }
             case ComponentTypes.BADGE -> {
                 if (!isLocalizedText(component.get(FormFields.TEXT))) {
@@ -1047,6 +1052,7 @@ public class FormDefinitionValidator {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
                     type + " height must be a number between 1 and " + MAX_HEIGHT));
         }
+        validateMediaFields(component, type, problems);
         JsonNode definitionKey = component.get(FormFields.DEFINITION_KEY);
         if (!ComponentTypes.DATA_OBJECT_TABLE.equals(type)
                 && definitionKey != null && !definitionKey.isNull()
@@ -1883,7 +1889,43 @@ public class FormDefinitionValidator {
      * optional; whatever is present must be well-formed and URL-safe
      * (http/https/relative or a {@code data:image/} URL).
      */
+    /**
+     * P0 media schema (pdfViewer toolbar/initial page, image fit/preview):
+     * optional fields, shape-checked wherever they appear so a bad value
+     * fails at deploy instead of rendering unpredictably.
+     */
+    private void validateMediaFields(JsonNode component, String type,
+                                     List<ValidationProblem> problems) {
+        JsonNode toolbar = component.get(FormFields.PDF_TOOLBAR);
+        if (toolbar != null && !toolbar.isNull() && !toolbar.isBoolean()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " pdfToolbar must be a boolean"));
+        }
+        JsonNode page = component.get(FormFields.PDF_INITIAL_PAGE);
+        if (page != null && !page.isNull()
+                && (!page.isIntegralNumber() || page.asLong() < 1
+                        || page.asLong() > 10000)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " pdfInitialPage must be an integer between 1 "
+                            + "and 10000"));
+        }
+        JsonNode fit = component.get(FormFields.IMAGE_FIT);
+        if (fit != null && !fit.isNull()
+                && (!fit.isString() || !("cover".equals(fit.asString())
+                        || "contain".equals(fit.asString())))) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " imageFit must be cover or contain"));
+        }
+        JsonNode previewable = component.get(FormFields.PREVIEWABLE);
+        if (previewable != null && !previewable.isNull()
+                && !previewable.isBoolean()) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT,
+                    type + " previewable must be a boolean"));
+        }
+    }
+
     private void validateImageGallery(JsonNode component, List<ValidationProblem> problems) {
+        validateMediaFields(component, ComponentTypes.IMAGE_GALLERY, problems);
         validateFileIds(component, ComponentTypes.IMAGE_GALLERY, problems);
         validateVariableReference(component, ComponentTypes.IMAGE_GALLERY, problems);
         JsonNode src = component.get(FormFields.SRC);

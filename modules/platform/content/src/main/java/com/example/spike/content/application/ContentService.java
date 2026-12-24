@@ -695,7 +695,7 @@ public class ContentService {
 
     // --- Download / ZIP ----------------------------------------------------
 
-    @Transactional(readOnly = true)
+    @Transactional
     public DownloadedFile download(ContentCaller caller, String id, boolean latest) {
         var ctx = permissionService.context(caller);
         String tenant = caller.effectiveTenant();
@@ -706,6 +706,8 @@ public class ContentService {
             throw ContentException.invalid(ContentConstants.ERR_INVALID,
                     "A folder has no file data; use the folder ZIP download");
         }
+        // P0 elements: downloads are audited like uploads/deletes.
+        audit(caller, "download", target);
         return new DownloadedFile(target.getName(), target.getMimeType(),
                 target.getSize(), readBytes(target));
     }

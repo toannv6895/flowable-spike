@@ -723,8 +723,17 @@ export interface FormComponent {
   /** documentGallery/pdfViewer/attachmentList/imageGallery: file id tĩnh
    *  (pdfViewer lấy phần tử đầu). */
   fileIds?: string[];
-  /** blankSpace/iframe/pdfViewer/documentGallery: chiều cao px. */
+  /** blankSpace/iframe/pdfViewer/documentGallery/image/imageGallery:
+   *  chiều cao px. */
   height?: number;
+  /** pdfViewer: thanh công cụ trang/thu phóng (mặc định hiện) và trang
+   *  mở đầu (1-based). Renderer là adapter thay được, schema không đổi. */
+  pdfToolbar?: boolean;
+  pdfInitialPage?: number;
+  /** image/imageGallery: cách khớp khung và xem lớn khi bấm
+   *  (mặc định cover + xem lớn). */
+  imageFit?: 'cover' | 'contain';
+  previewable?: boolean;
   /** queryTable: cấu hình truy vấn. */
   query?: FormQuery;
   /** textList/list: các dòng text; imageGallery: URL ảnh tĩnh (khi không

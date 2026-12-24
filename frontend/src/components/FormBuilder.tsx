@@ -1905,6 +1905,41 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
             onChange={(event) => onPatch({ src: event.target.value })}  />
         </div>
       )}
+      {component.type === 'image' && (
+        <div className="grid-2" data-testid="image-props">
+          <div className="field">
+            <label htmlFor="prop-image-height">
+              {tr('formBuilder.heightPx')}</label>
+            <TextField id="prop-image-height" type="number" min={0}
+              value={component.height ?? ''}
+              onChange={(event) => onPatch({
+                height: event.target.value
+                  ? Number(event.target.value) : undefined,
+              })}  />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-image-fit">
+              {tr('formBuilder.imageFit')}</label>
+            <SelectField id="prop-image-fit"
+              value={component.imageFit ?? 'cover'}
+              onChange={(event) => onPatch({
+                imageFit: event.target.value === 'contain'
+                  ? 'contain' : undefined,
+              })}>
+              <option value="cover">{tr('formBuilder.imageFitCover')}</option>
+              <option value="contain">
+                {tr('formBuilder.imageFitContain')}</option>
+            </SelectField>
+          </div>
+          <CheckboxField className="builder-check"
+            label={tr('formBuilder.previewable')}
+            checked={component.previewable !== false}
+            aria-label={tr('formBuilder.previewable')}
+            onChange={(event) => onPatch({
+              previewable: event.target.checked ? undefined : false,
+            })} />
+        </div>
+      )}
       {(component.type === 'badge' || component.type === 'alert'
         || component.type === 'textDisplay') && (
         <>
@@ -2945,6 +2980,53 @@ function ParityPropertyEditor({ identity, component, onPatch }: {
               height: event.target.value
                 ? Number(event.target.value) : undefined,
             })}  />
+        </div>
+      )}
+      {type === 'pdfViewer' && (
+        <div className="grid-2" data-testid="pdf-props">
+          <CheckboxField className="builder-check"
+            label={tr('formBuilder.pdfToolbar')}
+            checked={component.pdfToolbar !== false}
+            aria-label={tr('formBuilder.pdfToolbar')}
+            onChange={(event) => onPatch({
+              pdfToolbar: event.target.checked ? undefined : false,
+            })} />
+          <div className="field">
+            <label htmlFor="prop-pdf-page">
+              {tr('formBuilder.pdfInitialPage')}</label>
+            <TextField id="prop-pdf-page" type="number" min={1} max={10000}
+              value={component.pdfInitialPage ?? ''}
+              placeholder="1"
+              onChange={(event) => onPatch({
+                pdfInitialPage: event.target.value
+                  ? Number(event.target.value) : undefined,
+              })}  />
+          </div>
+        </div>
+      )}
+      {type === 'imageGallery' && (
+        <div className="grid-2" data-testid="image-props">
+          <div className="field">
+            <label htmlFor="prop-image-fit">
+              {tr('formBuilder.imageFit')}</label>
+            <SelectField id="prop-image-fit"
+              value={component.imageFit ?? 'cover'}
+              onChange={(event) => onPatch({
+                imageFit: event.target.value === 'contain'
+                  ? 'contain' : undefined,
+              })}>
+              <option value="cover">{tr('formBuilder.imageFitCover')}</option>
+              <option value="contain">
+                {tr('formBuilder.imageFitContain')}</option>
+            </SelectField>
+          </div>
+          <CheckboxField className="builder-check"
+            label={tr('formBuilder.previewable')}
+            checked={component.previewable !== false}
+            aria-label={tr('formBuilder.previewable')}
+            onChange={(event) => onPatch({
+              previewable: event.target.checked ? undefined : false,
+            })} />
         </div>
       )}
       {(type === 'textList' || type === 'list') && (

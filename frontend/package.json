@@ -18,8 +18,10 @@
     "diagram-js": "^15.30.1",
     "moddle": "^8.2.1",
     "moddle-xml": "^13.0.0",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-pdf": "11.1.0",
     "tiny-svg": "^4.1.4"
   },
   "devDependencies": {

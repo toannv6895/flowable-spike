@@ -1,3 +1,8 @@
+# P0 elements lat C 2026-12-24: audit download form-file
+# (form da la audit writer, chi them 2 import audit.api trong
+# FormFileService) + 4 hang schema media trong FormFields.api.
+# form->audit 2->4, cross 1135->1137, apiSurfaceFormPublicMembers
+# 241->245. So exact do ArchitectureRatchetTest, khong buffer.
 # Autocomplete datasource 2026-12-24: dictionary/record types +
 # searchFields/fill fields (form api +9 public members), canh moi
 # form->datadictionary=2, form->recordstore=5 (platform cung tang,
@@ -551,7 +556,7 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1135
+metric.crossModuleImports=1137
 metric.moduleEdges=200
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -567,8 +572,9 @@ metric.apiSurfaceContentClasses=12
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
-# P0 elements giai đoạn 1 tích hợp A+B 2026-12-24: 241 +6 lát A (lookup/tagbox/treeSelect/masked/currency/dateRange) +3 lát B (gridData/propertyGrid/splitter) = 250; field constants giữ private trong validator.
-metric.apiSurfaceFormPublicMembers=250metric.frameworkApiForm=11
+# P0 elements giai đoạn 1 tích hợp A+B+C 2026-12-24: apiSurfaceFormPublicMembers 241 +6 lát A +3 lát B +4 lát C = 254 exact, ratchet xác nhận.
+metric.apiSurfaceFormPublicMembers=254
+metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
 metric.frameworkApiPage=3
@@ -737,7 +743,7 @@ edge.eventregistry->form=1
 edge.eventregistry->secrets=10
 edge.eventregistry->web=6
 edge.form->assignment=2
-edge.form->audit=2
+edge.form->audit=4
 edge.form->content=10
 edge.form->dataobject=7
 edge.form->datadictionary=2
