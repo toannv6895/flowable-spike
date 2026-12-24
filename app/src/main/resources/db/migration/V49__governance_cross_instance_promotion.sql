@@ -1,7 +1,7 @@
 -- Governance cross-instance promotion (lát D, own-decision;
 -- demo Hub 404, không observed parity). Supersede một phần D9:
 -- kênh direct API bên cạnh kênh git PR, không xoá kênh git.
--- Đánh số V48 vì V46 (data access policy) và V47 (comment rich body) đã có trên main lúc
+-- Đánh số V49 tại integrator merge (branch gốc V48; V48 là oauth token revocation, V46 (data access policy) và V47 (comment rich body) đã có trên main lúc
 -- kiểm va chạm 2026-12-24; kiểm lại số khi hợp nhất.
 -- gov_app_environment: target/inbound cấu hình nullable, mặc
 -- định tắt, hành vi cũ nguyên vẹn; secret chỉ là reference.
