@@ -5730,3 +5730,74 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
 }
 
 .hub-var-form .ant-select{min-width:128px;flex:0 0 128px}
+/* ===== RBAC feature-centric + pending approval (2026-12-24) =====
+   Thẻ chờ duyệt toàn chiều rộng trên grid; feature view roles/
+   subjects/picker/preview; mobile ma trận không cắt cột. */
+.hub-rbac-pending{margin:0 0 14px;min-width:0}
+.hub-rbac-pending-head{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.hub-rbac-pending-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:12px;min-width:0}
+.hub-rbac-pending-card{border:1px solid var(--ds-warning,var(--ds-border-mid));border-radius:10px;padding:12px;min-width:0;background:var(--ds-surface);display:flex;flex-direction:column;gap:8px}
+.hub-rbac-pending-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.hub-rbac-pending-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.hub-rbac-self-note{margin:0;font-size:12px}
+.hub-chip-add{border-color:var(--ds-success);color:var(--ds-success);background:var(--ds-success-bg)}
+.hub-chip-remove{border-color:var(--ds-danger);color:var(--ds-danger);background:var(--ds-danger-bg)}
+.hub-feature-perm-select{flex:1 1 260px;max-width:460px;min-width:0}
+.hub-rbac-feature{min-width:0}
+.hub-rbac-feature-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 6px;min-width:0;overflow-wrap:anywhere}
+.hub-rbac-feature-roles{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.hub-rbac-feature-role{display:flex;align-items:center;gap:10px;padding:7px 2px;border-bottom:1px solid var(--border,var(--ds-bg));min-width:0}
+.hub-rbac-feature-role-main{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px;overflow-wrap:anywhere}
+.hub-rbac-feature-role-main .muted{flex:1 1 100%;font-size:12px}
+.hub-rbac-effect-select{flex:0 0 132px}
+.hub-rbac-picker{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow-y:auto;border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;padding:6px 10px;scrollbar-gutter:stable}
+.hub-rbac-picker .ant-checkbox-wrapper{display:flex;align-items:center;min-height:32px;margin-inline-start:0;min-width:0;overflow-wrap:anywhere}
+.hub-rbac-feature-apply{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:16px;min-width:0}
+.hub-rbac-feature-apply .hub-rbac-field{flex:1 1 220px;margin-bottom:0}
+.hub-rbac-feature-apply .hub-rbac-field:last-of-type{flex:0 1 180px}
+.hub-rbac-preview{margin-top:18px;border-top:1px solid var(--border,var(--ds-border-subtle));padding-top:6px;min-width:0}
+.hub-rbac-preview h4{margin:8px 0}
+.hub-rbac-preview-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.hub-rbac-preview-user{flex:1 1 220px;max-width:360px;min-width:0}
+@media (max-width:640px){
+  /* Pending thấy ngay, thẻ trọn hàng, nút chạm >=40px. */
+  .hub-rbac-pending-grid{grid-template-columns:minmax(0,1fr)}
+  .hub-rbac-pending-actions .ant-btn{flex:1 1 0;min-height:40px}
+  .hub-rbac-pending-actions>span{flex:1 1 0;display:flex}
+  .hub-rbac-pending-actions>span .ant-btn{width:100%}
+  /* Ma trận: bỏ min-width 400/420 cắt cột; cột đầu 110, cột
+     hành động 60, fade mép phải báo cuộn ngang. */
+  .hub-rbac-matrix-wrap{
+    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);
+    mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
+  .hub-rbac-matrix,.hub-rbac-catalog{min-width:100%;width:max-content;table-layout:fixed}
+  .hub-rbac-matrix th:first-child,.hub-rbac-catalog th:first-child{
+    width:110px;min-width:110px;max-width:110px;
+    overflow:hidden;text-overflow:ellipsis}
+  .hub-rbac-matrix th:not(:first-child),.hub-rbac-matrix td,
+  .hub-rbac-catalog th:not(:first-child),.hub-rbac-catalog td{
+    width:60px;min-width:56px;max-width:64px;padding:4px 2px}
+  .hub-rbac-screen{padding-left:10px!important}
+  .hub-rbac-cell{width:40px;height:40px;min-height:40px}
+  /* Ô chạm >=40px trong toàn bộ vùng RBAC mobile. */
+  [data-region="hub.roles"] .ant-btn{min-height:40px}
+  [data-region="hub.roles"] .ant-segmented-item{min-height:40px;display:flex;align-items:center}
+  [data-region="hub.roles"] .ant-select{min-height:40px}
+  [data-region="hub.roles"] .ant-input,
+  [data-region="hub.roles"] .ant-input-affix-wrapper{min-height:40px}
+  [data-region="hub.roles"] .hub-filters .ant-select,
+  [data-region="hub.roles"] .hub-filters .ant-segmented,
+  [data-region="hub.roles"] .hub-filters .ant-input-affix-wrapper{height:40px}
+  .hub-rbac-picker .ant-checkbox-wrapper{min-height:40px}
+  .hub-rbac-feature-role{flex-wrap:wrap}
+  .hub-rbac-effect-select{flex:1 1 100%}
+  .hub-rbac-feature-apply .ant-btn{flex:1 1 100%;min-height:40px}
+  .hub-rbac-preview-row .ant-btn{min-height:40px}
+  .hub-feature-perm-select{flex:1 1 100%;max-width:none}
+  [data-region="hub.roles"] .icon-btn,
+  [data-region="hub.roles"] .refresh-btn{min-width:40px;min-height:40px}
+  [data-region="hub.roles"] .hub-row-main{min-height:40px}
+}
+
+.hub-rbac-feature .ant-checkbox-group{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.hub-rbac-feature .ant-checkbox-wrapper{justify-content:flex-start;text-align:left}

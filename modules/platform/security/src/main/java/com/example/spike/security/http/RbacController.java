@@ -38,6 +38,11 @@ import com.example.spike.security.api.RbacModels.Scope;
 import com.example.spike.security.api.RbacModels.ShadowDecisionView;
 import com.example.spike.security.api.RbacModels.ShadowResult;
 import com.example.spike.security.api.RbacModels.SodRuleView;
+import com.example.spike.security.application.RbacFeatureAccessService;
+import com.example.spike.security.application.RbacFeatureAccessService.ChangesRequest;
+import com.example.spike.security.application.RbacFeatureAccessService.ChangesResult;
+import com.example.spike.security.application.RbacFeatureAccessService.PermissionAccess;
+import com.example.spike.security.application.RbacFeatureAccessService.PreviewResult;
 import com.example.spike.security.application.RbacRoleService;
 import com.example.spike.security.application.RbacSystemRoleSeeder;
 import com.example.spike.web.api.HeaderIdentity;
@@ -79,13 +84,16 @@ public class RbacController {
     private static final String ROLE_VIEW = "identity:role:view";
 
     private final RbacRoleService service;
+    private final RbacFeatureAccessService featureService;
     private final RbacSystemRoleSeeder seeder;
     private StepUpGuard stepUp;
     private AuditTrail auditTrail;
 
     public RbacController(RbacRoleService service,
+                          RbacFeatureAccessService featureService,
                           RbacSystemRoleSeeder seeder) {
         this.service = service;
+        this.featureService = featureService;
         this.seeder = seeder;
     }
 
@@ -623,6 +631,93 @@ public class RbacController {
                 "rolesCreated", outcome.rolesCreated(),
                 "assignmentsCreated", outcome.assignmentsCreated(),
                 "alreadySeeded", outcome.alreadySeeded());
+    }
+
+
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(
+            ignoreUnknown = true)
+    public record PreviewRequest(String userId, String permission) {
+    }
+
+    /**
+     * Projection theo tính năng của một permission: role nào
+     * allow/deny (published + draft, gồm wildcard), chủ thể nào
+     * có đường tới quyền và qua đâu. Cấp đọc.
+     */
+    @GetMapping(ApiPaths.PERMISSION_ACCESS)
+    public PermissionAccess permissionAccess(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @PathVariable String key) {
+        HeaderIdentity identity = requireReader(user, tenant, groups);
+        seeder.ensureSeeded(identity.tenantId());
+        return featureService.access(identity.tenantId(), key);
+    }
+
+    /**
+     * Thay đổi theo tính năng: sửa effect của role và/hoặc
+     * chọn/bỏ chọn chủ thể nhận quyền trực tiếp. 200 khi áp dụng
+     * hết; 202 khi có phần publish nhạy cảm chờ duyệt hai người
+     * (phần đó chưa có hiệu lực, chủ thể chưa được gán).
+     */
+    @PostMapping(ApiPaths.PERMISSION_CHANGES)
+    public ResponseEntity<ChangesResult> permissionChanges(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @PathVariable String key,
+            @RequestBody(required = false) ChangesRequest body,
+            HttpServletRequest request) {
+        HeaderIdentity identity = requireAdmin(user, tenant, groups);
+        seeder.ensureSeeded(identity.tenantId());
+        if (featureService.requiresStepUp(identity.tenantId(), key,
+                body)) {
+            requireStepUp(identity.tenantId(), request);
+        }
+        ChangesResult result = featureService.changes(
+                identity.tenantId(), identity.userId(),
+                identity.groups(), key, body);
+        return result.pendingApprovals().isEmpty()
+                ? ResponseEntity.ok(result)
+                : ResponseEntity.accepted().body(result);
+    }
+
+    /**
+     * Mô phỏng một user trên một permission: group do server
+     * resolve từ membership chuẩn (không nhận group từ client),
+     * kèm bypass legacy admin/access-slas. Cấp đọc.
+     */
+    @PostMapping(ApiPaths.PREVIEW)
+    public PreviewResult preview(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups,
+            @RequestBody(required = false) PreviewRequest body) {
+        HeaderIdentity identity = requireReader(user, tenant, groups);
+        if (body == null) {
+            throw RbacException.invalid(
+                    "userId và permission bắt buộc");
+        }
+        seeder.ensureSeeded(identity.tenantId());
+        PreviewResult result = featureService.preview(
+                identity.tenantId(), body.userId(), body.permission());
+        audit(identity.tenantId(), identity.userId(),
+                "rbac-role.view", "preview user=" + body.userId()
+                        + " permission=" + body.permission()
+                        + " effective=" + result.effective()
+                        + " groupsResolved="
+                        + result.groupsResolvedFlag());
+        return result;
     }
 
     @ExceptionHandler(RbacException.class)

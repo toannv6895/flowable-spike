@@ -5,6 +5,11 @@ public final class ApiPaths {
 
     public static final String BASE = "/api/rbac";
     public static final String PERMISSIONS = "/permissions";
+    public static final String PERMISSION_ACCESS =
+            "/permissions/{key}/access";
+    public static final String PERMISSION_CHANGES =
+            "/permissions/{key}/changes";
+    public static final String PREVIEW = "/preview";
     public static final String ROLES = "/roles";
     public static final String ROLE = "/roles/{roleKey}";
     public static final String ROLE_VERSIONS = "/roles/{roleKey}/versions";

@@ -16,7 +16,11 @@ import com.example.spike.security.api.RbacModels.Grant;
 import com.example.spike.security.api.RbacModels.RoleDefinition;
 import com.example.spike.security.api.RbacModels.Scope;
 import com.example.spike.security.application.PermissionRegistry;
+import com.example.spike.security.application.RbacFeatureAccessService;
+import com.example.spike.security.application.RbacFeatureAccessService.ChangesRequest;
+import com.example.spike.security.application.RbacFeatureAccessService.SubjectChange;
 import com.example.spike.security.application.RbacRoleService;
+import com.example.spike.security.http.RbacController.PreviewRequest;
 import com.example.spike.security.http.RbacController.AssignRequest;
 import com.example.spike.security.http.RbacController.SimulateRequest;
 import com.example.spike.security.infrastructure.JdbcRbacStore;
@@ -42,8 +46,11 @@ class RbacControllerTest {
         new RbacSchemaInitializer(jdbc, environment)
                 .afterPropertiesSet();
         JdbcRbacStore store = new JdbcRbacStore(jdbc);
-        controller = new RbacController(new RbacRoleService(
-                store, new PermissionRegistry(List.of()), true),
+        PermissionRegistry registry = new PermissionRegistry(List.of());
+        RbacRoleService service = new RbacRoleService(store, registry,
+                true);
+        controller = new RbacController(service,
+                new RbacFeatureAccessService(store, registry, service),
                 new com.example.spike.security.application
                         .RbacSystemRoleSeeder(store));
     }
@@ -254,5 +261,103 @@ class RbacControllerTest {
         assertThatThrownBy(() -> controller.myPermissions("",
                 "tenant-a", "access-slas"))
                 .isInstanceOf(RbacException.class);
+    }
+
+    @Test
+    void featureAccessChangesPreviewEndpoints() {
+        // Reader đọc projection + preview, không ghi được.
+        var access = controller.permissionAccess("reader-1",
+                "tenant-a", "hub:role:read", "sla:sla:view");
+        assertThat(access.permission().key()).isEqualTo("sla:sla:view");
+        assertThat(access.roles()).extracting(r -> r.roleKey())
+                .contains("admin", "sla-manager");
+        assertThat(access.roles().stream()
+                .filter(r -> r.roleKey().equals("sla-manager"))
+                .findFirst().orElseThrow().publishedEffect())
+                .isEqualTo("wildcard-allow");
+        var preview = controller.preview("reader-1", "tenant-a",
+                "hub:role:read",
+                new PreviewRequest("u-sla", "sla:sla:view"));
+        // Chưa có membership bean ở unit test: ghi rõ chưa resolve.
+        assertThat(preview.groupsResolvedFlag()).isFalse();
+        assertThat(preview.note()).contains("Không resolve được");
+        assertThatThrownBy(() -> controller.permissionChanges(
+                "reader-1", "tenant-a", "hub:role:read",
+                "sla:sla:view", new ChangesRequest("lý do",
+                        java.time.Instant.now()
+                                .plusSeconds(86400), List.of(),
+                        List.of(new SubjectChange("user", "u-sla",
+                                true))), null))
+                .isInstanceOf(RbacException.class)
+                .extracting(e -> ((RbacException) e).getStatus())
+                .isEqualTo(403);
+        assertThatThrownBy(() -> controller.permissionAccess(
+                "admin-1", "tenant-a", "admin", "work:case:fly"))
+                .isInstanceOf(RbacException.class)
+                .extracting(e -> ((RbacException) e).getStatus())
+                .isEqualTo(404);
+
+        // Admin cấp trực tiếp theo tính năng: 200 + applied.
+        var applied = controller.permissionChanges("admin-1",
+                "tenant-a", "admin", "sla:sla:view",
+                new ChangesRequest("trực SLA",
+                        java.time.Instant.now()
+                                .plusSeconds(86400), List.of(),
+                        List.of(new SubjectChange("user", "u-sla",
+                                true))), null);
+        assertThat(applied.getStatusCode().value()).isEqualTo(200);
+        assertThat(applied.getBody().applied()).hasSize(1);
+        assertThat(controller.preview("admin-1", "tenant-a", "admin",
+                new PreviewRequest("u-sla", "sla:sla:view"))
+                .decision().allowed()).isTrue();
+
+        // Permission nhạy cảm: step-up + 202 chờ duyệt hai người,
+        // chủ thể chưa được gán.
+        java.util.List<String> stepUpActions =
+                new java.util.ArrayList<>();
+        controller.setStepUp(stepUpRecording(stepUpActions));
+        var pending = controller.permissionChanges("admin-1",
+                "tenant-a", "admin", "hub:secret:write",
+                new ChangesRequest("xoay secret",
+                        java.time.Instant.now()
+                                .plusSeconds(86400), List.of(),
+                        List.of(new SubjectChange("user", "u-ops",
+                                true))), null);
+        assertThat(pending.getStatusCode().value()).isEqualTo(202);
+        assertThat(pending.getBody().pendingApprovals()).hasSize(1);
+        assertThat(stepUpActions).containsExactly("rbac-admin");
+        assertThat(controller.preview("admin-1", "tenant-a", "admin",
+                new PreviewRequest("u-ops", "hub:secret:write"))
+                .decision().allowed()).isFalse();
+    }
+
+    private static com.example.spike.identity.api.StepUpGuard
+            stepUpRecording(java.util.List<String> actions) {
+        return new com.example.spike.identity.api.StepUpGuard() {
+            @Override
+            public void require(String tenant, String action,
+                    jakarta.servlet.http.HttpServletRequest request) {
+                actions.add(action);
+            }
+
+            @Override
+            public void require(String tenant, String action,
+                    jakarta.servlet.http.HttpServletRequest request,
+                    Double amount) {
+                actions.add(action);
+            }
+
+            @Override
+            public void requireStepUpPolicyChange(String tenant,
+                    jakarta.servlet.http.HttpServletRequest request) {
+            }
+
+            @Override
+            public java.util.Map<String, Object> status(String tenant,
+                    String action,
+                    jakarta.servlet.http.HttpServletRequest request) {
+                return java.util.Map.of();
+            }
+        };
     }
 }

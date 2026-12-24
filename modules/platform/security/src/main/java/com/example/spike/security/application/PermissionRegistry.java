@@ -81,6 +81,12 @@ public class PermissionRegistry {
         return permission != null && byKey.containsKey(permission);
     }
 
+    /** Định nghĩa của một permission đã đăng ký, nếu có. */
+    public java.util.Optional<PermissionDef> find(String permission) {
+        return permission == null ? java.util.Optional.empty()
+                : java.util.Optional.ofNullable(byKey.get(permission));
+    }
+
     /** Permission cụ thể có nhạy cảm không (chưa đăng ký: false). */
     public boolean isSensitive(String permission) {
         PermissionDef def = permission == null ? null

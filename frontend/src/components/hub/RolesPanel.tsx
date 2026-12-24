@@ -1,7 +1,8 @@
 import { t as tr } from '../../i18n';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Button, Input, Modal, Popconfirm, Segmented, Select, Skeleton, Tag,
+  Button, Checkbox, Input, Modal, Popconfirm, Segmented, Select,
+  Skeleton, Tag,
 } from 'antd';
 import {
   CheckOutlined, CloseOutlined, DeleteOutlined, EyeOutlined,
@@ -12,14 +13,16 @@ import {
 import { Identity } from '../../api/types';
 import { describeError } from '../../formspike/api';
 import { IconBtn, RefreshBtn, toastError, toastSuccess } from '../ui';
-import { RbacDecision, hubApi } from './api';
+import {
+  PermissionAccess, PermissionPreview, RbacDecision, hubApi,
+} from './api';
 import { formatDateTime, groupLabel, hubApiPending } from './logic';
 import {
-  HubRole, PermissionDef, PublishApproval, RoleVersion,
-  approvalState, cycleGrant,
-  diffVersions, grantEffect, groupCatalog, isSensitivePermission,
-  menuVisibility, nonMatrixGrants, removeGrant, roleNameError,
-  slugRoleKey,
+  GrantDiff, GrantEffect, HubRole, PermissionDef, PublishApproval,
+  RoleVersion, approvalDiff, approvalRemainingHours, approvalState,
+  cycleGrant, diffVersions, featureChanges, grantEffect,
+  groupCatalog, isSensitivePermission, menuVisibility,
+  nonMatrixGrants, removeGrant, roleNameError, slugRoleKey,
 } from './rbacLogic';
 import { HubEmpty, HubError } from './shared';
 
@@ -78,6 +81,32 @@ export function RolesPanel({ identity, canWrite }: {
   const [approvals, setApprovals] = useState<PublishApproval[]>([]);
   const [assignReason, setAssignReason] = useState('');
   const [assignDays, setAssignDays] = useState(90);
+  // Feature-centric: xem/sửa theo tính năng thay vì theo vai.
+  const [viewMode, setViewMode] =
+    useState<'role' | 'feature'>('role');
+  const [featureKey, setFeatureKey] = useState('');
+  const [access, setAccess] = useState<PermissionAccess | null>(null);
+  const [accessLoading, setAccessLoading] = useState(false);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [accessNonce, setAccessNonce] = useState(0);
+  const [roleEdits, setRoleEdits] =
+    useState<Record<string, GrantEffect>>({});
+  const [pickedUsers, setPickedUsers] = useState<string[]>([]);
+  const [pickedGroups, setPickedGroups] = useState<string[]>([]);
+  const [featureReason, setFeatureReason] = useState('');
+  const [featureDays, setFeatureDays] =
+    useState<number | undefined>(undefined);
+  const [featureBusy, setFeatureBusy] = useState(false);
+  const [previewUser, setPreviewUser] = useState('');
+  const [preview, setPreview] =
+    useState<PermissionPreview | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [approvalDiffs, setApprovalDiffs] =
+    useState<Record<number, GrantDiff | null>>({});
+  const [rejectTarget, setRejectTarget] =
+    useState<PublishApproval | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [pickerQuery, setPickerQuery] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -89,9 +118,11 @@ export function RolesPanel({ identity, canWrite }: {
       if (cancelled) return;
       setRoles(loaded); setCatalog(permissions);
       setError(null); setUnavailable(false); setLoading(false);
-      setSimPermission((prev) => prev
-        || permissions.find((p) => p.key === 'work:case:view')?.key
-        || permissions[0]?.key || '');
+      const preferred = permissions.find(
+        (p) => p.key === 'work:case:view')?.key
+        || permissions[0]?.key || '';
+      setSimPermission((prev) => prev || preferred);
+      setFeatureKey((prev) => prev || preferred);
     }).catch((loadError) => {
       if (cancelled) return;
       setLoading(false); setRoles([]);
@@ -160,6 +191,69 @@ export function RolesPanel({ identity, canWrite }: {
       });
     return () => { cancelled = true; };
   }, [identity, selectedId, nonce]);
+
+  // Feature view: tải access thật của permission đang chọn;
+  // picker khởi tạo từ gán trực tiếp hiện tại.
+  useEffect(() => {
+    if (viewMode !== 'feature' || !featureKey) return undefined;
+    let cancelled = false;
+    setAccessLoading(true); setAccessError(null);
+    hubApi.permissionAccess(identity, featureKey)
+      .then((loaded) => {
+        if (cancelled) return;
+        setAccess(loaded); setAccessLoading(false);
+        setRoleEdits(Object.fromEntries(
+          loaded.roles.map((role) => [role.roleKey, role.effect])));
+        setPickedUsers(loaded.subjects
+          .filter((x) => x.direct && x.subjectType === 'user')
+          .map((x) => x.subjectId));
+        setPickedGroups(loaded.subjects
+          .filter((x) => x.direct && x.subjectType === 'group')
+          .map((x) => x.subjectId));
+      })
+      .catch((loadError) => {
+        if (cancelled) return;
+        setAccess(null); setAccessLoading(false);
+        setAccessError(describeError(loadError));
+      });
+    return () => { cancelled = true; };
+  }, [identity, viewMode, featureKey, accessNonce]);
+
+  // Diff +/- cho từng thẻ chờ duyệt (roleVersions + diffVersions).
+  useEffect(() => {
+    if (approvals.length === 0) return undefined;
+    let cancelled = false;
+    approvals.forEach((item) => {
+      hubApi.roleVersions(identity, item.roleKey)
+        .then((versions) => {
+          if (cancelled) return;
+          setApprovalDiffs((prev) => ({
+            ...prev,
+            [item.id]: approvalDiff(versions, item.draftVersion),
+          }));
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setApprovalDiffs((prev) => ({ ...prev, [item.id]: null }));
+          }
+        });
+    });
+    return () => { cancelled = true; };
+  }, [identity, approvals]);
+
+  const directoryUsers = useMemo(() => {
+    const merged = new Map<string, DirectoryUser>();
+    [...orgUsers, ...users].forEach((user) => {
+      if (!merged.has(user.id)) merged.set(user.id, user);
+    });
+    return [...merged.values()];
+  }, [orgUsers, users]);
+
+  useEffect(() => {
+    if (!previewUser && directoryUsers.length > 0) {
+      setPreviewUser(directoryUsers[0].id);
+    }
+  }, [directoryUsers, previewUser]);
 
   const saved = roles.find((r) => r.id === selectedId) ?? null;
   const dirty = Boolean(draft && saved
@@ -288,8 +382,13 @@ export function RolesPanel({ identity, canWrite }: {
   };
 
   const decideApproval = async (approval: PublishApproval,
-                                approve: boolean) => {
+                                approve: boolean,
+                                reason?: string) => {
     if (busy) return;
+    if (!approve && !reason?.trim()) {
+      toastError(tr('hub.approvalRejectReasonRequired'));
+      return;
+    }
     setBusy(true);
     try {
       if (approve) {
@@ -297,8 +396,9 @@ export function RolesPanel({ identity, canWrite }: {
         toastSuccess(tr('hub.approvalApproved'));
       } else {
         await hubApi.rejectPublish(identity, approval.id,
-          tr('hub.approvalRejectReason'));
+          reason!.trim());
         toastSuccess(tr('hub.approvalRejected'));
+        setRejectTarget(null); setRejectReason('');
       }
       setNonce((n) => n + 1);
     } catch (decideError) {
@@ -323,7 +423,65 @@ export function RolesPanel({ identity, canWrite }: {
     } finally { setSimBusy(false); }
   };
 
-  const rows = roles.filter((role) => !query.trim()
+  const featureDiff = access
+    ? featureChanges(access, roleEdits, pickedUsers, pickedGroups)
+    : { roleChanges: [], subjectChanges: [] };
+  const featureChangeCount = featureDiff.roleChanges.length
+    + featureDiff.subjectChanges.length;
+  const hasDirectAssign = featureDiff.subjectChanges
+    .some((change) => change.action === 'assign');
+  const hasSubjectChange = featureDiff.subjectChanges.length > 0;
+
+  const applyFeature = async () => {
+    if (!access || featureBusy || featureChangeCount === 0) return;
+    if ((hasSubjectChange && !featureReason.trim())
+        || (hasDirectAssign && !featureDays)) {
+      toastError(tr('hub.featureReasonExpiryRequired'));
+      return;
+    }
+    setFeatureBusy(true);
+    try {
+      const result = await hubApi.applyPermissionChanges(
+        identity, access.permission, {
+          reason: featureReason.trim() || null,
+          expiresAt: hasDirectAssign && featureDays
+            ? new Date(Date.now()
+              + featureDays * 24 * 3600 * 1000).toISOString()
+            : null,
+          roleChanges: featureDiff.roleChanges,
+          subjectChanges: featureDiff.subjectChanges,
+        });
+      toastSuccess(result.pendingApprovals.length > 0
+        || !result.applied
+        ? tr('hub.publishPendingApproval')
+        : tr('hub.featureApplied'));
+      setFeatureReason(''); setFeatureDays(undefined);
+      setAccessNonce((n) => n + 1);
+      setNonce((n) => n + 1);
+    } catch (applyError) {
+      toastError(describeError(applyError));
+    } finally { setFeatureBusy(false); }
+  };
+
+  const runPreview = async () => {
+    if (!previewUser || !featureKey || previewBusy) return;
+    setPreviewBusy(true);
+    try {
+      setPreview(await hubApi.previewPermission(
+        identity, previewUser, featureKey));
+    } catch (previewError) {
+      toastError(describeError(previewError));
+    } finally { setPreviewBusy(false); }
+  };
+
+  const togglePicked = (
+    list: string[], setList: (next: string[]) => void,
+    id: string, checked: boolean,
+  ) => setList(checked
+    ? [...new Set([...list, id])]
+    : list.filter((item) => item !== id));
+
+  const rows = roles.filter((role) => !role.id.startsWith('feat-')).filter((role) => !query.trim()
     || role.name.toLowerCase().includes(query.trim().toLowerCase()));
 
   const saveButton = canWrite && draft && !draft.system && (
@@ -348,19 +506,461 @@ export function RolesPanel({ identity, canWrite }: {
     )
   );
 
+  // Thẻ chờ duyệt: toàn chiều rộng, trên grid, thấy ngay mobile.
+  const pendingCards = canWrite && approvals.length > 0 && (
+    <section className="hub-rbac-pending"
+      aria-label={tr('hub.approvalPendingList')}>
+      <div className="hub-rbac-pending-head">
+        <strong>{tr('hub.approvalPendingList')}</strong>
+        <Tag color="gold">{approvals.length}</Tag>
+      </div>
+      <div className="hub-rbac-pending-grid">
+        {approvals.map((item) => {
+          const roleName = roles.find((r) => r.id === item.roleKey)
+            ?.name ?? item.roleKey;
+          const self = identity.user === item.requestedBy;
+          const remaining = approvalRemainingHours(item.expiresAt);
+          const diff = approvalDiffs[item.id];
+          return (
+            <article key={item.id} className="hub-rbac-pending-card">
+              <div className="hub-rbac-pending-card-head">
+                <strong>{roleName}</strong>
+                <Tag>{tr('hub.roleVersion', [item.draftVersion])}</Tag>
+                <span className="muted">
+                  {tr('hub.approvalRequestedBy', [item.requestedBy])}
+                </span>
+                {item.expiresAt && (
+                  <span className="muted">
+                    {tr('hub.approvalExpires', [
+                      formatDateTime(item.expiresAt)])}
+                    {remaining != null && (
+                      <> · {remaining < 0
+                        ? tr('hub.approvalExpired')
+                        : remaining >= 48
+                          ? tr('hub.approvalRemainingDays', [
+                            Math.ceil(remaining / 24)])
+                          : tr('hub.approvalRemainingHours', [
+                            Math.max(remaining, 0)])}</>
+                    )}
+                  </span>
+                )}
+              </div>
+              <div className="hub-chips">
+                {diff === undefined && (
+                  <span className="muted">
+                    {tr('hub.approvalDiffLoading')}
+                  </span>
+                )}
+                {diff?.added.map((g) => (
+                  <span key={`+${g.permission}|${g.effect}`}
+                    className="hub-chip hub-chip-add">
+                    + {g.permission}
+                    {g.effect === 'deny'
+                      ? ` (${tr('hub.permDeny')})` : ''}
+                  </span>
+                ))}
+                {diff?.removed.map((g) => (
+                  <span key={`-${g.permission}|${g.effect}`}
+                    className="hub-chip hub-chip-remove">
+                    − {g.permission}
+                    {g.effect === 'deny'
+                      ? ` (${tr('hub.permDeny')})` : ''}
+                  </span>
+                ))}
+                {diff && diff.added.length === 0
+                  && diff.removed.length === 0 && (
+                  <span className="muted">
+                    {tr('hub.roleDiffNone')}
+                  </span>
+                )}
+              </div>
+              {self && (
+                <p className="muted hub-rbac-self-note">
+                  <LockOutlined aria-hidden />{' '}
+                  {tr('hub.approvalSelfNote')}
+                </p>
+              )}
+              <div className="hub-rbac-pending-actions">
+                <Popconfirm
+                  title={tr('hub.approvalApproveConfirm', [roleName])}
+                  okText={tr('hub.approvalApprove')}
+                  cancelText={tr('common.cancel')}
+                  disabled={self || busy}
+                  onConfirm={() => {
+                    void decideApproval(item, true);
+                  }}>
+                  <span>
+                    <Button type="primary" loading={busy}
+                      disabled={self}
+                      title={self
+                        ? tr('hub.approvalSelfNote') : undefined}>
+                      {tr('hub.approvalApprove')}
+                    </Button>
+                  </span>
+                </Popconfirm>
+                <Button danger loading={busy}
+                  onClick={() => {
+                    setRejectTarget(item); setRejectReason('');
+                  }}>
+                  {tr('hub.approvalReject')}
+                </Button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+
+  const effectOptions = [
+    { value: 'allow', label: tr('hub.permAllow') },
+    { value: 'deny', label: tr('hub.permDeny') },
+    { value: 'none', label: tr('hub.permNone') },
+  ];
+
+  const featureView = (
+    <section className="hub-rbac-feature"
+      aria-label={tr('hub.featurePermission')}>
+      {accessLoading ? (
+        <Skeleton active paragraph={{ rows: 5 }} />
+      ) : accessError ? (
+        <>
+          <HubError error={accessError} />
+          <HubEmpty text={tr('hub.featureAccessError')} />
+          <Button onClick={() => setAccessNonce((n) => n + 1)}>
+            {tr('hub.reload')}
+          </Button>
+        </>
+      ) : access && (
+        <>
+          <div className="hub-rbac-feature-head">
+            <strong>{access.permission}</strong>
+            {(access.sensitive ?? isSensitivePermission(
+              access.permission,
+              catalog.length > 0 ? catalogSensitive : undefined)) && (
+              <Tag color="red">
+                <LockOutlined aria-hidden /> {tr('hub.permSensitive')}
+              </Tag>
+            )}
+            {featureChangeCount > 0 && (
+              <Tag color="gold">
+                {tr('hub.featureChangeCount', [featureChangeCount])}
+              </Tag>
+            )}
+            {access.description && (
+              <span className="muted">{access.description}</span>
+            )}
+          </div>
+
+          <div className="hub-rbac-columns">
+            <section aria-label={tr('hub.featureRoles')}>
+              <h4>{tr('hub.featureRoles')}</h4>
+              <ul className="hub-rbac-feature-roles">
+                {access.roles.filter((role) => !role.managed)
+                  .map((role) => (
+                  <li key={role.roleKey}
+                    className="hub-rbac-feature-role">
+                    <span className="hub-rbac-feature-role-main">
+                      <strong>{role.displayName}</strong>
+                      {role.system && (
+                        <Tag>{tr('hub.roleSystem')}</Tag>
+                      )}
+                      {role.draftVersion != null
+                        && role.draftEffect != null
+                        && role.draftEffect
+                          !== role.publishedEffect && (
+                        <Tag color="gold">
+                          {tr('hub.roleDraftPending', [
+                            role.draftVersion])}
+                        </Tag>
+                      )}
+                      {role.pendingApproval && (
+                        <Tag color="gold">
+                          {tr('hub.approvalPendingList')}
+                        </Tag>
+                      )}
+                      <span className="muted">
+                        {role.source
+                          ? tr('hub.featureSource', [role.source])
+                          : role.roleKey}
+                        {role.locked && (
+                          <> · {role.system
+                            ? tr('hub.featureLockedSystem')
+                            : tr('hub.featureLockedWildcard')}</>
+                        )}
+                      </span>
+                    </span>
+                    <Select className="hub-rbac-effect-select"
+                      value={roleEdits[role.roleKey] ?? role.effect}
+                      disabled={!canWrite || role.locked}
+                      aria-label={`${role.displayName}: ${
+                        tr('hub.featurePermission')}`}
+                      options={effectOptions}
+                      onChange={(effect: GrantEffect) =>
+                        setRoleEdits((prev) => ({
+                          ...prev, [role.roleKey]: effect,
+                        }))} />
+                  </li>
+                ))}
+              </ul>
+              {access.roles.length === 0 && (
+                <HubEmpty text={tr('hub.roleEmpty')} />
+              )}
+            </section>
+
+            <section aria-label={tr('hub.featureSubjects')}>
+              <h4>{tr('hub.featureSubjects')}</h4>
+              {access.subjects.length === 0 ? (
+                <p className="muted">
+                  {tr('hub.featureSubjectsEmpty')}
+                </p>
+              ) : (
+                <ul className="hub-rbac-sim-list">
+                  {access.subjects.map((subject) => (
+                    <li key={`${subject.subjectType}:${
+                      subject.subjectId}`}>
+                      <span>
+                        {subject.subjectType === 'group'
+                          ? groupLabel(subject.subjectId)
+                          : subject.displayName ?? subject.subjectId}
+                        {' '}
+                        <Tag>
+                          {subject.subjectType === 'group'
+                            ? tr('common.groups')
+                            : tr('common.users')}
+                        </Tag>
+                      </span>
+                      <span className="muted">
+                        {subject.via.length > 0
+                          ? subject.via.map((via) => via === 'direct'
+                            || via.startsWith('feat-')
+                            ? tr('hub.featureDirect')
+                            : tr('hub.featureVia', [
+                              access.roles.find(
+                                (r) => r.roleKey === via)
+                                ?.displayName ?? via])).join(' · ')
+                          : subject.direct
+                            ? tr('hub.featureDirect') : ''}
+                        {subject.expiresAt && (
+                          <> · {tr('hub.assignmentExpires', [
+                            formatDateTime(subject.expiresAt)])}</>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <h4>{tr('hub.featurePickUsers')}</h4>
+              <Input value={pickerQuery}
+                aria-label={tr('hub.roleSearch')}
+                placeholder={tr('hub.roleSearch')}
+                prefix={<SearchOutlined aria-hidden />}
+                onChange={(event) =>
+                  setPickerQuery(event.target.value)} />
+              <div className="hub-rbac-picker">
+                {directoryUsers.filter((user) => !pickerQuery.trim()
+                  || user.id.toLowerCase().includes(
+                    pickerQuery.trim().toLowerCase())
+                  || (user.label ?? '').toLowerCase().includes(
+                    pickerQuery.trim().toLowerCase()))
+                  .map((user) => (
+                  <Checkbox key={user.id}
+                    checked={pickedUsers.includes(user.id)}
+                    disabled={!canWrite}
+                    onChange={(event) => togglePicked(
+                      pickedUsers, setPickedUsers,
+                      user.id, event.target.checked)}>
+                    {user.label && user.label !== user.id
+                      ? `${user.label} (${user.id})` : user.id}
+                  </Checkbox>
+                  ))}
+              </div>
+              <h4>{tr('hub.featurePickGroups')}</h4>
+              <div className="hub-rbac-picker">
+                {groups.filter((group) => !pickerQuery.trim()
+                  || group.id.toLowerCase().includes(
+                    pickerQuery.trim().toLowerCase())
+                  || groupLabel(group.id).toLowerCase().includes(
+                    pickerQuery.trim().toLowerCase()))
+                  .map((group) => (
+                  <Checkbox key={group.id}
+                    checked={pickedGroups.includes(group.id)}
+                    disabled={!canWrite}
+                    onChange={(event) => togglePicked(
+                      pickedGroups, setPickedGroups,
+                      group.id, event.target.checked)}>
+                    {groupLabel(group.id)}
+                  </Checkbox>
+                  ))}
+              </div>
+            </section>
+          </div>
+
+          <div className="hub-rbac-feature-apply">
+            <label className="hub-rbac-field">
+              <span className="muted">
+                {tr('hub.assignReason')}
+                {hasSubjectChange ? ' *' : ''}
+              </span>
+              <Input value={featureReason} disabled={!canWrite}
+                aria-label={tr('hub.assignReason')}
+                placeholder={tr('hub.assignReasonPlaceholder')}
+                status={hasSubjectChange && !featureReason.trim()
+                  ? 'error' : undefined}
+                onChange={(event) =>
+                  setFeatureReason(event.target.value)} />
+            </label>
+            <label className="hub-rbac-field">
+              <span className="muted">
+                {tr('hub.assignExpiry')}
+                {hasDirectAssign ? ' *' : ''}
+              </span>
+              <Select value={featureDays} disabled={!canWrite}
+                aria-label={tr('hub.assignExpiry')}
+                placeholder={tr('hub.assignExpiry')}
+                status={hasDirectAssign && !featureDays
+                  ? 'error' : undefined}
+                options={[30, 90, 180, 365].map((days) => ({
+                  value: days,
+                  label: tr('hub.assignExpiryDays', [days]),
+                }))}
+                onChange={(days) => setFeatureDays(days)} />
+            </label>
+            <Button type="primary" data-primary="true"
+              loading={featureBusy}
+              disabled={!canWrite || featureChangeCount === 0}
+              onClick={() => { void applyFeature(); }}>
+              {tr('hub.featureApply')}
+            </Button>
+            <span className="muted">
+              {featureChangeCount === 0
+                ? tr('hub.featureNoChanges')
+                : hasSubjectChange
+                  ? tr('hub.featureReasonExpiryRequired')
+                  : tr('hub.featureChangeCount', [
+                    featureChangeCount])}
+            </span>
+          </div>
+
+          <section className="hub-rbac-preview"
+            aria-label={tr('hub.previewTitle')}>
+            <h4>{tr('hub.previewTitle')}</h4>
+            <div className="hub-rbac-preview-row">
+              <Select className="hub-rbac-preview-user"
+                value={previewUser || undefined} showSearch
+                aria-label={tr('hub.previewUser')}
+                placeholder={tr('hub.previewUser')}
+                options={directoryUsers.map((user) => ({
+                  value: user.id,
+                  label: user.label && user.label !== user.id
+                    ? `${user.label} (${user.id})` : user.id,
+                }))}
+                onChange={(value) => {
+                  setPreviewUser(value); setPreview(null);
+                }} />
+              <Button icon={<EyeOutlined aria-hidden />}
+                loading={previewBusy}
+                disabled={!previewUser || !featureKey}
+                onClick={() => { void runPreview(); }}>
+                {tr('hub.previewCheck')}
+              </Button>
+              {preview && (
+                <>
+                  <Tag color={preview.allowed ? 'green' : 'red'}>
+                    {preview.allowed
+                      ? tr('hub.simulateAllowed')
+                      : tr('hub.simulateDenied')}
+                    {': '}{preview.permission}
+                  </Tag>
+                  <Tag color={preview.legacyBypass
+                    ? 'orange' : 'default'}>
+                    {preview.legacyBypass
+                      ? tr('hub.previewLegacyBypass')
+                      : tr('hub.previewNoLegacyBypass')}
+                    {preview.legacyDetail
+                      ? `: ${preview.legacyDetail}` : ''}
+                  </Tag>
+                </>
+              )}
+            </div>
+            {preview && (
+              <>
+                <p className="muted">
+                  <strong>{tr('hub.previewGroups')}:</strong>{' '}
+                  {preview.groups.length > 0
+                    ? preview.groups
+                      .map((g) => groupLabel(g)).join(' · ')
+                    : tr('hub.previewGroupsEmpty')}
+                  {!preview.groupsResolved && (
+                    <> · {tr('hub.previewGroupsUnresolved')}</>
+                  )}
+                  {' · '}
+                  {tr('hub.previewEffective', [
+                    preview.effectiveAllowed
+                      ? tr('hub.simulateAllowed')
+                      : tr('hub.simulateDenied')])}
+                  {preview.legacyBypassGroups.length > 0 && (
+                    <> · {preview.legacyBypassGroups
+                      .map((g) => groupLabel(g)).join(' · ')}</>
+                  )}
+                  {preview.matchedRoleKey && (
+                    <> · {tr('hub.simulateMatchedRole', [
+                      preview.matchedRoleKey])}</>
+                  )}
+                  {preview.note && <> · {preview.note}</>}
+                </p>
+                <ul className="hub-rbac-sim-list hub-rbac-explain">
+                  {preview.explanation.map((line) => (
+                    <li key={line}><span>{line}</span></li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+        </>
+      )}
+    </section>
+  );
+
   return (
     <div data-region="hub.roles">
+      {pendingCards}
       <div className="hub-filters">
-        <Input className="hub-search" value={query}
-          aria-label={tr('hub.roleSearch')}
-          placeholder={tr('hub.roleSearch')}
-          prefix={<SearchOutlined aria-hidden />}
-          onChange={(event) => setQuery(event.target.value)} />
+        <Segmented value={viewMode}
+          aria-label={tr('hub.securityRoles')}
+          onChange={(value) =>
+            setViewMode(value as 'role' | 'feature')}
+          options={[
+            { value: 'role', label: tr('hub.viewByRole') },
+            { value: 'feature', label: tr('hub.viewByFeature') },
+          ]} />
+        {viewMode === 'role' ? (
+          <Input className="hub-search" value={query}
+            aria-label={tr('hub.roleSearch')}
+            placeholder={tr('hub.roleSearch')}
+            prefix={<SearchOutlined aria-hidden />}
+            onChange={(event) => setQuery(event.target.value)} />
+        ) : (
+          <Select className="hub-feature-perm-select"
+            value={featureKey || undefined} showSearch
+            aria-label={tr('hub.featurePermission')}
+            placeholder={tr('hub.permSearch')}
+            optionFilterProp="label"
+            options={catalog.map((perm) => ({
+              value: perm.key,
+              label: perm.description
+                ? `${perm.key} — ${perm.description}` : perm.key,
+            }))}
+            onChange={(value) => {
+              setFeatureKey(value); setPreview(null);
+            }} />
+        )}
         <Tag color={canWrite ? 'blue' : 'default'}>
           {canWrite ? tr('hub.roleLevelAdmin')
             : tr('hub.roleLevelRead')}
         </Tag>
-        {canWrite && (
+        {canWrite && viewMode === 'role' && (
           <Button type="primary" data-primary="true" disabled={unavailable}
             icon={<PlusOutlined aria-hidden />}
             onClick={() => setCreating(true)}>
@@ -368,7 +968,10 @@ export function RolesPanel({ identity, canWrite }: {
           </Button>
         )}
         <RefreshBtn label={tr('hub.reload')}
-          onClick={() => setNonce((n) => n + 1)} />
+          onClick={() => {
+            setNonce((n) => n + 1);
+            setAccessNonce((n) => n + 1);
+          }} />
       </div>
       <HubError error={error} />
       {unavailable && !loading && (
@@ -376,7 +979,7 @@ export function RolesPanel({ identity, canWrite }: {
       )}
       {loading ? (
         <Skeleton active paragraph={{ rows: 5 }} />
-      ) : unavailable ? null : (
+      ) : unavailable ? null : viewMode === 'feature' ? featureView : (
         <div className="hub-rbac-grid">
           <div className="hub-rbac-list" role="listbox"
             aria-label={tr('hub.securityRoles')}>
@@ -495,49 +1098,6 @@ export function RolesPanel({ identity, canWrite }: {
                   </span>
                 )}
               </div>
-
-              {canWrite && approvals.length > 0 && (
-                <div className="hub-rbac-approval"
-                  aria-label={tr('hub.approvalPendingList')}>
-                  <strong>{tr('hub.approvalPendingList')}</strong>
-                  {approvals.map((item) => (
-                    <span key={item.id} className="muted">
-                      {item.roleKey} · {tr('hub.roleVersion', [
-                        item.draftVersion])} ·{' '}
-                      {tr('hub.approvalRequestedBy', [
-                        item.requestedBy])}
-                      {item.expiresAt && (
-                        <> · {tr('hub.approvalExpires', [
-                          formatDateTime(item.expiresAt)])}</>
-                      )}{' '}
-                      <Popconfirm
-                        title={tr('hub.approvalApproveConfirm', [
-                          item.roleKey])}
-                        okText={tr('hub.approvalApprove')}
-                        cancelText={tr('common.cancel')}
-                        onConfirm={() => {
-                          void decideApproval(item, true);
-                        }}>
-                        <Button size="small" loading={busy}>
-                          {tr('hub.approvalApprove')}
-                        </Button>
-                      </Popconfirm>{' '}
-                      <Popconfirm
-                        title={tr('hub.approvalRejectConfirm', [
-                          item.roleKey])}
-                        okText={tr('hub.approvalReject')}
-                        cancelText={tr('common.cancel')}
-                        onConfirm={() => {
-                          void decideApproval(item, false);
-                        }}>
-                        <Button size="small" danger loading={busy}>
-                          {tr('hub.approvalReject')}
-                        </Button>
-                      </Popconfirm>
-                    </span>
-                  ))}
-                </div>
-              )}
 
               <div className="hub-rbac-tabs">
                 <Segmented value={tab}
@@ -1014,6 +1574,41 @@ export function RolesPanel({ identity, canWrite }: {
         {newName && roleNameError(newName, roles) === 'taken' && (
           <p className="hub-error" role="alert">
             {tr('hub.roleNameTaken')}
+          </p>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(rejectTarget)} destroyOnHidden
+        title={tr('hub.approvalRejectTitle')}
+        okText={tr('hub.approvalReject')}
+        cancelText={tr('common.cancel')}
+        confirmLoading={busy}
+        okButtonProps={{
+          danger: true, disabled: !rejectReason.trim(),
+        }}
+        onOk={() => {
+          if (rejectTarget) {
+            void decideApproval(rejectTarget, false, rejectReason);
+          }
+        }}
+        onCancel={() => {
+          setRejectTarget(null); setRejectReason('');
+        }}>
+        <label className="hub-rbac-field">
+          <span className="muted">
+            {tr('hub.approvalRejectReasonLabel')} *
+          </span>
+          <Input.TextArea value={rejectReason} autoFocus rows={3}
+            aria-label={tr('hub.approvalRejectReasonLabel')}
+            placeholder={tr('hub.approvalRejectReasonLabel')}
+            status={rejectReason && !rejectReason.trim()
+              ? 'error' : undefined}
+            onChange={(event) =>
+              setRejectReason(event.target.value)} />
+        </label>
+        {!rejectReason.trim() && (
+          <p className="muted" role="alert">
+            {tr('hub.approvalRejectReasonRequired')}
           </p>
         )}
       </Modal>
