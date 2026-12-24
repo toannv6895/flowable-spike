@@ -87,9 +87,21 @@ class RbacEnforceInterceptorTest {
                 new RoleDefinition(roleKey, "",
                         List.of(new Grant(permission, effect,
                                 Scope.tenant()))));
-        service.publish("tenant-a", "admin-1", roleKey);
-        service.assign("tenant-a", "admin-1", roleKey, subjectType,
-                subjectId, scope);
+        var outcome = service.publish("tenant-a", "admin-1", roleKey);
+        if (!outcome.published()) {
+            // Publish nhay cam (rebuild/publish) cho duyet hai
+            // nguoi lat 2 B: admin thu hai duyet.
+            service.approvePublish("tenant-a", "admin-2",
+                    outcome.approval().id());
+        }
+        service.assign("tenant-a", "admin-1",
+                java.util.Set.of("admin"), roleKey, subjectType,
+                subjectId, scope,
+                "user".equals(subjectType)
+                        ? java.time.Instant.now()
+                                .plus(java.time.Duration.ofDays(30))
+                        : null,
+                "test");
     }
 
     @Test

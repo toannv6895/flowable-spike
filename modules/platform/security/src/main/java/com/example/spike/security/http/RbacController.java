@@ -490,8 +490,9 @@ public class RbacController {
             boolean mismatchesOnly,
             @RequestParam(required = false, defaultValue = "100")
             int limit) {
+        // Shadow differential chi cap quan tri (lat 2 UI C).
         return service.shadowDecisions(
-                requireReader(user, tenant, groups).tenantId(),
+                requireAdmin(user, tenant, groups).tenantId(),
                 mismatchesOnly, limit);
     }
 
@@ -593,6 +594,8 @@ public class RbacController {
     private HeaderIdentity requireReader(String user, String tenant,
                                          String groups) {
         return requireAccess(user, tenant, groups, false);
+    }
+
     private void requireStepUp(String tenantId,
                                HttpServletRequest request) {
         if (stepUp != null) {

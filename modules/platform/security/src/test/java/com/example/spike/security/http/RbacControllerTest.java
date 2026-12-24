@@ -160,6 +160,9 @@ class RbacControllerTest {
                         null, null, null), null);
         assertThat(stepUpActions)
                 .containsExactly("rbac-admin", "rbac-admin");
+    }
+
+    @Test
     void readerLevelReadsAndSimulatesButCannotWrite() {
         var definition = new RoleDefinition("Kiểm toán", "",
                 List.of(new Grant("audit:log:view", "allow",

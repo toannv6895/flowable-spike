@@ -226,8 +226,9 @@ class RbacEnforceDifferentialTest {
                         List.of(new Grant("hub:access:write", "deny",
                                 Scope.tenant()))));
         service.publish("tenant-a", "admin-1", "hub-block");
-        service.assign("tenant-a", "admin-1", "hub-block", "group",
-                "access-hub", Scope.tenant());
+        service.assign("tenant-a", "admin-1", Set.of("admin"),
+                "hub-block", "group", "access-hub", Scope.tenant(),
+                null, "test");
         var write = gate.check(RbacSurface.HUB, "hub:access:write",
                 true, "tenant-a", "u-hub", Set.of("access-hub"));
         assertThat(write.rbacAllowed()).isFalse();

@@ -119,9 +119,10 @@ public class RbacSystemRoleSeeder {
         if (exists) {
             return 0;
         }
+        // Gan group he thong: khong han, ly do seed (lat 2 B).
         store.insertAssignment(tenant, roleKey,
                 RbacModels.SUBJECT_GROUP, group, scope, SEED_ACTOR,
-                Instant.now());
+                Instant.now(), null, "system-seed");
         return 1;
     }
 
