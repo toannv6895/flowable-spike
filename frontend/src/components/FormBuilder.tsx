@@ -21,6 +21,9 @@ import {
 } from '@ant-design/icons';
 import { Drawer } from 'antd';
 import {
+  QueryBuilderPropertyEditor, RichTextPropertyEditor, WizardPropertyEditor,
+} from './elements/P0ePropertyEditors';
+import {
   BuilderCanvasControls, BuilderModeToggle, BuilderPanelRail, CanvasZoom,
   Hint, InlineError, ScrollCue, useToastNotice,
 } from './ui';
@@ -123,6 +126,7 @@ import { compilePattern } from '../formspike/validation';
 import {
   RecordBindingEditor, ValueSourceEditor,
 } from './RecordFieldEditors';
+import { KanbanCalendarEditor } from './elements/KanbanCalendarEditor';
 
 // Builder kéo-thả tự xây trên schema riêng (KHÔNG editor ngoài: editor đó sửa
 // antd schema, còn nguồn sự thật ở đây là schema của mình). HTML5 drag-drop
@@ -2749,6 +2753,16 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
         || component.type === 'splitter') && (
         <SectionsEditor component={component} variables={variables} onPatch={onPatch} />
       )}
+      {component.type === 'wizard' && (
+        <WizardPropertyEditor component={component} locale={locale}
+          onPatch={onPatch} />
+      )}
+      {component.type === 'richText' && (
+        <RichTextPropertyEditor component={component} onPatch={onPatch} />
+      )}
+      {component.type === 'queryBuilder' && (
+        <QueryBuilderPropertyEditor component={component} onPatch={onPatch} />
+      )}
       {component.type === 'modal' && (
         <div className="grid-2">
           <div className="field">
@@ -2863,11 +2877,18 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
             component={component} variables={variables}
             onPatch={onPatch} />
         )}
+        {(component.type === 'kanban'
+          || component.type === 'calendar') && (
+          <KanbanCalendarEditor identity={identity} locale={locale}
+            component={component} onPatch={onPatch} />
+        )}
         {component.type !== 'record' && (hasPageDatasource ? (
           <PageDatasourceEditor component={component} onPatch={onPatch} />
         ) : hasDatasource ? (
           <DatasourceEditor component={component} onPatch={onPatch} />
-        ) : !supportsRecordBinding(component.type) ? (
+        ) : !supportsRecordBinding(component.type)
+          && component.type !== 'kanban'
+          && component.type !== 'calendar' ? (
           <p className="muted" style={{ fontSize: 12 }}>
             {tr('formBuilder.noDatasource')}
             <Hint text={tr('formBuilder.availableOnSelectRadioCheckboxGroupMultiSelectData')} />
@@ -4618,6 +4639,21 @@ function SectionsEditor({ component, variables, onPatch }: {
         {/* ui-3: điều kiện từng mục — runtime đã tôn trọng
             visibleWhen/enabledWhen/disabled, editor sửa được tại đây. */}
         <div style={{ marginLeft: 12 }}>
+          {component.type === 'wizard' && (
+            <div className="field">
+              <label>{tr('element.stepDescription')}</label>
+              <TextField aria-label={tr('element.stepDescription')}
+                value={localizedValue(section.description, 'vi')}
+                onChange={(event) => setSections(sections.map((t, i) =>
+                  i === index ? {
+                    ...t,
+                    description: event.target.value
+                      ? withLocalizedValue(t.description, 'vi',
+                          event.target.value)
+                      : undefined,
+                  } : t))} />
+            </div>
+          )}
           <ConditionEditor
             title={`${noun} ${index + 1} — ${tr('formBuilder.showWhen')}`}
             hint={tr('formBuilder.hintVisibleWhen')} condition={section.visibleWhen}
@@ -5785,7 +5821,7 @@ function CanvasMock({ component, locale, currentUser }: {
           <CanonicalIcon action="calendar" className="mock-input-suffix" />
         </span>
       );
-    case 'textarea': case 'richText':
+    case 'textarea':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
     case 'date':
       return (
@@ -5798,6 +5834,21 @@ function CanvasMock({ component, locale, currentUser }: {
             <CanonicalIcon action="calendar" />
           </MockPart>
         </MockControl>
+      );
+    case 'richText':
+      return (
+        <span data-mock className="builder-mock mock-textarea"
+          style={{ justifyContent: 'flex-start', gap: 10 }}>
+          <b>B</b><i>I</i><u>U</u><span>{placeholder}</span>
+        </span>
+      );
+    case 'queryBuilder':
+      return (
+        <span data-mock className="builder-mock mock-textarea">
+          {(component.queryBuilder?.fields ?? []).slice(0, 3).map((f) =>
+            resolveLabel(f.label, locale) || f.name).join(' · ')
+            || placeholder}
+        </span>
       );
     case 'number': case 'slider':
       return component.type === 'slider' ? (
@@ -5966,6 +6017,31 @@ function CanvasMock({ component, locale, currentUser }: {
         <span data-mock className="builder-mock mock-empty-data">
           <CanonicalIcon action="grid" />
           <span className="muted">{label}</span>
+        </span>
+      );
+    case 'kanban': {
+      const columns = (component.kanban?.statusOrder?.length
+        ? component.kanban.statusOrder : ['', '', '']).slice(0, 4);
+      return (
+        <span data-mock className="builder-mock mock-kanban"
+          aria-label={label}>
+          {columns.map((status, index) => (
+            <span key={index} className="mock-kanban-col">
+              <span className="mock-kanban-head">{status || '…'}</span>
+              <i /><i />
+            </span>
+          ))}
+        </span>
+      );
+    }
+    case 'calendar':
+      return (
+        <span data-mock className="builder-mock mock-calendar"
+          aria-label={label}>
+          {Array.from({ length: 14 }, (_, index) => (
+            <i key={index} className={index === 3 || index === 9
+              ? 'mock-calendar-event' : undefined} />
+          ))}
         </span>
       );
     case 'taskList': case 'processList': case 'caseList': case 'queryTable':

@@ -13,7 +13,9 @@ import org.springframework.stereotype.Component;
  * stored, so a stored richText variable can be rendered as HTML elsewhere
  * without script injection.
  *
- * <p>Allowlist: {@code b, strong, i, em, u, p, ul, ol, li, br, a}. The only
+ * <p>Allowlist: {@code b, strong, i, em, u, s, p, h2, h3, blockquote,
+ * code, pre, ul, ol, li, br, hr, a} — exactly the markup the richText
+ * toolbar can produce. The only
  * surviving attribute is {@code a[href]} with an {@code http://} or
  * {@code https://} URL (a {@code javascript:}/relative href is dropped, the
  * link text stays). {@code script}/{@code style} elements are removed with
@@ -26,7 +28,8 @@ import org.springframework.stereotype.Component;
 public class RichTextSanitizer {
 
     private static final Set<String> ALLOWED_TAGS = Set.of(
-            "b", "strong", "i", "em", "u", "p", "ul", "ol", "li", "br", "a");
+            "b", "strong", "i", "em", "u", "s", "p", "h2", "h3",
+            "blockquote", "code", "pre", "ul", "ol", "li", "br", "hr", "a");
 
     /** Elements removed together with their content. */
     private static final Set<String> DROP_WITH_CONTENT = Set.of("script", "style");
@@ -69,13 +72,13 @@ public class RichTextSanitizer {
                 continue;
             }
             if (closing) {
-                if (!"br".equals(tag)) {
+                if (!"br".equals(tag) && !"hr".equals(tag)) {
                     out.append("</").append(tag).append('>');
                 }
                 continue;
             }
-            if ("br".equals(tag)) {
-                out.append("<br>");
+            if ("br".equals(tag) || "hr".equals(tag)) {
+                out.append('<').append(tag).append('>');
                 continue;
             }
             out.append('<').append(tag);

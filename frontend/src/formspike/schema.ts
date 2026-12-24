@@ -16,7 +16,7 @@ export type Condition = string | ConditionNode;
 export type ComponentType =
   | 'text' | 'number' | 'select' | 'textarea' | 'hidden'
   | 'date' | 'radio' | 'checkbox' | 'switch' | 'file'
-  | 'userPicker' | 'subform' | 'richText' | 'signature'
+  | 'userPicker' | 'subform' | 'richText' | 'signature' | 'queryBuilder'
   | 'slider' | 'password' | 'checkboxGroup' | 'multiSelect'
   // Display-only: chỉ hiển thị, không vào payload submit. progress có thể
   // đọc variable (0-100) nhưng không ghi; panel/tabs/wizard/accordion/modal
@@ -73,7 +73,13 @@ export type ComponentType =
   // P1 cụm C viz/collab/a11y (own-decision): miniChart/orgChart/
   // a11yToolbar display (variable tuỳ chọn chỉ đọc như progress),
   // chatThread bind mảng tin nhắn (append ở runtime).
-  | 'miniChart' | 'orgChart' | 'chatThread' | 'a11yToolbar';
+  | 'miniChart' | 'orgChart' | 'chatThread' | 'a11yToolbar'
+  // P0 workflow desktop: kanban cột giai đoạn + lịch/lịch nguồn lực
+  // trên bản ghi; display-only, chuyển thẻ/sự kiện ghi qua API bản
+  // ghi (transition/update, rowVersion, phân quyền + lịch sử phía
+  // server), không vào payload submit.
+  | 'kanban' | 'calendar';
+
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
   'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
@@ -86,6 +92,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'datatable', 'kpi', 'scopeDetail', 'work-action', 'record', 'splitter',
   'activityTimeline', 'auditDiff', 'notificationCenter',
   'miniChart', 'orgChart', 'a11yToolbar',
+  'kanban', 'calendar',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -155,6 +162,7 @@ export interface FormTab {
   permissionGroups?: string[];
   /** Cho đóng tab lúc chạy (chỉ khi tabConfig.type editable-card). */
   closable?: boolean;
+  description?: LocalizedText;
   /** Điều kiện hiện tab (backend tôn trọng khi submit: ẩn = loại biến con). */
   visibleWhen?: Condition;
   /** Bật khi điều kiện đúng; sai thì con chỉ đọc, không bắt required. */
@@ -189,6 +197,73 @@ export interface FormStepSection {
   visibleWhen?: Condition;
   enabledWhen?: Condition;
   disabled?: boolean;
+  /** wizard: mô tả ngắn dưới tiêu đề bước (runtime + builder). */
+  description?: LocalizedText;
+}
+
+/** Công cụ thanh định dạng richText (allowlist, khớp sanitizer server). */
+export type RichTextTool =
+  | 'bold' | 'italic' | 'underline' | 'strike' | 'heading2' | 'heading3'
+  | 'bulletList' | 'orderedList' | 'blockquote' | 'codeBlock' | 'link'
+  | 'undo' | 'redo';
+
+/** Cấu hình richText: giá trị vẫn là chuỗi HTML đã sanitize phía server. */
+export interface RichTextConfig {
+  toolbar?: RichTextTool[];
+  /** Giới hạn ký tự text thuần; server kiểm lại lúc nộp. */
+  maxLength?: number;
+  minHeight?: number;
+  /** Che giá trị trong bản ghi kiểm toán như mật khẩu. */
+  sensitive?: boolean;
+}
+
+export type QueryFieldType = 'text' | 'number' | 'date' | 'boolean' | 'select';
+
+export type QueryOperator =
+  | '=' | '!=' | '<' | '<=' | '>' | '>=' | 'contains' | 'beginsWith'
+  | 'endsWith' | 'in' | 'notIn' | 'between' | 'null' | 'notNull';
+
+export interface QueryField {
+  name: string;
+  label: LocalizedText;
+  type: QueryFieldType;
+  /** Thu hẹp operator cho phép; vắng = mặc định theo type. */
+  operators?: QueryOperator[];
+  options?: { label: LocalizedText; value: string | number }[];
+}
+
+/** Cấu hình queryBuilder: trường/operator là allowlist phía server. */
+export interface QueryBuilderConfig {
+  fields: QueryField[];
+  maxDepth?: number;
+  maxRules?: number;
+  allowGroups?: boolean;
+  sensitive?: boolean;
+}
+
+export interface QueryRule {
+  field: string;
+  operator: QueryOperator;
+  value?: string | number | boolean | (string | number)[];
+}
+
+/** AST điều kiện canonical (giá trị biến queryBuilder). */
+export interface QueryGroup {
+  combinator: 'and' | 'or';
+  not?: boolean;
+  rules: (QueryRule | QueryGroup)[];
+}
+
+/** Cấu hình wizard (container các bước, biến con phẳng). */
+export interface WizardConfig {
+  orientation?: 'horizontal' | 'vertical';
+  /** Cho nhảy tới bước đã qua bằng cách bấm tiêu đề bước. */
+  allowJump?: boolean;
+  showProgress?: boolean;
+  /** Mặc định true: Next kiểm bước hiện tại trước khi qua. */
+  validateOnNext?: boolean;
+  nextLabel?: LocalizedText;
+  backLabel?: LocalizedText;
 }
 
 /** Một rule validation cấu hình trên component (ngoài required/type-check
@@ -966,6 +1041,52 @@ export interface DocumentGalleryConfig {
   pageSize?: number;
 }
 
+/** Kanban element: cột theo trạng thái vòng đời của loại bản ghi,
+ *  chuyển cột chạy transition đã khai; wipLimits chặn nhận thêm thẻ
+ *  ở runtime (giới hạn vận hành, server vẫn là nơi quyết transition),
+ *  swimlaneField nhóm hàng theo giá trị trường. */
+export interface KanbanConfig {
+  typeKey: string;
+  statusOrder?: string[];
+  statusLabels?: Record<string, LocalizedText>;
+  titleField?: string;
+  cardFields?: string[];
+  sumField?: string;
+  swimlaneField?: string;
+  wipLimits?: Record<string, number>;
+  /** Mặc định true; false = chỉ xem (không kéo/nút chuyển). */
+  allowMove?: boolean;
+  /** Mặc định true: ô tìm thẻ theo tiêu đề/trường trên thẻ. */
+  search?: boolean;
+}
+
+export type CalendarView = 'month' | 'week' | 'day' | 'list' | 'resource';
+export const CALENDAR_VIEWS: readonly CalendarView[] = [
+  'month', 'week', 'day', 'list', 'resource',
+];
+
+/** Calendar/scheduler element: sự kiện là bản ghi, startField/
+ *  endField là trường ngày/giờ, resourceField là trường nguồn lực
+ *  (phòng/người/máy) cho view resource (hàng nguồn lực × ngày).
+ *  Kéo sự kiện ghi lại start/end (+resource) qua API bản ghi. */
+export interface CalendarConfig {
+  typeKey: string;
+  titleField?: string;
+  startField: string;
+  endField?: string;
+  resourceField?: string;
+  /** View mở đầu; mặc định month (resource khi có resourceField
+   *  và view khai resource). */
+  view?: CalendarView;
+  /** View cho phép chuyển; trống = month/week/day/list (+resource
+   *  khi có resourceField). */
+  views?: CalendarView[];
+  allowMove?: boolean;
+  allowResize?: boolean;
+  firstDay?: 0 | 1;
+  slotMinutes?: 15 | 30 | 60;
+}
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -1134,6 +1255,12 @@ export interface FormComponent {
   /** Datatable: click dòng mở detail scope (case/process/task) trong drawer. */
   rowClickScopeType?: 'case' | 'process' | 'task';
   rowClickIdField?: string;
+  /** richText: thanh công cụ/giới hạn ký tự/chiều cao/che kiểm toán. */
+  richText?: RichTextConfig;
+  /** queryBuilder: trường + operator allowlist, trần độ sâu/số rule. */
+  queryBuilder?: QueryBuilderConfig;
+  /** wizard: hướng/nhảy bước/tiến độ/nhãn nút/kiểm khi Next. */
+  wizard?: WizardConfig;
   /** work-action: key action model; actiondefinitionkey là shape
    *  observed {id,key} khi import. */
   actionKey?: string;
@@ -1184,6 +1311,10 @@ export interface FormComponent {
   valueSource?: ValueSource;
   /** Binding bản ghi (element bảng/chi tiết/nút/link/record). */
   recordBinding?: RecordBinding;
+  /** Element kanban: cấu hình bảng giai đoạn trên bản ghi. */
+  kanban?: KanbanConfig;
+  /** Element calendar: cấu hình lịch/lịch nguồn lực trên bản ghi. */
+  calendar?: CalendarConfig;
   /** Excel trực tiếp trên bảng mang recordBinding list. */
   excelMode?: ExcelMode;
   /** Móc nối element bản ghi (chọn dòng/hành động xong/lưu xong). */

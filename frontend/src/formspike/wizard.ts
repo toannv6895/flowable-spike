@@ -10,6 +10,7 @@ import {
   ExpressionOptions, evaluateCondition, isEmptyValue,
 } from './expression';
 import { validateValue } from './validation';
+import { richTextTooLong, validateQuery } from './p0eElements';
 
 export { evaluateCondition, isEmptyValue };
 
@@ -100,8 +101,23 @@ function typeError(
     case 'switch':
       return typeof value === 'boolean' ? null : msg.required;
     case 'richText':
-      return typeof value === 'string' && stripHtml(value) !== ''
-        ? null : msg.required;
+      if (typeof value !== 'string' || stripHtml(value) === '') {
+        return msg.required;
+      }
+      return richTextTooLong(component, value)
+        ? (locale === 'vi'
+          ? tr('element.richTooLong',
+            [resolveLabel(component.label, locale) || component.variable || '',
+              component.richText?.maxLength ?? 0])
+          : 'Text is too long.')
+        : null;
+    case 'queryBuilder':
+      return validateQuery(component, value).length === 0
+        ? null
+        : (locale === 'vi'
+          ? tr('element.queryInvalid',
+            [resolveLabel(component.label, locale) || component.variable || ''])
+          : 'Invalid condition.');
     case 'file': {
       const ok = typeof value === 'string'
         || (typeof value === 'object' && value !== null
@@ -164,7 +180,9 @@ function validateComponents(
       || ((component.type === 'checkbox' || component.type === 'switch')
         && value !== true)
       || (component.type === 'richText' && typeof value === 'string'
-        && stripHtml(value) === '');
+        && stripHtml(value) === '')
+      || (component.type === 'queryBuilder'
+        && validateQuery(component, value).includes('empty'));
     if (empty) {
       if (required) {
         errors.push({

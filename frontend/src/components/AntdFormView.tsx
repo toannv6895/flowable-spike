@@ -1,6 +1,7 @@
 import { t as tr } from '../i18n';
 import {
-  lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState,} from 'react';
+  lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 import {
   Alert, Badge, Button, Card, Checkbox, Col, Collapse, ConfigProvider, DatePicker, Spin,
   Divider, Empty, Form, Image, Input, InputNumber, Modal, Progress, Radio,
@@ -49,6 +50,12 @@ import {
   expressionSemanticsOf, layoutOffset, layoutSpan, Locale, resolveLabel,
 } from '../formspike/schema';
 import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
+import { resolveWizardConfig, wizardCanJump } from '../formspike/p0eElements';
+
+// Adapter nặng (Tiptap/React Query Builder) chỉ tải khi form thật sự có
+// element tương ứng — không vào bundle chính.
+const RichTextEditor = lazy(() => import('./elements/RichTextEditor'));
+const QueryBuilderField = lazy(() => import('./elements/QueryBuilderField'));
 import {
   gridRowCountError, gridTotals, nextGridCellIndex, parseGridImport,
   parseGridXlsx, resolveGridColumns, resolveGridToolbar,
@@ -130,6 +137,10 @@ const P1C_TYPE_SET = new Set([
 const P0_ELEMENT_TYPE_SET = new Set([
   'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
 ]);
+// Kanban/calendar element lazy: board + FullCalendar không vào
+// main bundle, chỉ tải khi form/page có element này.
+const KanbanCalendarElement = lazy(
+  () => import('./elements/KanbanCalendarElement'));
 
 // Element P1 cụm A workflow/data: adapter riêng lazy-load.
 const P1WorkflowField = lazy(
@@ -412,46 +423,6 @@ function PickerField(props: {
       placeholder={tr('form.pleaseSelect')}
       data-testid="antd-user-picker"
     />
-  );
-}
-
-function RichTextField(props: {
-  value?: string; onChange?: (v: string) => void; disabled?: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (ref.current && document.activeElement !== ref.current
-      && ref.current.innerHTML !== (props.value ?? '')) {
-      ref.current.innerHTML = props.value ?? '';
-    }
-  }, [props.value]);
-  const exec = (command: string) => {
-    document.execCommand(command);
-    props.onChange?.(ref.current?.innerHTML ?? '');
-  };
-  return (
-    <div>
-      <Space size={4}>
-        <Button size="small" disabled={props.disabled} onClick={() => exec('bold')}><b>B</b></Button>
-        <Button size="small" disabled={props.disabled} onClick={() => exec('italic')}><i>I</i></Button>
-        <Button size="small" disabled={props.disabled} onClick={() => exec('underline')}><u>U</u></Button>
-        <Button size="small" disabled={props.disabled} onClick={() => exec('insertUnorderedList')}>{tr('form.list')}</Button>
-      </Space>
-      <div
-        ref={ref} contentEditable={!props.disabled} suppressContentEditableWarning
-        data-testid="antd-rich-text" role="textbox" aria-multiline="true"
-        style={{
-          border: '1px solid rgba(128,128,128,.45)', borderRadius: 6,
-          minHeight: 80, padding: 8, marginTop: 6,
-        }}
-        onInput={() => props.onChange?.(ref.current?.innerHTML ?? '')}
-        onPaste={(event) => {
-          event.preventDefault();
-          const text = event.clipboardData.getData('text/plain');
-          document.execCommand('insertText', false, text);
-        }}
-      />
-    </div>
   );
 }
 
@@ -829,7 +800,9 @@ function WizardView(props: {
   renderList: RenderList;
 }) {
   const { ctx, component: c, scope } = props;
+  const cfg = resolveWizardConfig(c);
   const [step, setStep] = useState(0);
+  const [visitedMax, setVisitedMax] = useState(0);
   const [stepErrors, setStepErrors] = useState<string[]>([]);
   const steps = (c.steps ?? []).filter(
     (s) => isSectionVisible(s, scope, ctx.identity.user, ctx.exprOptions));
@@ -837,45 +810,76 @@ function WizardView(props: {
   const current = Math.min(step, steps.length - 1);
   const stepDisabled = props.disabled
     || isSectionDisabled(steps[current], scope, ctx.exprOptions);
+  const goTo = (target: number) => {
+    setStepErrors([]);
+    setVisitedMax((max) => Math.max(max, target));
+    setStep(target);
+  };
+  const next = async () => {
+    if (cfg.validateOnNext && !stepDisabled) {
+      const errors = validateWizardStep(
+        steps[current].components, scope, ctx.locale, ctx.exprOptions);
+      if (errors.length > 0) {
+        setStepErrors(errors.map((e) => e.message));
+        return;
+      }
+      try {
+        await ctx.form.validateFields(
+          fieldNames(steps[current].components, scope, ctx.exprOptions).map(
+            (name) => (props.prefix ? [...props.prefix, name] : name)));
+      } catch {
+        setStepErrors([tr('form.currentStepHasValidationErrors')]);
+        return;
+      }
+    }
+    goTo(current + 1);
+  };
   return (
     <Card size="small" title={resolveLabel(c.label, ctx.locale)}
       className={componentClassName(c)} style={componentCssStyle(c.style)}>
       <Steps
-        current={current} size="small" style={{ marginBottom: 16 }}
-        items={steps.map((s) => ({ title: resolveLabel(s.label, ctx.locale) }))}
+        current={current} size="small" style={{ marginBottom: 12 }}
+        orientation={cfg.orientation}
+        onChange={(target) => {
+          if (wizardCanJump(target, current, visitedMax, cfg.allowJump)) {
+            goTo(target);
+          }
+        }}
+        items={steps.map((s, index) => ({
+          title: resolveLabel(s.label, ctx.locale),
+          description: s.description
+            ? resolveLabel(s.description, ctx.locale) : undefined,
+          disabled: !wizardCanJump(index, current, visitedMax, cfg.allowJump)
+            && index !== current,
+        }))}
       />
+      {cfg.showProgress ? (
+        <div className="p0e-wizard-progress">
+          <span>{tr('element.stepOf', [current + 1, steps.length])}</span>
+          <Progress
+            percent={Math.round(((current + 1) / steps.length) * 100)}
+            size="small" showInfo={false} style={{ flex: 1 }} />
+        </div>
+      ) : null}
       {stepErrors.length > 0 ? (
         <Alert type="error" showIcon style={{ marginBottom: 12 }}
-          message={stepErrors.join(' ')} />
+          message={(
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {stepErrors.map((message) => <li key={message}>{message}</li>)}
+            </ul>
+          )} />
       ) : null}
       <div key={current}>{props.renderList(
         steps[current].components, scope, props.prefix, stepDisabled)}</div>
       <Space style={{ marginTop: 12 }}>
-        <Button disabled={current === 0} onClick={() => setStep(current - 1)}>
-          {tr('common.back')}
+        <Button disabled={current === 0} onClick={() => goTo(current - 1)}>
+          {cfg.backLabel ? resolveLabel(cfg.backLabel, ctx.locale)
+            : tr('common.back')}
         </Button>
         {current < steps.length - 1 ? (
-          <Button
-            type="primary"
-            onClick={async () => {
-              const errors = stepDisabled ? [] : validateWizardStep(
-                steps[current].components, scope, ctx.locale, ctx.exprOptions);
-              if (errors.length > 0) {
-                setStepErrors(errors.map((e) => e.message));
-                return;
-              }
-              try {
-                await ctx.form.validateFields(
-                  fieldNames(steps[current].components, scope, ctx.exprOptions).map(
-                    (name) => (props.prefix ? [...props.prefix, name] : name)));
-                setStepErrors([]);
-                setStep(current + 1);
-              } catch {
-                setStepErrors([tr('form.currentStepHasValidationErrors')]);
-              }
-            }}
-          >
-            {tr('form.next')}
+          <Button type="primary" onClick={() => void next()}>
+            {cfg.nextLabel ? resolveLabel(cfg.nextLabel, ctx.locale)
+              : tr('form.next')}
           </Button>
         ) : null}
       </Space>
@@ -1247,7 +1251,23 @@ function FieldControl(props: {
           />
         </Suspense>
       );
-    case 'richText': return <RichTextField disabled={props.disabled} value={props.value as string | undefined} onChange={props.onChange as never} />;
+    case 'richText':
+      return (
+        <Suspense fallback={<Input.TextArea disabled rows={4} />}>
+          <RichTextEditor component={c} disabled={props.disabled}
+            value={props.value as string | undefined}
+            onChange={props.onChange as never} locale={ctx.locale}
+            placeholder={placeholder} id={props.id} />
+        </Suspense>
+      );
+    case 'queryBuilder':
+      return (
+        <Suspense fallback={<Input.TextArea disabled rows={3} />}>
+          <QueryBuilderField component={c} disabled={props.disabled}
+            value={props.value} onChange={props.onChange as never}
+            locale={ctx.locale} id={props.id} />
+        </Suspense>
+      );
     case 'signature':
       return <SignatureField disabled={props.disabled} locale={ctx.locale} value={props.value as string | undefined} onChange={props.onChange as never} />;
     default: return <Input {...common} />;
@@ -1290,6 +1310,10 @@ function renderComponent(
   // P1 cụm A: permissionGroups ẩn hẳn mọi type; backend chặn nộp.
   if (P1_WORKFLOW_TYPE_SET.has(c.type)
     && !hasElementPermission(c.permissionGroups, ctx.userGroups)) {
+    return null;
+  }
+  if ((c.type === 'richText' || c.type === 'queryBuilder'
+    || c.type === 'wizard') && !hasButtonPermission(c, ctx.userGroups)) {
     return null;
   }
   const label = resolveExpression(resolveLabel(c.label, ctx.locale),
@@ -1551,6 +1575,28 @@ function renderComponent(
           )}
         />
       );
+    }
+    case 'kanban':
+    case 'calendar': {
+      // permissionGroups ẩn element như nút; quyền đọc/ghi bản ghi
+      // vẫn do API bản ghi ép phía server khi chuyển thẻ/đổi lịch.
+      if (!hasButtonPermission(c, ctx.userGroups)) return null;
+      return withEvents(
+        <div className={componentClassName(c, 'flw-styled')}
+          style={componentCssStyle(c.style)}>
+          {label ? (
+            <Typography.Text strong
+              style={{ display: 'block', marginBottom: 8 }}>
+              {label}
+            </Typography.Text>
+          ) : null}
+          <Suspense fallback={null}>
+            <KanbanCalendarElement identity={ctx.identity} component={c}
+              locale={ctx.locale} disabled={disabledHere}
+              reloadKey={ctx.reloadKeys[c.id] ?? 0}
+              onMoved={() => ctx.recordCallbacks.onActionDone?.(c)} />
+          </Suspense>
+        </div>);
     }
     case 'work-action': {
       if (!hasButtonPermission(c, ctx.userGroups)) return null;

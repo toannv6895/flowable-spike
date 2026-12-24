@@ -40,6 +40,7 @@ export const PALETTE: PaletteItem[] = [
   { type: 'userPicker', label: { vi: 'Chọn người/nhóm', en: 'User picker' }, variableBase: 'user' },
   { type: 'subform', label: { vi: 'Biểu mẫu phụ / lặp', en: 'Subform / repeat' }, variableBase: 'items' },
   { type: 'richText', label: { vi: 'Văn bản giàu', en: 'Rich text' }, variableBase: 'richText' },
+  { type: 'queryBuilder', label: { vi: 'Điều kiện lọc', en: 'Query builder' }, variableBase: 'filter' },
   { type: 'signature', label: { vi: 'Chữ ký', en: 'Signature' }, variableBase: 'signature' },
   { type: 'slider', label: { vi: 'Thanh trượt', en: 'Slider' }, variableBase: 'slider' },
   { type: 'password', label: { vi: 'Mật khẩu', en: 'Password' }, variableBase: 'password' },
@@ -100,6 +101,8 @@ export const PALETTE: PaletteItem[] = [
   { type: 'masked', label: { vi: 'Nhập theo mẫu', en: 'Masked input' }, variableBase: 'masked' },
   { type: 'currency', label: { vi: 'Tiền tệ', en: 'Currency' }, variableBase: 'amount' },
   { type: 'dateRange', label: { vi: 'Khoảng ngày', en: 'Date range' }, variableBase: 'dateRange' },
+  { type: 'kanban', label: { vi: 'Bảng giai đoạn', en: 'Kanban board' } },
+  { type: 'calendar', label: { vi: 'Lịch', en: 'Calendar' } },
   { type: 'savedView', label: { vi: 'Góc nhìn đã lưu', en: 'Saved view' }, variableBase: 'filter' },
   { type: 'activityTimeline', label: { vi: 'Dòng hoạt động', en: 'Activity timeline' } },
   { type: 'approvalChecklist', label: { vi: 'Phê duyệt kiểm tra', en: 'Approval checklist' }, variableBase: 'approval' },
@@ -118,7 +121,7 @@ export const PALETTE: PaletteItem[] = [
   { type: 'a11yToolbar', label: { vi: 'Thanh trợ năng', en: 'Accessibility toolbar' } },
 ];
 
-/** Palette theo model type: Form 85, Page 87. Page trừ *  userEventListenerButton (như Enterprise [observed-demo]), cộng
+/** Palette theo model type: Form 88, Page 90 (kanban/calendar/queryBuilder + P1 cả hai). Page trừ
  *  pageOnly datatable/kpi/scopeDetail. work-action có ở cả hai:
  *  component [observed], đặt ở cả hai palette là [own-decision]
  *  (chốt nhãn 2026-12-21, finding form-page-qa-ui-4; số 58/60 cũ là
@@ -131,14 +134,15 @@ export function paletteFor(modelType: 'form' | 'page' = 'form'): PaletteItem[] {
 }
 
 
-/** Nhóm palette theo mục đích để editor thân thiện (85/87 type không còn một danh sách dài). */export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
+/** Nhóm palette theo mục đích để editor thân thiện (88/90 type không còn một danh sách dài). */
+export type PaletteGroupId = 'input' | 'choice' | 'display' | 'container' | 'data' | 'action';
 export interface PaletteGroup { id: PaletteGroupId; label: { vi: string; en: string }; types: ComponentType[] }
 export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'input', label: { vi: 'Nhập liệu', en: 'Input' }, types: ['text','textarea','number','date','password','richText','signature','slider','file','userPicker','person','groupOfPeople','masked','currency','dateRange','smartInput','barcode','mapPicker','unitDuration','codeEditor','chatThread'] },
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect','lookup','tagbox','treeSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe','cardList','miniChart','orgChart','a11yToolbar'] },
   { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail','splitter'] },
-  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['queryBuilder','taskList','processList','caseList','queryTable','gridData','propertyGrid','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar','savedView','activityTimeline','approvalChecklist','importWizard','auditDiff','notificationCenter'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
@@ -171,6 +175,7 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   splitter: { vi: 'Chia khung', en: 'Splitter' },
   taskList: { vi: 'Việc', en: 'Tasks' }, processList: { vi: 'Quy trình', en: 'Processes' },
   caseList: { vi: 'Hồ sơ', en: 'Cases' }, queryTable: { vi: 'Truy vấn', en: 'Query table' },
+  queryBuilder: { vi: 'Điều kiện', en: 'Filter' },
   dataObjectTable: { vi: 'Đối tượng', en: 'Data table' },
   serviceModelTable: { vi: 'Dịch vụ', en: 'Service table' },
   documentGallery: { vi: 'Tài liệu', en: 'Documents' }, pdfViewer: { vi: 'PDF', en: 'PDF' },
@@ -208,6 +213,8 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   orgChart: { vi: 'Sơ đồ tổ chức', en: 'Org chart' },
   chatThread: { vi: 'Trao đổi', en: 'Chat' },
   a11yToolbar: { vi: 'Trợ năng', en: 'Accessibility' },
+  kanban: { vi: 'Giai đoạn', en: 'Kanban' },
+  calendar: { vi: 'Lịch', en: 'Calendar' },
 };
 /**
  * Chữ hiển thị trên canvas: binding {{...}} được thay bằng giá trị mẫu
@@ -234,13 +241,14 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   userPicker:'◎', person:'◎', groupOfPeople:'◎◎', select:'▾', radio:'◉', checkbox:'☑', switch:'⏻', checkboxGroup:'☑☑', multiSelect:'▾▾',
   heading:'H', label:'≡', divider:'—', blankSpace:'␣', image:'▣', badge:'◆', progress:'▰', alert:'!', textDisplay:'≡', textList:'☰', list:'☰', chart:'▥', validationPanel:'⚠', iframe:'▭',
   panel:'▢', tabs:'▤', wizard:'①', accordion:'≣', modal:'▣', subform:'⊞', masterDetail:'◧', splitter:'◫', gridData:'▦', propertyGrid:'≣',
-  taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
+  taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', queryBuilder:'⧩', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
   button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄', 'work-action':'⚡',
   dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧', record:'▤',
   lookup:'⌕', tagbox:'◇◇', treeSelect:'⑂', masked:'▭', currency:'₫', dateRange:'▦↔',
   savedView:'▤', activityTimeline:'≣', approvalChecklist:'☑', importWizard:'⇪', auditDiff:'⇄', notificationCenter:'◔',
   cardList:'▦', smartInput:'✎', barcode:'▥', mapPicker:'◎', unitDuration:'◷', codeEditor:'ƒx',
   miniChart:'◔', orgChart:'⑂', chatThread:'◍', a11yToolbar:'◎',
+  kanban:'▥', calendar:'▦',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -464,6 +472,10 @@ export function createComponent(
         ];
         break;
       case 'wizard':
+        component.wizard = {
+          orientation: 'horizontal', allowJump: true, showProgress: true,
+          validateOnNext: true,
+        };
         component.steps = [
           {
             label: { vi: 'Bước 1', en: 'Step 1' },
@@ -779,6 +791,15 @@ export function createComponent(
           focusHighlight: true, shortcutHelp: true, persist: true,
         };
         break;
+      case 'kanban':
+        component.kanban = { typeKey: '', cardFields: [] };
+        break;
+      case 'calendar':
+        component.calendar = {
+          typeKey: '', startField: 'startsAt', view: 'month',
+        };
+        component.height = 560;
+        break;
       default:
         break;
     }
@@ -905,6 +926,29 @@ export function createComponent(
       component.chatThread = {
         participants: [], allowMention: true,
         maxMessages: 200, maxLength: 1000,
+      };
+      break;
+    case 'richText':
+      component.richText = {
+        toolbar: ['bold', 'italic', 'underline', 'heading2', 'bulletList',
+          'orderedList', 'blockquote', 'link', 'undo', 'redo'],
+        minHeight: 120,
+      };
+      break;
+    case 'queryBuilder':
+      component.queryBuilder = {
+        maxDepth: 3, maxRules: 50, allowGroups: true,
+        fields: [
+          { name: 'status', label: { vi: 'Trạng thái', en: 'Status' },
+            type: 'select',
+            options: [
+              { label: { vi: 'Mở', en: 'Open' }, value: 'open' },
+              { label: { vi: 'Đóng', en: 'Closed' }, value: 'closed' },
+            ] },
+          { name: 'amount', label: { vi: 'Số tiền', en: 'Amount' },
+            type: 'number' },
+          { name: 'name', label: { vi: 'Tên', en: 'Name' }, type: 'text' },
+        ],
       };
       break;
     case 'slider':

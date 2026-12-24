@@ -5,7 +5,7 @@ import {
   ImportOutlined, SaveOutlined,
   BarChartOutlined, BoldOutlined, BorderOutlined,
   BarcodeOutlined, BarsOutlined, BlockOutlined, BorderInnerOutlined,
-  BorderlessTableOutlined, CalendarOutlined,
+  BorderlessTableOutlined, CalendarOutlined, CarryOutOutlined,
   CheckCircleOutlined, CheckSquareOutlined, ClockCircleOutlined,
   CloudServerOutlined, CodeOutlined,
   ClusterOutlined, ColumnWidthOutlined, ContainerOutlined, ControlOutlined,
@@ -14,6 +14,7 @@ import {
   EyeInvisibleOutlined, FileImageOutlined, FilePdfOutlined,
   FileTextOutlined, FilterOutlined,
   FieldTimeOutlined, FileSearchOutlined, FolderOutlined, FontSizeOutlined, FormOutlined,
+  FunnelPlotOutlined,
   FunctionOutlined,
   GlobalOutlined, GroupOutlined, IdcardOutlined,
   InsertRowBelowOutlined, LayoutOutlined, LinkOutlined, LockOutlined,
@@ -21,7 +22,7 @@ import {
   EyeOutlined as A11yEyeOutlined, HeatMapOutlined, MessageOutlined,
   PaperClipOutlined, PartitionOutlined, ShareAltOutlined,
   PictureOutlined, PlayCircleOutlined, PlaySquareOutlined, PlusCircleOutlined,
-  ProfileOutlined, PushpinOutlined, QrcodeOutlined, ReadOutlined, RiseOutlined,
+  ProfileOutlined, ProjectOutlined, PushpinOutlined, QrcodeOutlined, ReadOutlined, RiseOutlined,
   ScheduleOutlined, SearchOutlined, SlidersOutlined,
   SnippetsOutlined, AppstoreAddOutlined, MobileOutlined,
   SolutionOutlined, SplitCellsOutlined, SwapOutlined, TableOutlined,
@@ -80,6 +81,7 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   processList: ClusterOutlined,
   caseList: SolutionOutlined,
   queryTable: FilterOutlined,
+  queryBuilder: FunnelPlotOutlined,
   dataObjectTable: TableOutlined,
   serviceModelTable: GlobalOutlined,
   documentGallery: FileTextOutlined,
@@ -123,6 +125,10 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   orgChart: ShareAltOutlined,
   chatThread: MessageOutlined,
   a11yToolbar: A11yEyeOutlined,
+  // Kanban = cột giai đoạn (Project), lịch = ngày hẹn đã chốt
+  // (CarryOut, phân biệt với date=Calendar).
+  kanban: ProjectOutlined,
+  calendar: CarryOutOutlined,
   hidden: EyeInvisibleOutlined,
 };
 

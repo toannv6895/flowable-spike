@@ -18,6 +18,8 @@ import {
 } from './p1Workflow';
 import { isP1bElementType, validateP1bValue } from './p1bElements';
 import { validateChatValue } from './p1Viz';
+import { richTextTooLong, validateQuery } from './p0eElements';
+
 // Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
 // Thuần hàm, không React/antd.
@@ -195,7 +197,9 @@ export function validateValue(
     || ((component.type === 'checkbox' || component.type === 'switch')
       && value !== true)
     || (component.type === 'richText' && typeof value === 'string'
-      && value.replace(/<[^>]*>/g, '').trim() === '');
+      && value.replace(/<[^>]*>/g, '').trim() === '')
+    || (component.type === 'queryBuilder'
+      && validateQuery(component, value).includes('empty'));
   // DOC-06 file field: count/extension/size/content-model rules; the
   // min-files message covers required (effective min >= 1).
   if (component.type === 'file') {
@@ -241,6 +245,19 @@ export function validateValue(
     && component.tagbox?.maxTags
     && Array.isArray(value) && value.length > component.tagbox.maxTags) {
     errors.push(MESSAGES[locale].maxLength(label, component.tagbox.maxTags));
+  }
+  if (component.type === 'queryBuilder'
+    && validateQuery(component, value).length > 0) {
+    errors.push(locale === 'vi'
+      ? tr('element.queryInvalid', [label])
+      : `${label} has an invalid condition.`);
+  }
+  if (component.type === 'richText' && typeof value === 'string'
+    && richTextTooLong(component, value)) {
+    const max = component.richText?.maxLength ?? 0;
+    errors.push(locale === 'vi'
+      ? tr('element.richTooLong', [label, max])
+      : `${label} exceeds ${max} characters.`);
   }
   for (const rule of component.validations ?? []) {
     if (!checkValidationRule(rule, value, values, options.expressionOptions)) {

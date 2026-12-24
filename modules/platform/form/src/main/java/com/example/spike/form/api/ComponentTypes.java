@@ -18,6 +18,12 @@ public final class ComponentTypes {
     public static final String SUBFORM = "subform";
     /** Rich text editor; binds a variable holding an HTML string. */
     public static final String RICH_TEXT = "richText";
+    /**
+     * Condition builder; binds a variable holding the canonical AST
+     * {@code {combinator, not?, rules[]}} validated against the
+     * configured field/operator allowlist. Never raw SQL.
+     */
+    public static final String QUERY_BUILDER = "queryBuilder";
     /** Signature pad; binds a variable holding a PNG data URL string. */
     public static final String SIGNATURE = "signature";
     /** Display-only components: no variable, never required, nothing submitted. */
@@ -234,8 +240,26 @@ public final class ComponentTypes {
     public static final String CHAT_THREAD = "chatThread";
     /** Display-only accessibility toolbar (applies document attrs). */
     public static final String A11Y_TOOLBAR = "a11yToolbar";
+    /**
+     * Display-only kanban board over records of one type:
+     * {@code kanban:{typeKey, statusOrder?, statusLabels?, titleField?,
+     * cardFields?, sumField?, swimlaneField?, wipLimits?, allowMove?,
+     * search?}}; moving a card runs the declared lifecycle transition
+     * through the record API, never in the payload.
+     */
+    public static final String KANBAN = "kanban";
+    /**
+     * Display-only calendar/resource scheduler over records of one
+     * type: {@code calendar:{typeKey, titleField?, startField,
+     * endField?, resourceField?, view?, views?, allowMove?,
+     * allowResize?, firstDay?, slotMinutes?}}; dragging an event
+     * rewrites its date/resource fields through the record API,
+     * never in the payload.
+     */
+    public static final String CALENDAR = "calendar";
+
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
-            RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
+            RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, QUERY_BUILDER, SIGNATURE,
             HEADING, LABEL, DIVIDER, IMAGE, BADGE, PROGRESS, PANEL, TABS,
             WIZARD, ACCORDION, MODAL, SLIDER, PASSWORD, CHECKBOX_GROUP, MULTI_SELECT,
             ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
@@ -252,7 +276,8 @@ public final class ComponentTypes {
             IMPORT_WIZARD, AUDIT_DIFF, NOTIFICATION_CENTER,
             CARD_LIST, SMART_INPUT, BARCODE, MAP_PICKER, UNIT_DURATION,
             CODE_EDITOR,
-            MINI_CHART, ORG_CHART, CHAT_THREAD, A11Y_TOOLBAR);
+            MINI_CHART, ORG_CHART, CHAT_THREAD, A11Y_TOOLBAR,
+            KANBAN, CALENDAR);
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,
@@ -261,7 +286,7 @@ public final class ComponentTypes {
             EXPRESSION_BUTTON, SERVICE_BUTTON, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE,
             ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD,
             ACTIVITY_TIMELINE, AUDIT_DIFF, NOTIFICATION_CENTER,
-            MINI_CHART, ORG_CHART, A11Y_TOOLBAR);
+            MINI_CHART, ORG_CHART, A11Y_TOOLBAR, KANBAN, CALENDAR);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,

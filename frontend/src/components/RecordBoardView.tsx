@@ -13,7 +13,10 @@ import {
   mergeTimeline, recordTitle, transitionToStatus,
 } from '../formspike/recordBoard';
 import { CanonicalIcon } from '../icons';
-import { IconBtn } from '../ui';
+import { IconBtn, TextField } from '../ui';
+import {
+  filterCards, swimlaneGroups, wipBlocksMove, wipState,
+} from '../formspike/kanbanCalendar';
 
 // Hai mặt bản ghi dùng chung (lát CRM D, generic theo vòng đời):
 // kanban cột giai đoạn — kéo-thả hoặc nút ‹ ›, chuyển cột chạy
@@ -66,7 +69,8 @@ function statusLabel(
 }
 
 export function RecordKanbanView({ identity, binding, locale,
-  reloadKey, disabled, onOpenRecord, onMoved }: {
+  reloadKey, disabled, onOpenRecord, onMoved,
+  wipLimits, swimlaneField, allowMove = true, searchable = false }: {
   identity: Identity;
   binding: RecordBinding;
   locale: Locale;
@@ -74,6 +78,14 @@ export function RecordKanbanView({ identity, binding, locale,
   disabled?: boolean;
   onOpenRecord?: (typeKey: string, recordId: string) => void;
   onMoved?: () => void;
+  /** Giới hạn thẻ mỗi cột (element kanban); cột đủ giới hạn
+   *  không nhận thêm thẻ, hiện n/giới hạn trên đầu cột. */
+  wipLimits?: Record<string, number>;
+  /** Nhóm hàng theo giá trị trường; thả thẻ sang hàng khác ghi
+   *  lại trường đó qua API bản ghi trước khi chuyển trạng thái. */
+  swimlaneField?: string;
+  allowMove?: boolean;
+  searchable?: boolean;
 }) {
   const typeKey = binding.typeKey ?? '';
   const [definition, setDefinition] = useState<RecordTypeDefinition | null>(
@@ -81,9 +93,12 @@ export function RecordKanbanView({ identity, binding, locale,
   const [records, setRecords] = useState<RecordView[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
-  const [overStatus, setOverStatus] = useState<string | null>(null);
+  const [overKey, setOverKey] = useState<string | null>(null);
   const [movingId, setMovingId] = useState<string | null>(null);
   const [moveFailed, setMoveFailed] = useState(false);
+  const [wipBlocked, setWipBlocked] = useState(false);
+  const [keyword, setKeyword] = useState('');
+  const [announce, setAnnounce] = useState('');
 
   const load = useCallback(async () => {
     const [def, page] = await Promise.all([
@@ -109,22 +124,52 @@ export function RecordKanbanView({ identity, binding, locale,
   const statuses = kanbanStatuses(
     binding, definition.initialStatus, transitions, records);
   const groups = groupByStatus(statuses, records);
+  const visible = filterCards(records, keyword, binding);
+  const lanes = swimlaneGroups(visible, swimlaneField);
   const fieldLabels = Object.fromEntries(definition.fields.map((field) => [
     field.name,
     field.labels?.[locale] ?? field.labels?.vi ?? field.name,
   ]));
   const dragRecord = records.find((record) => record.id === dragId);
+  const canMove = allowMove && !disabled;
 
-  const move = async (record: RecordView, toStatus: string) => {
+  const move = async (record: RecordView, toStatus: string,
+    laneKey?: string) => {
+    if (!canMove || movingId) return;
+    const laneChanged = Boolean(swimlaneField) && laneKey !== undefined
+      && String(record.data[swimlaneField!] ?? '') !== laneKey;
     const transition = transitionToStatus(
       transitions, record.status, toStatus);
-    if (!transition || movingId) return;
+    if (!transition && !laneChanged) return;
+    if (transition && wipBlocksMove(
+      { wipLimits }, record.status, toStatus,
+      (groups.get(toStatus) ?? []).length)) {
+      setWipBlocked(true);
+      setAnnounce(tr('formBuilder.kanbanWipFull'));
+      return;
+    }
     setMovingId(record.id);
     setMoveFailed(false);
+    setWipBlocked(false);
     try {
-      await recordBuilderApi.transitionRecord(
-        identity, typeKey, record.id, transition.name, record.rowVersion);
+      let rowVersion = record.rowVersion;
+      if (laneChanged) {
+        const updated = await recordBuilderApi.updateRecord(
+          identity, typeKey, record.id, {
+            rowVersion,
+            data: {
+              ...record.data,
+              [swimlaneField!]: laneKey === '' ? null : laneKey,
+            },
+          });
+        rowVersion = updated.rowVersion;
+      }
+      if (transition) {
+        await recordBuilderApi.transitionRecord(
+          identity, typeKey, record.id, transition.name, rowVersion);
+      }
       await load();
+      setAnnounce(tr('formBuilder.kanbanMoved'));
       onMoved?.();
     } catch {
       setMoveFailed(true);
@@ -132,169 +177,239 @@ export function RecordKanbanView({ identity, binding, locale,
     } finally {
       setMovingId(null);
       setDragId(null);
-      setOverStatus(null);
+      setOverKey(null);
     }
   };
 
+  const renderColumn = (status: string, laneKey: string,
+    laneRecords: RecordView[]) => {
+    const column = laneRecords.filter(
+      (record) => record.status === status);
+    const total = (groups.get(status) ?? []).length;
+    const wip = wipState(total, wipLimits?.[status]);
+    const sum = columnSum(column, binding.sumField);
+    const dropKey = `${laneKey}\u0000${status}`;
+    const laneChanged = Boolean(dragRecord && swimlaneField)
+      && String(dragRecord!.data[swimlaneField!] ?? '') !== laneKey;
+    const droppable = Boolean(canMove && dragRecord
+      && (transitionToStatus(transitions, dragRecord.status, status)
+        || laneChanged)
+      && !wipBlocksMove({ wipLimits }, dragRecord.status, status, total));
+    const highlighted = overKey === dropKey && droppable;
+    return (
+      <section key={dropKey}
+        aria-label={statusLabel(binding, status, locale)}
+        data-kanban-column={status}
+        onDragOver={(event) => {
+          if (droppable) {
+            event.preventDefault();
+            setOverKey(dropKey);
+          }
+        }}
+        onDragLeave={() => setOverKey((current) =>
+          (current === dropKey ? null : current))}
+        onDrop={(event) => {
+          event.preventDefault();
+          if (dragRecord && droppable) {
+            void move(dragRecord, status, laneKey);
+          } else if (dragRecord && wip.full
+            && dragRecord.status !== status) {
+            setWipBlocked(true);
+            setAnnounce(tr('formBuilder.kanbanWipFull'));
+          }
+        }}
+        style={{
+          flex: '1 1 180px', minWidth: 180,
+          background: highlighted
+            ? 'var(--ds-primary-tint)' : 'var(--ds-surface-2)',
+          border: `1px solid ${highlighted
+            ? 'var(--ds-primary)' : 'var(--ds-border-subtle)'}`,
+          borderRadius: 'var(--ds-radius-lg)', padding: 8,
+        }}>
+        <header style={{ padding: '2px 4px 8px' }}>
+          <div style={{
+            display: 'flex', alignItems: 'baseline', gap: 6,
+          }}>
+            <strong style={{ fontSize: 'var(--ds-font)' }}>
+              {statusLabel(binding, status, locale)}
+            </strong>
+            <span style={{
+              color: wip.over ? 'var(--ds-danger)'
+                : 'var(--ds-text-muted)',
+              fontSize: 'var(--ds-font-sm)',
+              fontWeight: wip.full ? 700 : undefined,
+            }}>
+              {wip.limit !== undefined
+                ? `${column.length} · ${total}/${wip.limit}`
+                : column.length}
+            </span>
+          </div>
+          {sum !== undefined && (
+            <div style={{
+              color: 'var(--ds-text-muted)',
+              fontSize: 'var(--ds-font-sm)', marginTop: 1,
+            }}>
+              {sum.toLocaleString(
+                locale === 'vi' ? 'vi-VN' : 'en-US')}
+            </div>
+          )}
+        </header>
+        <div style={{ display: 'grid', gap: 8 }}>
+          {column.map((record) => {
+            const prev = adjacentMove(
+              statuses, transitions, record, -1);
+            const next = adjacentMove(
+              statuses, transitions, record, 1);
+            const cardLines = (binding.cardFields ?? [])
+              .slice(0, 3)
+              .map((field) => ({
+                field,
+                text: fieldText(record.data[field], locale),
+              }))
+              .filter((line) => line.text);
+            const title = recordTitle(record, binding.titleField);
+            return (
+              <article key={record.id}
+                data-kanban-card={record.id}
+                tabIndex={canMove ? 0 : undefined}
+                aria-label={`${title} — ${
+                  statusLabel(binding, record.status, locale)}`}
+                draggable={canMove && movingId !== record.id}
+                onDragStart={() => setDragId(record.id)}
+                onDragEnd={() => {
+                  setDragId(null);
+                  setOverKey(null);
+                }}
+                onKeyDown={(event) => {
+                  if (!event.altKey || !canMove) return;
+                  if (event.key === 'ArrowLeft' && prev) {
+                    event.preventDefault();
+                    void move(record, prev.status, laneKey);
+                  } else if (event.key === 'ArrowRight' && next) {
+                    event.preventDefault();
+                    void move(record, next.status, laneKey);
+                  }
+                }}
+                style={{
+                  background: 'var(--ds-surface)',
+                  border: '1px solid var(--ds-border-subtle)',
+                  borderRadius: 'var(--ds-radius)',
+                  padding: '8px 10px',
+                  opacity: movingId === record.id ? 0.55 : 1,
+                  cursor: canMove ? 'grab' : 'default',
+                }}>
+                <button type="button"
+                  onClick={() => onOpenRecord?.(typeKey, record.id)}
+                  style={{
+                    all: 'unset', cursor: 'pointer', display: 'block',
+                    width: '100%', fontWeight: 600,
+                    fontSize: 'var(--ds-font)', lineHeight: 1.35,
+                    color: 'var(--ds-text)',
+                    overflowWrap: 'anywhere',
+                  }}>
+                  {title}
+                </button>
+                {cardLines.map((line) => (
+                  <p key={line.field} style={{
+                    margin: '3px 0 0',
+                    color: 'var(--ds-text-muted)',
+                    fontSize: 'var(--ds-font-sm)',
+                    overflowWrap: 'anywhere',
+                  }}>
+                    {fieldLabels[line.field]
+                      ? `${fieldLabels[line.field]}: ` : ''}
+                    {line.text}
+                  </p>
+                ))}
+                {canMove && (
+                  <div style={{
+                    display: 'flex', justifyContent: 'flex-end',
+                    gap: 2, marginTop: 4,
+                  }}>
+                    <IconBtn size="sm"
+                      label={tr('formBuilder.recordKanbanMovePrev')}
+                      dataIcon="chevronLeft"
+                      icon={<CanonicalIcon action="chevronLeft" />}
+                      disabled={!prev || movingId === record.id}
+                      onClick={() => {
+                        if (prev) void move(record, prev.status, laneKey);
+                      }} />
+                    <IconBtn size="sm"
+                      label={tr('formBuilder.recordKanbanMoveNext')}
+                      dataIcon="chevronRight"
+                      icon={<CanonicalIcon action="chevronRight" />}
+                      disabled={!next || movingId === record.id}
+                      onClick={() => {
+                        if (next) void move(record, next.status, laneKey);
+                      }} />
+                  </div>
+                )}
+              </article>
+            );
+          })}
+          {column.length === 0 && (
+            <p style={{
+              margin: 0, padding: '10px 4px', textAlign: 'center',
+              color: 'var(--ds-text-muted)',
+              fontSize: 'var(--ds-font-sm)',
+            }}>
+              —
+            </p>
+          )}
+        </div>
+      </section>
+    );
+  };
+
   return (
-    <div>
-      {moveFailed && (
+    <div data-testid="kanban-board">
+      <span aria-live="polite" style={{
+        position: 'absolute', width: 1, height: 1,
+        overflow: 'hidden', clip: 'rect(0 0 0 0)',
+      }}>
+        {announce}
+      </span>
+      {(moveFailed || wipBlocked) && (
         <p role="alert" style={{
           margin: '0 0 8px', color: 'var(--ds-danger)',
           fontSize: 'var(--ds-font-sm)',
         }}>
-          {tr('formBuilder.recordKanbanMoveFailed')}
+          {wipBlocked
+            ? tr('formBuilder.kanbanWipFull')
+            : tr('formBuilder.recordKanbanMoveFailed')}
         </p>
       )}
-      <div style={{
-        display: 'flex', gap: 12, overflowX: 'auto',
-        alignItems: 'flex-start', paddingBottom: 8,
-      }}>
-        {statuses.map((status) => {
-          const column = groups.get(status) ?? [];
-          const sum = columnSum(column, binding.sumField);
-          const droppable = Boolean(dragRecord && transitionToStatus(
-            transitions, dragRecord.status, status));
-          const highlighted = overStatus === status && droppable;
-          return (
-            <section key={status}
-              aria-label={statusLabel(binding, status, locale)}
-              onDragOver={(event) => {
-                if (droppable) {
-                  event.preventDefault();
-                  setOverStatus(status);
-                }
-              }}
-              onDragLeave={() => setOverStatus((current) =>
-                (current === status ? null : current))}
-              onDrop={(event) => {
-                event.preventDefault();
-                if (dragRecord && droppable) void move(dragRecord, status);
-              }}
-              style={{
-                flex: '1 1 180px', minWidth: 180,
-                background: highlighted
-                  ? 'var(--ds-primary-tint)' : 'var(--ds-surface-2)',
-                border: `1px solid ${highlighted
-                  ? 'var(--ds-primary)' : 'var(--ds-border-subtle)'}`,
-                borderRadius: 'var(--ds-radius-lg)', padding: 8,
-              }}>
-              <header style={{ padding: '2px 4px 8px' }}>
-                <div style={{
-                  display: 'flex', alignItems: 'baseline', gap: 6,
-                }}>
-                <strong style={{ fontSize: 'var(--ds-font)' }}>
-                  {statusLabel(binding, status, locale)}
-                </strong>
-                <span style={{
-                  color: 'var(--ds-text-muted)',
-                  fontSize: 'var(--ds-font-sm)',
-                }}>
-                  {column.length}
-                </span>
-                </div>
-                {sum !== undefined && (
-                  <div style={{
-                    color: 'var(--ds-text-muted)',
-                    fontSize: 'var(--ds-font-sm)', marginTop: 1,
-                  }}>
-                    {sum.toLocaleString(
-                      locale === 'vi' ? 'vi-VN' : 'en-US')}
-                  </div>
-                )}
-              </header>
-              <div style={{ display: 'grid', gap: 8 }}>
-                {column.map((record) => {
-                  const prev = adjacentMove(
-                    statuses, transitions, record, -1);
-                  const next = adjacentMove(
-                    statuses, transitions, record, 1);
-                  const cardLines = (binding.cardFields ?? [])
-                    .slice(0, 3)
-                    .map((field) => ({
-                      field,
-                      text: fieldText(record.data[field], locale),
-                    }))
-                    .filter((line) => line.text);
-                  return (
-                    <article key={record.id}
-                      draggable={!disabled && movingId !== record.id}
-                      onDragStart={() => setDragId(record.id)}
-                      onDragEnd={() => {
-                        setDragId(null);
-                        setOverStatus(null);
-                      }}
-                      style={{
-                        background: 'var(--ds-surface)',
-                        border: '1px solid var(--ds-border-subtle)',
-                        borderRadius: 'var(--ds-radius)',
-                        padding: '8px 10px',
-                        opacity: movingId === record.id ? 0.55 : 1,
-                        cursor: 'grab',
-                      }}>
-                      <button type="button"
-                        onClick={() => onOpenRecord?.(typeKey, record.id)}
-                        style={{
-                          all: 'unset', cursor: 'pointer', display: 'block',
-                          width: '100%', fontWeight: 600,
-                          fontSize: 'var(--ds-font)', lineHeight: 1.35,
-                          color: 'var(--ds-text)',
-                          overflowWrap: 'anywhere',
-                        }}>
-                        {recordTitle(record, binding.titleField)}
-                      </button>
-                      {cardLines.map((line) => (
-                        <p key={line.field} style={{
-                          margin: '3px 0 0',
-                          color: 'var(--ds-text-muted)',
-                          fontSize: 'var(--ds-font-sm)',
-                          overflowWrap: 'anywhere',
-                        }}>
-                          {fieldLabels[line.field]
-                            ? `${fieldLabels[line.field]}: ` : ''}
-                          {line.text}
-                        </p>
-                      ))}
-                      <div style={{
-                        display: 'flex', justifyContent: 'flex-end',
-                        gap: 2, marginTop: 4,
-                      }}>
-                        <IconBtn size="sm"
-                          label={tr('formBuilder.recordKanbanMovePrev')}
-                          dataIcon="chevronLeft"
-                          icon={<CanonicalIcon action="chevronLeft" />}
-                          disabled={disabled || !prev
-                            || movingId === record.id}
-                          onClick={() => {
-                            if (prev) void move(record, prev.status);
-                          }} />
-                        <IconBtn size="sm"
-                          label={tr('formBuilder.recordKanbanMoveNext')}
-                          dataIcon="chevronRight"
-                          icon={<CanonicalIcon action="chevronRight" />}
-                          disabled={disabled || !next
-                            || movingId === record.id}
-                          onClick={() => {
-                            if (next) void move(record, next.status);
-                          }} />
-                      </div>
-                    </article>
-                  );
-                })}
-                {column.length === 0 && (
-                  <p style={{
-                    margin: 0, padding: '10px 4px', textAlign: 'center',
-                    color: 'var(--ds-text-muted)',
-                    fontSize: 'var(--ds-font-sm)',
-                  }}>
-                    —
-                  </p>
-                )}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+      {searchable && (
+        <div style={{ maxWidth: 280, marginBottom: 10 }}>
+          <TextField type="search"
+            aria-label={tr('formBuilder.kanbanSearchPlaceholder')}
+            placeholder={tr('formBuilder.kanbanSearchPlaceholder')}
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)} />
+        </div>
+      )}
+      {lanes.map((lane) => (
+        <div key={lane.key || '__unassigned'}
+          style={{ marginBottom: swimlaneField ? 14 : 0 }}>
+          {swimlaneField && (
+            <h4 style={{
+              margin: '0 0 6px', fontSize: 'var(--ds-font)',
+              color: 'var(--ds-text)',
+            }}>
+              {fieldLabels[swimlaneField]
+                ? `${fieldLabels[swimlaneField]}: ` : ''}
+              {lane.key || tr('formBuilder.kanbanUnassigned')}
+            </h4>
+          )}
+          <div style={{
+            display: 'flex', gap: 12, overflowX: 'auto',
+            alignItems: 'flex-start', paddingBottom: 8,
+          }}>
+            {statuses.map((status) =>
+              renderColumn(status, lane.key, lane.records))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

@@ -209,9 +209,13 @@ public class FormSubmissionService {
             }
             String type = component.path(FormFields.TYPE).asString("");
             String variable = component.path(FormFields.VARIABLE).asString("");
-            if ((ComponentTypes.PASSWORD.equals(type)
-                    || FormElementValidator.isSensitive(component, type))
-                    && !variable.isBlank()
+            boolean sensitive = ComponentTypes.PASSWORD.equals(type)
+                    || FormElementValidator.isSensitive(component, type)
+                    || ((ComponentTypes.RICH_TEXT.equals(type)
+                            || ComponentTypes.QUERY_BUILDER.equals(type))
+                            && component.path(type).path("sensitive")
+                                    .asBoolean(false));
+            if (sensitive && !variable.isBlank()
                     && variables.hasNonNull(variable)) {
                 variables.put(variable, PASSWORD_MASK);
             } else if (ComponentTypes.isContainer(type)) {
