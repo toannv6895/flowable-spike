@@ -108,37 +108,65 @@ class DataAccessPolicyControllerTest {
     void draftPublishRetireLifecycle() throws Exception {
         var controller = controller(null);
         var draft = controller.saveDraft("admin-1", "tenant-a",
-                "admin", "sales-own", new DataAccessPolicyController
+                "admin", "record-data", new DataAccessPolicyController
                         .DraftRequest(mapper.readTree(grantsJson())));
         assertThat(draft.get("status")).isEqualTo("draft");
         assertThat(draft.get("version")).isEqualTo(1);
         assertThat(draft.get("grantCount")).isEqualTo(1);
 
         var published = controller.publish("admin-1", "tenant-a",
-                "admin", "sales-own");
+                "admin", "record-data");
         assertThat(published.get("status")).isEqualTo("published");
         assertThat((String) published.get("contentHash"))
                 .startsWith("sha256:");
 
         // Draft mới là version kế tiếp, publish thay bản cũ.
         var draft2 = controller.saveDraft("admin-1", "tenant-a",
-                "admin", "sales-own", new DataAccessPolicyController
+                "admin", "record-data", new DataAccessPolicyController
                         .DraftRequest(mapper.readTree("[]")));
         assertThat(draft2.get("version")).isEqualTo(2);
-        controller.publish("admin-1", "tenant-a", "admin", "sales-own");
+        controller.publish("admin-1", "tenant-a", "admin", "record-data");
         assertThat(controller.list("admin-1", "tenant-a", "admin")
                 .stream().map(m -> m.get("status")).toList())
                 .isEqualTo(List.of("published", "retired"));
 
         var retired = controller.retire("admin-1", "tenant-a", "admin",
-                "sales-own");
+                "record-data");
         assertThat(retired.get("status")).isEqualTo("retired");
         // Tenant khác không thấy chính sách (404 thống nhất).
         assertThatThrownBy(() -> controller.get("admin-2", "tenant-b",
-                "admin", "sales-own", null))
+                "admin", "record-data", null))
                 .isInstanceOf(RecordHttpException.class)
                 .extracting(e -> ((RecordHttpException) e).status())
                 .isEqualTo(404);
+    }
+
+    @Test
+    void publishNonDefaultPolicyKeyBlockedClearly()
+            throws Exception {
+        // Bẫy cấu hình CRM: policyKey tự đặt publish từng thành
+        // công nhưng cổng không enforce, dữ liệu vẫn lộ.
+        var controller = controller(null);
+        var draft = controller.saveDraft("admin-1", "tenant-a",
+                "admin", "crm-branch",
+                new DataAccessPolicyController.DraftRequest(
+                        mapper.readTree(grantsJson())));
+        assertThat(draft.get("enforced")).isEqualTo(false);
+        assertThat((String) draft.get("warning"))
+                .contains("record-data");
+        assertThatThrownBy(() -> controller.publish("admin-1",
+                "tenant-a", "admin", "crm-branch"))
+                .isInstanceOf(RecordHttpException.class)
+                .extracting(e -> ((RecordHttpException) e).status())
+                .isEqualTo(400);
+        assertThatThrownBy(() -> controller.publish("admin-1",
+                "tenant-a", "admin", "crm-branch"))
+                .hasMessageContaining("không được áp vào dữ liệu")
+                .hasMessageContaining("record-data");
+        assertThat(controller.list("admin-1", "tenant-a", "admin")
+                .stream().map(m -> m.get("status")).toList())
+                .as("không có bản published không-enforce")
+                .isEqualTo(List.of("draft"));
     }
 
     @Test

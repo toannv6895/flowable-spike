@@ -3,6 +3,7 @@ package com.example.spike.recordstore.api;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
@@ -165,6 +166,26 @@ public interface RecordStore {
             String fieldKey, int limit) {
         throw new UnsupportedOperationException(
                 "rollupSources cần kho bản ghi PostgreSQL");
+    }
+
+    /**
+     * Giá trị duy nhất đã tồn tại trong DB, chỉ trả tập con của
+     * {@code values} caller đưa vào (preview nhập Excel kiểm trùng
+     * trước confirm). {@code fieldName} là trường {@code unique}
+     * vô hướng hoặc khoá hệ thống {@code businessKey}/
+     * {@code externalId}. Unique áp theo (tenant, loại) nên kiểm
+     * không lọc predicate hàng — trùng với bản ghi ngoài phạm vi
+     * vẫn làm confirm lỗi, preview phải báo trước như confirm;
+     * caller phải đã authorize CREATE/UPDATE trên loại. Bản ghi
+     * có businessKey trong {@code excludeBusinessKeys} bị loại
+     * (chế độ cập nhật: trùng với chính bản ghi đang sửa là hợp
+     * lệ). Mặc định rỗng cho stub/không-PostgreSQL.
+     */
+    default Set<Object> existingUniqueValues(ActorContext actor,
+            String typeKey, String fieldName,
+            Collection<?> values,
+            Collection<String> excludeBusinessKeys) {
+        return Set.of();
     }
 
     /** Tra đích theo business_key trong tenant; ngoài quyền = rỗng. */

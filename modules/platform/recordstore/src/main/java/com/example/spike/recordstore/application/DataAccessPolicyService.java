@@ -131,7 +131,21 @@ public class DataAccessPolicyService {
         Function<String, RecordTypeDefinition> lookup = typeKey ->
                 definitions == null ? null
                         : definitions.published(actor.tenantId(), typeKey);
-        return DataPolicyValidator.validate(draft, lookup);
+        List<String> issues = new java.util.ArrayList<>(
+                DataPolicyValidator.validate(draft, lookup));
+        if (!DataAccessPolicy.DEFAULT_POLICY_KEY
+                .equals(draft.policyKey())) {
+            // Bẫy cấu hình CRM 2026-12-24: publish policyKey tự
+            // đặt từng thành công nhưng cổng chỉ đọc khoá mặc
+            // định nên không enforce, dữ liệu vẫn lộ. Chặn
+            // publish thay vì để người cấu hình tưởng đã áp.
+            issues.add(0, "Chính sách '" + draft.policyKey()
+                    + "' không được áp vào dữ liệu: chỉ policyKey '"
+                    + DataAccessPolicy.DEFAULT_POLICY_KEY
+                    + "' mới có hiệu lực, lưu draft dưới khoá đó"
+                    + " rồi publish");
+        }
+        return issues;
     }
 
     private DataAccessPolicy requireDraft(ActorContext actor,

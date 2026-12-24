@@ -73,6 +73,10 @@ export function DataAccessPolicyBuilderPanel({
   const currentHash = useMemo(
     () => draftHash({ key, grants }), [key, grants]);
   const publishLocked = simulatedHash !== currentHash;
+  // Cổng chỉ áp policyKey record-data; mã khác publish từng
+  // thành công mà không enforce (bẫy cấu hình) nên cảnh báo +
+  // khoá publish ngay ở UI, backend cũng chặn.
+  const keyNotEnforced = key !== '' && key !== 'record-data';
 
   const load = useCallback(async () => {
     try {
@@ -154,6 +158,11 @@ export function DataAccessPolicyBuilderPanel({
         onChange={(event) => setKey(slugifyCode(event.target.value))}
       />
       <p className="rb-muted">{t('grantLimit')}</p>
+      {keyNotEnforced && (
+        <p className="rb-warn" role="alert">
+          {t('policyKeyNotEnforced')}
+        </p>
+      )}
 
       {grants.map((grant, index) => (
         <GrantEditor
@@ -202,7 +211,7 @@ export function DataAccessPolicyBuilderPanel({
         <Btn
           variant="primary" dataIcon="check"
           icon={<CanonicalIcon action="check" context="primary" />}
-          disabled={!isAdmin || !key || publishLocked}
+          disabled={!isAdmin || !key || publishLocked || keyNotEnforced}
           onClick={async () => {
             if (!(await save())) return;
             try {

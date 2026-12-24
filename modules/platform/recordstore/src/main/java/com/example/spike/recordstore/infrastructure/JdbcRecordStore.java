@@ -3314,6 +3314,132 @@ public class JdbcRecordStore implements RecordStore {
     }
 
     @Override
+    public Set<Object> existingUniqueValues(ActorContext actor,
+            String typeKey, String fieldName,
+            Collection<?> values,
+            Collection<String> excludeBusinessKeys) {
+        List<Object> wanted = values == null ? List.of()
+                : values.stream().filter(Objects::nonNull)
+                        .map(value -> (Object) value).distinct()
+                        .toList();
+        if (wanted.isEmpty()) {
+            return Set.of();
+        }
+        return inTx(conn -> {
+            DefinitionSnapshot def = definitions
+                    .latestPublished(conn, actor.tenantId(), typeKey)
+                    .orElseThrow(() -> notFound());
+            // Caller (preview nhập) đã authorize CREATE/UPDATE;
+            // kiểm lại ở đây để phương thức không thành oracle
+            // tồn tại cho actor không quyền ghi trên loại.
+            if (tryAuthorize(actor, def, Operation.CREATE).isEmpty()
+                    && tryAuthorize(actor, def,
+                            Operation.UPDATE).isEmpty()) {
+                throw new RecordStoreException(
+                        ErrorCodes.ACCESS_FORBIDDEN,
+                        "Actor không có quyền ghi trên loại "
+                                + typeKey);
+            }
+            String expr;
+            FieldDef field = null;
+            if ("businessKey".equals(fieldName)) {
+                expr = "business_key";
+            } else if ("externalId".equals(fieldName)) {
+                expr = "external_id";
+            } else {
+                field = def.fieldMap().get(fieldName);
+                if (field == null || !field.unique()
+                        || field.effectiveKind()
+                                != FieldKind.SCALAR) {
+                    return Set.of();
+                }
+                PromotionRegistry.Slot slot = registry
+                        .slots(conn, actor.tenantId(), def.typeKey())
+                        .get(field.name());
+                expr = slot != null && slot.ready() ? slot.column()
+                        : PromotionRegistry.jsonbExpression(field,
+                                "");
+            }
+            // Khoá chuẩn hoá: số bỏ scale thừa (10.50 = 10.5 như
+            // numeric DB), thời gian theo instant.
+            Map<Object, Object> bySlotValue = new LinkedHashMap<>();
+            for (Object value : wanted) {
+                Object slotValue = field == null ? value
+                        : DataNormalizer.slotValue(field, value);
+                if (slotValue != null) {
+                    bySlotValue.putIfAbsent(
+                            uniqueValueKey(slotValue), value);
+                }
+            }
+            List<Object> slotValues = new ArrayList<>();
+            for (Object value : wanted) {
+                Object slotValue = field == null ? value
+                        : DataNormalizer.slotValue(field, value);
+                if (slotValue != null
+                        && !slotValues.contains(slotValue)) {
+                    slotValues.add(slotValue);
+                }
+            }
+            Set<Object> found = new HashSet<>();
+            List<String> excluded = excludeBusinessKeys == null
+                    ? List.of()
+                    : excludeBusinessKeys.stream()
+                            .filter(Objects::nonNull).distinct()
+                            .toList();
+            for (int from = 0; from < slotValues.size();
+                    from += 500) {
+                List<Object> chunk = slotValues.subList(from,
+                        Math.min(from + 500, slotValues.size()));
+                String placeholders = String.join(", ",
+                        chunk.stream().map(v -> "?").toList());
+                String sql = "SELECT DISTINCT " + expr
+                        + " FROM record_instance"
+                        + " WHERE tenant_id = ? AND type_key = ?"
+                        + " AND deleted_at IS NULL AND " + expr
+                        + " IN (" + placeholders + ")"
+                        + (excluded.isEmpty() ? ""
+                                : " AND NOT (business_key = ANY(?))");
+                try (PreparedStatement ps = conn
+                        .prepareStatement(sql)) {
+                    int i = 1;
+                    ps.setString(i++, actor.tenantId());
+                    ps.setString(i++, typeKey);
+                    for (Object value : chunk) {
+                        ps.setObject(i++, value);
+                    }
+                    if (!excluded.isEmpty()) {
+                        ps.setArray(i, conn.createArrayOf("text",
+                                excluded.toArray()));
+                    }
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            Object hit = bySlotValue.get(
+                                    uniqueValueKey(rs.getObject(1)));
+                            if (hit != null) {
+                                found.add(hit);
+                            }
+                        }
+                    }
+                }
+            }
+            return found;
+        });
+    }
+
+    private static Object uniqueValueKey(Object slotValue) {
+        if (slotValue instanceof BigDecimal decimal) {
+            return decimal.stripTrailingZeros();
+        }
+        if (slotValue instanceof OffsetDateTime odt) {
+            return odt.toInstant();
+        }
+        if (slotValue instanceof java.sql.Timestamp ts) {
+            return ts.toInstant();
+        }
+        return slotValue;
+    }
+
+    @Override
     public void lockBusinessKeys(ActorContext actor,
             java.util.List<MovementApi.CreateOrGetCommand> commands) {
         inTx(conn -> {

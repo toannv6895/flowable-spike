@@ -30,6 +30,7 @@ import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.CompiledAccess;
+import com.example.spike.recordstore.api.DataAccessPolicy;
 import com.example.spike.recordstore.api.DataAccessGate;
 import com.example.spike.recordstore.api.Operation;
 import com.example.spike.recordstore.api.RecordStore;
@@ -156,6 +157,7 @@ public class DataAccessPolicyController {
             String groups,
             @PathVariable String policyKey) {
         ActorContext actor = requireAdmin(user, tenant, groups);
+        requireEnforceablePolicyKey(policyKey);
         DataAccessPolicyStore store = store();
         var draft = store.findDraft(actor.tenantId(), policyKey)
                 .orElseThrow(() -> notFound());
@@ -299,6 +301,15 @@ public class DataAccessPolicyController {
         JsonNode grants = mapper.readTree(policy.grantsJson());
         out.put("grantCount", grants != null && grants.isArray()
                 ? grants.size() : 0);
+        boolean enforced = DataAccessPolicy.DEFAULT_POLICY_KEY
+                .equals(policy.policyKey());
+        out.put("enforced", enforced);
+        if (!enforced) {
+            out.put("warning", "Chính sách này không được áp vào"
+                    + " dữ liệu: chỉ policyKey '"
+                    + DataAccessPolicy.DEFAULT_POLICY_KEY
+                    + "' mới có hiệu lực");
+        }
         out.put("updatedBy", policy.updatedBy());
         out.put("updatedAt", policy.updatedAt() == null ? null
                 : policy.updatedAt().toString());
@@ -322,6 +333,23 @@ public class DataAccessPolicyController {
                     503, "Kho chính sách chưa sẵn sàng");
         }
         return store;
+    }
+
+    /**
+     * Cổng phân quyền chỉ đọc khoá mặc định; publish khoá khác
+     * từng thành công lặng lẽ mà không enforce (bẫy cấu hình
+     * CRM 2026-12-24) nên chặn rõ ở đây và ở service.
+     */
+    private static void requireEnforceablePolicyKey(
+            String policyKey) {
+        requirePolicyKey(policyKey);
+        if (!DataAccessPolicy.DEFAULT_POLICY_KEY.equals(policyKey)) {
+            throw invalid("Chính sách '" + policyKey
+                    + "' không được áp vào dữ liệu: chỉ policyKey '"
+                    + DataAccessPolicy.DEFAULT_POLICY_KEY
+                    + "' mới có hiệu lực, lưu draft dưới khoá đó"
+                    + " rồi publish");
+        }
     }
 
     private static void requirePolicyKey(String policyKey) {

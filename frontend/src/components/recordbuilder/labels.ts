@@ -94,6 +94,7 @@ const VI = {
   compareSimulate: 'So với lần mô phỏng trước',
   gained: 'Thêm quyền', lost: 'Mất quyền',
   grantLimit: 'Số quyền tối đa mỗi chính sách là 512.',
+  policyKeyNotEnforced: 'Mã này không được áp vào dữ liệu: chỉ mã record-data mới có hiệu lực. Đổi mã thành record-data rồi phát hành.',
 } as const;
 
 export type BuilderLabelKey = keyof typeof VI;
@@ -187,6 +188,7 @@ const EN: Record<BuilderLabelKey, string> = {
   compareSimulate: 'Compared with the previous simulation',
   gained: 'Gained access', lost: 'Lost access',
   grantLimit: 'At most 512 grants per policy.',
+  policyKeyNotEnforced: 'This code is not applied to data: only record-data takes effect. Rename it to record-data before publishing.',
 };
 
 export function builderLabel(locale: AppLocale, key: BuilderLabelKey): string {

@@ -159,6 +159,8 @@ export interface PolicySummary {
   status: string;
   contentHash: string | null;
   grantCount: number;
+  enforced?: boolean;
+  warning?: string;
   grants?: PolicyGrant[];
   updatedBy?: string | null;
   updatedAt?: string | null;

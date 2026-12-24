@@ -78,7 +78,7 @@ final class ExcelImportService {
                                String mode, String fileName,
                                byte[] content) {
         ParsedImport parsed = parseAndValidate(actor, typeKey, mode,
-                fileName, content);
+                fileName, content, true);
         UUID previewId = UUID.randomUUID();
         Instant now = Instant.now();
         String hash = ExcelSupport.sha256(content);
@@ -143,8 +143,12 @@ final class ExcelImportService {
         }
         String mode = job.mode() == null
                 ? ExcelImportPreview.MODE_CREATE : job.mode();
+        // Confirm không kiểm trùng DB ở preview nữa: dòng đã tạo
+        // ở lần confirm trước phải replay idempotent, không thành
+        // lỗi trùng; trùng mới phát sinh sau preview do store
+        // báo theo dòng khi ghi.
         ParsedImport parsed = parseAndValidate(actor, typeKey, mode,
-                job.fileName(), job.fileBytes());
+                job.fileName(), job.fileBytes(), false);
         ActorContext importActor = new ActorContext(actor.tenantId(),
                 actor.userId(), actor.groups(),
                 ActorContext.Source.IMPORT);
@@ -300,7 +304,8 @@ final class ExcelImportService {
     private ParsedImport parseAndValidate(ActorContext actor,
                                           String typeKey, String mode,
                                           String fileName,
-                                          byte[] content) {
+                                          byte[] content,
+                                          boolean checkExisting) {
         if (content == null || content.length == 0) {
             throw new RecordStoreException(
                     ExcelErrorCodes.INVALID_FILE,
@@ -363,6 +368,10 @@ final class ExcelImportService {
         SheetParse parent = parseSheet(actor, context, access,
                 dataSheet, mode, false);
         errors.addAll(parent.errors());
+        if (parent.headerErrors().isEmpty()) {
+            checkUniqueDuplicates(actor, context.definition(),
+                    typeKey, mode, parent, errors, checkExisting);
+        }
         List<ParsedRow> rows = parent.rows();
         int errorRows = (int) rows.stream()
                 .filter(row -> !row.errors().isEmpty()).count();
@@ -389,6 +398,13 @@ final class ExcelImportService {
                     childAccess, childSheet,
                     ExcelImportPreview.MODE_CREATE, true);
             errors.addAll(parsedChild.errors());
+            if (parsedChild.headerErrors().isEmpty()) {
+                checkUniqueDuplicates(actor,
+                        childContext.definition(),
+                        childField.child().childTypeKey(),
+                        ExcelImportPreview.MODE_CREATE, parsedChild,
+                        errors, checkExisting);
+            }
             for (ParsedRow row : parsedChild.rows()) {
                 childRows.add(new ParsedChildRow(childSheet.name(),
                         row.rowNumber(),
@@ -414,7 +430,8 @@ final class ExcelImportService {
     private record SheetParse(List<String> columns,
                               List<ParsedRow> rows,
                               List<ExcelRowError> errors,
-                              List<ExcelRowError> headerErrors) {
+                              List<ExcelRowError> headerErrors,
+                              Map<String, String> fieldHeaders) {
     }
 
     private record ColumnMapping(int index, String header,
@@ -569,7 +586,145 @@ final class ExcelImportService {
                     blankToNull(businessKey), blankToNull(externalId),
                     data, rowErrors));
         }
-        return new SheetParse(columns, rows, errors, headerErrors);
+        Map<String, String> fieldHeaders = new LinkedHashMap<>();
+        for (ColumnMapping mapping : mappings) {
+            fieldHeaders.put(mapping.field() != null
+                    ? mapping.field().name() : mapping.systemKey(),
+                    mapping.header());
+        }
+        return new SheetParse(columns, rows, errors, headerErrors,
+                fieldHeaders);
+    }
+
+    /**
+     * Kiểm trùng giá trị duy nhất ở preview (finding CRM
+     * 2026-12-24: preview báo hợp lệ, confirm mới lỗi trùng mã):
+     * trùng trong file luôn kiểm, trùng với bản ghi đã có chỉ
+     * kiểm ở preview ({@code checkExisting}) — confirm dựa vào
+     * store khi ghi để giữ replay idempotent. Chỉ xét dòng chưa
+     * lỗi khác: dòng lỗi không vào nên không chiếm giá trị.
+     * Lỗi nêu cột/dòng, không echo giá trị (có thể sensitive).
+     */
+    private void checkUniqueDuplicates(ActorContext actor,
+            RecordTypeDefinition definition, String typeKey,
+            String mode, SheetParse sheet,
+            List<ExcelRowError> errors, boolean checkExisting) {
+        boolean update = ExcelImportPreview.MODE_UPDATE.equals(mode);
+        record Target(String key, String header, FieldDef field,
+                      java.util.function.Function<ParsedRow, Object>
+                              value) {
+        }
+        List<Target> targets = new ArrayList<>();
+        for (FieldDef field : definition.safeFields()) {
+            if (field.unique()
+                    && field.effectiveKind() == FieldKind.SCALAR
+                    && sheet.fieldHeaders()
+                            .containsKey(field.name())) {
+                targets.add(new Target(field.name(),
+                        sheet.fieldHeaders().get(field.name()), field,
+                        row -> row.data().get(field.name())));
+            }
+        }
+        if (!update) {
+            // Cập nhật khớp theo businessKey nên đã tồn tại là
+            // đúng; externalId không đổi ở chế độ cập nhật.
+            targets.add(new Target("businessKey", "businessKey",
+                    null, ParsedRow::businessKey));
+            targets.add(new Target("externalId", "externalId",
+                    null, ParsedRow::externalId));
+        }
+        List<String> excludeBusinessKeys = update
+                ? sheet.rows().stream()
+                        .map(ParsedRow::businessKey)
+                        .filter(k -> k != null && !k.isBlank())
+                        .toList()
+                : List.of();
+        for (Target target : targets) {
+            Map<Object, Integer> seen = new HashMap<>();
+            for (ParsedRow row : sheet.rows()) {
+                if (!row.errors().isEmpty()) {
+                    continue;
+                }
+                Object value = target.value().apply(row);
+                if (value == null || (value instanceof String text
+                        && text.isBlank())) {
+                    continue;
+                }
+                Integer first = seen.putIfAbsent(
+                        uniqueKey(target.field(), value),
+                        row.rowNumber());
+                if (first != null) {
+                    addRowError(row, errors, target.header(),
+                            "Giá trị duy nhất bị trùng trong file"
+                                    + " (đã có ở dòng " + first
+                                    + ")");
+                }
+            }
+            if (!checkExisting) {
+                continue;
+            }
+            List<ParsedRow> candidates = sheet.rows().stream()
+                    .filter(row -> row.errors().isEmpty())
+                    .filter(row -> {
+                        Object value = target.value().apply(row);
+                        return value != null
+                                && !(value instanceof String text
+                                        && text.isBlank());
+                    })
+                    .toList();
+            if (candidates.isEmpty()) {
+                continue;
+            }
+            Set<Object> existing = store.existingUniqueValues(
+                    actor, typeKey, target.key(),
+                    candidates.stream()
+                            .map(row -> target.value().apply(row))
+                            .distinct().toList(),
+                    excludeBusinessKeys);
+            if (existing.isEmpty()) {
+                continue;
+            }
+            Set<Object> existingKeys = new HashSet<>();
+            for (Object value : existing) {
+                existingKeys.add(
+                        uniqueKey(target.field(), value));
+            }
+            for (ParsedRow row : candidates) {
+                if (existingKeys.contains(uniqueKey(target.field(),
+                        target.value().apply(row)))) {
+                    addRowError(row, errors, target.header(),
+                            "businessKey".equals(target.key())
+                                    ? "Khoá nghiệp vụ đã tồn tại,"
+                                            + " trùng bản ghi đã có"
+                                    : "Giá trị duy nhất đã tồn tại,"
+                                            + " trùng bản ghi đã có");
+                }
+            }
+        }
+    }
+
+    private static void addRowError(ParsedRow row,
+            List<ExcelRowError> errors, String column,
+            String message) {
+        ExcelRowError error = new ExcelRowError(row.sheet(),
+                row.rowNumber(), column, message);
+        row.errors().add(error);
+        errors.add(error);
+    }
+
+    /** Khoá so trùng: số bỏ scale thừa như numeric DB. */
+    private static Object uniqueKey(FieldDef field, Object value) {
+        if (field != null && FieldTypes.storageKind(field)
+                == FieldTypes.StorageKind.NUMERIC) {
+            try {
+                return new BigDecimal(String.valueOf(value).trim())
+                        .stripTrailingZeros();
+            } catch (NumberFormatException ignored) {
+                // Giá trị đã qua coerce; rơi xuống so chuỗi.
+            }
+        }
+        return value instanceof String text ? text.trim()
+                : String.valueOf(value);
     }
 
     private ColumnMapping resolveColumn(
