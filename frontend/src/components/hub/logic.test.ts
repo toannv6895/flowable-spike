@@ -151,8 +151,8 @@ describe('wave1b hub-audit dev round 1', () => {
     expect(visibleHubSections('hub:permission:audit:read,access-forms'))
       .toEqual(['audit']);
     // 10 section gồm Bảo mật; reader không thấy Bảo mật.
-    expect(visibleHubSections('access-hub')).toHaveLength(10);
-    expect(visibleHubSections('access-hub-readonly')).toHaveLength(9);
+    expect(visibleHubSections('access-hub')).toHaveLength(14);
+    expect(visibleHubSections('access-hub-readonly')).toHaveLength(13);
     expect(visibleHubSections('access-hub-readonly'))
       .not.toContain('security');
     expect(visibleHubSections('hub:job:read')).toEqual(['jobs']);

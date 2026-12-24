@@ -2,8 +2,9 @@ import { t as tr } from '../../i18n';
 import { ReactElement, useEffect, useState } from 'react';
 import {
   ClearOutlined, CloudUploadOutlined, DatabaseOutlined, FileOutlined, InboxOutlined,
-  FileTextOutlined, SafetyCertificateOutlined, ToolOutlined,
-  UnorderedListOutlined,
+  FileTextOutlined, HeartOutlined, SafetyCertificateOutlined,
+  TableOutlined, ToolOutlined, UnorderedListOutlined,
+  SlidersOutlined, WarningOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { HubOverview, hubApi } from './api';
@@ -20,12 +21,20 @@ import { AuditPanel, IdentityPanel, IndexesPanel } from './AdminPanels';
 import { HousekeepingPanel } from './HousekeepingPanel';
 import { AppLogsPanel } from './AppLogsPanel';
 import { SecurityPanel } from './SecurityPanel';
+import {
+  DataPanelsPanel, GlobalCommandSearch, HealthPanel,
+  IncidentsPanel, TenantVariablesPanel,
+} from './ParityPanels';
 import { Btn } from '../../ui';
 // Hub shell: sidebar ít chữ (icon + nhãn ngắn), mỗi section một panel
 // tập trung. Thiếu access-hub/admin thì panel 403 gọn, backend vẫn
 // enforce 403 cho mọi /api/hub/**.
 
 const SECTION_ICONS: Record<HubSection, ReactElement> = {
+  health: <HeartOutlined aria-hidden />,
+  incidents: <WarningOutlined aria-hidden />,
+  'tenant-variables': <SlidersOutlined aria-hidden />,
+  panels: <TableOutlined aria-hidden />,
   instances: <InboxOutlined aria-hidden />,
   jobs: <ToolOutlined aria-hidden />,
   deployments: <CloudUploadOutlined aria-hidden />,
@@ -130,6 +139,7 @@ export function HubShell({ identity }: { identity: Identity }) {
           paddingBottom: 4,
           boxShadow: 'inset -16px 0 12px -12px rgba(36,49,58,.35)',
         } : { alignSelf: 'start' }}>
+        <GlobalCommandSearch identity={identity} />
         {sections.map((value) => {
           const count = badge(value);
           return (
@@ -155,6 +165,16 @@ export function HubShell({ identity }: { identity: Identity }) {
       {/* Ít mục: khung chính ôm nội dung, không kéo viền tới đáy
           màn hình để lại khoảng trống chết trong khung (S9-H1). */}
       <main className="hub-main" style={{ alignSelf: 'start', width: '100%' }}>
+        {section === 'health' && <HealthPanel identity={identity} />}
+        {section === 'incidents' && (
+          <IncidentsPanel identity={identity} />
+        )}
+        {section === 'tenant-variables' && (
+          <TenantVariablesPanel identity={identity} />
+        )}
+        {section === 'panels' && (
+          <DataPanelsPanel identity={identity} />
+        )}
         {section === 'instances' && <InstancesPanel identity={identity} />}
         {section === 'jobs' && <JobsPanel identity={identity} />}
         {section === 'deployments' && (
