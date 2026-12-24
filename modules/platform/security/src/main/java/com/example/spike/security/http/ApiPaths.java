@@ -16,6 +16,7 @@ public final class ApiPaths {
     public static final String ASSIGNMENT =
             "/roles/{roleKey}/assignments/{assignmentId}";
     public static final String SIMULATE = "/simulate";
+    public static final String ME_PERMISSIONS = "/me/permissions";
     public static final String EFFECTIVE_PERMISSIONS =
             "/effective-permissions";
     public static final String SHADOW_DECISIONS = "/shadow/decisions";

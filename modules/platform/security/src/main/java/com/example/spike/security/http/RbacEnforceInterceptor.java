@@ -141,6 +141,19 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
             return surface(RbacSurface.WORK, path, method, user,
                     groups, "access-forms");
         }
+        if (under(path, "/api/sla")) {
+            // SLA là bề mặt riêng theo permission sla:sla:*;
+            // group legacy access-slas/admin giữ nguyên hiệu lực,
+            // RBAC allow thì bổ sung group để cổng module SLA
+            // (SlaAccessControl) nhận diện.
+            boolean legacy = groups.contains("admin")
+                    || groups.contains("access-slas");
+            String permission = "DELETE".equals(method)
+                    ? "sla:sla:delete"
+                    : write ? "sla:sla:update" : "sla:sla:view";
+            return new Route(RbacSurface.WORK, permission, legacy,
+                    "access-slas");
+        }
         if (under(path, "/api/inspect")) {
             return surface(RbacSurface.INSPECT, path, method, user,
                     groups, "access-inspect");

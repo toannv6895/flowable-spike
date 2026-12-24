@@ -36,8 +36,11 @@ public class SlaAccessControl {
     public Identity identity(String user, String tenant, String groupsHeader) {
         HeaderIdentity parsed = HeaderIdentity.parse(user, tenant,
                 groupsHeader, HeaderIdentity.Policy.LEGACY_SET_OF);
+        // RBAC allow (sla:sla:*) bổ sung group access-slas qua
+        // request attribute của interceptor; hợp nhất tại đây để
+        // cổng module nhận diện như group legacy.
         return new Identity(parsed.userId(), parsed.tenantId(),
-                parsed.groups());
+                HeaderIdentity.augmentedGroups(parsed.groups()));
     }
 
     public void requireAccessSlas(Identity identity) {

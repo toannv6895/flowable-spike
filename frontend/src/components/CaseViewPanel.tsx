@@ -34,6 +34,7 @@ import type { AuditTarget } from './audittrail/logic';
 import { SlaChip } from './sla/SlaIndicator';
 import { CommentsPanel } from './comments/CommentsPanel';
 import { SlaMultilevelPanel } from './sla-multilevel/SlaMultilevelPanel';
+import { useSlaAllowed } from '../api/rbacPermissions';
 
 // Work case view model-driven: stage/task/milestone theo trạng thái,
 // quick menu trigger user event + thêm discretionary plan item,
@@ -102,7 +103,8 @@ type Row = Record<string, unknown>;
 const rowsOf = (v: unknown): Row[] => Array.isArray(v) ? v.filter(isRecord) : [];
 const textOf = (v: unknown): string => v == null || v === '' ? '—' : String(v);
 
-export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
+export function CaseViewPanel({
+  identity, instance, tasks = [], onOpenTask,
   formContent, onClose, onChanged, onOpenAuditTarget }: {
   identity: Identity;
   instance: WorkInstance;
@@ -114,6 +116,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
   onClose: () => void;
   onChanged?: () => void;
 }) {
+  const slaAllowed = useSlaAllowed(identity);
   const [view, setView] = useState<CaseView | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -281,7 +284,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
     { key: 'documents', label: documents.length
       ? `${tr('common.documents')} (${documents.length})`
       : tr('common.documents') },
-    { key: 'sla', label: 'SLA' },
+    ...(slaAllowed ? [{ key: 'sla', label: 'SLA' }] : []),
     ...(!auditForbidden
       ? [{ key: 'audit', label: tr('work.auditTrail') }] : []),
     { key: 'history', label: tr('common.history') },
@@ -528,7 +531,7 @@ export function CaseViewPanel({ identity, instance, tasks = [], onOpenTask,
             {textOf(view?.businessKey ?? instance.businessKey)}
           </span>
         )}
-        {instance.sla && (
+        {slaAllowed && instance.sla && (
           <button type="button" aria-label="SLA"
             onClick={() => setActiveTab('sla')}
             style={{ border: 0, background: 'none', padding: 0,
