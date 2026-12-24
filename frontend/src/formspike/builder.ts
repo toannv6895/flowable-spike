@@ -91,9 +91,11 @@ export const PALETTE: PaletteItem[] = [
   { type: 'scopeDetail', label: { vi: 'Chi tiết hồ sơ', en: 'Scope detail' }, pageOnly: true },
   { type: 'work-action', label: { vi: 'Thao tác Work', en: 'Work action' } },
   { type: 'record', label: { vi: 'Bản ghi', en: 'Record' } },
+  { type: 'kanban', label: { vi: 'Bảng giai đoạn', en: 'Kanban board' } },
+  { type: 'calendar', label: { vi: 'Lịch', en: 'Calendar' } },
 ];
 
-/** Palette theo model type: Form 60, Page 62. Page trừ
+/** Palette theo model type: Form 62, Page 64 (kanban/calendar cả hai). Page trừ
  *  userEventListenerButton (như Enterprise [observed-demo]), cộng
  *  pageOnly datatable/kpi/scopeDetail. work-action có ở cả hai:
  *  component [observed], đặt ở cả hai palette là [own-decision]
@@ -114,7 +116,7 @@ export const PALETTE_GROUPS: PaletteGroup[] = [
   { id: 'choice', label: { vi: 'Lựa chọn', en: 'Choice' }, types: ['select','radio','checkbox','switch','checkboxGroup','multiSelect','dataObjectSelect','serviceModelSelect'] },
   { id: 'display', label: { vi: 'Hiển thị', en: 'Display' }, types: ['heading','label','divider','blankSpace','image','badge','progress','alert','textDisplay','textList','list','chart','validationPanel','iframe'] },
   { id: 'container', label: { vi: 'Khung chứa', en: 'Container' }, types: ['panel','tabs','wizard','accordion','modal','subform','masterDetail'] },
-  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record'] },
+  { id: 'data', label: { vi: 'Dữ liệu', en: 'Data' }, types: ['taskList','processList','caseList','queryTable','dataObjectTable','serviceModelTable','documentGallery','pdfViewer','attachmentList','imageGallery','datatable','kpi','scopeDetail','record','kanban','calendar'] },
   { id: 'action', label: { vi: 'Hành động', en: 'Action' }, types: ['button','link','actionButton','createInstanceButton','userEventListenerButton','expressionButton','serviceButton','work-action'] },
 ];
 /** Nhãn ngắn cho ô palette lưới icon+text; tên đầy đủ vẫn ở label/tooltip. */
@@ -159,6 +161,8 @@ const PALETTE_SHORT_LABELS: Partial<Record<ComponentType, { vi: string; en: stri
   scopeDetail: { vi: 'Phạm vi', en: 'Scope' },
   'work-action': { vi: 'Thao tác', en: 'Work action' },
   record: { vi: 'Bản ghi', en: 'Record' },
+  kanban: { vi: 'Giai đoạn', en: 'Kanban' },
+  calendar: { vi: 'Lịch', en: 'Calendar' },
 };
 /**
  * Chữ hiển thị trên canvas: binding {{...}} được thay bằng giá trị mẫu
@@ -187,7 +191,7 @@ const PALETTE_ICONS: Partial<Record<ComponentType,string>> = {
   panel:'▢', tabs:'▤', wizard:'①', accordion:'≣', modal:'▣', subform:'⊞', masterDetail:'◧',
   taskList:'☰', processList:'☰', caseList:'☰', queryTable:'▦', dataObjectTable:'▦', serviceModelTable:'▦', documentGallery:'▦', pdfViewer:'PDF', attachmentList:'⇪', imageGallery:'▦',
   button:'⬭', link:'↗', actionButton:'▶', createInstanceButton:'＋', userEventListenerButton:'⚡', expressionButton:'ƒx', serviceButton:'⇄', 'work-action':'⚡',
-  dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧', record:'▤',
+  dataObjectSelect:'▾', serviceModelSelect:'▾', datatable:'▦', kpi:'#', scopeDetail:'◧', record:'▤', kanban:'▥', calendar:'▦',
 };
 export function paletteIcon(type: ComponentType): string { return PALETTE_ICONS[type] ?? '▢'; }
 function foldText(v:string):string{return v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
@@ -623,6 +627,15 @@ export function createComponent(
         break;
       case 'record':
         component.recordBinding = { view: 'list', typeKey: '' };
+        break;
+      case 'kanban':
+        component.kanban = { typeKey: '', cardFields: [] };
+        break;
+      case 'calendar':
+        component.calendar = {
+          typeKey: '', startField: 'startsAt', view: 'month',
+        };
+        component.height = 560;
         break;
       default:
         break;

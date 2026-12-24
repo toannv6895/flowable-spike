@@ -180,6 +180,23 @@ public final class ComponentTypes {
      * existing record components. Never in the payload.
      */
     public static final String RECORD = "record";
+    /**
+     * Display-only kanban board over records of one type:
+     * {@code kanban:{typeKey, statusOrder?, statusLabels?, titleField?,
+     * cardFields?, sumField?, swimlaneField?, wipLimits?, allowMove?,
+     * search?}}; moving a card runs the declared lifecycle transition
+     * through the record API, never in the payload.
+     */
+    public static final String KANBAN = "kanban";
+    /**
+     * Display-only calendar/resource scheduler over records of one
+     * type: {@code calendar:{typeKey, titleField?, startField,
+     * endField?, resourceField?, view?, views?, allowMove?,
+     * allowResize?, firstDay?, slotMinutes?}}; dragging an event
+     * rewrites its date/resource fields through the record API,
+     * never in the payload.
+     */
+    public static final String CALENDAR = "calendar";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
@@ -193,7 +210,7 @@ public final class ComponentTypes {
             USER_EVENT_LISTENER_BUTTON, EXPRESSION_BUTTON, SERVICE_BUTTON,
             DATA_OBJECT_SELECT, DATA_OBJECT_TABLE, SERVICE_MODEL_SELECT,
             SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION,
-            RECORD);
+            RECORD, KANBAN, CALENDAR);
 
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
@@ -201,7 +218,8 @@ public final class ComponentTypes {
             QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, IFRAME, MASTER_DETAIL,
             BUTTON, LINK, LIST, CREATE_INSTANCE_BUTTON, USER_EVENT_LISTENER_BUTTON,
             EXPRESSION_BUTTON, SERVICE_BUTTON, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE,
-            ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD);
+            ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD,
+            KANBAN, CALENDAR);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,

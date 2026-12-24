@@ -47,7 +47,12 @@ export type ComponentType =
   // Element bản ghi tối thiểu (field-first A2): không builder riêng,
   // chỉ field recordBinding tham chiếu model Design (loại bản ghi /
   // hành động / báo cáo / mẫu in) + runtime render component sẵn có.
-  | 'record';
+  | 'record'
+  // P0 workflow desktop: kanban cột giai đoạn + lịch/lịch nguồn lực
+  // trên bản ghi; display-only, chuyển thẻ/sự kiện ghi qua API bản
+  // ghi (transition/update, rowVersion, phân quyền + lịch sử phía
+  // server), không vào payload submit.
+  | 'kanban' | 'calendar';
 
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
@@ -59,6 +64,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
   'datatable', 'kpi', 'scopeDetail', 'work-action', 'record',
+  'kanban', 'calendar',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -487,6 +493,52 @@ export interface SubformGridConfig {
   childParentField?: string;
 }
 
+/** Kanban element: cột theo trạng thái vòng đời của loại bản ghi,
+ *  chuyển cột chạy transition đã khai; wipLimits chặn nhận thêm thẻ
+ *  ở runtime (giới hạn vận hành, server vẫn là nơi quyết transition),
+ *  swimlaneField nhóm hàng theo giá trị trường. */
+export interface KanbanConfig {
+  typeKey: string;
+  statusOrder?: string[];
+  statusLabels?: Record<string, LocalizedText>;
+  titleField?: string;
+  cardFields?: string[];
+  sumField?: string;
+  swimlaneField?: string;
+  wipLimits?: Record<string, number>;
+  /** Mặc định true; false = chỉ xem (không kéo/nút chuyển). */
+  allowMove?: boolean;
+  /** Mặc định true: ô tìm thẻ theo tiêu đề/trường trên thẻ. */
+  search?: boolean;
+}
+
+export type CalendarView = 'month' | 'week' | 'day' | 'list' | 'resource';
+export const CALENDAR_VIEWS: readonly CalendarView[] = [
+  'month', 'week', 'day', 'list', 'resource',
+];
+
+/** Calendar/scheduler element: sự kiện là bản ghi, startField/
+ *  endField là trường ngày/giờ, resourceField là trường nguồn lực
+ *  (phòng/người/máy) cho view resource (hàng nguồn lực × ngày).
+ *  Kéo sự kiện ghi lại start/end (+resource) qua API bản ghi. */
+export interface CalendarConfig {
+  typeKey: string;
+  titleField?: string;
+  startField: string;
+  endField?: string;
+  resourceField?: string;
+  /** View mở đầu; mặc định month (resource khi có resourceField
+   *  và view khai resource). */
+  view?: CalendarView;
+  /** View cho phép chuyển; trống = month/week/day/list (+resource
+   *  khi có resourceField). */
+  views?: CalendarView[];
+  allowMove?: boolean;
+  allowResize?: boolean;
+  firstDay?: 0 | 1;
+  slotMinutes?: 15 | 30 | 60;
+}
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -682,6 +734,10 @@ export interface FormComponent {
   valueSource?: ValueSource;
   /** Binding bản ghi (element bảng/chi tiết/nút/link/record). */
   recordBinding?: RecordBinding;
+  /** Element kanban: cấu hình bảng giai đoạn trên bản ghi. */
+  kanban?: KanbanConfig;
+  /** Element calendar: cấu hình lịch/lịch nguồn lực trên bản ghi. */
+  calendar?: CalendarConfig;
   /** Excel trực tiếp trên bảng mang recordBinding list. */
   excelMode?: ExcelMode;
   /** Móc nối element bản ghi (chọn dòng/hành động xong/lưu xong). */

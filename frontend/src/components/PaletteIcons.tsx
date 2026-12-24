@@ -3,6 +3,7 @@ import {
   AlignLeftOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined,
   BarChartOutlined, BoldOutlined, BorderOutlined,
   BarsOutlined, BlockOutlined, BorderInnerOutlined, CalendarOutlined,
+  CarryOutOutlined,
   CheckCircleOutlined, CheckSquareOutlined, CloudServerOutlined,
   ClusterOutlined, ColumnWidthOutlined, ContainerOutlined,
   DashboardOutlined, DatabaseOutlined, DownSquareOutlined, EditOutlined,
@@ -15,7 +16,7 @@ import {
   MenuOutlined, MinusOutlined, NumberOutlined, OrderedListOutlined,
   PaperClipOutlined, PartitionOutlined,
   PictureOutlined, PlayCircleOutlined, PlaySquareOutlined, PlusCircleOutlined,
-  ProfileOutlined, PushpinOutlined, ReadOutlined, RiseOutlined,
+  ProfileOutlined, ProjectOutlined, PushpinOutlined, ReadOutlined, RiseOutlined,
   ScheduleOutlined, SlidersOutlined,
   SnippetsOutlined,
   SolutionOutlined, SwapOutlined, TableOutlined, TagOutlined, TeamOutlined,
@@ -92,6 +93,10 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   scopeDetail: ProfileOutlined,
   'work-action': PlaySquareOutlined,
   record: FileSearchOutlined,
+  // Kanban = cột giai đoạn (Project), lịch = ngày hẹn đã chốt
+  // (CarryOut, phân biệt với date=Calendar).
+  kanban: ProjectOutlined,
+  calendar: CarryOutOutlined,
   hidden: EyeInvisibleOutlined,
 };
 
