@@ -226,7 +226,7 @@ observed-demo. Backend only; UI là lát ih-ui riêng.
   `testmodel.api.TestModels.save` (key trùng 409, không ghi đè
   lặng), replay action mới `manualActivation|skipActivity|
   trigger|deleteVariable` trên engine thật, assertion state +
-  biến cuối không nhạy cảm. V47 `inspect_recording` steps jsonb.
+  biến cuối không nhạy cảm. V50 `inspect_recording` (integrator renumber V47->V50: main đã có V47 comment/V48 oauth/V49 governance) steps jsonb.
 - **Breakpoint before/after + fast-forward** [docs concept,
   own-decision semantics]: `position` mặc định `before` = hành vi
   cũ; `after` hit khi activity vừa hoàn thành trên verb dời
@@ -298,7 +298,7 @@ observed-demo. Backend only; UI là lát ih-ui riêng.
 - Regression Inspect cũ + mới: 20/20 PASS
   (InspectBackend/DevRound1/DevRound2/Wave1/Wave1b/Parity).
 - `tools/arch/arch-gate` PASS (ratchet + dependency + index).
-- Migration V47 trên PostgreSQL 17 cô lập: DB trống chạy
-  V1→V47 không lỗi, schema recording jsonb + breakpoint position
+- Migration (lát V47, integrator renumber V50) trên PostgreSQL 17 cô lập: DB trống chạy
+  V1→V47 (số gốc của lát) không lỗi, schema recording jsonb + breakpoint position
   default `before`, before+after cùng activity insert được;
   container xoá sau test. Stack chung 8080/5173 không restart.

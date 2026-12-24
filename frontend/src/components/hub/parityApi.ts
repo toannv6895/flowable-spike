@@ -2,8 +2,10 @@ import { Identity } from '../../api/types';
 import { requestJson } from '../../formspike/api';
 import { HubPage, hubItems } from './api';
 
-// Hợp đồng architect 2026-12-24 §3 (ih-hub) + system-info/health,
-// global search dùng /api/search/work hiện hữu.
+// Hợp đồng architect 2026-12-24 §3 (ih-hub) + system-info/health.
+// Cmd-K hợp nhất hai nguồn thật: /api/search/work (hồ sơ/quy
+// trình/việc, mở được trong Inspect/Work) + /api/hub/search
+// (biến tổ chức/panel/sự cố, lọc theo quyền Hub).
 const enc = encodeURIComponent;
 const qs = (params: Record<string, string | number | undefined>) => {
   const s = new URLSearchParams();
@@ -59,8 +61,13 @@ export interface HubBatch {
 export interface HubSystemInfo {
   version?: string | null;
   startedAt?: string | null;
+  // Hợp đồng backend ih-hub: counts lồng theo loại, không phải số phẳng.
   counts?: {
-    instances?: number; jobs?: number; deadLetter?: number;
+    instances?: { cases?: number; processes?: number;
+      tasks?: number };
+    jobs?: { executable?: number; timer?: number;
+      suspended?: number; deadletter?: number };
+    deadLetter?: number;
     deployments?: number;
   };
   health?: { db?: string; engine?: string; index?: string };
@@ -68,6 +75,7 @@ export interface HubSystemInfo {
 export interface GlobalSearchItem {
   id: string;
   type: 'case' | 'process' | 'task' | string;
+  section?: string;
   name?: string | null;
   title?: string | null;
   status?: string | null;
@@ -104,7 +112,35 @@ export const hubParityApi = {
   systemInfo: (identity: Identity) =>
     requestJson<HubSystemInfo>(identity, '/api/hub/system-info'),
 
-  globalSearch: (identity: Identity, q: string) =>
-    requestJson<{ items: GlobalSearchItem[]; total?: number }>(
-      identity, `/api/search/work${qs({ q: q || undefined, page: 0, perPage: 30 })}`),
+  globalSearch: async (identity: Identity, q: string) => {
+    const query = q.trim();
+    const work = requestJson<{ items: GlobalSearchItem[];
+      total?: number }>(
+      identity,
+      `/api/search/work${qs({ q: query || undefined, page: 0, perPage: 30 })}`);
+    // /api/hub/search bắt buộc q và gate quyền Hub: người chỉ có
+    // Inspect sẽ 403 ở nguồn này — bỏ qua nguồn lỗi, không sập Cmd-K.
+    const hub = query
+      ? requestJson<{ sections?: { section: string; total?: number;
+          items?: GlobalSearchItem[] }[]; total?: number }>(
+          identity, `/api/hub/search${qs({ q: query, limit: 10 })}`)
+      : Promise.resolve(null);
+    const [workResult, hubResult] =
+      await Promise.allSettled([work, hub]);
+    if (workResult.status === 'rejected'
+        && hubResult.status === 'rejected') {
+      throw workResult.reason;
+    }
+    const items: GlobalSearchItem[] = workResult.status === 'fulfilled'
+      ? [...(workResult.value.items ?? [])] : [];
+    if (hubResult.status === 'fulfilled' && hubResult.value) {
+      for (const section of hubResult.value.sections ?? []) {
+        for (const item of section.items ?? []) {
+          items.push({ ...item, type: section.section,
+            section: section.section });
+        }
+      }
+    }
+    return { items, total: items.length };
+  },
 };

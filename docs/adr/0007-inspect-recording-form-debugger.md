@@ -72,5 +72,6 @@ inspect->design 1->2, inspect->testmodel 1->2, inspect->web 3->5,
 testmodel->design 12->13. Dependency ngoài mới chỉ khai trực
 tiếp theo import thật: inspect thêm flowable-task-service-api +
 hibernate-core (JSON steps), testmodel thêm flowable-bpmn-model /
-cmmn-api / job-service-api. Migration V47 (recording + breakpoint
-position), không lấy số V48 của lát Hub.
+cmmn-api / job-service-api. Migration V50 (recording + breakpoint
+position; integrator renumber từ V47 của lát vì main đã có
+V47 comment/V48 oauth/V49 governance), lát Hub là V51.

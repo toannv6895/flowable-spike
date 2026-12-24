@@ -1,3 +1,11 @@
+# Inspect/Hub parity integrator (2026-12-24) onto main
+# 0620d87: merge ih-inspect 672dfa18 + ih-hub e49cbf05 +
+# ih-ui 58eaba72; migrations renumbered V47->V50 (inspect),
+# V48->V51 (hub) as main already had V47/V48/V49. Baseline
+# additive exact, re-measured by ArchitectureRatchetTest:
+# crossModuleImports 1033+9+5=1047, moduleEdges 191+1=192
+# (hub->masterdata), kernelImports 119->122 (ApiHeaders in
+# new inspect/hub controllers). No other metric moved.
 # Hub integrator merge 4/4 (2026-12-24): hub-multienv
 # e453ca0 onto revoke+dns-pin+gitlab merges; migration
 # renumbered V48->V49. Baseline additive exact:
@@ -475,8 +483,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1033
-metric.moduleEdges=191
+metric.crossModuleImports=1047
+metric.moduleEdges=192
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -484,7 +492,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=119
+metric.kernelImports=122
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12

@@ -53,9 +53,16 @@ export function HealthPanel({ identity }: { identity: Identity }) {
     useLoad<HubSystemInfo>(
       () => hubParityApi.systemInfo(identity), [identity]);
   const counts = data?.counts ?? {};
+  const sum = (...values: (number | undefined)[]) =>
+    values.every((v) => v === undefined)
+      ? undefined
+      : values.reduce<number>((total, v) => total + (v ?? 0), 0);
   const cards: [string, number | undefined][] = [
-    [tr('hub.healthInstances'), counts.instances],
-    [tr('hub.healthJobs'), counts.jobs],
+    [tr('hub.healthInstances'),
+      sum(counts.instances?.cases, counts.instances?.processes)],
+    [tr('hub.healthJobs'),
+      sum(counts.jobs?.executable, counts.jobs?.timer,
+        counts.jobs?.suspended, counts.jobs?.deadletter)],
     [tr('hub.healthDeadLetter'), counts.deadLetter],
     [tr('hub.healthDeployments'), counts.deployments],
   ];
@@ -413,9 +420,33 @@ export function GlobalCommandSearch(
   }, [identity, open, q]);
   const openItem = (item: GlobalSearchItem) => {
     setOpen(false);
+    // Mục từ /api/hub/search mở đúng section Hub của nó.
+    const hubSection: Record<string, string> = {
+      'tenant-variables': 'tenant-variables',
+      incidents: 'incidents',
+      decisions: 'panels', 'master-data': 'panels',
+      'form-instances': 'panels', 'sla-audit': 'panels',
+    };
+    if (hubSection[item.type]) {
+      window.location.hash = `#/hub/${hubSection[item.type]}`;
+      return;
+    }
     const type = item.type === 'case' ? 'case' : 'process';
     window.location.hash = item.type === 'task'
       ? '#/work' : `#/inspect/${type}/${encodeURIComponent(item.id)}`;
+  };
+  const itemKindLabel = (item: GlobalSearchItem): string => {
+    const labels: Record<string, string> = {
+      case: tr('common.case'), task: tr('common.task'),
+      process: tr('common.process'),
+      'tenant-variables': tr('hub.sectionTenantVariables'),
+      incidents: tr('hub.sectionIncidents'),
+      decisions: tr('hub.panelDecisions'),
+      'master-data': tr('hub.panelMasterData'),
+      'form-instances': tr('hub.panelFormInstances'),
+      'sla-audit': tr('hub.panelSlaAudit'),
+    };
+    return labels[item.type] ?? tr('hub.globalSearch');
   };
   return (
     <>
@@ -442,20 +473,24 @@ export function GlobalCommandSearch(
               role="option" aria-selected={false}
               className="reports-item" onClick={() => openItem(item)}>
               <span className="gsearch-icon">
-                {SEARCH_ICONS[item.type] ?? SEARCH_ICONS.process}
+                {SEARCH_ICONS[item.type]
+                  ?? <SearchOutlined aria-hidden />}
               </span>
               <span className="reports-item-main">
                 <strong>
                   {displayName(item.name ?? item.title
                     ?? item.definitionName)}
                 </strong>
-                <span className="muted">
-                  {item.type === 'case' ? tr('common.case')
-                    : item.type === 'task' ? tr('common.task')
-                      : tr('common.process')}
-                </span>
+                <span className="muted">{itemKindLabel(item)}</span>
               </span>
-              {item.status && <StatusTag status={item.status} />}
+              {item.status === 'sensitive' && (
+                <span className="inspect-chip">
+                  {tr('hub.tenantVarMasked')}
+                </span>
+              )}
+              {item.status && item.status !== 'plain'
+                && item.status !== 'sensitive'
+                && <StatusTag status={item.status} />}
             </Btn>
           ))}
           {!loading && items.length === 0 && (

@@ -10,7 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * JDBC store for {@code hub_tenant_variable} (Flyway V48). Plain
+ * JDBC store for {@code hub_tenant_variable} (Flyway V51). Plain
  * JDBC like the tenant secret store: no JPA entity, so the dev
  * profile schema initializer and the migration stay one DDL.
  * Every query is tenant-bound; another tenant's key is

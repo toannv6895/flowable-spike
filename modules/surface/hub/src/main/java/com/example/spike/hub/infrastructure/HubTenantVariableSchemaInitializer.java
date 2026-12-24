@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 /**
  * Creates {@code hub_tenant_variable} where Flyway does not run
  * (dev/default profile), same pattern as the tenant secret store.
- * Under the postgres profile Flyway V48 owns the table and this
+ * Under the postgres profile Flyway V51 owns the table and this
  * bean is a no-op, so it can never pre-create ahead of migration.
  */
 @Component

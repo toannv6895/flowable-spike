@@ -38,7 +38,7 @@ public class InspectBreakpointEntity {
     @Column(name = "activity_id", nullable = false, length = 255)
     private String activityId;
 
-    /** before|after (V47); legacy rows default to before. */
+    /** before|after (V50); legacy rows default to before. */
     @Column(name = "position", nullable = false, length = 16)
     private String position = "before";
 

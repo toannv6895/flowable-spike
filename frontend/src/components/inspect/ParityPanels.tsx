@@ -133,7 +133,15 @@ export function RecordingPanel({ identity, definitions, onOpen }: {
                 {item.name ?? item.definitionKey
                   ?? tr('inspect.recording')}
               </strong>
-              <span className="muted">{item.status}</span>
+              <span className="muted">
+                {item.status === 'RUNNING'
+                  ? tr('inspect.recordingRunning')
+                  : item.status === 'FINISHED'
+                    ? tr('inspect.recordingDone')
+                    : item.status === 'CANCELLED'
+                      ? tr('inspect.recordingCancelled')
+                      : tr('inspect.recording')}
+              </span>
             </button>
             {item.instanceId && (
               <Btn variant="ghost" size="sm"
@@ -286,7 +294,7 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
   const [events, setEvents] = useState<EventSubscription[] | null>(
     null);
   const [form, setForm] = useState<FormDebugResult | null>(null);
-  const [formUnavailable, setFormUnavailable] = useState(false);
+  const [formPayload, setFormPayload] = useState('{}');
   const currentNames = new Map(
     detail.diagram.map((e) => [e.id, e.name]));
   const executions = detail.executionTree
@@ -296,7 +304,14 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
   useEffect(() => {
     setActivityId(detail.currentActivities[0] ?? '');
     setLocalVars(null); setEvents(null); setForm(null);
-    setFormUnavailable(false);
+    // Payload khởi tạo từ biến phiên hiện tại; loại biến hệ thống
+    // và biến nhạy cảm để không ghi đè giá trị đã ẩn khi áp dụng.
+    const seed = Object.fromEntries(detail.variables
+      .filter((v) => !v.name.startsWith('_')
+        && !/password|token|secret|api[-_]?key/i.test(v.name))
+      .map((v) => [v.name, v.value]));
+    setFormPayload(JSON.stringify(seed, null, 2));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail.id, detail.currentActivities]);
 
   const fastForward = async () => {
@@ -349,25 +364,27 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
       setEvents(page.items ?? []);
     } catch (e) { setNotice(noticeOf(e)); setEvents([]); }
   };
-  const loadForm = async () => {
-    try {
-      setForm(await inspectParityApi.formDebug(
-        identity, detail.type, detail.id));
-      setFormUnavailable(false);
-    } catch (e) {
-      setForm(null);
-      setFormUnavailable(isUnavailable(e));
-      if (!isUnavailable(e)) setNotice(friendlyError(e));
+  const runForm = async (apply: boolean) => {
+    const payload = parseMockVariables(formPayload);
+    if (payload === null) {
+      setNotice(tr('inspect.mockInvalid'));
+      return;
     }
-  };
-  const validateForm = async () => {
-    if (!form) return;
-    const values = Object.fromEntries(
-      form.fields.map((f) => [f.name, f.value]));
     try {
-      setForm(await inspectParityApi.formValidate(
-        identity, detail.type, detail.id, values));
+      const result = await inspectParityApi.formDebug(
+        identity, detail.type, detail.id, payload, apply);
+      setForm(result);
+      if (result.applied) {
+        setNotice(tr('inspect.formApplied'));
+        onRefresh();
+      }
     } catch (e) { setNotice(noticeOf(e)); }
+  };
+  const applyForm = () => {
+    Modal.confirm({
+      title: tr('inspect.formApply'),
+      onOk: () => runForm(true),
+    });
   };
 
   return (
@@ -477,80 +494,59 @@ export function InstanceToolsPanel({ identity, detail, onRefresh }: {
 
       {tab === 'form' && (
         <div>
-          <div className="inspect-actions">
-            <Btn variant="secondary" onClick={loadForm}>
-              {tr('common.refresh')}
+          <p className="muted">{tr('inspect.formPayloadHint')}</p>
+          <TextAreaField value={formPayload} rows={6}
+            aria-label={tr('inspect.formDebugger')}
+            onChange={(e) => setFormPayload(e.target.value)} />
+          <div className="inspect-actions" style={{ marginTop: 8 }}>
+            <Btn variant="primary" onClick={() => void runForm(false)}>
+              {tr('inspect.formValidate')}
             </Btn>
-            {form && (
-              <Btn variant="primary" onClick={validateForm}>
-                {tr('inspect.formValidate')}
-              </Btn>
-            )}
+            <Btn variant="secondary" onClick={applyForm}>
+              {tr('inspect.formApply')}
+            </Btn>
           </div>
-          {!form && (
+          {form && !form.validationAvailable && (
             <p className="muted">
-              {formUnavailable ? tr('common.unavailable')
-                : tr('inspect.formDebuggerEmpty')}
+              {tr('inspect.formValidationUnavailable')}
             </p>
           )}
-          {form && (
-            <>
-              <p>
-                <strong>{form.formName ?? tr('inspect.formDebugger')}</strong>{' '}
-                <span className="inspect-chip">
-                  {form.valid === false
-                    ? tr('inspect.formInvalid')
-                    : tr('inspect.formValid')}
-                </span>
-              </p>
-              {(form.errors ?? []).length === 0
-                && form.fields.every(
-                  (f) => (f.errors ?? []).length === 0) && (
-                <p className="muted">{tr('inspect.formNoErrors')}</p>
-              )}
-              <table className="inspect-table">
-                <thead>
-                  <tr>
-                    <th>{tr('inspect.formField')}</th>
-                    <th>{tr('inspect.formValue')}</th>
-                    <th aria-label={tr('inspect.formValid')} />
+          {form && form.diff.length === 0 && (
+            <p className="muted">{tr('inspect.formDebuggerEmpty')}</p>
+          )}
+          {form && form.diff.length > 0 && (
+            <table className="inspect-table">
+              <thead>
+                <tr>
+                  <th>{tr('inspect.formField')}</th>
+                  <th>{tr('inspect.formCurrent')}</th>
+                  <th>{tr('inspect.formEdited')}</th>
+                  <th aria-label={tr('inspect.formChanged')} />
+                </tr>
+              </thead>
+              <tbody>
+                {form.diff.map((row) => (
+                  <tr key={row.name}>
+                    <td><code>{row.name}</code></td>
+                    <td>{row.masked ? '•••'
+                      : typeof row.current === 'object'
+                        ? JSON.stringify(row.current)
+                        : String(row.current ?? '—')}</td>
+                    <td>{row.masked ? '•••'
+                      : typeof row.edited === 'object'
+                        ? JSON.stringify(row.edited)
+                        : String(row.edited ?? '—')}</td>
+                    <td>
+                      <span className="inspect-chip">
+                        {row.changed
+                          ? tr('inspect.formChanged')
+                          : tr('inspect.formUnchanged')}
+                      </span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {form.fields.map((field) => (
-                    <tr key={field.name}>
-                      <td>{field.label ?? field.name}</td>
-                      <td>
-                        <TextField
-                          value={typeof field.value === 'string'
-                            ? field.value
-                            : JSON.stringify(field.value ?? '')}
-                          aria-label={field.label ?? field.name}
-                          onChange={(e) => setForm({
-                            ...form,
-                            fields: form.fields.map((f) =>
-                              f.name === field.name
-                                ? { ...f, value: e.target.value }
-                                : f),
-                          })} />
-                        {(field.errors ?? []).map((err) => (
-                          <span key={err} className="hub-error">
-                            {err}
-                          </span>
-                        ))}
-                      </td>
-                      <td>
-                        <span className="inspect-chip">
-                          {field.valid === false
-                            ? tr('inspect.formInvalid')
-                            : tr('inspect.formValid')}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
       )}

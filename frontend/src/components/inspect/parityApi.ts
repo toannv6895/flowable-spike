@@ -43,20 +43,26 @@ export interface EventSubscription {
   executionId?: string | null;
   createdAt?: string | null;
 }
-export interface FormDebugField {
+// Hợp đồng backend ih-inspect (ADR-0007): POST form-debug
+// {payload, apply} -> diff từng biến; validationAvailable=false
+// (chưa validate theo schema biểu mẫu — carry-over tường minh).
+export interface FormDebugDiff {
   name: string;
-  label?: string | null;
-  value?: unknown;
-  type?: string | null;
-  valid?: boolean;
-  errors?: string[];
+  current?: unknown;
+  edited?: unknown;
+  changed: boolean;
+  masked?: boolean;
 }
 export interface FormDebugResult {
+  type: InspectType;
+  instanceId: string;
+  taskId?: string | null;
+  taskKey?: string | null;
   formKey?: string | null;
-  formName?: string | null;
-  fields: FormDebugField[];
-  errors?: string[];
-  valid?: boolean;
+  diff: FormDebugDiff[];
+  applied: boolean;
+  validationAvailable: boolean;
+  validationNote?: string | null;
 }
 
 export const recordingIdOf = (r: InspectRecording) =>
@@ -121,14 +127,11 @@ export const inspectParityApi = {
     requestJson<{ items: EventSubscription[] }>(
       identity,
       `${BASE}/instances/${type}/${enc(id)}/event-subscriptions`),
-  // Form debugger: UI theo yêu cầu lát 2026-12-24; hợp đồng §5 ghi
-  // ngoài đợt — endpoint dự kiến, 404 -> empty trung tính.
-  formDebug: (identity: Identity, type: InspectType, id: string) =>
-    requestJson<FormDebugResult>(
-      identity, `${BASE}/instances/${type}/${enc(id)}/form-debug`),
-  formValidate: (identity: Identity, type: InspectType, id: string,
-    values: Record<string, unknown>) =>
+  // Form debugger: dry-run (apply=false, read gate) hoặc áp dụng
+  // payload vào biến phiên (apply=true, write gate + audit).
+  formDebug: (identity: Identity, type: InspectType, id: string,
+    payload: Record<string, unknown>, apply = false) =>
     post<FormDebugResult>(
-      identity, `${BASE}/instances/${type}/${enc(id)}/form-debug/validate`,
-      { values }),
+      identity, `${BASE}/instances/${type}/${enc(id)}/form-debug`,
+      { payload, apply }),
 };
