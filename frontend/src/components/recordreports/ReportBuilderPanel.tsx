@@ -85,8 +85,10 @@ export function ReportBuilderPanel({ identity }: {
     (field) => !field.sensitive
       && field.kind !== 'CHILD_COLLECTION' && field.kind !== 'RELATION'
       && (field.indexed || field.aggregatable || field.unique)) : [];
+  // Chỉ tiêu trên trường nhạy cảm (tổng pipeline) soạn được;
+    // người xem thiếu quyền thấy cột bị che ở server.
   const numericFields = source ? sortedFields(source).filter(
-    (field) => !field.sensitive && field.aggregatable
+    (field) => field.aggregatable
       && ['decimal', 'integer', 'long', 'double', 'float', 'number',
         'money', 'quantity'].includes(
         (field.typeRef ?? '').toLowerCase())) : [];

@@ -17,11 +17,22 @@ public record ReportRunResult(String reportKey, int version,
                               int policyVersion, boolean truncated,
                               Instant ranAt) {
 
-    /** kind: group|count|sum|avg|min|max. */
+    /**
+     * kind: group|count|sum|avg|min|max. {@code masked=true}: chỉ
+     * tiêu trên trường actor không được đọc đồng nhất (vd amount
+     * nhạy cảm của pipeline) — giá trị mọi hàng là null, cột vẫn
+     * hiện để người xem biết mình thiếu quyền thay vì báo cáo lỗi
+     * cứng (CRM lát B). Che ở server, client chỉ hiển thị.
+     */
     public record Column(String key, Map<String, String> labels,
-                         String kind) {
+                         String kind, boolean masked) {
         public Column {
             labels = labels == null ? Map.of() : Map.copyOf(labels);
+        }
+
+        public Column(String key, Map<String, String> labels,
+                      String kind) {
+            this(key, labels, kind, false);
         }
     }
 }

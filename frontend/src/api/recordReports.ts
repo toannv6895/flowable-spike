@@ -93,7 +93,7 @@ export interface ReportRunResult {
   version: number;
   sourceTypeKey: string;
   groupByField: string;
-  columns: { key: string; labels: Record<string, string>; kind: string }[];
+  columns: { key: string; labels: Record<string, string>; kind: string; masked?: boolean }[];
   rows: Record<string, unknown>[];
   policyVersion: number;
   truncated: boolean;

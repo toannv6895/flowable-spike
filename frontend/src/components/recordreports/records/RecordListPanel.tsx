@@ -6,7 +6,7 @@ import {
   type RecordTypeDef,
   type RecordView,
 } from '../../../api/recordReports';
-import type { Identity } from '../../../api/types';
+import { ApiError, type Identity } from '../../../api/types';
 import type { RecordListConfig } from '../../../formspike/recordBinding';
 import { resolveLabel } from '../../../formspike/schema';
 import { Btn, Chip, IconBtn, SelectField, TextField } from '../../../ui';
@@ -144,19 +144,39 @@ export function RecordListPanel({ identity, initialTypeKey,
     setLoading(true);
     setError(null);
     try {
-      const filter = combineFilters(
-        searchFilterForFields(definition, config?.searchFields,
-          appliedKeyword),
-        statusFilter(status),
-        columnValueFilters(definition,
-          JSON.parse(columnFilterKey) as Record<string, string>));
-      const result = await recordReportsApi.query(identity, typeKey, {
-        filter,
-        sort: sortField
-          ? [{ field: sortField, ascending }] : undefined,
-        limit: pageSize,
-        offset: (page - 1) * pageSize,
-      });
+      // Tìm kèm trường nhạy cảm searchable (phone/email): server
+      // cổng quyền quyết. Thiếu quyền đọc trường đó thì thử lại
+      // một lần không kèm trường nhạy cảm để tìm theo tên vẫn
+      // chạy — lỗi không-queryable không phụ thuộc từ khoá nên
+      // không phải oracle dò giá trị.
+      const queryWith = (includeSensitive: boolean) => {
+        const filter = combineFilters(
+          searchFilterForFields(definition, config?.searchFields,
+            appliedKeyword, includeSensitive),
+          statusFilter(status),
+          columnValueFilters(definition,
+            JSON.parse(columnFilterKey) as Record<string, string>,
+            includeSensitive));
+        return recordReportsApi.query(identity, typeKey, {
+          filter,
+          sort: sortField
+            ? [{ field: sortField, ascending }] : undefined,
+          limit: pageSize,
+          offset: (page - 1) * pageSize,
+        });
+      };
+      let result;
+      try {
+        result = await queryWith(true);
+      } catch (e) {
+        if (e instanceof ApiError
+          && (e.errorCode === 'DATA_FIELD_NOT_QUERYABLE'
+            || e.errorCode === 'RECORD_FIELD_NOT_QUERYABLE')) {
+          result = await queryWith(false);
+        } else {
+          throw e;
+        }
+      }
       setRows(result.items);
       setTotal(result.totalCount);
       // Nhãn tham chiếu: đọc đích theo id có mặt, ngoài phạm vi

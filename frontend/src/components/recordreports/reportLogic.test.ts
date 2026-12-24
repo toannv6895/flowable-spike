@@ -38,6 +38,8 @@ const definition: RecordTypeDef = {
       order: 2 }),
     field({ name: 'salary', typeRef: 'decimal', sensitive: true,
       searchable: true, order: 3 }),
+    field({ name: 'phone', typeRef: 'string', sensitive: true,
+      searchable: true, order: 6 }),
     field({ name: 'total', typeRef: 'decimal', order: 4,
       computedExpression: { source: 'amount * 2' } }),
     field({ name: 'fromDate', typeRef: 'date', order: 6 }),
@@ -70,12 +72,20 @@ describe('reportLogic', () => {
     expect(formFields(definition, masked).map((f) => f.name))
       .toEqual(['title']);
     expect(formFields(definition, null).map((f) => f.name))
-      .toEqual(['title', 'amount', 'salary', 'fromDate']);
+      .toEqual(['title', 'amount', 'salary', 'phone', 'fromDate']);
   });
 
-  it('search filter skips sensitive fields', () => {
-    expect(searchFilter(definition, 'hồ sơ')).toEqual({
-      field: 'title', op: 'contains', value: 'hồ sơ',
+  it('search filter includes sensitive searchable, retry can skip', () => {
+    // CRM lát B: phone nhạy cảm searchable đi kèm tìm kiếm, cổng
+    // server quyết quyền; thử lại thiếu quyền bỏ trường nhạy cảm.
+    expect(searchFilter(definition, '0901')).toEqual({
+      or: [
+        { field: 'title', op: 'contains', value: '0901' },
+        { field: 'phone', op: 'contains', value: '0901' },
+      ],
+    });
+    expect(searchFilter(definition, '0901', false)).toEqual({
+      field: 'title', op: 'contains', value: '0901',
     });
     expect(searchFilter(definition, '  ')).toBeNull();
   });
@@ -116,17 +126,31 @@ describe('cột/tìm kiếm cấu hình từ recordBinding', () => {
     expect(columns.map((c) => c.name)).toEqual(['title', 'status']);
   });
 
-  it('tìm kiếm theo đúng searchFields, bỏ trường nhạy cảm', () => {
-    expect(searchFilterForFields(definition, ['title', 'salary'], 'A'))
-      .toEqual({ field: 'title', op: 'contains', value: 'A' });
-    expect(searchFilterForFields(definition, ['salary'], 'A')).toBeNull();
+  it('tìm kiếm theo searchFields gồm nhạy cảm searchable', () => {
+    expect(searchFilterForFields(definition, ['title', 'phone'], 'A'))
+      .toEqual({
+        or: [
+          { field: 'title', op: 'contains', value: 'A' },
+          { field: 'phone', op: 'contains', value: 'A' },
+        ],
+      });
+    expect(searchFilterForFields(definition, ['phone'], 'A', false))
+      .toBeNull();
     expect(searchFilterForFields(definition, undefined, 'A'))
       .toEqual(searchFilter(definition, 'A'));
   });
 
-  it('lọc theo cột VÀ giữa các cột, bỏ cột nhạy cảm/rỗng', () => {
+  it('lọc theo cột VÀ giữa các cột, bỏ cột rỗng', () => {
     expect(columnValueFilters(definition,
-      { title: 'CT', salary: '9', amount: ' ' }))
+      { title: 'CT', phone: '0901', amount: ' ' }))
+      .toEqual({
+        and: [
+          { field: 'title', op: 'contains', value: 'CT' },
+          { field: 'phone', op: 'contains', value: '0901' },
+        ],
+      });
+    expect(columnValueFilters(definition,
+      { title: 'CT', phone: '0901' }, false))
       .toEqual({ field: 'title', op: 'contains', value: 'CT' });
     expect(columnValueFilters(definition, {})).toBeNull();
   });

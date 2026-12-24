@@ -33,10 +33,12 @@ import com.example.spike.recordstore.domain.SubjectAttributeResolver;
  * Cài đặt cổng phân quyền GĐ5 (gd5-design.md §4). Đọc chính sách
  * published khoá {@link DataAccessPolicy#DEFAULT_POLICY_KEY} của
  * tenant actor; chưa có thì grant legacy từ {@code allowedGroups}.
- * Admin tenant (nhóm {@code admin}) bypass predicate mọi thao tác,
- * trừ ngoại lệ sensitive: EXPORT/SEARCH/AGGREGATE không bao giờ
- * chứa trường sensitive/taint, kể cả admin; admin lọc sensitive
- * chỉ ở READ (quyết định QA gd5 §6).
+ * Admin tenant (nhóm {@code admin}) bypass predicate mọi thao tác.
+ * Sensitive/taint theo quyền trường (CRM lát B): SEARCH/AGGREGATE/
+ * READ chỉ chứa trường sensitive khi grant cho đọc đồng nhất trên
+ * mọi hàng actor thấy (admin: mọi trường); partial/hidden bị cấm
+ * truy vấn (oracle). EXPORT là ngoại lệ duy nhất: không bao giờ
+ * chứa sensitive/taint, kể cả admin (xuất hàng loạt).
  *
  * <p>Không cache ở lát A: thu hồi quyền có hiệu lực ở truy vấn kế
  * tiếp (thiết kế §7); cache biên dịch khoá (tenant, policyVersion,
@@ -116,9 +118,7 @@ public class DefaultDataAccessGate implements DataAccessGate {
                                     Operation operation, String alias) {
         Set<String> sensitive = FieldSensitivity.taintedFieldNames(
                 definition.safeFields());
-        boolean maskSensitive = operation == Operation.EXPORT
-                || operation == Operation.SEARCH
-                || operation == Operation.AGGREGATE;
+        boolean maskSensitive = operation == Operation.EXPORT;
         if (actor.groups().contains(LegacyDataPolicy.ADMIN_GROUP)) {
             Set<String> readable = new LinkedHashSet<>();
             for (FieldDef field : definition.safeFields()) {
@@ -264,9 +264,7 @@ public class DefaultDataAccessGate implements DataAccessGate {
                     ? compiled.readableFieldsUniform()
                     : compiled.writableFieldsUniform();
         }
-        boolean maskSensitive = compiled.operation() == Operation.EXPORT
-                || compiled.operation() == Operation.SEARCH
-                || compiled.operation() == Operation.AGGREGATE;
+        boolean maskSensitive = compiled.operation() == Operation.EXPORT;
         Set<String> out = new LinkedHashSet<>();
         for (DataGrant grant : compiled.matchedGrants()) {
             if (rowMatches(actor, definition, grant, data)) {
@@ -289,11 +287,9 @@ public class DefaultDataAccessGate implements DataAccessGate {
         if (field != null && SYSTEM_QUERYABLE_FIELDS.contains(field)) {
             return;
         }
-        boolean sensitive = compiled.sensitiveFields().contains(field);
-        if (sensitive && (!compiled.adminBypass()
-                || compiled.operation() != Operation.READ)) {
-            throw notQueryable(field);
-        }
+        // Sensitive không còn cấm cứng: đọc đồng nhất (uniform) là
+        // sàn quyền duy nhất; partial/hidden vắng khỏi uniform nên
+        // bị chối ở đây, EXPORT đã loại sensitive khỏi uniform.
         if (!compiled.readableFieldsUniform().contains(field)) {
             throw notQueryable(field);
         }

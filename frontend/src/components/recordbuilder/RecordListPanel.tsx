@@ -12,8 +12,8 @@ import { builderLabel, localizedLabel } from './labels';
 import './recordbuilder.css';
 
 /**
- * Danh sách bản ghi (§3.2): query qua cổng READ, bộ lọc chỉ chào
- * trường đọc được (không sensitive), tổng + pager dính viewport,
+ * Danh sách bản ghi (§3.2): query qua cổng READ, bộ lọc chào
+ * trường thường + sensitive searchable (cổng quyền quyết), tổng + pager dính viewport,
  * trạng thái một mục/rỗng/lỗi rõ ràng.
  */
 export interface RecordListPanelProps {
@@ -42,7 +42,8 @@ export function RecordListPanel({
   const [draftData, setDraftData] = useState<Record<string, string>>({});
 
   const filterable = (definition?.fields ?? []).filter(
-    (field) => field.kind === 'SCALAR' && !field.sensitive);
+    (field) => field.kind === 'SCALAR'
+      && (!field.sensitive || field.searchable));
   const columns = (definition?.fields ?? []).filter(
     (field) => field.kind === 'SCALAR' && !field.sensitive).slice(0, 5);
 

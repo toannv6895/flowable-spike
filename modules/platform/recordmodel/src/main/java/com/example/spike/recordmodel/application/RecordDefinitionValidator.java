@@ -589,9 +589,14 @@ public class RecordDefinitionValidator implements DefinitionValidator {
                             + " không được projectable: dữ liệu nhạy cảm không chiếu ra change log/projection"));
         }
         if (field.sensitive() && field.searchable()) {
-            issues.add(error(name, ErrorCodes.DEFINITION_INVALID,
+            // CRM lát B: phone/email nhạy cảm được searchable; tìm
+            // chuỗi con chỉ chạy khi grant cho đọc đồng nhất trường
+            // này (cổng GĐ5), thiếu quyền thì lỗi không-queryable
+            // thống nhất, không oracle. Không projectable (trên)
+            // nên không vào projection/search_text/sự kiện.
+            issues.add(warning(name, ErrorCodes.DEFINITION_INVALID,
                     "Trường nhạy cảm " + name
-                            + " không được searchable: tìm chuỗi con là kênh suy luận giá trị"));
+                            + " searchable: chỉ actor được cấp đọc trường này mới tìm được"));
         }
         if (field.sensitive() && (field.indexed() || field.aggregatable() || field.unique())) {
             issues.add(warning(name, ErrorCodes.DEFINITION_INVALID,

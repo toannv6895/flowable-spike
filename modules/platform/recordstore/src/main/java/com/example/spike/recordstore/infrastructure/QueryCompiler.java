@@ -430,13 +430,18 @@ final class QueryCompiler {
             // nhất cấm ở mọi vị trí truy vấn, lỗi nêu trường.
             gate.assertFieldQueryable(access, name);
         }
-        if (field.sensitive() || tainted.contains(name)) {
-            // Lọc/sắp/groupBy/measure trên trường sensitive hoặc
-            // computed taint từ sensitive là oracle dò giá trị
-            // bằng nhị phân: cấm cho MỌI actor kể cả admin tenant
-            // (QA GĐ5 #3, thiết kế §0.1/§3). Admin đọc giá trị
-            // trên hàng qua get/list có audit là đường khác;
-            // truy vấn theo giá trị thì không.
+        if ((field.sensitive() || tainted.contains(name))
+                && (access == null || gate == null
+                        || access.operation()
+                                == com.example.spike.recordstore.api
+                                        .Operation.EXPORT)) {
+            // CRM lát B: có cổng thì sàn quyền là readable đồng
+            // nhất do gate.assertFieldQueryable ở trên quyết —
+            // actor đọc được giá trị trên mọi hàng trong phạm vi
+            // thì lọc/tìm/tổng hợp không lộ thêm gì; thiếu quyền
+            // (partial/hidden) đã bị chối trước khi tới đây.
+            // Không cổng (đường nội bộ/test cũ) hoặc EXPORT:
+            // fail-closed cấm cứng như QA GĐ5 #3.
             throw notAllowed("Trường " + name + " không được phép lọc");
         }
         requireSafeName(name);

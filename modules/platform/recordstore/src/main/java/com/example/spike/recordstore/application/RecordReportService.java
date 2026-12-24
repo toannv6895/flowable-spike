@@ -46,8 +46,9 @@ import tools.jackson.databind.ObjectMapper;
  * Báo cáo khai báo (GĐ6 đội B, gd6-design §3.4): định nghĩa
  * version hoá draft → publish đóng băng hash; chạy bằng quyền
  * người xem qua cổng AGGREGATE của {@link RecordStore#aggregate}
- * (tổng sau predicate, trường ẩn/sensitive bị cổng chối ở
- * groupBy/measure/filter). Chia sẻ báo cáo không chia sẻ dữ liệu.
+ * (tổng sau predicate; groupBy/filter trên trường thiếu quyền bị
+ * cổng chối, measure thiếu quyền bị che null theo cột — CRM lát
+ * B). Chia sẻ báo cáo không chia sẻ dữ liệu.
  * Soạn/publish chỉ admin/designer (quyền thiết kế tách quyền dữ
  * liệu); liệt kê/đọc định nghĩa chỉ khi actor thấy loại nguồn.
  */
@@ -237,16 +238,29 @@ public class RecordReportService {
         AggregateQuery.AggregateResult raw = store.aggregate(actor,
                 def.sourceTypeKey(),
                 new AggregateQuery(groupField, measures, filter));
+        // Che measure thiếu quyền ở cả tầng báo cáo (không chỉ
+        // tin store): alias bị che luôn null + cột masked=true.
+        java.util.Set<String> maskedAliases = new java.util.HashSet<>();
+        for (ReportDefinition.Measure measure : def.measures()) {
+            if (measure.field() != null && !measure.field().isBlank()
+                    && !access.readableFieldsUniform()
+                            .contains(measure.field())) {
+                maskedAliases.add(alias(lower(measure.function()),
+                        measure.field()));
+            }
+        }
         List<Map<String, Object>> rows = timeBucket
-                ? bucketRows(def, raw.rows(), groupField)
-                : normalizeRows(def, raw.rows(), groupField);
+                ? bucketRows(def, raw.rows(), groupField, maskedAliases)
+                : normalizeRows(def, raw.rows(), groupField,
+                        maskedAliases);
         boolean truncated = raw.rows().size() >= ReportLimits.MAX_GROUP_ROWS;
         LOG.info("audit record-report run tenant={} actor={} key={} "
                         + "version={} rows={} policyVersion={}",
                 actor.tenantId(), actor.userId(), key, def.version(),
                 rows.size(), access.policyVersion());
         return new ReportRunResult(def.reportKey(), def.version(),
-                def.sourceTypeKey(), groupField, columns(def, source),
+                def.sourceTypeKey(), groupField,
+                columns(def, source, access),
                 rows, access.policyVersion(), truncated, Instant.now());
     }
 
@@ -353,8 +367,6 @@ public class RecordReportService {
             if (field == null) {
                 issues.add("Chỉ tiêu trỏ tới trường không có trong "
                         + "loại nguồn");
-            } else if (field.sensitive()) {
-                issues.add("Chỉ tiêu không được trên trường nhạy cảm");
             } else if (!"count".equals(function)
                     && (!FieldTypes.isPromoted(field)
                             || FieldTypes.storageKind(field)
@@ -364,15 +376,10 @@ public class RecordReportService {
         }
         if (draft.filter() != null) {
             try {
+                // Lọc trên trường nhạy cảm publish được; lúc chạy
+                // cổng AGGREGATE chối nếu actor thiếu quyền đọc
+                // đồng nhất trường đó (không oracle cho người thiếu).
                 filterNode(draft.filter());
-                for (String field : filterFields(draft.filter())) {
-                    FieldDef defField = def.field(field);
-                    if (defField != null && defField.sensitive()) {
-                        issues.add("Bộ lọc không được chạm trường "
-                                + "nhạy cảm");
-                        break;
-                    }
-                }
             } catch (RecordStoreException e) {
                 issues.add("Bộ lọc chưa đúng: " + e.getMessage());
             }
@@ -389,7 +396,8 @@ public class RecordReportService {
     // ---- rows ----
 
     private List<ReportRunResult.Column> columns(ReportDefinition def,
-                                                 RecordTypeDefinition source) {
+                                                 RecordTypeDefinition source,
+                                                 CompiledAccess access) {
         List<ReportRunResult.Column> columns = new ArrayList<>();
         String groupField = def.timeField() != null
                 && def.timeBucket() != null ? def.timeField()
@@ -407,8 +415,13 @@ public class RecordReportService {
                     ? defaultMeasureLabels(function, field,
                             measure.field())
                     : measure.labels();
+            boolean masked = measure.field() != null
+                    && !measure.field().isBlank()
+                    && !access.readableFieldsUniform()
+                            .contains(measure.field());
             columns.add(new ReportRunResult.Column(
-                    alias(function, measure.field()), labels, function));
+                    alias(function, measure.field()), labels, function,
+                    masked));
         }
         return columns;
     }
@@ -438,7 +451,7 @@ public class RecordReportService {
 
     private List<Map<String, Object>> normalizeRows(
             ReportDefinition def, List<Map<String, Object>> raw,
-            String groupField) {
+            String groupField, java.util.Set<String> maskedAliases) {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Map<String, Object> rawRow : raw) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -446,7 +459,8 @@ public class RecordReportService {
             for (ReportDefinition.Measure measure : def.measures()) {
                 String key = alias(lower(measure.function()),
                         measure.field());
-                row.put(key, decimalText(rawRow.get(key)));
+                row.put(key, maskedAliases.contains(key) ? null
+                        : decimalText(rawRow.get(key)));
             }
             rows.add(row);
         }
@@ -455,7 +469,7 @@ public class RecordReportService {
 
     private List<Map<String, Object>> bucketRows(
             ReportDefinition def, List<Map<String, Object>> raw,
-            String groupField) {
+            String groupField, java.util.Set<String> maskedAliases) {
         Map<String, Map<String, Object>> byBucket = new LinkedHashMap<>();
         Map<String, Map<String, BigDecimal[]>> sums =
                 new LinkedHashMap<>();
@@ -514,7 +528,8 @@ public class RecordReportService {
                 } else if ("avg".equals(function)) {
                     value = null;
                 }
-                entry.getValue().put(key, decimalText(value));
+                entry.getValue().put(key, maskedAliases.contains(key)
+                        ? null : decimalText(value));
             }
         }
         return new ArrayList<>(byBucket.values());

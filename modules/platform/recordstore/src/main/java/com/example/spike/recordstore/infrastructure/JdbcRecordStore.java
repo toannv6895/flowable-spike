@@ -2040,20 +2040,53 @@ public class JdbcRecordStore implements RecordStore {
             List<String> selectParts = new ArrayList<>();
             selectParts.add(groupExpr + " AS group_value");
             List<String> aliases = new ArrayList<>();
+            java.util.Set<String> maskedAliases = new HashSet<>();
             if (query.measures() == null || query.measures().isEmpty()) {
                 throw DataNormalizer.validation(
                         "Aggregate cần ít nhất một measure");
             }
             for (AggregateQuery.Measure measure : query.measures()) {
-                if (measure.field() != null
-                        && !measure.field().equals("*")) {
-                    gate.assertFieldQueryable(access, measure.field());
-                }
                 String alias = measure.function().name().toLowerCase()
                         + (measure.field() == null ? "" : "_" + measure.field());
                 aliases.add(alias);
+                boolean fieldMeasure = measure.field() != null
+                        && !measure.field().equals("*");
+                if (fieldMeasure && !access.readableFieldsUniform()
+                        .contains(measure.field())) {
+                    // CRM lát B: measure trên trường thiếu quyền đọc
+                    // đồng nhất (vd tổng amount nhạy cảm) bị che
+                    // null thay vì cấm cứng cả aggregate. Vẫn kiểm
+                    // hình dạng (trường có thật, số đã promotion)
+                    // để lỗi soạn không bị che thành null lặng lẽ;
+                    // không đưa biểu thức vào SQL nên không oracle.
+                    FieldDef maskedField = def.field(measure.field());
+                    if (maskedField == null) {
+                        throw QueryCompiler.notAllowed("Trường "
+                                + measure.field()
+                                + " không có trong định nghĩa loại "
+                                + def.typeKey());
+                    }
+                    if (measure.function()
+                            != AggregateQuery.AggregateFunction.COUNT
+                            && (!FieldTypes.isPromoted(maskedField)
+                            || FieldTypes.storageKind(maskedField)
+                                    != FieldTypes.StorageKind.NUMERIC)) {
+                        throw QueryCompiler.notAllowed("Trường "
+                                + measure.field()
+                                + " phải là trường số đã promotion mới aggregate được");
+                    }
+                    maskedAliases.add(alias);
+                    continue;
+                }
+                if (fieldMeasure) {
+                    gate.assertFieldQueryable(access, measure.field());
+                }
                 selectParts.add(measureExpression(compiler, def, measure)
                         + " AS " + alias);
+            }
+            if (selectParts.size() == 1) {
+                // Mọi measure bị che: vẫn cần hàng nhóm + count nội bộ.
+                selectParts.add("count(*) AS masked_dummy_count");
             }
             QueryCompiler.CompiledFilter filter =
                     compiler.compileFilter(query.filter(), "r");
@@ -2077,6 +2110,10 @@ public class JdbcRecordStore implements RecordStore {
                         row.put(query.groupByField(),
                                 group == null ? null : group.toString());
                         for (String alias : aliases) {
+                            if (maskedAliases.contains(alias)) {
+                                row.put(alias, null);
+                                continue;
+                            }
                             Object value = rs.getObject(alias);
                             row.put(alias, value instanceof BigDecimal decimal
                                     ? decimal.toPlainString() : value);
