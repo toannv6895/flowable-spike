@@ -8,7 +8,8 @@ import {
   DashboardOutlined, DatabaseOutlined, DownSquareOutlined, EditOutlined,
   EyeInvisibleOutlined, FileImageOutlined, FilePdfOutlined,
   FileTextOutlined, FilterOutlined,
-  FolderOutlined, FontSizeOutlined, FormOutlined, FunctionOutlined,
+  FileSearchOutlined, FolderOutlined, FontSizeOutlined, FormOutlined,
+  FunctionOutlined,
   GlobalOutlined, GroupOutlined, IdcardOutlined,
   InsertRowBelowOutlined, LayoutOutlined, LinkOutlined, LockOutlined,
   MenuOutlined, MinusOutlined, NumberOutlined, OrderedListOutlined,
@@ -90,6 +91,7 @@ const TYPE_ICONS: Partial<Record<ComponentType, ReactComponentType>> = {
   kpi: RiseOutlined,
   scopeDetail: ProfileOutlined,
   'work-action': PlaySquareOutlined,
+  record: FileSearchOutlined,
   hidden: EyeInvisibleOutlined,
 };
 

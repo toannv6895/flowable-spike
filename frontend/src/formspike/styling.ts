@@ -18,7 +18,7 @@ export const STYLED_COMPONENT_TYPES: readonly ComponentType[] = [
   ...BUTTON_COMPONENT_TYPES,
   'modal', 'panel', 'tabs', 'accordion', 'wizard', 'subform',
   'heading', 'label', 'textDisplay', 'alert', 'badge', 'datatable',
-  'kpi', 'chart', 'scopeDetail', 'list',
+  'kpi', 'chart', 'scopeDetail', 'list', 'record',
 ];
 
 export function isButtonComponent(type: ComponentType): boolean {

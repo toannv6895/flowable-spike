@@ -2,6 +2,9 @@ import {
   FormAction, FormComponent, isDisplayComponent,
 } from './schema';
 import {
+  effectiveComputed, effectiveDefaultValue,
+} from './recordBinding';
+import {
   ExprDate, ExpressionOptions, ExprScope, decimalFromFormValue,
   expressionValueToFormValue, resolveTemplateValue, tryEvaluateExpression,
 } from './expression';
@@ -239,12 +242,12 @@ export function applyDefaultValues(
       }
       if (!component.variable || isDisplayComponent(component.type)) continue;
       if (target[component.variable] === undefined
-        && component.defaultValue !== undefined) {
+        && effectiveDefaultValue(component) !== undefined) {
         const scope = scopeForExpression({
           ...extraScope, ...outer, ...target, $temp: target,
         }, fieldTypes);
         const rawResolved = resolveTemplateValue(
-          component.defaultValue, scope, options);
+          effectiveDefaultValue(component), scope, options);
         const resolved = fieldTypes
           ? expressionValueToFormValue(rawResolved) : rawResolved;
         if (resolved !== undefined) {
@@ -397,7 +400,7 @@ export function computeComputedValues(
   let computedCount = 0;
   const countComputed = (list: FormComponent[]): void => {
     for (const component of list) {
-      if (component.variable && component.computed
+      if (component.variable && effectiveComputed(component)
         && !isDisplayComponent(component.type)) computedCount += 1;
       childListsOf(component).forEach(countComputed);
       if (component.type === 'subform') {
@@ -426,12 +429,13 @@ export function computeComputedValues(
       }
       if (!component.variable || isDisplayComponent(component.type)) continue;
       const top = topVariable ?? component.variable;
-      if (component.computed) {
+      const computedExpr = effectiveComputed(component);
+      if (computedExpr) {
         const scope = scopeForExpression({
           ...extraScope, ...outer, ...target, $temp: target,
         }, fieldTypes);
         const rawNext = tryEvaluateExpression(
-          component.computed, scope, undefined, options);
+          computedExpr, scope, undefined, options);
         // Decimal/ngày v2 về giá trị form: number khi chính xác được
         // (payload cũ không đổi), chuỗi decimal khi vượt khoảng đó.
         const next = fieldTypes

@@ -155,8 +155,11 @@ public class PageDefinitionValidator {
             if (datasource == null || datasource.isNull()) {
                 datasource = component.get(PageFields.DATASOURCE);
             }
-            boolean requiresDatasource = PageComponentTypes.DATATABLE.equals(type)
-                    || PageComponentTypes.KPI.equals(type);
+            // A datatable carrying a recordBinding renders the record
+            // surface instead of page data, so it needs no datasource.
+            boolean requiresDatasource = (PageComponentTypes.DATATABLE.equals(type)
+                    || PageComponentTypes.KPI.equals(type))
+                    && component.get("recordBinding") == null;
             if (requiresDatasource
                     && (datasource == null || datasource.isNull())) {
                 problems.add(ValidationProblem.of(ProblemIds.MISSING_DATASOURCE,

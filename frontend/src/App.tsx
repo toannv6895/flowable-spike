@@ -125,8 +125,10 @@ export default function App() {
       } else if (parseDesignHash(window.location.hash)) {
         // Deep-link dán vào tab đang mở (kể cả đang ở Work): chuyển
         // sang Design; DesignShell nghe hashchange để mở đúng model.
+        // Loại bản ghi mở màn Bản ghi, model thường mở danh sách model.
         setArea('design');
-        setDesignView('models');
+        setDesignView(parseDesignHash(window.location.hash)?.type
+          === 'recordType' ? 'records' : 'models');
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -141,7 +143,9 @@ export default function App() {
   }, [area]);
   // Menu Design: Models/Organization/Identity/Logs/Import OpenAPI nằm
   // trong dropdown của nút Design, không còn thanh tab riêng.
-  const [designView, setDesignView] = useState<UtilityView>('models');
+  const [designView, setDesignView] = useState<UtilityView>(() =>
+    parseDesignHash(window.location.hash)?.type === 'recordType'
+      ? 'records' : 'models');
   // Ctrl+K document hit: Work > Documents opens its drawer.
   const [pendingDocument, setPendingDocument] =
     useState<DocumentItem | null>(null);

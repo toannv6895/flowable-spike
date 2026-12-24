@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { designModelHash, parseDesignHash } from './designHash';
+import {
+  designModelHash, parseDesignHash, recordTypeHash,
+} from './designHash';
 
 describe('designHash', () => {
   it('parses a model deep-link', () => {
@@ -10,6 +12,11 @@ describe('designHash', () => {
   it('round-trips keys that need encoding', () => {
     const hash = designModelHash('cmmn', 'army cmmn/1');
     expect(parseDesignHash(hash)).toEqual({ type: 'cmmn', key: 'army cmmn/1' });
+  });
+
+  it('round-trips a record type quick-open link', () => {
+    expect(parseDesignHash(recordTypeHash('don hang/1')))
+      .toEqual({ type: 'recordType', key: 'don hang/1' });
   });
 
   it('ignores other hashes', () => {

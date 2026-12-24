@@ -26,11 +26,16 @@ type Tab = 'types' | 'records' | 'reports' | 'print' | 'templates'
   | 'excel';
 type DesignTab = 'types' | 'actions' | 'policy';
 
-export function RecordHomePanel({ identity }: { identity: Identity }) {
+export function RecordHomePanel({ identity, initialTypeKey }: {
+  identity: Identity;
+  /** Lối mở nhanh từ element: mở thẳng định nghĩa loại bản ghi này. */
+  initialTypeKey?: string;
+}) {
   const locale = useLocale();
   const [tab, setTab] = useState<Tab>('types');
   const [designTab, setDesignTab] = useState<DesignTab>('types');
-  const [typeKey, setTypeKey] = useState<string | null>(null);
+  const [typeKey, setTypeKey] = useState<string | null>(
+    initialTypeKey ?? null);
   const [record, setRecord] = useState<
     { typeKey: string; recordId: string } | null>(null);
   const [printing, setPrinting] = useState<

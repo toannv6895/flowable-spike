@@ -1,0 +1,430 @@
+import { t as tr } from '../i18n';
+import { useEffect, useState } from 'react';
+import type { Identity } from '../api/types';
+import {
+  recordBuilderApi, type RecordTypeDefinition,
+} from '../api/recordBuilder';
+import { recordReportsApi } from '../api/recordReports';
+import {
+  FormComponent, Locale, RecordBinding, RecordBindingView,
+  VALUE_SOURCE_KINDS, ValueSource, ValueSourceKind,
+} from '../formspike/schema';
+import {
+  RECORD_BINDING_ID_VIEWS, RECORD_BINDING_VIEWS, inferValueSource,
+  recordTypeDesignHash, valueSourcePatch,
+} from '../formspike/recordBinding';
+import { Btn, CheckboxField, SelectField, TextField } from '../ui';
+
+// Editor field-first cho element Biểu mẫu/Trang mẫu (lát A2):
+// nguồn cập nhật giá trị + binding bản ghi là field thuộc tính của
+// element hiện có. Danh sách chọn lấy từ API thật (định nghĩa loại
+// bản ghi / hành động khả dụng / báo cáo / mẫu in), hiện nhãn theo
+// locale; gõ tay key vẫn được khi API chưa có dữ liệu. Loại bản ghi
+// là model Design: lối mở nhanh nhảy thẳng tới định nghĩa của nó.
+
+type Patch = (patch: Partial<FormComponent>) => void;
+
+function labelOf(
+  labels: Record<string, string> | null | undefined,
+  locale: Locale, fallback: string,
+): string {
+  return labels?.[locale] ?? labels?.vi ?? labels?.en ?? fallback;
+}
+
+function useRecordTypes(identity: Identity): RecordTypeDefinition[] {
+  const [types, setTypes] = useState<RecordTypeDefinition[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    recordBuilderApi.listTypes(identity)
+      .then((list) => { if (!cancelled) setTypes(list); })
+      .catch(() => { if (!cancelled) setTypes([]); });
+    return () => { cancelled = true; };
+  }, [identity]);
+  return types;
+}
+
+/** Chọn loại bản ghi theo nhãn + lối mở nhanh tới model Design. */
+function RecordTypeField({ identity, locale, value, listId, onChange }: {
+  identity: Identity;
+  locale: Locale;
+  value: string;
+  listId: string;
+  onChange: (typeKey: string) => void;
+}) {
+  const types = useRecordTypes(identity);
+  return (
+    <div className="field">
+      <label>{tr('design.recordTypes')}</label>
+      <TextField aria-label={tr('design.recordTypes')} list={listId}
+        value={value}
+        onChange={(event) => onChange(event.target.value)} />
+      <datalist id={listId}>
+        {types.map((type) => (
+          <option key={type.typeKey} value={type.typeKey}>
+            {labelOf(type.labels, locale, type.typeKey)}
+            {type.status !== 'PUBLISHED' ? ` (${type.status})` : ''}
+          </option>
+        ))}
+      </datalist>
+      {value.trim() && (
+        <Btn variant="ghost" size="sm" className="builder-mini"
+          onClick={() => {
+            window.location.hash = recordTypeDesignHash(value.trim())
+              .slice(1);
+          }}>
+          {tr('formBuilder.openRecordType')} ↗
+        </Btn>
+      )}
+    </div>
+  );
+}
+
+function RecordIdFields({ locale, variables, recordIdVariable, recordId,
+  onChange }: {
+  locale: Locale;
+  variables: string[];
+  recordIdVariable?: string;
+  recordId?: string;
+  onChange: (patch: { recordIdVariable?: string; recordId?: string }) => void;
+}) {
+  void locale;
+  return (
+    <div className="grid-2">
+      <div className="field">
+        <label>{tr('formBuilder.recordIdVariable')}</label>
+        <SelectField aria-label={tr('formBuilder.recordIdVariable')}
+          value={recordIdVariable ?? ''}
+          onChange={(event) => onChange({
+            recordIdVariable: event.target.value || undefined,
+          })}>
+          <option value="">—</option>
+          {variables.map((variable) => (
+            <option key={variable} value={variable}>{variable}</option>
+          ))}
+        </SelectField>
+      </div>
+      <div className="field">
+        <label>{tr('formBuilder.recordIdStatic')}</label>
+        <TextField aria-label={tr('formBuilder.recordIdStatic')}
+          placeholder="{{orderId}}" value={recordId ?? ''}
+          onChange={(event) => onChange({
+            recordId: event.target.value || undefined,
+          })} />
+      </div>
+    </div>
+  );
+}
+
+const VIEW_LABEL_KEYS: Record<
+  RecordBindingView, Parameters<typeof tr>[0]> = {
+  list: 'formBuilder.recordViewList',
+  detail: 'formBuilder.recordViewDetail',
+  action: 'formBuilder.recordViewAction',
+  excelExport: 'formBuilder.recordViewExcelExport',
+  excelImport: 'formBuilder.recordViewExcelImport',
+  report: 'formBuilder.recordViewReport',
+  print: 'formBuilder.recordViewPrint',
+  balances: 'formBuilder.recordViewBalances',
+  history: 'formBuilder.recordViewHistory',
+};
+
+/** Field recordBinding trên element bảng/chi tiết/nút/link/record. */
+export function RecordBindingEditor({ identity, locale, component,
+  variables, onPatch }: {
+  identity: Identity;
+  locale: Locale;
+  component: FormComponent;
+  variables: string[];
+  onPatch: Patch;
+}) {
+  const binding = component.recordBinding;
+  const [actions, setActions] = useState<
+    { actionKey: string; labels: Record<string, string> }[]>([]);
+  const [reports, setReports] = useState<
+    { reportKey: string; labels: Record<string, string> }[]>([]);
+  const [templates, setTemplates] = useState<
+    { templateKey: string; labels: Record<string, string> }[]>([]);
+  const view = binding?.view;
+  const typeKey = binding?.typeKey ?? '';
+  useEffect(() => {
+    let cancelled = false;
+    if (view === 'action' && typeKey.trim()) {
+      recordBuilderApi.availableActions(identity, typeKey.trim())
+        .then((list) => { if (!cancelled) setActions(list); })
+        .catch(() => { if (!cancelled) setActions([]); });
+    }
+    if (view === 'report') {
+      recordReportsApi.reports(identity)
+        .then((list) => {
+          if (!cancelled) {
+            setReports(list.filter((r) => r.status === 'PUBLISHED'));
+          }
+        })
+        .catch(() => { if (!cancelled) setReports([]); });
+    }
+    if (view === 'print') {
+      recordReportsApi.printTemplates(identity)
+        .then((list) => {
+          if (!cancelled) {
+            setTemplates(list.filter((t) => t.status === 'PUBLISHED'
+              && (!typeKey.trim() || t.typeKey === typeKey.trim())));
+          }
+        })
+        .catch(() => { if (!cancelled) setTemplates([]); });
+    }
+    return () => { cancelled = true; };
+  }, [identity, view, typeKey]);
+
+  if (!binding) {
+    return (
+      <div className="field">
+        <CheckboxField className="builder-check"
+          label={tr('design.records')} checked={false}
+          onChange={(event) => onPatch({
+            recordBinding: event.target.checked
+              ? { view: 'list', typeKey: '' } : undefined,
+          })} />
+      </div>
+    );
+  }
+  const patchBinding = (patch: Partial<RecordBinding>) => onPatch({
+    recordBinding: { ...binding, ...patch },
+  });
+  const suffix = component.id;
+  return (
+    <div>
+      {component.type !== 'record' && (
+        <div className="field">
+          <CheckboxField className="builder-check"
+            label={tr('design.records')} checked
+            onChange={(event) => onPatch({
+              recordBinding: event.target.checked ? binding : undefined,
+            })} />
+        </div>
+      )}
+      <div className="field">
+        <label>{tr('formBuilder.recordView')}</label>
+        <SelectField aria-label={tr('formBuilder.recordView')}
+          value={binding.view}
+          onChange={(event) => patchBinding({
+            view: event.target.value as RecordBindingView,
+          })}>
+          {RECORD_BINDING_VIEWS.map((item) => (
+            <option key={item} value={item}>
+              {tr(VIEW_LABEL_KEYS[item])}
+            </option>
+          ))}
+        </SelectField>
+      </div>
+      {binding.view !== 'report' && (
+        <RecordTypeField identity={identity} locale={locale}
+          value={typeKey} listId={`record-types-${suffix}`}
+          onChange={(next) => patchBinding({ typeKey: next })} />
+      )}
+      {binding.view === 'action' && (
+        <div className="field">
+          <label>{tr('common.action')}</label>
+          <TextField aria-label={tr('common.action')}
+            list={`record-actions-${suffix}`}
+            placeholder={tr('formBuilder.recordAllActions')}
+            value={binding.actionKey ?? ''}
+            onChange={(event) => patchBinding({
+              actionKey: event.target.value || undefined,
+            })} />
+          <datalist id={`record-actions-${suffix}`}>
+            {actions.map((action) => (
+              <option key={action.actionKey} value={action.actionKey}>
+                {labelOf(action.labels, locale, action.actionKey)}
+              </option>
+            ))}
+          </datalist>
+        </div>
+      )}
+      {binding.view === 'report' && (
+        <div className="field">
+          <label>{tr('formBuilder.recordViewReport')}</label>
+          <TextField aria-label={tr('formBuilder.recordViewReport')}
+            list={`record-reports-${suffix}`}
+            value={binding.reportKey ?? ''}
+            onChange={(event) => patchBinding({
+              reportKey: event.target.value || undefined,
+            })} />
+          <datalist id={`record-reports-${suffix}`}>
+            {reports.map((report) => (
+              <option key={report.reportKey} value={report.reportKey}>
+                {labelOf(report.labels, locale, report.reportKey)}
+              </option>
+            ))}
+          </datalist>
+        </div>
+      )}
+      {binding.view === 'print' && (
+        <div className="field">
+          <label>{tr('design.printTemplates')}</label>
+          <TextField aria-label={tr('design.printTemplates')}
+            list={`record-print-${suffix}`}
+            value={binding.printTemplateKey ?? ''}
+            onChange={(event) => patchBinding({
+              printTemplateKey: event.target.value || undefined,
+            })} />
+          <datalist id={`record-print-${suffix}`}>
+            {templates.map((template) => (
+              <option key={template.templateKey}
+                value={template.templateKey}>
+                {labelOf(template.labels, locale, template.templateKey)}
+              </option>
+            ))}
+          </datalist>
+        </div>
+      )}
+      {RECORD_BINDING_ID_VIEWS.includes(binding.view) && (
+        <RecordIdFields locale={locale} variables={variables}
+          recordIdVariable={binding.recordIdVariable}
+          recordId={binding.recordId}
+          onChange={patchBinding} />
+      )}
+    </div>
+  );
+}
+
+/** Giá trị tĩnh nhập text: số/true/false/null/JSON giữ kiểu. */
+function parseStaticText(text: string): unknown {
+  const trimmed = text.trim();
+  if (trimmed === '') return undefined;
+  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  if (trimmed === 'true') return true;
+  if (trimmed === 'false') return false;
+  if (trimmed === 'null') return null;
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try { return JSON.parse(trimmed) as unknown; } catch { return text; }
+  }
+  return text;
+}
+
+function staticText(value: unknown): string {
+  if (value === undefined) return '';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+const SOURCE_LABEL_KEYS: Record<
+  ValueSourceKind, Parameters<typeof tr>[0]> = {
+  static: 'formBuilder.valueSourceStatic',
+  variable: 'formBuilder.valueSourceVariable',
+  record: 'formBuilder.valueSourceRecord',
+  recordField: 'formBuilder.valueSourceRecordField',
+  expression: 'formBuilder.valueSourceExpression',
+};
+
+/** Field nguồn cập nhật giá trị: tĩnh/biến/bản ghi/trường/biểu thức. */
+export function ValueSourceEditor({ identity, locale, component,
+  variables, onPatch }: {
+  identity: Identity;
+  locale: Locale;
+  component: FormComponent;
+  variables: string[];
+  onPatch: Patch;
+}) {
+  const source = inferValueSource(component);
+  const types = useRecordTypes(identity);
+  const patchSource = (next: ValueSource | undefined) =>
+    onPatch(valueSourcePatch(next));
+  const changeKind = (kind: string) => {
+    if (!kind) { patchSource(undefined); return; }
+    const nextKind = kind as ValueSourceKind;
+    patchSource({
+      kind: nextKind,
+      value: source?.value,
+      variable: source?.variable,
+      expression: source?.expression,
+      typeKey: source?.typeKey,
+      recordIdVariable: source?.recordIdVariable,
+      recordId: source?.recordId,
+      field: source?.field,
+    });
+  };
+  const definition = types.find((type) => type.typeKey === source?.typeKey);
+  const suffix = `${component.id}-vs`;
+  return (
+    <div>
+      <div className="field">
+        <label>{tr('formBuilder.valueSource')}</label>
+        <SelectField aria-label={tr('formBuilder.valueSource')}
+          value={source?.kind ?? ''}
+          onChange={(event) => changeKind(event.target.value)}>
+          <option value="">{tr('formBuilder.valueSourceNone')}</option>
+          {VALUE_SOURCE_KINDS.map((kind) => (
+            <option key={kind} value={kind}>
+              {tr(SOURCE_LABEL_KEYS[kind])}
+            </option>
+          ))}
+        </SelectField>
+      </div>
+      {source?.kind === 'static' && (
+        <div className="field">
+          <label>{tr('formBuilder.default')}</label>
+          <TextField aria-label={tr('formBuilder.default')}
+            value={staticText(source.value)}
+            onChange={(event) => patchSource({
+              ...source, value: parseStaticText(event.target.value),
+            })} />
+        </div>
+      )}
+      {source?.kind === 'variable' && (
+        <div className="field">
+          <label>{tr('formBuilder.sourceVariable')}</label>
+          <SelectField aria-label={tr('formBuilder.sourceVariable')}
+            value={source.variable ?? ''}
+            onChange={(event) => patchSource({
+              ...source, variable: event.target.value || undefined,
+            })}>
+            <option value="">—</option>
+            {variables.filter((v) => v !== component.variable)
+              .map((variable) => (
+                <option key={variable} value={variable}>{variable}</option>
+              ))}
+          </SelectField>
+        </div>
+      )}
+      {source?.kind === 'expression' && (
+        <div className="field">
+          <label>{tr('formBuilder.computed')}</label>
+          <TextField aria-label={tr('formBuilder.computed')}
+            placeholder={tr('formBuilder.amountQty')}
+            value={source.expression ?? ''}
+            onChange={(event) => patchSource({
+              ...source, expression: event.target.value || undefined,
+            })} />
+        </div>
+      )}
+      {(source?.kind === 'record' || source?.kind === 'recordField') && (
+        <>
+          <RecordTypeField identity={identity} locale={locale}
+            value={source.typeKey ?? ''} listId={`record-types-${suffix}`}
+            onChange={(next) => patchSource({ ...source, typeKey: next })} />
+          <RecordIdFields locale={locale} variables={variables}
+            recordIdVariable={source.recordIdVariable}
+            recordId={source.recordId}
+            onChange={(patch) => patchSource({ ...source, ...patch })} />
+          {source.kind === 'recordField' && (
+            <div className="field">
+              <label>{tr('formBuilder.sourceField')}</label>
+              <TextField aria-label={tr('formBuilder.sourceField')}
+                list={`record-fields-${suffix}`}
+                value={source.field ?? ''}
+                onChange={(event) => patchSource({
+                  ...source, field: event.target.value || undefined,
+                })} />
+              <datalist id={`record-fields-${suffix}`}>
+                {(definition?.fields ?? []).map((field) => (
+                  <option key={field.name} value={field.name}>
+                    {labelOf(field.labels, locale, field.name)}
+                  </option>
+                ))}
+              </datalist>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
