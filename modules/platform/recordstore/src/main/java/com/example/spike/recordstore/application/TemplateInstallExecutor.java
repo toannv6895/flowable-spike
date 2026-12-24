@@ -139,7 +139,7 @@ public class TemplateInstallExecutor {
                                            screens,
                                    RecordStore store) {
         this(definitions, actions, policies, null, null, screens,
-                null, store);
+                null, null, store);
     }
 
     public record InstallOptions(String cloneSuffix,
@@ -1053,6 +1053,10 @@ public class TemplateInstallExecutor {
                     TemplateInstallPreview.ItemKind.SURFACE_ACCESS,
                     access.group(),
                     TemplateInstallPreview.ItemAction.CONFLICT,
+                    safeMessage(e));
+        }
+    }
+
     private RecordApprovalBindings approvalService() {
         return approvals == null ? null : approvals.getIfAvailable();
     }
@@ -1306,7 +1310,7 @@ public class TemplateInstallExecutor {
                         reportKeys, printKeys),
                 // Group bề mặt là group tenant, bản clone dùng
                 // chung role/assignment với bản gốc.
-                pkg.surfaceAccess());
+                pkg.surfaceAccess(),
                 pkg.approvals().stream()
                         .map(a -> renameApproval(a, suffix, typeKeys,
                                 actionKeys))
