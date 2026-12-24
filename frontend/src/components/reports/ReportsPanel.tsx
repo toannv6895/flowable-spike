@@ -273,8 +273,8 @@ export function ReportsPanel({ identity, onOpenItem }: {
                   </tr>
                 ))}
                 {groups.length === 0 && (
-                  <tr><td colSpan={6} className="muted">
-                    {tr('common.noData')}</td></tr>
+                  <tr><td colSpan={6} className="muted reports-empty-cell">
+                    {tr('reports.emptyForMetric')}</td></tr>
                 )}
               </tbody>
             </table>

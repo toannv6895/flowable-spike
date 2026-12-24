@@ -1000,7 +1000,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                  ['completed', tr('common.completed')],
                  ['all', tr('common.all')]] as const).map(
                 ([value, label]) => (
-                <Chip key={value}
+                <Chip key={value} aria-label={label}
                   className={workFilter === value ? 'active' : undefined}
                   active={workFilter === value}
                   onClick={() => setWorkFilter(value)}>
@@ -1017,7 +1017,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             {section === 'tasks' && (
             <TabScrollCue className="work-list-filters">
               {TASK_FILTERS.map((filter) => (
-                <Chip key={filter.value}
+                <Chip key={filter.value} aria-label={filter.label}
                   className={taskFilter === filter.value
                     ? 'active' : undefined}
                   active={taskFilter === filter.value}

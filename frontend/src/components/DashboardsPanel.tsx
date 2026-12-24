@@ -151,19 +151,24 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
   const allCols = widget.columns?.length ? widget.columns
     : Object.keys(items[0] ?? {}).slice(0, 6)
       .map((f) => ({ field: f, label: fieldLabel(f) }));
-  const cols = visibleCols ? allCols.filter((c) => visibleCols.includes(c.field)) : allCols;
+  // UI9: cột toàn rỗng (Người xử lý toàn "—") là nhiễu, ẩn khi mọi
+  // hàng đều trống; cột tên luôn giữ để bảng không mất neo đọc.
+  const cols = (visibleCols
+    ? allCols.filter((c) => visibleCols.includes(c.field)) : allCols)
+    .filter((c) => items.length === 0 || c.field === 'name'
+      || items.some((r) => r[c.field] != null && r[c.field] !== ''));
   const points: { label: string; value: number }[] = data?.points ?? [];
   const max = Math.max(1, ...points.map((p) => p.value));
 
   return (
-    <div className="card" data-region="dashboard.widget"
+    <div className="card dashboard-widget" data-region="dashboard.widget"
       data-row="dashboard.widget"
       style={{ gridColumn: narrow ? '1 / -1' : `span ${widget.span}`, minWidth: 0, overflow: 'hidden', padding: 14 }}>
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
         <strong title={widget.title}
           style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {widget.title}</strong>
-        <span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
+        <span className="row dashboard-widget-actions" style={{ gap: 2, flexWrap: 'nowrap' }}>
           <DsIconBtn label={tr('common.favorite')}
             icon={widget.favorite
               ? <StarFilled aria-hidden /> : <StarOutlined aria-hidden />}
@@ -209,8 +214,10 @@ function WidgetView({ identity, dashboard, widget, refreshKey, onToggleFavorite,
         <div key={p.label} className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
           <span style={{ flex: '0 1 110px', minWidth: 56, overflow: 'hidden',
             textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayLabel(p.label)}</span>
-          <span style={{ height: 14, background: 'var(--ds-chart-1)',
-            width: `${Math.max(2, (p.value / max) * 55)}%` }} />
+          <span className="dashboard-bar-track" aria-hidden>
+            <span className="dashboard-bar-fill"
+              style={{ width: `${Math.max(2, (p.value / max) * 100)}%` }} />
+          </span>
           <span>{p.value}</span>
         </div>)))}
       {(widget.type === 'datatable' || widget.type === 'list'

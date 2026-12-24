@@ -194,7 +194,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
     }
   };
 
-  const sectionState = <T,>(section: Section<T>, empty: string) => {
+  const sectionState = <T,>(section: Section<T>, empty: string, label: string) => {
     if (section.status === 'loading') {
       return <p className="muted">{tr('common.loading01fc')}</p>;
     }
@@ -206,7 +206,8 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
         <div className="empty-state">
           <WarningOutlined aria-hidden />
           <span>{tr('sla.mlLoadFailed')}</span>
-          <Button size="small" onClick={() => void load()}>
+          <Button size="small" onClick={() => void load()}
+            aria-label={`${tr('common.retry')}: ${label}`}>
             {tr('common.retry')}
           </Button>
         </div>
@@ -250,7 +251,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
         <div className="sla9-clock-head">
           <span className="sla9-clock-id">
             <span className="sla9-level">{levelLabel(clock.level)}</span>
-            <strong className="sla9-name">{name}</strong>
+            <strong className="sla9-name" title={name}>{name}</strong>
             {(run != null || recipient || anchor) && (
               <span className="sla9-meta">
                 {run != null && tr('sla.mlRun', [run])}
@@ -262,7 +263,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
             )}
           </span>
           <span className="sla9-clock-state">
-            {clock.urgency != null && !isClosedClock(clock) && (
+            {clock.urgency != null && clock.urgency > 0 && !isClosedClock(clock) && (
               <span className={urgencyTone}
                 title={why ? `${tr('sla.urgencyWhy')}: ${why}` : undefined}>
                 <FireOutlined aria-hidden />{' '}
@@ -425,7 +426,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
             </details>
           )}
         </>
-      ) : sectionState(clocks, tr('sla.mlEmpty'))}
+      ) : sectionState(clocks, tr('sla.mlEmpty'), tr('sla.mlTitle'))}
     </div>
   );
 
@@ -445,7 +446,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
               <span>{warning.label}</span>
             </div>
           ))
-          : sectionState(warnings, tr('sla.mlWarningsEmpty'))}
+          : sectionState(warnings, tr('sla.mlWarningsEmpty'), tr('sla.mlWarnings'))}
       </div>
     </details>
   );
@@ -508,7 +509,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
               {tr('sla.mlReportNote')}
             </p>
           </>
-        ) : sectionState(report, tr('sla.mlReportEmpty'))}
+        ) : sectionState(report, tr('sla.mlReportEmpty'), tr('sla.mlReport'))}
       </div>
     </details>
   );
@@ -544,7 +545,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
               </div>
             )}
           </>
-        ) : sectionState(report, tr('sla.mlReportEmpty'))}
+        ) : sectionState(report, tr('sla.mlReportEmpty'), tr('sla.mlAntiGaming'))}
       </div>
     </details>
   );
@@ -595,7 +596,7 @@ export function SlaMultilevelPanel({ identity, caseId, variant }: {
               </div>
             )}
           </>
-        ) : sectionState(report, tr('sla.mlCsatEmpty'))}
+        ) : sectionState(report, tr('sla.mlCsatEmpty'), tr('sla.mlCsat'))}
       </div>
     </details>
   );
