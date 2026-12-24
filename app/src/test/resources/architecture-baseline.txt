@@ -1,3 +1,18 @@
+# Hub git PR/multi-env slice 2 checkpoint (2026-12-24, branch
+# hub-gitpr-20261224 on main 2962998, ADR-0004): two new
+# surface->platform edges governance->secrets=3 (BoundSecretPort
+# + SecretContext in GitCredentialInjector, SecretRefs in
+# GovernanceService) and governance->web=5 (EgressGuard/
+# EgressPolicy/EgressTarget/HttpTransport/EgressBlockedException
+# in GitHubPullRequestClient); existing governance edges grow
+# audit 4->8, design 7->11, engineshared 5->7 (PR client +
+# environment service + claim/target helpers). crossModuleImports
+# 949->967, moduleEdges 189->191, bidirectionalPairs stays 0.
+# apiSurfaceSecrets 5/24 -> 6/25 (BoundSecretPort class+method;
+# BoundSecretPort joins secrets.api surface (integrator contract
+# commit pending at slice start; slice carries contract+impl,
+# integrator reconciles with slice 1 at merge). Measured exact
+# by arch-gate on this tree, no buffer.
 # Integrator merge A+B checkpoint (2026-12-24, merge
 # core-gd2a-publish-http-dryrun 56a8e7f + slice-B merge 49aeacd
 # on main aedc0b3): baseline re-measured on the merged tree.
@@ -303,8 +318,8 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 metric.modules=41
-metric.crossModuleImports=949
-metric.moduleEdges=189
+metric.crossModuleImports=967
+metric.moduleEdges=191
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -330,8 +345,8 @@ metric.frameworkApiWork=0
 metric.apiSurfaceAuditClasses=5
 metric.apiSurfaceAuditPublicMembers=54
 metric.frameworkApiAudit=0
-metric.apiSurfaceSecretsClasses=5
-metric.apiSurfaceSecretsPublicMembers=24
+metric.apiSurfaceSecretsClasses=6
+metric.apiSurfaceSecretsPublicMembers=25
 metric.frameworkApiSecrets=0
 metric.apiSurfaceWebClasses=7
 metric.apiSurfaceWebPublicMembers=41
@@ -498,9 +513,11 @@ edge.form->org=1
 edge.form->security=2
 edge.form->serviceregistry=2
 edge.form->web=8
-edge.governance->audit=4
-edge.governance->design=7
-edge.governance->engineshared=5
+edge.governance->audit=8
+edge.governance->design=11
+edge.governance->engineshared=7
+edge.governance->secrets=3
+edge.governance->web=5
 edge.history->audit=3
 edge.history->content=2
 edge.history->engineshared=2

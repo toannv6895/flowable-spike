@@ -53,10 +53,13 @@ không sao chép code/text/asset proprietary.
   `models/<type>/<key>.json` + `app.json`, lịch sử, diff commit
   (name-status + patch, truncate 20k), khôi phục từ commit qua
   owning module (deploy snapshot từng model) + capture revision.
-- Remote config: URL + branch + `gitSecretRef` bắt buộc dạng
-  `secret://` (plaintext bị reject 400); URL nhúng credential bị
-  reject. Push remote: local-path remote chạy thật; https cần auth
-  trả `BLOCKED` kèm lý do, không lưu/in credential nào.
+- Remote config: URL + branch + base branch + provider +
+  `gitSecretRef` dạng `secret://tenant/<name>` hoặc
+  `secret://<name>` (plaintext bị reject 400); URL nhúng
+  credential bị reject. Https push/pull có credential qua
+  askpass khi host:port trong operator allowlist (mục lát 2
+  dưới); không secretRef thì push anonymous như cũ, pull
+  BLOCKED. Local-path remote chạy thật không credential.
 - Dockerfile runtime thêm `git` (apk) để ECS chạy được.
 
 ### 4. Custom role + app-level permission
@@ -198,15 +201,15 @@ Không push, không redeploy AWS trong batch này.
   (validate tên, checkout work clone, persist policy branch +
   audit `git.branch`); history/status theo nhánh cấu hình; UI
   chip nhánh + tạo nhánh mới.
-- **Git pull**: `POST /git/pull` — local-path remote pull thật
-  (fetch + merge --ff-only + push bare + restore model qua owning
-  module, trạng thái PULLED/UP_TO_DATE/CONFLICT/NOT_CONFIGURED,
-  audit `git.pull`); https/ssh vẫn **BLOCKED** ghi rõ (không
-  inject credential, `secret://` chỉ là reference).
+- **Git pull**: `POST /git/pull` — local-path và https có
+  credential pull thật (fetch + merge --ff-only + push bare +
+  restore model qua owning module, trạng thái
+  PULLED/UP_TO_DATE/CONFLICT/NOT_CONFIGURED/BLOCKED, audit
+  `git.pull`); ssh vẫn bị chối transport.
 
 ### Partial còn lại
-- Git https push/pull BLOCKED như cũ; pull non-fast-forward là
-  CONFLICT, chưa có merge/PR UI, stash/revert riêng. Approver
+- Pull non-fast-forward là CONFLICT, chưa có merge/PR UI,
+  stash/revert riêng. Approver
   chưa có workspace-level policy tách app-level. Revision capture
   tại điểm chạm governance, app-role enforce owning APIs, repo
   local ephemeral như cũ.
@@ -244,8 +247,8 @@ Không push, không redeploy AWS trong batch này.
   host-only = cổng 443); production (`prod` hoặc `postgres`
   không `dev`) mọi host https phải có trong allowlist. Git
   subprocess tự resolve lại nên rebinding trên host đã allowlist
-  là residual có tên; credential injection https vẫn chưa wired
-  (push/pull cần auth = BLOCKED).
+  là residual có tên. (Credential injection đã wired ở lát 2
+  dưới, với allowlist mọi profile.)
 - Tiến trình git: một runner duy nhất, argv không shell,
   `protocol.allow=never` (+https, file chỉ khi local đã
   validate/origin nội bộ, ext/fd/ssh/git/http never), credential
@@ -256,8 +259,74 @@ Không push, không redeploy AWS trong batch này.
   chứa `insteadOf`/include/gitProxy bị chặn, timeout thật +
   output cap 64 KiB, stdin đóng.
 - Branch validate mọi điểm lưu/đọc (kể cả `HEAD`/`refs/`);
-  refspec luôn `HEAD:refs/heads/<branch>`. `gitSecretRef` chỉ
-  `secret://<name>` (không `env/`/path store). API view redact
+  refspec luôn `HEAD:refs/heads/<branch>`. `gitSecretRef` một
+  grammar `SecretRefs`: `secret://tenant/<name>` hoặc
+  `secret://<name>` không dấu chấm (không `env/`/path store).
+  API view redact
   userinfo/query của remote legacy.
 - Verify: `GovernanceP0RegressionTest` 11/11, app
   `GovernanceTest` 4/4 trên EC2 (nền main `b6b6c9f`).
+
+## Git PR/multi-env lát 2 2026-12-24 (design đóng băng, own-decision)
+
+- **Credential https (2a)**: chỉ cấp khi remote https validated
+  + egress + host:port nằm trong
+  `spike.governance.git-remote-allowed-hosts` (mọi profile),
+  kiểm trước khi spawn git và trước khi resolve secret.
+  Resolve qua `secrets.api.BoundSecretPort`, context
+  `tenant(tenant, GOVERNANCE_GIT, https://host:port)`;
+  `secret://tenant/<name>` đọc tenant store đúng tenant
+  (fingerprint `tenant:<version>`), `secret://<name>` qua
+  operator binding khớp destination. Token vào git chỉ qua
+  askpass script 0700 không chứa token + env tiến trình con,
+  script chỉ trả lời prompt đúng host/path
+  (`credential.useHttpPath=true`, username `x-access-token`),
+  `http.followRedirects=false`, output scrub chuỗi token.
+  Không secretRef: push anonymous giữ hành vi cũ, pull
+  BLOCKED. Claim lock `gov_git_claim` theo
+  tenant|workspace|app cho commit/push/pull/restore/PR-create/
+  promote, trùng live claim = 409, hết hạn reclaim nguyên tử.
+- **PR GitHub tối thiểu (2b)**: `GET/POST
+  /apps/{appKey}/git/pull-requests`, `GET .../{number}`, đọc
+  live từ provider, **không bảng PR**, không merge endpoint.
+  Provider `GITHUB` (khác, kể cả `GITLAB`, 400 unsupported;
+  chưa cấu hình list trả `NOT_CONFIGURED`). API host
+  (`api.github.com` hoặc GHES `<host>/api/v3`) phải có entry
+  exact trong cùng operator allowlist, egress OPERATOR +
+  pinned `HttpTransport`, token Bearer resolve sau egress,
+  body lỗi provider không echo (chỉ status +
+  `GOVERNANCE_PROVIDER_FAILED`). Create idempotent: đã có PR
+  open cùng head/base trả `existed:true` 200, tạo mới 201,
+  `pushFirst` push trước qua đường push thường. Audit
+  `git.pr.create` SUCCESS+FAILURE.
+- **Multi-env (2c)**: `gov_app_environment` registry trong
+  cùng deployment (remote/branch/base/provider/secretRef/
+  approval/production/version optimistic), `PUT/GET/DELETE
+  /apps/{appKey}/environments[/{envKey}]`, production ép
+  `approvalRequired=true` ở server. `push`/`pull`/PR nhận
+  `env` tuỳ chọn: có env đọc env row, không có đọc policy
+  legacy, không đồng bộ hai chiều. Promote
+  `POST .../environments/{envKey}/promote {commit,reason}`
+  restore snapshot từ commit vào deployment này dưới approval
+  gate của env (env approval-required = 409, đi approval flow
+  hiện có), ghi `gov_promotion`
+  SUCCESS/PARTIAL/FAILED + snapshot hash + audit. Xuyên
+  instance/DB đi qua PR merge + pull ở instance đích, không
+  fake deploy xuyên DB. Migration `V38`.
+- **Lệch hợp đồng ghi rõ**: contract commit integrator
+  (`BoundSecretPort` + ADR-0004 + PORT_CONSUMERS/baseline)
+  chưa có trên branch lúc mở lát nên lát 2 mang contract +
+  impl tối thiểu + ADR/baseline/pom; integrator đối chiếu
+  một bản duy nhất khi hợp nhất lát 1. Claim TTL 300s
+  (timeout git + biên) là chi tiết own-decision.
+- Verify: `GitPrMultiEnvTest` 9/9 (token-leak probe fake git
+  ghi argv + in token, allowlist chặn trước resolve/spawn,
+  anonymous push, pull https credentialed fetch+restore qua
+  wrapper rewrite local, PR existed/live, API host ngoài
+  allowlist chặn trước resolve, env version/production/
+  promote, claim conflict), `GovernanceP0RegressionTest`
+  17/17, `BoundSecretResolverTest` + `TenantSecretStoreTest`
+  xanh, app `GovernanceTest` 6/6, `arch-gate` PASS. Chưa có
+  local HTTPS fixture server thật (pull/push https chứng minh
+  bằng fake git + askpass, không TLS thật) và chưa QA
+  assurance 3 QA — cổng đóng đợt còn nợ hai mục này.

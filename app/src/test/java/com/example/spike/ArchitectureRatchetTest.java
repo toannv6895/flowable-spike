@@ -603,12 +603,20 @@ class ArchitectureRatchetTest {
                             "eventregistry", "notification")),
             Map.entry("com.example.spike.secrets.api.SecretContext",
                     Set.of("secrets", "serviceregistry", "identity",
-                            "eventregistry", "notification")),
+                            "eventregistry", "notification",
+                            "governance")),
             Map.entry("com.example.spike.secrets.api.SecretRefs",
                     Set.of("secrets", "serviceregistry", "identity",
-                            "eventregistry", "notification")),
+                            "eventregistry", "notification",
+                            "governance")),
+            // ADR-0004 (2026-12-24 git PR/multi-env slice 2):
+            // bound secret resolution for governance git/PR;
+            // slice 1 adds serviceregistry/eventregistry.
+            Map.entry("com.example.spike.secrets.api.BoundSecretPort",
+                    Set.of("secrets", "governance")),
             Map.entry("com.example.spike.web.api.HttpTransport",
-                    Set.of("web", "serviceregistry", "identity")),
+                    Set.of("web", "serviceregistry", "identity",
+                            "governance")),
             Map.entry("com.example.spike.security.api.AbacAccess",
                     Set.of("security", "form", "history", "search", "work",
                             "hub")),

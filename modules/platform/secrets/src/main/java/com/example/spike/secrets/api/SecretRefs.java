@@ -32,6 +32,8 @@ public final class SecretRefs {
 
     private static final Pattern TENANT_NAME =
             Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,127}");
+    private static final Pattern TENANT_STORE_NAME =
+            Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
     private static final Pattern LEGACY_NAME =
             Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,255}");
     private static final Pattern ENV_NAME =
@@ -67,6 +69,25 @@ public final class SecretRefs {
 
     public static boolean isTenantReference(String reference) {
         return tenantName(reference) != null;
+    }
+
+    /**
+     * Tenant-store name of {@code secret://tenant/<name>}, or
+     * null when the reference is not in that exact form (design
+     * 2026-12-24 D4: one grammar for every caller). The name
+     * matches the tenant store's own pattern; {@code ..} is
+     * rejected, nothing is trimmed, percent-encoding is not a
+     * name character.
+     */
+    public static String tenantStoreName(String reference) {
+        if (!isReference(reference)
+                || !reference.startsWith(PREFIX + "tenant/")) {
+            return null;
+        }
+        String name = reference.substring(
+                PREFIX.length() + "tenant/".length());
+        return TENANT_STORE_NAME.matcher(name).matches()
+                && !name.contains("..") ? name : null;
     }
 
     /** Parsed backend reference; {@code scheme} null means legacy. */

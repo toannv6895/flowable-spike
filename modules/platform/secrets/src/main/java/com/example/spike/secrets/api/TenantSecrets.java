@@ -64,7 +64,14 @@ public interface TenantSecrets {
      * {@code null}. A disabled store throws
      * {@link TenantSecretException.Kind#UNAVAILABLE} for the
      * tenant scheme instead of masquerading as "not configured".
+     *
+     * @deprecated Runtime callers resolve through
+     * {@link BoundSecretPort} with a purpose/destination bound
+     * by an operator/app-admin-owned record (design 2026-12-24
+     * D3/D4); this context-free form stays for Hub admin/test
+     * only and must not gain new production callers.
      */
+    @Deprecated(forRemoval = false)
     String resolveForTenant(String tenantId, String secretRef);
 
     /** Store failure; messages carry the name/reference, never a
