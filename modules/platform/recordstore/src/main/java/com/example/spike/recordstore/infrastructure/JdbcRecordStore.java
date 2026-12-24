@@ -104,14 +104,16 @@ public class JdbcRecordStore implements RecordStore {
      * sau 5 lần chạy khi plan cache chuyển generic, đo gate2).
      */
     private void setParallelWorkers(Connection conn) throws SQLException {
-        if (parallelWorkers <= 0) {
-            return;
-        }
+        // force_custom_plan luôn bật ở đường query/aggregate kể cả khi
+        // parallel-workers=0: chỉ mục registry partial theo
+        // (tenant, loại) chỉ được planner chọn khi giá trị tham số
+        // tenant/type đã biết lúc lập kế hoạch; generic plan sẽ bỏ
+        // qua chúng và quét toàn bảng chung.
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT set_config('max_parallel_workers_per_gather', ?, true),"
                         + " set_config('plan_cache_mode',"
                         + " 'force_custom_plan', true)")) {
-            ps.setString(1, Integer.toString(parallelWorkers));
+            ps.setString(1, Integer.toString(Math.max(parallelWorkers, 0)));
             ps.execute();
         }
     }

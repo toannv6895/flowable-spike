@@ -59,6 +59,16 @@ import com.example.spike.recordstore.domain.FieldTypes;
  *   {@code CREATE INDEX CONCURRENTLY} ngoài giao dịch; INVALID index
  *   còn sót sau khi tiến trình chết bị drop và tạo lại, không cần
  *   DBA tay. Thất bại ghi {@code failed} + {@code last_error}.</li>
+ *   <li>Chỉ mục registry là <b>partial theo (tenant, loại)</b> sở
+ *   hữu trường: đo promotion50 2026-12-24, 756 chỉ mục không partial
+ *   trên bảng chung 298k dòng chiếm 17 GB và write p95 gấp 3,88 lần
+ *   baseline 1 loại (ngưỡng đăng ký trước ≤3 lần) vì mỗi insert cập
+ *   nhật mọi chỉ mục của mọi loại. Partial làm insert/update chỉ
+ *   chạm chỉ mục của đúng (tenant, loại); truy vấn lọc tenant/loại
+ *   bằng tham số vẫn dùng được nhờ {@code force_custom_plan} ở
+ *   đường query/aggregate (gate2). Tên chỉ mục bump hậu tố
+ *   (_asc2/_desc2/_v4/_p) để DB cũ được nâng cấp và bản không
+ *   partial bị drop, không giữ 17 GB im lặng.</li>
  *   <li>Hình dạng chỉ mục (cổng E6 gate2): biểu thức
  *   {@code (tenant, type, (expr), id) INCLUDE (slot số)} để lọc +
  *   sắp {@code id} không lật plan sang pkey và aggregate groupBy
@@ -499,10 +509,12 @@ public class PromotionRegistry {
         for (RegistryRow row : rows) {
             String base = indexName(row);
             List<String> names = switch (row.kind()) {
-                case "promoted" -> List.of(base + "_asc", base + "_desc",
+                case "promoted" -> List.of(base + "_asc2", base + "_desc2",
+                        base + "_asc", base + "_desc",
                         base + "_uq2", base + "_uq");
-                case "expression" -> List.of(base + "_v3", base);
-                default -> List.of(base);
+                case "expression" -> List.of(base + "_v4", base + "_v3",
+                        base);
+                default -> List.of(base + "_p", base);
             };
             try (Connection conn = dataSource.getConnection()) {
                 conn.setAutoCommit(true);
@@ -584,9 +596,9 @@ public class PromotionRegistry {
             RegistryRow row = ready.row();
             try {
                 if (row.kind().equals("promoted")) {
-                    done += ensurePromotedIndexes(row);
+                    done += ensurePromotedIndexes(row, ready.indexName());
                 } else if (ready.indexName() == null
-                        || !ready.indexName().endsWith("_v3")) {
+                        || !ready.indexName().endsWith("_v4")) {
                     upgradeExpressionIndex(row, ready.indexName());
                     done++;
                 }
@@ -604,7 +616,8 @@ public class PromotionRegistry {
         return fetched < 200 ? 0 : offset + 200;
     }
 
-    private int ensurePromotedIndexes(RegistryRow row) throws SQLException {
+    private int ensurePromotedIndexes(RegistryRow row, String indexName)
+            throws SQLException {
         boolean unique;
         List<String> measureSlots;
         try (Connection conn = dataSource.getConnection()) {
@@ -617,11 +630,27 @@ public class PromotionRegistry {
         }
         int done = 0;
         for (boolean ascending : new boolean[] {true, false}) {
-            String name = indexName(row) + (ascending ? "_asc" : "_desc");
+            // _asc2/_desc2: bản partial theo (tenant, loại); bản cũ
+            // không partial bị drop sau khi bản mới valid (dưới).
+            String name = indexName(row) + (ascending ? "_asc2" : "_desc2");
             if (ensureIndex(name,
                     promotedSortDdl(row, name, ascending, measureSlots))) {
                 done++;
             }
+        }
+        if (indexName == null || done > 0) {
+            // Vừa tạo bản partial (kể cả DB cũ đã có index_name): dọn bản
+            // sắp xếp không partial của gate2 nếu còn.
+            try (Connection conn = dataSource.getConnection()) {
+                conn.setAutoCommit(true);
+                try (Statement st = conn.createStatement()) {
+                    st.execute("DROP INDEX CONCURRENTLY IF EXISTS "
+                            + indexName(row) + "_asc");
+                    st.execute("DROP INDEX CONCURRENTLY IF EXISTS "
+                            + indexName(row) + "_desc");
+                }
+            }
+            done++;
         }
         if (unique) {
             try {
@@ -672,8 +701,8 @@ public class PromotionRegistry {
                 return;
             }
         }
-        String name = indexName(row) + "_v3";
-        ensureIndex(name, expressionDdl(field, name));
+        String name = indexName(row) + "_v4";
+        ensureIndex(name, expressionDdl(row, field, name));
         if (oldName != null && !oldName.equals(name)) {
             try (Connection conn = dataSource.getConnection()) {
                 conn.setAutoCommit(true);
@@ -767,15 +796,19 @@ public class PromotionRegistry {
                 : " INCLUDE (" + String.join(", ", slots) + ")";
     }
 
-    static String expressionDdl(FieldDef field, String name) {
+    static String expressionDdl(RegistryRow row, FieldDef field,
+                                String name) {
         // Không INCLUDE slot số: chỉ mục biểu thức JSONB không đi
         // index-only scan được trên PostgreSQL (biến data trong vị
         // từ/groupBy), INCLUDE chỉ phình chỉ mục (đo gate2). id
         // trailing để lọc + sắp id không lật plan sang pkey.
+        // Partial theo (tenant, loại) như chỉ mục sắp xếp.
         return "CREATE INDEX CONCURRENTLY IF NOT EXISTS " + name
                 + " ON record_instance (tenant_id, type_key, ("
                 + jsonbExpression(field, "") + "), id)"
-                + " WHERE deleted_at IS NULL";
+                + " WHERE deleted_at IS NULL AND tenant_id = '"
+                + literal(row.tenantId()) + "' AND type_key = '"
+                + literal(row.typeKey()) + "'";
     }
 
     static String promotedSortDdl(RegistryRow row, String name,
@@ -784,7 +817,10 @@ public class PromotionRegistry {
         return "CREATE INDEX CONCURRENTLY IF NOT EXISTS " + name
                 + " ON record_instance (tenant_id, type_key, " + row.slot()
                 + (ascending ? " ASC" : " DESC") + " NULLS LAST, id ASC)"
-                + includeClause(measureSlots) + " WHERE deleted_at IS NULL";
+                + includeClause(measureSlots)
+                + " WHERE deleted_at IS NULL AND tenant_id = '"
+                + literal(row.tenantId()) + "' AND type_key = '"
+                + literal(row.typeKey()) + "'";
     }
 
     static String uniqueDdl(RegistryRow row, String name) {
@@ -982,13 +1018,15 @@ public class PromotionRegistry {
         }
         FieldDef field = def.field(row.fieldKey());
         boolean trigram = row.kind().equals("trigram");
-        String name = indexName(row) + (trigram ? "" : "_v3");
+        String name = indexName(row) + (trigram ? "_p" : "_v4");
         String ddl = trigram
                 ? "CREATE INDEX CONCURRENTLY IF NOT EXISTS " + name
                         + " ON record_instance USING gin ((data->>'"
                         + field.name() + "') gin_trgm_ops) "
-                        + "WHERE deleted_at IS NULL"
-                : expressionDdl(field, name);
+                        + "WHERE deleted_at IS NULL AND tenant_id = '"
+                        + literal(row.tenantId()) + "' AND type_key = '"
+                        + literal(row.typeKey()) + "'"
+                : expressionDdl(row, field, name);
         ensureIndex(name, ddl);
         try (Connection conn = dataSource.getConnection()) {
             markStatus(conn, row, "ready", name);

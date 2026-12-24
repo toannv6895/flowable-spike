@@ -23,12 +23,15 @@ class PromotionRegistryDdlTest {
 
     @Test
     void expressionIndexHasIdTrailingNoInclude() {
-        String ddl = PromotionRegistry.expressionDdl(
-                field("branch", "string"), "ix_test_v3");
+        var row = new PromotionRegistry.RegistryRow("t", "order",
+                "branch", "expression", null, "ready");
+        String ddl = PromotionRegistry.expressionDdl(row,
+                field("branch", "string"), "ix_test_v4");
         assertThat(ddl).contains(
                 "(tenant_id, type_key, (data->>'branch'), id)")
                 .doesNotContain("INCLUDE")
-                .contains("WHERE deleted_at IS NULL")
+                .contains("WHERE deleted_at IS NULL "
+                        + "AND tenant_id = 't' AND type_key = 'order'")
                 .contains("CONCURRENTLY");
     }
 
@@ -40,7 +43,9 @@ class PromotionRegistryDdlTest {
                 List.of("prom_num_2"));
         String desc = PromotionRegistry.promotedSortDdl(row, "ix_a_desc",
                 false, List.of("prom_num_2"));
-        assertThat(asc).contains("prom_num_1 ASC NULLS LAST, id ASC");
+        assertThat(asc).contains("prom_num_1 ASC NULLS LAST, id ASC")
+                .contains("WHERE deleted_at IS NULL "
+                        + "AND tenant_id = 't' AND type_key = 'order'");
         assertThat(desc).contains("prom_num_1 DESC NULLS LAST, id ASC");
         // INCLUDE chỉ slot measure aggregatable, không cả 4 slot số.
         assertThat(asc).contains("INCLUDE (prom_num_2)");

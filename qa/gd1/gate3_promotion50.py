@@ -194,10 +194,10 @@ def main():
               and f.status='ready' and (
                 not exists (select 1 from pg_class c join pg_index i
                   on i.indexrelid=c.oid and i.indisvalid
-                  where c.relname = f.index_name || '_asc')
+                  where c.relname = f.index_name || '_asc2')
                 or not exists (select 1 from pg_class c join pg_index i
                   on i.indexrelid=c.oid and i.indisvalid
-                  where c.relname = f.index_name || '_desc')
+                  where c.relname = f.index_name || '_desc2')
                 or f.index_name is null)"""))
     t_idx = time.perf_counter()
     missing_idx = missing_sort_indexes()
