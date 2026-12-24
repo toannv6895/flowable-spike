@@ -1,5 +1,5 @@
 # step7a freeze mappings inventory: METHOD full-path, one line per handler mapping, sorted
-# total=645
+# total=650
 DELETE /api/comments/{commentId}
 DELETE /api/comments/{commentId}/attachments/{attachmentId}
 DELETE /api/content-api/content-service/content-items/{id}
@@ -21,6 +21,7 @@ DELETE /api/identity/access/availability/{id}
 DELETE /api/identity/access/denylist/{id}
 DELETE /api/identity/access/department-mappings/{id}
 DELETE /api/identity/access/groups/{kind}/{key}
+DELETE /api/identity/admin/environments/{envKey}
 DELETE /api/inspect/instances/{type}/{id}
 DELETE /api/inspect/instances/{type}/{id}/breakpoints/{activityId}
 DELETE /api/inspect/instances/{type}/{id}/variables/{name}
@@ -174,6 +175,7 @@ GET /api/identity/access/groups
 GET /api/identity/access/saml
 GET /api/identity/access/step-up-policy
 GET /api/identity/access/sync-schedule
+GET /api/identity/admin/environments
 GET /api/identity/admin/group-mappings
 GET /api/identity/admin/provider
 GET /api/identity/admin/provider/audit
@@ -182,6 +184,7 @@ GET /api/identity/admin/sync/runs
 GET /api/identity/callback
 GET /api/identity/config
 GET /api/identity/discovery
+GET /api/identity/environment/current
 GET /api/identity/front-channel-logout
 GET /api/identity/groups
 GET /api/identity/login
@@ -443,6 +446,7 @@ POST /api/identity/access/denylist
 POST /api/identity/access/department-mappings/apply
 POST /api/identity/access/saml/metadata/import
 POST /api/identity/access/saml/metadata/preview
+POST /api/identity/admin/environments/{envKey}/test
 POST /api/identity/admin/provider/activate
 POST /api/identity/admin/provider/diff
 POST /api/identity/admin/provider/dry-run
@@ -611,6 +615,7 @@ PUT /api/identity/access/deprovision-policies
 PUT /api/identity/access/groups
 PUT /api/identity/access/step-up-policy
 PUT /api/identity/access/sync-schedule
+PUT /api/identity/admin/environments/{envKey}
 PUT /api/identity/admin/group-mappings
 PUT /api/identity/admin/provider
 PUT /api/org/delegates/{id}

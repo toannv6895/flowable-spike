@@ -10,6 +10,9 @@ import com.example.spike.identity.application.IdentityProperties;
 import com.example.spike.identity.application.OidcClientService;
 import com.example.spike.identity.sync.CanonicalMembershipService;
 import com.example.spike.identity.domain.ErrorCodes;
+import com.example.spike.identity.environment.EnvironmentAccessFilter;
+import com.example.spike.identity.environment.EnvironmentHostFilter;
+import com.example.spike.identity.environment.EnvironmentRegistryService;
 import com.example.spike.web.api.EgressBlockedException;
 import com.example.spike.web.api.EgressGuard;
 import com.example.spike.web.api.HttpTransport;
@@ -82,6 +85,7 @@ public class IdentitySecurityConfiguration {
     /** Identity endpoints reachable before authentication (oidc mode). */
     static final List<String> IDENTITY_PUBLIC_PATHS = List.of(
             "/api/identity/config",
+            "/api/identity/environment/current",
             "/api/identity/discovery",
             "/api/identity/login",
             "/api/identity/callback",
@@ -107,6 +111,7 @@ public class IdentitySecurityConfiguration {
     private final org.springframework.beans.factory.ObjectProvider<
             com.example.spike.kernel.context.CurrentUserContext>
             userContext;
+    private final EnvironmentRegistryService environments;
     private final EgressGuard egressGuard;
     private final HttpTransport httpTransport;
 
@@ -124,6 +129,7 @@ public class IdentitySecurityConfiguration {
             org.springframework.beans.factory.ObjectProvider<
                     com.example.spike.kernel.context
                             .CurrentUserContext> userContext,
+            EnvironmentRegistryService environments,
             EgressGuard egressGuard, HttpTransport httpTransport) {
         this.properties = properties;
         this.environment = environment;
@@ -135,6 +141,7 @@ public class IdentitySecurityConfiguration {
         this.registry = registry;
         this.access = access;
         this.userContext = userContext;
+        this.environments = environments;
         this.egressGuard = egressGuard;
         this.httpTransport = httpTransport;
     }
@@ -160,11 +167,15 @@ public class IdentitySecurityConfiguration {
             // A BFF session (e.g. SAML login) still bridges identity
             // and enforces CSRF when its cookie is presented.
             http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                    .addFilterBefore(environmentHostFilter(),
+                            AuthorizationFilter.class)
                     .addFilterBefore(sessionFilter(),
                             AuthorizationFilter.class)
                     .addFilterBefore(
                             new RuntimeIdentityGuardFilter(properties,
                                     environment),
+                            AuthorizationFilter.class)
+                    .addFilterBefore(new EnvironmentAccessFilter(),
                             AuthorizationFilter.class);
             return http.build();
         }
@@ -207,6 +218,8 @@ public class IdentitySecurityConfiguration {
                                 JwtIdentityBridgeFilter.writeError(response,
                                         403, ErrorCodes.FORBIDDEN,
                                         "Authenticated caller is not allowed")))
+                .addFilterBefore(environmentHostFilter(),
+                        BearerTokenAuthenticationFilter.class)
                 .addFilterBefore(new OpaqueTokenIntrospectionFilter(
                                 properties, oidcClient, claimMapper, registry,
                                 access == null ? null : access.getIfAvailable()),
@@ -218,6 +231,8 @@ public class IdentitySecurityConfiguration {
                 .addFilterAfter(
                         new RuntimeIdentityGuardFilter(properties,
                                 environment),
+                        BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new EnvironmentAccessFilter(),
                         BearerTokenAuthenticationFilter.class);
         LOG.info("spike.identity.mode=oidc — Bearer JWT required "
                 + "(issuer={}, jwkSetUri={}, userClaim={}, groupsClaim={}, "
@@ -228,6 +243,10 @@ public class IdentitySecurityConfiguration {
                 properties.getOidc().getGroupsClaim(),
                 properties.getOidc().getTenantClaim());
         return http.build();
+    }
+
+    private EnvironmentHostFilter environmentHostFilter() {
+        return new EnvironmentHostFilter(environments, environment);
     }
 
     private BffSessionFilter sessionFilter() {

@@ -5502,3 +5502,13 @@ body .ant-tabs-extra-content{flex:0 0 auto}
 .inspect-evaluate>.ds-field{flex:1 1 160px;min-width:0}
 .inspect-evaluate input{flex:none;width:100%;box-sizing:border-box}
 .inspect-evaluate>.ds-btn{flex:0 0 auto;min-height:32px}
+/* Deployment environment banner + admin (subdomain/SSO slice). */
+.env-banner { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); }
+.env-banner-dev { color: #0e7490; border-color: #0e7490; }
+.env-banner-test { color: #b45309; border-color: #b45309; }
+.env-banner-prod { color: #b91c1c; border-color: #b91c1c; }
+.environment-admin { margin-top: 16px; }
+.environment-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.environment-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.environment-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }
+.brand { display: flex; align-items: center; gap: 10px; }
