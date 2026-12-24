@@ -4,7 +4,9 @@ import java.util.Map;
 
 import com.example.spike.web.api.HeaderAccessService;
 import com.example.spike.form.api.ApiPaths;
+import com.example.spike.form.application.ComponentPermissionService;
 import com.example.spike.form.application.FormQueryTableService;
+import com.example.spike.form.api.FormFields;
 import com.example.spike.kernel.http.ApiHeaders;
 import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,11 +30,14 @@ public class FormQueryTableController {
 
     private final FormQueryTableService queryTableService;
     private final HeaderAccessService accessControl;
+    private final ComponentPermissionService componentPermissions;
 
     public FormQueryTableController(FormQueryTableService queryTableService,
-                                    HeaderAccessService accessControl) {
+                                    HeaderAccessService accessControl,
+                                    ComponentPermissionService componentPermissions) {
         this.queryTableService = queryTableService;
         this.accessControl = accessControl;
+        this.componentPermissions = componentPermissions;
     }
 
     @PostMapping(ApiPaths.QUERY_TABLE)
@@ -43,6 +48,14 @@ public class FormQueryTableController {
             @RequestBody(required = false) JsonNode body) {
         var identity = accessControl.identity(user, tenant, groups);
         accessControl.requireAccessForms(identity);
+        // gridData/masterDetail with permissionGroups name themselves
+        // via componentRef; the check is fail-closed (see
+        // ComponentPermissionService).
+        if (body != null && body.isObject()) {
+            componentPermissions.require(identity.effectiveTenant(),
+                    identity.groups(), identity.isSystem(),
+                    body.get(FormFields.COMPONENT_REF));
+        }
         return queryTableService.query(identity.userId(), identity.effectiveTenant(),
                 identity.groups(), body);
     }

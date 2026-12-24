@@ -269,6 +269,15 @@ public class FormSubmissionValidator {
             // visibleWhen/requiredWhen. A hidden container hides its whole
             // subtree; a disabled container suppresses required inside it.
             if (ComponentTypes.isContainer(type)) {
+                if (ComponentTypes.SPLITTER.equals(type)
+                        && !FormP0GridValidator.groupsAllow(component,
+                                state.attachmentContext == null
+                                        ? java.util.Set.of()
+                                        : state.attachmentContext.groups(),
+                                state.attachmentContext != null
+                                        && state.attachmentContext.system())) {
+                    continue;
+                }
                 if (isVisible(component, context, actor)) {
                     cleanContainer(component, type, submitted, context, cleaned, problems,
                             ignoreValidation, suppressRequired || !enabled, pathPrefix, actor,
@@ -385,7 +394,20 @@ public class FormSubmissionValidator {
                 continue;
             }
             JsonNode coerced = ignoreValidation ? value
-                    : checkType(component, type, value, path, problems);
+                    : ComponentTypes.GRID_DATA.equals(type)
+                            || ComponentTypes.PROPERTY_GRID.equals(type)
+                            ? FormP0GridValidator.cleanSubmission(
+                                    component, type, value, path,
+                                    state.attachmentContext == null
+                                            ? java.util.Set.of()
+                                            : state.attachmentContext
+                                                    .groups(),
+                                    state.attachmentContext != null
+                                            && state.attachmentContext
+                                                    .system(),
+                                    problems)
+                            : checkType(component, type, value, path,
+                                    problems);
             if (coerced != null) {
                 storeValue(cleaned, variable, type, coerced, required, path, problems);
                 if (!ignoreValidation) {
@@ -504,7 +526,8 @@ public class FormSubmissionValidator {
         }
         String field = switch (type) {
             case ComponentTypes.WIZARD -> FormFields.STEPS;
-            case ComponentTypes.ACCORDION -> FormFields.SECTIONS;
+            case ComponentTypes.ACCORDION, ComponentTypes.SPLITTER ->
+                    FormFields.SECTIONS;
             default -> FormFields.TABS;
         };
         JsonNode groups = component.get(field);
@@ -1021,6 +1044,8 @@ public class FormSubmissionValidator {
                             ? PickerExistenceLookup.Verdict.EXISTS
                             : recordVerdict(component, scalarValues(value),
                                     context, state);
+            case ComponentTypes.GRID_DATA ->
+                    gridDataVerdict(component, value, context, state);
             default -> PickerExistenceLookup.Verdict.EXISTS;
         };
         if (verdict == PickerExistenceLookup.Verdict.NOT_FOUND) {
@@ -1042,6 +1067,49 @@ public class FormSubmissionValidator {
         List<JsonNode> values = new ArrayList<>();
         value.forEach(values::add);
         return values;
+    }
+
+    /**
+     * gridData selection existence: the selected row key(s) must belong
+     * to the query/datasource rows in the caller's tenant. A dataObject
+     * query is checked through the same datasource items the picker
+     * reads, keyed by gridData.rowKeyField; processVariables rows have
+     * no stable key source to vouch against, so they fail closed only
+     * when a definitionKey is absent... (see below).
+     */
+    private PickerExistenceLookup.Verdict gridDataVerdict(
+            JsonNode component, JsonNode value,
+            Map<String, Object> context, State state) {
+        JsonNode query = component.get(FormFields.QUERY);
+        if (query != null && query.isObject()) {
+            String source = text(query, FormFields.SOURCE);
+            if (!"dataObject".equals(source)) {
+                // processVariables: rows are running instances already
+                // tenant-scoped by the query endpoint; no key registry
+                // exists to re-check against without re-running the
+                // query, so accept the scalar shape checked earlier.
+                return PickerExistenceLookup.Verdict.EXISTS;
+            }
+            String definitionKey = text(query, FormFields.DEFINITION_KEY);
+            if (definitionKey == null || definitionKey.isBlank()) {
+                return PickerExistenceLookup.Verdict.UNVERIFIABLE;
+            }
+            tools.jackson.databind.node.ObjectNode probe =
+                    (tools.jackson.databind.node.ObjectNode)
+                            component.deepCopy();
+            tools.jackson.databind.node.ObjectNode datasource =
+                    probe.putObject(FormFields.DATASOURCE);
+            datasource.put(FormFields.TYPE, "dataObject");
+            datasource.put(FormFields.DEFINITION_KEY, definitionKey);
+            String rowKeyField = text(component.path("gridData"),
+                    "rowKeyField");
+            if (rowKeyField != null && !rowKeyField.isBlank()) {
+                datasource.put(FormFields.VALUE_FIELD, rowKeyField);
+                datasource.put(FormFields.LABEL_FIELD, rowKeyField);
+            }
+            return recordVerdict(probe, scalarValues(value), context, state);
+        }
+        return recordVerdict(component, scalarValues(value), context, state);
     }
 
     private PickerExistenceLookup.Verdict recordVerdict(JsonNode component,

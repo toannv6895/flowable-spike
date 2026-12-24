@@ -567,9 +567,8 @@ metric.apiSurfaceContentClasses=12
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
-# P0 element lát A 2026-12-24: +6 ComponentTypes (lookup/tagbox/treeSelect/masked/currency/dateRange), field constants giữ private trong validator.
-metric.apiSurfaceFormPublicMembers=247
-metric.frameworkApiForm=11
+# P0 elements giai đoạn 1 tích hợp A+B 2026-12-24: 241 +6 lát A (lookup/tagbox/treeSelect/masked/currency/dateRange) +3 lát B (gridData/propertyGrid/splitter) = 250; field constants giữ private trong validator.
+metric.apiSurfaceFormPublicMembers=250metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
 metric.frameworkApiPage=3

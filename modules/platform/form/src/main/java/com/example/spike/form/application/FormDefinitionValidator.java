@@ -696,6 +696,16 @@ public class FormDefinitionValidator {
             // Element P0 lát A: cấu hình riêng từng element.
             FormElementValidator.validateDefinition(component, type, problems);
         }
+        if (FormP0GridValidator.isP0GridType(type)) {
+            FormP0GridValidator.validateDefinition(component, type, problems);
+            if (ComponentTypes.GRID_DATA.equals(type)) {
+                validateColumns(component.get(FormFields.COLUMNS), problems);
+                JsonNode gridQuery = component.get(FormFields.QUERY);
+                if (gridQuery != null && !gridQuery.isNull()) {
+                    validateQuery(gridQuery, problems);
+                }
+            }
+        }
         validateLayout(component, problems);
         validateBaseProps(component, problems);
         // Validation/event contract fields (validations, computed,
@@ -2002,7 +2012,8 @@ public class FormDefinitionValidator {
         }
         String field = switch (type) {
             case ComponentTypes.WIZARD -> FormFields.STEPS;
-            case ComponentTypes.ACCORDION -> FormFields.SECTIONS;
+            case ComponentTypes.ACCORDION, ComponentTypes.SPLITTER ->
+                    FormFields.SECTIONS;
             default -> FormFields.TABS;
         };
         JsonNode groups = component.get(field);

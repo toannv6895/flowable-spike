@@ -65,4 +65,14 @@ public class FormValidationServiceImpl implements FormValidationService {
     public List<String> stylingProblems(JsonNode component, String type) {
         return ComponentStyling.problems(component, type);
     }
+
+    @Override
+    public List<ValidationProblem> p0GridProblems(JsonNode component,
+                                                  String type) {
+        List<ValidationProblem> problems = new java.util.ArrayList<>();
+        if (FormP0GridValidator.isP0GridType(type)) {
+            FormP0GridValidator.validateDefinition(component, type, problems);
+        }
+        return problems;
+    }
 }

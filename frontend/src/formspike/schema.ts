@@ -54,8 +54,10 @@ export type ComponentType =
   // lookup chuỗi, tagbox mảng chuỗi, treeSelect chuỗi|mảng chuỗi,
   // masked chuỗi thô, currency decimal string, dateRange {from,to}.
   | 'lookup' | 'tagbox' | 'treeSelect' | 'masked' | 'currency'
-  | 'dateRange';
-
+  | 'dateRange'
+  // P0 desktop lát B: gridData/propertyGrid bind variable;
+  // splitter là container hai pane (sections), biến con phẳng.
+  | 'gridData' | 'propertyGrid' | 'splitter';
 export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel', 'tabs',
   'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
@@ -65,7 +67,7 @@ export const DISPLAY_COMPONENT_TYPES: readonly ComponentType[] = [
   'button', 'link', 'list', 'createInstanceButton',
   'userEventListenerButton', 'expressionButton', 'serviceButton',
   'dataObjectTable', 'serviceModelTable', 'attachmentList', 'imageGallery',
-  'datatable', 'kpi', 'scopeDetail', 'work-action', 'record',
+  'datatable', 'kpi', 'scopeDetail', 'work-action', 'record', 'splitter',
 ];
 
 export const PAGE_ONLY_COMPONENT_TYPES: readonly ComponentType[] = [
@@ -84,6 +86,7 @@ export function isDisplayComponent(type: ComponentType): boolean {
  *  panel/tabs/wizard/accordion/modal (biến con phẳng ở cấp form). */
 export const CONTAINER_COMPONENT_TYPES: readonly ComponentType[] = [
   'subform', 'panel', 'tabs', 'wizard', 'accordion', 'modal', 'masterDetail',
+  'splitter',
 ];
 
 export function isContainerComponent(type: ComponentType): boolean {
@@ -557,7 +560,72 @@ export interface DateRangeConfig {
   maxDays?: number;
   fromVariable?: string;
   toVariable?: string;
+/** Splitter hai pane: sizes/minSizes theo % (tổng 100), pane chứa
+ *  component con ở sections[0]/sections[1], biến con phẳng cấp form. */
+export type SplitterOrientation = 'horizontal' | 'vertical';
+export interface SplitterConfig {
+  orientation?: SplitterOrientation;
+  sizes?: [number, number];
+  minSizes?: [number, number];
+  collapsible?: [boolean, boolean];
+  height?: number;
 }
+
+/** gridData: bảng truy vấn phía server (POST /api/forms/query-table),
+ *  chọn dòng ghi khoá dòng vào variable (mảng khi selectable multiple),
+ *  fill nạp biến anh em từ dòng đang chọn như autocomplete. Cột ở
+ *  columns, truy vấn ở query, cỡ trang ở pageSize. */
+export interface GridDataConfig {
+  selectable?: 'none' | 'single' | 'multiple';
+  rowKeyField?: string;
+  searchFields?: string[];
+  fill?: Record<string, string>;
+  showSearch?: boolean;
+}
+
+export type PropertyFieldType =
+  | 'text' | 'number' | 'select' | 'switch' | 'date' | 'textarea'
+  | 'password';
+export const PROPERTY_FIELD_TYPES: readonly PropertyFieldType[] = [
+  'text', 'number', 'select', 'switch', 'date', 'textarea', 'password',
+];
+
+/** Một thuộc tính trong propertyGrid: name là khoá trong object variable. */
+export interface PropertyField {
+  name: string;
+  label?: LocalizedText;
+  type?: PropertyFieldType;
+  group?: LocalizedText;
+  options?: { label: LocalizedText; value: string }[];
+  required?: boolean;
+  readOnly?: boolean;
+  /** Che trong audit như password (kể cả khi type không phải password). */
+  sensitive?: boolean;
+  /** Chỉ nhóm này thấy/sửa được; backend loại giá trị khi nộp trái quyền. */
+  permissionGroups?: string[];
+  min?: number;
+  max?: number;
+  placeholder?: LocalizedText;
+}
+
+/** propertyGrid MVP: lưới thuộc tính sửa được, bind một object variable. */
+export interface PropertyGridConfig {
+  fields: PropertyField[];
+  columns?: 1 | 2;
+}
+
+/** masterDetail nâng cấp: layout splitter + truy vấn master phía server
+ *  qua query (không khai masterDetail/query = hành vi cũ datasource). */
+export interface MasterDetailConfig {
+  layout?: 'splitter' | 'stacked';
+  orientation?: SplitterOrientation;
+  sizes?: [number, number];
+  minSizes?: [number, number];
+  collapsible?: [boolean, boolean];
+  height?: number;
+  searchFields?: string[];
+  rowKeyField?: string;
+  pageSize?: number;}
 
 export interface FormComponent {
   id: string;
@@ -767,7 +835,14 @@ export interface FormComponent {
   masked?: MaskedConfig;
   currency?: CurrencyConfig;
   dateRange?: DateRangeConfig;
-  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
+  /** gridData: cấu hình bảng server-side (xem GridDataConfig). */
+  gridData?: GridDataConfig;
+  /** propertyGrid: danh sách thuộc tính (xem PropertyGridConfig). */
+  propertyGrid?: PropertyGridConfig;
+  /** splitter: cấu hình hai pane; pane con ở sections. */
+  splitter?: SplitterConfig;
+  /** masterDetail: layout splitter/truy vấn server (xem MasterDetailConfig). */
+  masterDetail?: MasterDetailConfig;  /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)
    *  và số cột trống phía trước (0-11). Adapter đóng các component liên
    *  tiếp thành hàng grid antd; definition cũ không có layout render
    *  như cũ (mỗi component một hàng). span+offset không được vượt 12. */
