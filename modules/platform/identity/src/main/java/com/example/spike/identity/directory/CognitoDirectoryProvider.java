@@ -51,12 +51,14 @@ public class CognitoDirectoryProvider implements IdentityDirectoryProvider {
     private final DirectoryProperties properties;
     private final SecretResolver secrets;
     private final Supplier<CognitoIdentityProviderClient> clientFactory;
+    /** Non-null = tenant-authored config, tenant-bound secrets. */
+    private final String tenantId;
     private volatile CognitoIdentityProviderClient client;
     private volatile String lastWatermark;
 
     @Autowired
     public CognitoDirectoryProvider(DirectoryProperties properties, SecretResolver secrets) {
-        this(properties, secrets, null);
+        this(properties, secrets, (Supplier<CognitoIdentityProviderClient>) null);
     }
 
     /**
@@ -66,9 +68,22 @@ public class CognitoDirectoryProvider implements IdentityDirectoryProvider {
      */
     public CognitoDirectoryProvider(DirectoryProperties properties, SecretResolver secrets,
                                     Supplier<CognitoIdentityProviderClient> clientFactory) {
+        this(properties, secrets, clientFactory, null);
+    }
+
+    public CognitoDirectoryProvider(DirectoryProperties properties,
+                                    SecretResolver secrets, String tenantId) {
+        this(properties, secrets, null, tenantId);
+    }
+
+    private CognitoDirectoryProvider(DirectoryProperties properties,
+                                     SecretResolver secrets,
+                                     Supplier<CognitoIdentityProviderClient> clientFactory,
+                                     String tenantId) {
         this.properties = properties;
         this.secrets = secrets;
         this.clientFactory = clientFactory;
+        this.tenantId = tenantId;
     }
 
     @Override public String source() { return DirectoryProperties.TYPE_COGNITO; }
@@ -262,8 +277,12 @@ public class CognitoDirectoryProvider implements IdentityDirectoryProvider {
                 : SecretContext.Destination.of("https",
                         "cognito-idp." + cfg.getRegion()
                                 + ".amazonaws.com", 443);
-        return secrets.resolve(SecretContext.operator(
-                SecretContext.Purpose.OPERATOR, destination), ref);
+        return secrets.resolve(tenantId == null
+                ? SecretContext.operator(SecretContext.Purpose.OPERATOR,
+                        destination)
+                : SecretContext.tenant(tenantId,
+                        SecretContext.Purpose.IDENTITY_DIRECTORY,
+                        destination), ref);
     }
 
     private String userPoolId(DirectoryProperties.Cognito cfg) {
