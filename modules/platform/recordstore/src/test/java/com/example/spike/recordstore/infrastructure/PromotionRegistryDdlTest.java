@@ -109,6 +109,100 @@ class PromotionRegistryDdlTest {
     }
 
     @Test
+    void demotedOrRenamedFieldFreesItsSlot() {
+        // m0..m3 aggregatable đầy trần NUM=4; demote m3 rồi thêm m4:
+        // slot của m3 phải được giải phóng, không chặn m4 oan.
+        var existing = List.of(
+                new PromotionRegistry.RegistryRow("t", "order", "m0",
+                        "promoted", "prom_num_1", "ready"),
+                new PromotionRegistry.RegistryRow("t", "order", "m1",
+                        "promoted", "prom_num_2", "ready"),
+                new PromotionRegistry.RegistryRow("t", "order", "m2",
+                        "promoted", "prom_num_3", "ready"),
+                new PromotionRegistry.RegistryRow("t", "order", "m3",
+                        "promoted", "prom_num_4", "ready"));
+        var demoted = RecordStoreDomainTest.definition(List.of(
+                RecordStoreDomainTest.field("m0", "decimal", false, false,
+                        false, false, true),
+                RecordStoreDomainTest.field("m1", "decimal", false, false,
+                        false, false, true),
+                RecordStoreDomainTest.field("m2", "decimal", false, false,
+                        false, false, true),
+                RecordStoreDomainTest.field("m3", "decimal", false, false,
+                        false, false, false),
+                RecordStoreDomainTest.field("m4", "decimal", false, false,
+                        false, false, true)),
+                List.of());
+        assertThat(PromotionRegistry.assignSlots(demoted, existing))
+                .containsEntry("m4", "prom_num_4")
+                .doesNotContainKey("m3");
+        // Đổi tên m3 -> m3_new (trường cũ vắng mặt) cũng giải phóng.
+        var renamed = RecordStoreDomainTest.definition(List.of(
+                RecordStoreDomainTest.field("m0", "decimal", false, false,
+                        false, false, true),
+                RecordStoreDomainTest.field("m1", "decimal", false, false,
+                        false, false, true),
+                RecordStoreDomainTest.field("m2", "decimal", false, false,
+                        false, false, true),
+                RecordStoreDomainTest.field("m3_new", "decimal", false,
+                        false, false, false, true)),
+                List.of());
+        assertThat(PromotionRegistry.assignSlots(renamed, existing))
+                .containsEntry("m3_new", "prom_num_4");
+        // Hàng dropped không giữ slot kể cả trường còn đủ điều kiện.
+        var dropped = List.of(new PromotionRegistry.RegistryRow("t",
+                "order", "m0", "promoted", "prom_num_1", "dropped"));
+        assertThat(PromotionRegistry.assignSlots(renamed, dropped))
+                .containsEntry("m0", "prom_num_1");
+    }
+
+    @Test
+    void staleRowsDetectedForDemoteAndRename() {
+        var def = RecordStoreDomainTest.definition(List.of(
+                RecordStoreDomainTest.field("branch", "string", false,
+                        false, false, false, false)),
+                List.of());
+        assertThat(PromotionRegistry.isStale(def,
+                new PromotionRegistry.RegistryRow("t", "order", "branch",
+                        "promoted", "prom_text_1", "ready"))).isTrue();
+        assertThat(PromotionRegistry.isStale(def,
+                new PromotionRegistry.RegistryRow("t", "order", "old_name",
+                        "promoted", "prom_text_1", "ready"))).isTrue();
+        assertThat(PromotionRegistry.isStale(def,
+                new PromotionRegistry.RegistryRow("t", "order", "branch",
+                        "promoted", "prom_text_1", "dropped"))).isFalse();
+    }
+
+    @Test
+    void ensureOffsetRotatesPastFirst200ReadyRows() {
+        assertThat(PromotionRegistry.nextEnsureOffset(0, 200))
+                .isEqualTo(200);
+        assertThat(PromotionRegistry.nextEnsureOffset(200, 150))
+                .isEqualTo(0);
+        assertThat(PromotionRegistry.nextEnsureOffset(0, 0)).isEqualTo(0);
+    }
+
+    @Test
+    void backfillSqlFillsAllSlotsInOnePassWithDistinctPredicate() {
+        var rows = List.of(
+                new PromotionRegistry.RegistryRow("t", "order", "branch",
+                        "promoted", "prom_text_1", "pending"),
+                new PromotionRegistry.RegistryRow("t", "order", "amount",
+                        "promoted", "prom_num_1", "pending"));
+        var fields = List.of(
+                RecordStoreDomainTest.field("branch", "string", false,
+                        false, true, false, false),
+                RecordStoreDomainTest.field("amount", "decimal", false,
+                        false, false, false, true));
+        String sql = PromotionRegistry.backfillSql(rows, fields);
+        assertThat(sql).contains("prom_text_1 = data->>'branch'")
+                .contains("prom_num_1 = safe_numeric(data->>'amount')")
+                .contains("prom_text_1 IS DISTINCT FROM (data->>'branch')")
+                .contains("OR prom_num_1 IS DISTINCT FROM "
+                        + "(safe_numeric(data->>'amount'))");
+    }
+
+    @Test
     void indexNamesAreStablePerFieldAndKind() {
         var a = new PromotionRegistry.RegistryRow("t", "order", "amount",
                 "promoted", "prom_num_1", "ready");
