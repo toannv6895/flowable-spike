@@ -48,10 +48,10 @@ import tools.jackson.databind.node.ObjectNode;
  * tục phần còn thiếu nhờ kiểm tra trạng thái từng thành phần +
  * clientId dữ liệu mẫu xác định.
  *
- * <p>Báo cáo/mẫu in: định nghĩa đóng trong gói, nhưng bề mặt
- * publish thuộc đội B và chưa có interface trong cây này — bước
- * báo DEFERRED tường minh thay vì ghi vòng, integrator nối khi
- * đội B hợp nhất.
+ * <p>Báo cáo/mẫu in cài qua {@link RecordReportService}/
+ * {@link RecordPrintService} của đội B (draft → publish đúng
+ * validator); service vắng (profile không có kho báo cáo) thì
+ * bước báo DEFERRED tường minh thay vì ghi vòng.
  */
 @Component
 public class TemplateInstallExecutor {
@@ -59,18 +59,36 @@ public class TemplateInstallExecutor {
     private final RecordDefinitionService definitions;
     private final DataActionDefinitionService actions;
     private final ObjectProvider<DataAccessPolicyService> policies;
+    private final ObjectProvider<RecordReportService> reports;
+    private final ObjectProvider<RecordPrintService> prints;
     private final RecordStore store;
     private final ObjectMapper mapper = new ObjectMapper();
 
+    @org.springframework.beans.factory.annotation.Autowired
+    public TemplateInstallExecutor(RecordDefinitionService definitions,
+                                   DataActionDefinitionService actions,
+                                   ObjectProvider<DataAccessPolicyService>
+                                           policies,
+                                   ObjectProvider<RecordReportService>
+                                           reports,
+                                   ObjectProvider<RecordPrintService>
+                                           prints,
+                                   RecordStore store) {
+        this.definitions = definitions;
+        this.actions = actions;
+        this.policies = policies;
+        this.reports = reports;
+        this.prints = prints;
+        this.store = store;
+    }
+
+    /** Constructor test/cũ: không có bề mặt báo cáo/in. */
     public TemplateInstallExecutor(RecordDefinitionService definitions,
                                    DataActionDefinitionService actions,
                                    ObjectProvider<DataAccessPolicyService>
                                            policies,
                                    RecordStore store) {
-        this.definitions = definitions;
-        this.actions = actions;
-        this.policies = policies;
-        this.store = store;
+        this(definitions, actions, policies, null, null, store);
     }
 
     public record InstallOptions(String cloneSuffix,
@@ -88,10 +106,11 @@ public class TemplateInstallExecutor {
         TemplatePackage effective = renamed(pkg, options.suffix());
         List<TemplateInstallPreview.Item> items = plan(actor, effective);
         List<String> warnings = new ArrayList<>();
-        if (!effective.reports().isEmpty()
-                || !effective.printTemplates().isEmpty()) {
-            warnings.add("Báo cáo/mẫu in trong gói chờ bề mặt đội B "
-                    + "nối khi hợp nhất; phần còn lại cài bình thường");
+        if ((!effective.reports().isEmpty() && reportService() == null)
+                || (!effective.printTemplates().isEmpty()
+                        && printService() == null)) {
+            warnings.add("Báo cáo/mẫu in trong gói chờ bề mặt báo cáo "
+                    + "sẵn sàng; phần còn lại cài bình thường");
         }
         boolean installable = items.stream().noneMatch(i -> i.action()
                 == TemplateInstallPreview.ItemAction.CONFLICT);
@@ -117,16 +136,24 @@ public class TemplateInstallExecutor {
         for (TemplatePackage.NamedDefinition report : pkg.reports()) {
             items.add(new TemplateInstallPreview.Item(
                     TemplateInstallPreview.ItemKind.REPORT, report.key(),
-                    TemplateInstallPreview.ItemAction.DEFERRED,
-                    "Chờ bề mặt báo cáo đội B"));
+                    reportService() == null
+                            ? TemplateInstallPreview.ItemAction.DEFERRED
+                            : TemplateInstallPreview.ItemAction.CREATE,
+                    reportService() == null
+                            ? "Chờ bề mặt báo cáo sẵn sàng"
+                            : "Tạo mới + publish"));
         }
         for (TemplatePackage.NamedDefinition print
                 : pkg.printTemplates()) {
             items.add(new TemplateInstallPreview.Item(
                     TemplateInstallPreview.ItemKind.PRINT_TEMPLATE,
                     print.key(),
-                    TemplateInstallPreview.ItemAction.DEFERRED,
-                    "Chờ bề mặt mẫu in đội B"));
+                    printService() == null
+                            ? TemplateInstallPreview.ItemAction.DEFERRED
+                            : TemplateInstallPreview.ItemAction.CREATE,
+                    printService() == null
+                            ? "Chờ bề mặt mẫu in sẵn sàng"
+                            : "Tạo mới + publish"));
         }
         if (!pkg.sampleRows().isEmpty()) {
             items.add(new TemplateInstallPreview.Item(
@@ -317,15 +344,29 @@ public class TemplateInstallExecutor {
         }
         for (TemplatePackage.NamedDefinition report
                 : effective.reports()) {
-            steps.add(step("REPORT", report.key(),
-                    TemplateInstallResult.StepOutcome.DEFERRED,
-                    "Chờ bề mặt báo cáo đội B nối khi hợp nhất"));
+            TemplateInstallResult.Step s = installReport(actor, report);
+            steps.add(s);
+            changed |= s.outcome()
+                    == TemplateInstallResult.StepOutcome.CREATED;
+            if (s.outcome()
+                    == TemplateInstallResult.StepOutcome.FAILED) {
+                return result(pkg, options,
+                        TemplateInstallResult.Status.PARTIAL, steps,
+                        actor);
+            }
         }
         for (TemplatePackage.NamedDefinition print
                 : effective.printTemplates()) {
-            steps.add(step("PRINT_TEMPLATE", print.key(),
-                    TemplateInstallResult.StepOutcome.DEFERRED,
-                    "Chờ bề mặt mẫu in đội B nối khi hợp nhất"));
+            TemplateInstallResult.Step s = installPrint(actor, print);
+            steps.add(s);
+            changed |= s.outcome()
+                    == TemplateInstallResult.StepOutcome.CREATED;
+            if (s.outcome()
+                    == TemplateInstallResult.StepOutcome.FAILED) {
+                return result(pkg, options,
+                        TemplateInstallResult.Status.PARTIAL, steps,
+                        actor);
+            }
         }
         if (options.includeSample()
                 && !effective.sampleRows().isEmpty()) {
@@ -345,6 +386,134 @@ public class TemplateInstallExecutor {
                 changed ? TemplateInstallResult.Status.INSTALLED
                         : TemplateInstallResult.Status.ALREADY_INSTALLED,
                 steps, actor);
+    }
+
+
+    private RecordReportService reportService() {
+        return reports == null ? null : reports.getIfAvailable();
+    }
+
+    private RecordPrintService printService() {
+        return prints == null ? null : prints.getIfAvailable();
+    }
+
+    private TemplateInstallResult.Step installReport(
+            ActorContext actor,
+            TemplatePackage.NamedDefinition named) {
+        RecordReportService service = reportService();
+        if (service == null) {
+            return step("REPORT", named.key(),
+                    TemplateInstallResult.StepOutcome.DEFERRED,
+                    "Chờ bề mặt báo cáo sẵn sàng");
+        }
+        try {
+            boolean exists = service.list(actor).stream().anyMatch(
+                    def -> def.reportKey().equals(named.key())
+                            && def.status()
+                                    == com.example.spike.recordstore
+                                            .api.ReportDefinition
+                                            .Status.PUBLISHED);
+            if (exists) {
+                return step("REPORT", named.key(),
+                        TemplateInstallResult.StepOutcome
+                                .ALREADY_INSTALLED,
+                        "Đã có báo cáo published cùng mã, không ghi đè");
+            }
+            Map<String, Object> def = named.definition() == null
+                    ? Map.of() : named.definition();
+            List<com.example.spike.recordstore.api.ReportDefinition
+                    .Measure> measures = new ArrayList<>();
+            if (def.get("measures") instanceof List<?> rawMeasures) {
+                for (Object raw : rawMeasures) {
+                    if (raw instanceof Map<?, ?> measure) {
+                        measures.add(new com.example.spike.recordstore
+                                .api.ReportDefinition.Measure(
+                                text(measure.get("function")),
+                                text(measure.get("field")), Map.of()));
+                    }
+                }
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> filter = def.get("filter")
+                    instanceof Map<?, ?> rawFilter
+                    ? (Map<String, Object>) rawFilter : null;
+            service.saveDraft(actor,
+                    new com.example.spike.recordstore.api
+                            .ReportDefinition(actor.tenantId(),
+                            named.key(), 0, null, named.labels(),
+                            text(def.get("sourceTypeKey")),
+                            text(def.get("groupByField")), measures,
+                            filter, text(def.get("timeField")),
+                            text(def.get("timeBucket")),
+                            text(def.get("chartType")), null));
+            service.publish(actor, named.key());
+            return step("REPORT", named.key(),
+                    TemplateInstallResult.StepOutcome.CREATED,
+                    "Đã tạo + publish");
+        } catch (RuntimeException e) {
+            return step("REPORT", named.key(),
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    safeMessage(e));
+        }
+    }
+
+    private TemplateInstallResult.Step installPrint(
+            ActorContext actor,
+            TemplatePackage.NamedDefinition named) {
+        RecordPrintService service = printService();
+        if (service == null) {
+            return step("PRINT_TEMPLATE", named.key(),
+                    TemplateInstallResult.StepOutcome.DEFERRED,
+                    "Chờ bề mặt mẫu in sẵn sàng");
+        }
+        try {
+            boolean exists = service.list(actor).stream().anyMatch(
+                    def -> def.templateKey().equals(named.key())
+                            && def.status()
+                                    == com.example.spike.recordstore
+                                            .api.PrintTemplateDefinition
+                                            .Status.PUBLISHED);
+            if (exists) {
+                return step("PRINT_TEMPLATE", named.key(),
+                        TemplateInstallResult.StepOutcome
+                                .ALREADY_INSTALLED,
+                        "Đã có mẫu in published cùng mã, không ghi đè");
+            }
+            Map<String, Object> def = named.definition() == null
+                    ? Map.of() : named.definition();
+            String title = text(def.get("title"));
+            if (title == null) {
+                title = text(def.get("titleField"));
+            }
+            service.saveDraft(actor,
+                    new com.example.spike.recordstore.api
+                            .PrintTemplateDefinition(actor.tenantId(),
+                            named.key(), 0, null, named.labels(),
+                            text(def.get("typeKey")), title,
+                            textList(def.get("fields")),
+                            text(def.get("childField")),
+                            textList(def.get("childFields")),
+                            textList(def.get("totalFields")), null));
+            service.publish(actor, named.key());
+            return step("PRINT_TEMPLATE", named.key(),
+                    TemplateInstallResult.StepOutcome.CREATED,
+                    "Đã tạo + publish");
+        } catch (RuntimeException e) {
+            return step("PRINT_TEMPLATE", named.key(),
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    safeMessage(e));
+        }
+    }
+
+    private static String text(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private static List<String> textList(Object value) {
+        if (!(value instanceof List<?> list)) {
+            return List.of();
+        }
+        return list.stream().map(String::valueOf).toList();
     }
 
     private TemplateInstallResult.Step installType(ActorContext actor,
