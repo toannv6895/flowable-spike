@@ -1,11 +1,18 @@
 import { Identity } from '../../api/types';
 import { fetchBlob, requestJson } from '../../formspike/api';
-import { slugRoleKey } from './rbacLogic';
+import {
+  normalizePermissionAccess, normalizePermissionChangeResult,
+  normalizePermissionPreview, slugRoleKey,
+} from './rbacLogic';
 import type {
-  HubEnvironment, HubRole, PermissionDef, RoleVersion,
+  FeatureRoleChange, FeatureSubjectChange, HubEnvironment,
+  HubRole, PermissionAccess, PermissionDef, PermissionPreview,
+  RoleVersion,
 } from './rbacLogic';
 
-export type { HubEnvironment, HubRole } from './rbacLogic';
+export type {
+  HubEnvironment, HubRole, PermissionAccess, PermissionPreview,
+} from './rbacLogic';
 
 // Client Hub phase 1 (contract: docs/hub-status.md). Mọi endpoint
 // /api/hub/** gate access-hub/admin ở backend.
@@ -689,6 +696,44 @@ export const hubApi = {
 
   listPermissions: (identity: Identity) =>
     requestJson<PermissionDef[]>(identity, '/api/rbac/permissions'),
+
+  /** Feature-centric: ai đang có quyền này, qua vai/chủ thể nào. */
+  permissionAccess: async (identity: Identity, key: string):
+      Promise<PermissionAccess> => normalizePermissionAccess(
+    await requestJson<unknown>(identity,
+      `/api/rbac/permissions/${enc(key)}/access`), key),
+
+  /** Áp dụng sửa theo tính năng; 202 = chờ duyệt hai người. */
+  applyPermissionChanges: async (identity: Identity, key: string,
+      body: { reason: string | null; expiresAt: string | null;
+        roleChanges: FeatureRoleChange[];
+        subjectChanges: FeatureSubjectChange[] }) =>
+    normalizePermissionChangeResult(await requestJson<unknown>(
+      identity, `/api/rbac/permissions/${enc(key)}/changes`, {
+        method: 'POST',
+        body: JSON.stringify({
+          reason: body.reason,
+          expiresAt: body.expiresAt,
+          roleChanges: body.roleChanges.map((change) => ({
+            roleKey: change.roleKey, effect: change.effect,
+          })),
+          subjectChanges: body.subjectChanges.map((change) => ({
+            subjectType: change.subjectType,
+            subjectId: change.subjectId,
+            selected: change.action === 'assign',
+          })),
+        }),
+      })),
+
+  /** Xem trước quyết định cho người dùng thật (nhóm suy từ
+   * directory phía server, kèm dấu hiệu qua đường legacy). */
+  previewPermission: async (identity: Identity, userId: string,
+      permission: string): Promise<PermissionPreview> =>
+    normalizePermissionPreview(await requestJson<unknown>(
+      identity, '/api/rbac/preview', {
+        method: 'POST',
+        body: JSON.stringify({ userId, permission }),
+      }), userId, permission),
 
   roleVersions: (identity: Identity, id: string) =>
     requestJson<RoleVersion[]>(

@@ -350,3 +350,368 @@ export function menuVisibility(effective: string[]): {
       (s) => !admin && !granted.has(s.permission)),
   };
 }
+
+// --- Feature-centric: xem/sửa theo tính năng (permission) ------
+// Contract backend: GET /api/rbac/permissions/{key}/access,
+// POST /api/rbac/permissions/{key}/changes, POST /api/rbac/preview.
+// Adapter chuẩn hoá ở đây để UI không phụ thuộc biến thể tên trường
+// (roleKey/key, via/viaRoles, decision lồng/phẳng).
+
+export interface PermissionRoleAccess {
+  roleKey: string;
+  displayName: string;
+  effect: GrantEffect;
+  /** Grant nguồn hiệu lực (vd mẫu wildcard hub:*:read). */
+  source?: string | null;
+  system?: boolean;
+  /** Vai quản lý gán trực tiếp của chính permission này. */
+  managed?: boolean;
+  wildcard?: boolean;
+  /** Khoá sửa: vai hệ thống/quản lý hoặc hiệu lực wildcard. */
+  locked: boolean;
+  version?: number | null;
+  publishedEffect?: GrantEffect;
+  draftEffect?: GrantEffect | null;
+  draftVersion?: number | null;
+  pendingApproval?: boolean;
+}
+
+export interface PermissionSubjectAccess {
+  subjectType: string;
+  subjectId: string;
+  displayName?: string | null;
+  /** Đường tới quyền: tên vai / nhóm / "direct". */
+  via: string[];
+  effect?: GrantEffect;
+  /** Gán trực tiếp (gỡ được ở picker); qua vai/nhóm thì không. */
+  direct: boolean;
+  expiresAt?: string | null;
+  reason?: string | null;
+}
+
+export interface PermissionAccess {
+  permission: string;
+  description?: string | null;
+  sensitive?: boolean;
+  roles: PermissionRoleAccess[];
+  subjects: PermissionSubjectAccess[];
+}
+
+export interface PermissionPreview {
+  userId: string;
+  permission: string;
+  allowed: boolean;
+  reason?: string | null;
+  matchedRoleKey?: string | null;
+  matchedPermission?: string | null;
+  explanation: string[];
+  groups: string[];
+  /** Server có suy được nhóm chuẩn của user hay không. */
+  groupsResolved: boolean;
+  legacyBypassGroups: string[];
+  effectiveAllowed: boolean;
+  note?: string | null;
+  /** Quyền còn qua đường cũ (legacy) ngoài RBAC mới. */
+  legacyBypass: boolean;
+  legacyDetail?: string | null;
+}
+
+export interface FeatureRoleChange {
+  roleKey: string; effect: GrantEffect;
+}
+
+export interface FeatureSubjectChange {
+  subjectType: string; subjectId: string;
+  action: 'assign' | 'remove';
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+}
+
+function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function asText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim()
+    ? value : null;
+}
+
+export function normalizeGrantEffect(value: unknown): GrantEffect {
+  const text = String(value ?? '').toLowerCase()
+    .replace(/^wildcard-/, '');
+  if (['allow', 'allowed', 'grant', 'granted'].includes(text)) {
+    return 'allow';
+  }
+  if (['deny', 'denied', 'block', 'blocked'].includes(text)) {
+    return 'deny';
+  }
+  return 'none';
+}
+
+function normalizeRoleAccess(raw: unknown): PermissionRoleAccess | null {
+  const item = asRecord(raw);
+  const roleKey = asText(item.roleKey) ?? asText(item.key)
+    ?? asText(item.id);
+  if (!roleKey) return null;
+  const patterns = asArray(item.patterns ?? item.publishedPatterns)
+    .map((entry) => asText(entry))
+    .filter((entry): entry is string => Boolean(entry));
+  const source = patterns.length > 0 ? patterns.join(' · ')
+    : asText(item.sourcePermission)
+      ?? asText(item.matchedPermission)
+      ?? asText(item.grantPermission)
+      ?? asText(item.source) ?? asText(item.via);
+  // Hiệu lực sửa theo bản nháp nếu có (sắp hiệu lực), không thì
+  // bản đang hiệu lực; wildcard-* = chỉ mẫu khớp, khoá sửa.
+  const effectRaw = item.publishedEffect ?? item.draftEffect
+    ?? item.effect ?? item.grantEffect ?? item.access;
+  const wildcard = Boolean(item.wildcard)
+    || String(effectRaw ?? '').toLowerCase()
+      .startsWith('wildcard-');
+  const system = Boolean(item.system)
+    || item.roleType === 'system';
+  const managed = item.managed === true;
+  return {
+    roleKey,
+    displayName: asText(item.displayName) ?? asText(item.name)
+      ?? roleKey,
+    effect: normalizeGrantEffect(effectRaw),
+    source,
+    system,
+    managed,
+    wildcard,
+    locked: system || managed || wildcard || item.locked === true
+      || item.editable === false,
+    version: typeof item.publishedVersion === 'number'
+      ? item.publishedVersion
+      : typeof item.version === 'number' ? item.version : null,
+    publishedEffect: item.publishedEffect == null
+      ? undefined : normalizeGrantEffect(item.publishedEffect),
+    draftEffect: item.draftEffect == null
+      ? null : normalizeGrantEffect(item.draftEffect),
+    draftVersion: typeof item.draftVersion === 'number'
+      ? item.draftVersion : null,
+    pendingApproval: Boolean(item.pendingApproval),
+  };
+}
+
+function normalizeSubjectAccess(
+  raw: unknown, fallbackType?: string,
+): PermissionSubjectAccess | null {
+  const item = asRecord(raw);
+  const subjectId = asText(item.subjectId) ?? asText(item.id)
+    ?? asText(item.userId) ?? asText(item.groupId);
+  if (!subjectId) return null;
+  const viaRaw = item.via ?? item.viaRoles ?? item.roles
+    ?? item.roleKeys ?? item.roleKey ?? item.source;
+  const via = (Array.isArray(viaRaw) ? viaRaw : [viaRaw])
+    .map((entry) => asText(entry)
+      ?? asText(asRecord(entry).roleKey)
+      ?? asText(asRecord(entry).displayName)
+      ?? asText(asRecord(entry).name))
+    .filter((entry): entry is string => Boolean(entry));
+  const direct = item.directSelected === true
+    || item.direct === true
+    || via.some((entry) => entry.toLowerCase() === 'direct');
+  return {
+    subjectType: asText(item.subjectType) ?? asText(item.type)
+      ?? fallbackType ?? 'user',
+    subjectId,
+    displayName: asText(item.displayName) ?? asText(item.label)
+      ?? asText(item.name),
+    via,
+    effect: item.effect == null
+      ? undefined : normalizeGrantEffect(item.effect),
+    direct,
+    expiresAt: asText(item.expiresAt)
+      ?? asArray(item.via)
+        .map((entry) => asText(asRecord(entry).expiresAt))
+        .find((entry) => entry) ?? null,
+    reason: asText(item.reason),
+  };
+}
+
+export function normalizePermissionAccess(
+  raw: unknown, fallbackKey: string,
+): PermissionAccess {
+  const root = asRecord(raw);
+  const perm = asRecord(root.permission);
+  const subjects = [
+    ...asArray(root.subjects)
+      .map((item) => normalizeSubjectAccess(item)),
+    ...asArray(root.users)
+      .map((item) => normalizeSubjectAccess(item, 'user')),
+    ...asArray(root.groups)
+      .map((item) => normalizeSubjectAccess(item, 'group')),
+  ].filter((item): item is PermissionSubjectAccess => Boolean(item));
+  return {
+    permission: asText(root.permission) ?? asText(perm.key)
+      ?? asText(root.key) ?? fallbackKey,
+    description: asText(root.description) ?? asText(perm.description),
+    sensitive: typeof root.sensitive === 'boolean'
+      ? root.sensitive
+      : typeof perm.sensitive === 'boolean'
+        ? perm.sensitive : undefined,
+    roles: asArray(root.roles)
+      .map(normalizeRoleAccess)
+      .filter((item): item is PermissionRoleAccess => Boolean(item)),
+    subjects,
+  };
+}
+
+export function normalizePermissionPreview(
+  raw: unknown, userId: string, permission: string,
+): PermissionPreview {
+  const root = asRecord(raw);
+  const decision = asRecord(root.decision);
+  const legacy = root.legacyBypass;
+  const legacyRecord = asRecord(legacy);
+  const allowedRaw = decision.allowed ?? root.allowed
+    ?? root.decision;
+  return {
+    userId: asText(root.userId) ?? userId,
+    permission: asText(decision.permission)
+      ?? asText(root.permission) ?? permission,
+    allowed: allowedRaw === true
+      || normalizeGrantEffect(allowedRaw) === 'allow',
+    reason: asText(decision.reason) ?? asText(root.reason),
+    matchedRoleKey: asText(decision.matchedRoleKey)
+      ?? asText(root.matchedRoleKey),
+    matchedPermission: asText(decision.matchedPermission)
+      ?? asText(root.matchedPermission),
+    explanation: asArray(decision.explanation ?? root.explanation)
+      .map((line) => asText(line))
+      .filter((line): line is string => Boolean(line)),
+    groups: asArray(root.groups)
+      .map((group) => asText(group)
+        ?? asText(asRecord(group).id)
+        ?? asText(asRecord(group).groupId))
+      .filter((group): group is string => Boolean(group)),
+    groupsResolved: root.groupsResolved === true
+      || (root.groupsResolved == null && Array.isArray(root.groups)),
+    legacyBypassGroups: asArray(root.legacyBypassGroups)
+      .map((group) => asText(group))
+      .filter((group): group is string => Boolean(group)),
+    effectiveAllowed: root.effectiveAllowed === true
+      || root.effective === true
+      || (root.effectiveAllowed == null && root.effective == null
+        && (allowedRaw === true
+          || normalizeGrantEffect(allowedRaw) === 'allow')),
+    note: asText(root.note),
+    legacyBypass: legacy === true
+      || legacyRecord.allowed === true
+      || legacyRecord.bypass === true
+      || (typeof legacy === 'string'
+        && !['', 'false', 'none'].includes(legacy.toLowerCase())),
+    legacyDetail: asText(legacy)
+      ?? asText(legacyRecord.reason) ?? asText(legacyRecord.detail)
+      ?? asText(root.legacyReason),
+  };
+}
+
+/** Kết quả POST changes: 200 đã áp dụng, hoặc 202 chờ duyệt
+ * (một approval, danh sách approvals, hoặc status pending). */
+export function normalizePermissionChangeResult(raw: unknown): {
+  pendingApprovals: PublishApproval[]; applied: boolean;
+} {
+  const root = asRecord(raw);
+  const candidates = [
+    ...asArray(root.pendingApprovals),
+    ...asArray(root.approvals),
+    ...(root.pendingApproval ? [root.pendingApproval] : []),
+    ...(root.approval ? [root.approval] : []),
+    ...(Array.isArray(raw) ? raw : []),
+    ...(root.id != null && root.roleKey ? [root] : []),
+  ];
+  const pendingApprovals = candidates
+    .map((item) => {
+      const record = asRecord(item);
+      // ChangesResult.pendingApprovals[] bọc approval bên trong.
+      return asRecord(record.approval).id != null
+        ? asRecord(record.approval) : record;
+    })
+    .filter((item) => item.id != null && item.roleKey)
+    .map((item) => item as unknown as PublishApproval);
+  const status = String(root.status ?? '').toLowerCase();
+  return {
+    pendingApprovals,
+    applied: pendingApprovals.length === 0
+      && !status.includes('pending')
+      && root.pendingApproval !== true,
+  };
+}
+
+/** Diff sửa theo tính năng: chỉ vai không khoá đổi hiệu lực,
+ * chủ thể tick mới = assign, bỏ tick gán trực tiếp = remove. */
+export function featureChanges(
+  access: PermissionAccess,
+  roleEdits: Record<string, GrantEffect>,
+  pickedUsers: string[],
+  pickedGroups: string[],
+): { roleChanges: FeatureRoleChange[];
+     subjectChanges: FeatureSubjectChange[] } {
+  const roleChanges = access.roles
+    .filter((role) => !role.locked
+      && roleEdits[role.roleKey] != null
+      && roleEdits[role.roleKey] !== role.effect)
+    .map((role) => ({
+      roleKey: role.roleKey, effect: roleEdits[role.roleKey],
+    }));
+  const picked = new Set([
+    ...pickedUsers.map((id) => `user:${id}`),
+    ...pickedGroups.map((id) => `group:${id}`),
+  ]);
+  const directNow = new Set(access.subjects
+    .filter((subject) => subject.direct)
+    .map((subject) => `${subject.subjectType}:${subject.subjectId}`));
+  const subjectChanges: FeatureSubjectChange[] = [];
+  for (const key of picked) {
+    if (!directNow.has(key)) {
+      const [subjectType, ...rest] = key.split(':');
+      subjectChanges.push({
+        subjectType, subjectId: rest.join(':'), action: 'assign',
+      });
+    }
+  }
+  for (const key of directNow) {
+    if (!picked.has(key)) {
+      const [subjectType, ...rest] = key.split(':');
+      subjectChanges.push({
+        subjectType, subjectId: rest.join(':'), action: 'remove',
+      });
+    }
+  }
+  return { roleChanges, subjectChanges };
+}
+
+/** Hạn còn lại của yêu cầu duyệt, tính theo giờ (âm = quá hạn). */
+export function approvalRemainingHours(
+  expiresAt?: string | null, now: number = Date.now(),
+): number | null {
+  if (!expiresAt) return null;
+  const end = Date.parse(expiresAt);
+  if (Number.isNaN(end)) return null;
+  return Math.round((end - now) / 3600000);
+}
+
+/** Diff cho thẻ chờ duyệt: bản nháp so với bản đang hiệu lực
+ * (published gần nhất trước nháp), không có thì version liền trước. */
+export function approvalDiff(
+  versions: RoleVersion[], draftVersion: number,
+): GrantDiff | null {
+  const draft = versions.find((v) => v.version === draftVersion)
+    ?? [...versions].sort((a, b) => b.version - a.version)
+      .find((v) => v.status === 'draft');
+  if (!draft) return null;
+  const before = versions
+    .filter((v) => v.version < draft.version)
+    .sort((a, b) => b.version - a.version)
+    .find((v) => v.status === 'published')
+    ?? versions.filter((v) => v.version < draft.version)
+      .sort((a, b) => b.version - a.version)[0]
+    ?? null;
+  return diffVersions(before, draft);
+}
