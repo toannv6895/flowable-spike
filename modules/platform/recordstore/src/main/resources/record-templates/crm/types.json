@@ -21,7 +21,8 @@
         },
         "required": true,
         "unique": true,
-        "indexed": true
+        "indexed": true,
+        "order": 1
       },
       {
         "name": "name",
@@ -31,7 +32,8 @@
           "en": "Name"
         },
         "required": true,
-        "searchable": true
+        "searchable": true,
+        "order": 2
       },
       {
         "name": "taxCode",
@@ -42,7 +44,9 @@
         },
         "unique": true,
         "indexed": true,
-        "sensitive": true
+        "sensitive": true,
+        "order": 3,
+        "projectable": false
       },
       {
         "name": "phone",
@@ -52,7 +56,9 @@
           "en": "Phone"
         },
         "sensitive": true,
-        "searchable": true
+        "searchable": true,
+        "order": 4,
+        "projectable": false
       },
       {
         "name": "email",
@@ -62,7 +68,9 @@
           "en": "Email"
         },
         "sensitive": true,
-        "searchable": true
+        "searchable": true,
+        "order": 5,
+        "projectable": false
       },
       {
         "name": "industry",
@@ -71,7 +79,8 @@
           "vi": "Ngành",
           "en": "Industry"
         },
-        "indexed": true
+        "indexed": true,
+        "order": 6
       },
       {
         "name": "branch",
@@ -81,7 +90,8 @@
           "en": "Branch"
         },
         "required": true,
-        "indexed": true
+        "indexed": true,
+        "order": 7
       },
       {
         "name": "owner",
@@ -91,7 +101,8 @@
           "en": "Owner"
         },
         "indexed": true,
-        "searchable": true
+        "searchable": true,
+        "order": 8
       },
       {
         "name": "note",
@@ -100,7 +111,9 @@
           "vi": "Ghi chú",
           "en": "Note"
         },
-        "sensitive": true
+        "sensitive": true,
+        "order": 9,
+        "projectable": false
       }
     ],
     "transitions": []
@@ -130,7 +143,8 @@
           "targetTypeKey": "crm_customer",
           "onDelete": "BLOCK"
         },
-        "required": true
+        "required": true,
+        "order": 1
       },
       {
         "name": "fullName",
@@ -140,7 +154,8 @@
           "en": "Full name"
         },
         "required": true,
-        "searchable": true
+        "searchable": true,
+        "order": 2
       },
       {
         "name": "jobTitle",
@@ -148,7 +163,8 @@
         "labels": {
           "vi": "Chức danh",
           "en": "Job title"
-        }
+        },
+        "order": 3
       },
       {
         "name": "email",
@@ -158,7 +174,9 @@
           "en": "Email"
         },
         "sensitive": true,
-        "searchable": true
+        "searchable": true,
+        "order": 4,
+        "projectable": false
       },
       {
         "name": "phone",
@@ -168,7 +186,9 @@
           "en": "Phone"
         },
         "sensitive": true,
-        "searchable": true
+        "searchable": true,
+        "order": 5,
+        "projectable": false
       },
       {
         "name": "branch",
@@ -178,7 +198,8 @@
           "en": "Branch"
         },
         "required": true,
-        "indexed": true
+        "indexed": true,
+        "order": 6
       },
       {
         "name": "owner",
@@ -187,7 +208,8 @@
           "vi": "Phụ trách",
           "en": "Owner"
         },
-        "indexed": true
+        "indexed": true,
+        "order": 7
       }
     ],
     "transitions": []
@@ -214,7 +236,8 @@
         },
         "required": true,
         "unique": true,
-        "indexed": true
+        "indexed": true,
+        "order": 1
       },
       {
         "name": "name",
@@ -224,7 +247,8 @@
           "en": "Name"
         },
         "required": true,
-        "searchable": true
+        "searchable": true,
+        "order": 2
       },
       {
         "name": "customer",
@@ -238,7 +262,8 @@
           "targetTypeKey": "crm_customer",
           "onDelete": "BLOCK"
         },
-        "required": true
+        "required": true,
+        "order": 3
       },
       {
         "name": "contact",
@@ -251,7 +276,8 @@
         "reference": {
           "targetTypeKey": "crm_contact",
           "onDelete": "BLOCK"
-        }
+        },
+        "order": 4
       },
       {
         "name": "amount",
@@ -261,7 +287,8 @@
           "en": "Amount"
         },
         "aggregatable": true,
-        "searchable": true
+        "searchable": true,
+        "order": 5
       },
       {
         "name": "probability",
@@ -269,7 +296,8 @@
         "labels": {
           "vi": "Xác suất %",
           "en": "Probability %"
-        }
+        },
+        "order": 6
       },
       {
         "name": "expectedClose",
@@ -278,7 +306,8 @@
           "vi": "Ngày chốt dự kiến",
           "en": "Expected close"
         },
-        "indexed": true
+        "indexed": true,
+        "order": 7
       },
       {
         "name": "branch",
@@ -288,7 +317,8 @@
           "en": "Branch"
         },
         "required": true,
-        "indexed": true
+        "indexed": true,
+        "order": 8
       },
       {
         "name": "owner",
@@ -298,7 +328,8 @@
           "en": "Owner"
         },
         "indexed": true,
-        "searchable": true
+        "searchable": true,
+        "order": 9
       },
       {
         "name": "lossReason",
@@ -306,7 +337,8 @@
         "labels": {
           "vi": "Lý do thua",
           "en": "Loss reason"
-        }
+        },
+        "order": 10
       }
     ],
     "transitions": [
@@ -431,7 +463,8 @@
           "en": "Subject"
         },
         "required": true,
-        "searchable": true
+        "searchable": true,
+        "order": 1
       },
       {
         "name": "kind",
@@ -440,7 +473,8 @@
           "vi": "Loại",
           "en": "Kind"
         },
-        "indexed": true
+        "indexed": true,
+        "order": 2
       },
       {
         "name": "customer",
@@ -454,7 +488,8 @@
           "targetTypeKey": "crm_customer",
           "onDelete": "BLOCK"
         },
-        "required": true
+        "required": true,
+        "order": 3
       },
       {
         "name": "opportunity",
@@ -467,7 +502,8 @@
         "reference": {
           "targetTypeKey": "crm_opportunity",
           "onDelete": "BLOCK"
-        }
+        },
+        "order": 4
       },
       {
         "name": "dueOn",
@@ -476,7 +512,8 @@
           "vi": "Hạn",
           "en": "Due"
         },
-        "indexed": true
+        "indexed": true,
+        "order": 5
       },
       {
         "name": "branch",
@@ -486,7 +523,8 @@
           "en": "Branch"
         },
         "required": true,
-        "indexed": true
+        "indexed": true,
+        "order": 6
       },
       {
         "name": "owner",
@@ -495,7 +533,8 @@
           "vi": "Phụ trách",
           "en": "Owner"
         },
-        "indexed": true
+        "indexed": true,
+        "order": 7
       }
     ],
     "transitions": [
