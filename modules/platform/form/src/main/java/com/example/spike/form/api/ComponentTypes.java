@@ -212,6 +212,19 @@ public final class ComponentTypes {
     public static final String AUDIT_DIFF = "auditDiff";
     /** Display-only notification center (mark read is session state). */
     public static final String NOTIFICATION_CENTER = "notificationCenter";
+    // --- Element P1 cụm B layout/input -----------------------------------
+    /** Card/gallery/section list; binds selected card id string. */
+    public static final String CARD_LIST = "cardList";
+    /** Smart string input by kind phone/email/address/otp/segmented/color. */
+    public static final String SMART_INPUT = "smartInput";
+    /** QR/barcode display plus scan entry; binds scanned code string. */
+    public static final String BARCODE = "barcode";
+    /** Coordinate-grid location picker; binds {lat,lng,address}. */
+    public static final String MAP_PICKER = "mapPicker";
+    /** Quantity+unit / duration / recurring schedule object. */
+    public static final String UNIT_DURATION = "unitDuration";
+    /** Formula/JSON/markdown editor; binds a string. */
+    public static final String CODE_EDITOR = "codeEditor";
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
             HEADING, LABEL, DIVIDER, IMAGE, BADGE, PROGRESS, PANEL, TABS,
@@ -227,7 +240,9 @@ public final class ComponentTypes {
             RECORD, LOOKUP, TAGBOX, TREE_SELECT, MASKED, CURRENCY,
             DATE_RANGE, GRID_DATA, PROPERTY_GRID, SPLITTER,
             SAVED_VIEW, ACTIVITY_TIMELINE, APPROVAL_CHECKLIST,
-            IMPORT_WIZARD, AUDIT_DIFF, NOTIFICATION_CENTER);
+            IMPORT_WIZARD, AUDIT_DIFF, NOTIFICATION_CENTER,
+            CARD_LIST, SMART_INPUT, BARCODE, MAP_PICKER, UNIT_DURATION,
+            CODE_EDITOR);
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
             TASK_LIST, PROCESS_LIST, CASE_LIST, DOCUMENT_GALLERY, PDF_VIEWER,

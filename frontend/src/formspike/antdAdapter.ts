@@ -255,7 +255,9 @@ export const ALL_COMPONENT_TYPES = [
   'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
   'gridData', 'propertyGrid', 'splitter',
   'savedView', 'activityTimeline', 'approvalChecklist', 'importWizard',
-  'auditDiff', 'notificationCenter',] as const;
+  'auditDiff', 'notificationCenter',
+  'cardList', 'smartInput', 'barcode', 'mapPicker', 'unitDuration',
+  'codeEditor',] as const;
 
 export function staticOptions(
   ds: Datasource | undefined, locale: Locale,

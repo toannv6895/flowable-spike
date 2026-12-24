@@ -16,6 +16,7 @@ import { validatePropertyGrid } from './p0Grid';
 import {
   isP1WorkflowEmpty, P1_WORKFLOW_TYPES, validateP1WorkflowValue,
 } from './p1Workflow';
+import { isP1bElementType, validateP1bValue } from './p1bElements';
 // Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
 // Thuần hàm, không React/antd.
@@ -185,6 +186,11 @@ export function validateValue(
         || (typeof value === 'object' && !Array.isArray(value)
           && !(value as { from?: string }).from
           && !(value as { to?: string }).to)))
+    || ((component.type === 'mapPicker'
+      || component.type === 'unitDuration')
+      && (value === null || value === undefined
+        || (typeof value === 'object' && !Array.isArray(value)
+          && Object.keys(value as object).length === 0)))
     || ((component.type === 'checkbox' || component.type === 'switch')
       && value !== true)
     || (component.type === 'richText' && typeof value === 'string'
@@ -222,8 +228,10 @@ export function validateValue(
     && validateDateRangeValue(value, component.dateRange) !== null) {
     errors.push(MESSAGES[locale].pattern(label));
   }
-  if ((P1_WORKFLOW_TYPES as readonly string[]).includes(component.type)
-    && validateP1WorkflowValue(component, value) !== null) {
+  if (((P1_WORKFLOW_TYPES as readonly string[]).includes(component.type)
+      && validateP1WorkflowValue(component, value) !== null)
+    || (isP1bElementType(component.type)
+      && !validateP1bValue(component, value))) {
     errors.push(MESSAGES[locale].pattern(label));
   }
   if (component.type === 'tagbox'

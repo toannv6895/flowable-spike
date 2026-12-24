@@ -125,6 +125,15 @@ const P1_WORKFLOW_TYPE_SET = new Set([
   'auditDiff', 'notificationCenter',
 ]);
 
+// Element P1 cụm B layout/input: adapter riêng lazy-load, chỉ tải
+// chunk khi form có cardList/smartInput/barcode/mapPicker/
+// unitDuration/codeEditor.
+const P1bElementField = lazy(() => import('./elements/P1bElementField'));
+const P1B_ELEMENT_TYPE_SET = new Set([
+  'cardList', 'smartInput', 'barcode', 'mapPicker', 'unitDuration',
+  'codeEditor',
+]);
+
 // Renderer antd + ProComponents cho schema riêng (thay antd hoàn toàn).
 // Schema/backend/builder giữ nguyên; file này + AntdDisplay là lớp renderer.
 
@@ -1194,6 +1203,25 @@ function FieldControl(props: {
             onChange={props.onChange} />
         </Suspense>
       );
+    case 'cardList':
+    case 'smartInput':
+    case 'barcode':
+    case 'mapPicker':
+    case 'unitDuration':
+    case 'codeEditor':
+      return (
+        <Suspense fallback={<Input disabled placeholder={placeholder} />}>
+          <P1bElementField
+            component={c}
+            locale={ctx.locale}
+            disabled={props.disabled}
+            placeholder={placeholder}
+            value={props.value}
+            onChange={props.onChange}
+            options={options}
+          />
+        </Suspense>
+      );
     case 'richText': return <RichTextField disabled={props.disabled} value={props.value as string | undefined} onChange={props.onChange as never} />;
     case 'signature':
       return <SignatureField disabled={props.disabled} locale={ctx.locale} value={props.value as string | undefined} onChange={props.onChange as never} />;
@@ -2158,7 +2186,8 @@ function renderComponent(
       const rules = !inheritedDisabled
         && (required || c.validations?.length || c.type === 'file'
           || P0_ELEMENT_TYPE_SET.has(c.type)
-          || P1_WORKFLOW_TYPE_SET.has(c.type)) ? [{
+          || P1_WORKFLOW_TYPE_SET.has(c.type)
+          || P1B_ELEMENT_TYPE_SET.has(c.type)) ? [{
         validator: async (_rule: unknown, value: unknown) => {
           const errors = validateValue(c, value, scope, ctx.locale,
             { required, expressionOptions: ctx.exprOptions });

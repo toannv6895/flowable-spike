@@ -1968,6 +1968,315 @@ function P1WorkflowPropertyEditor({ component, onPatch }: {
   }
 }
 
+/** Thuộc tính element P1 cụm B layout/input (cardList/smartInput/
+ *  barcode/mapPicker/unitDuration/codeEditor); nguồn dữ liệu thẻ dùng
+ *  tab Nguồn dữ liệu chung, permissionGroups dùng tab Nâng cao chung. */
+function P1bPropertyEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  const numField = (
+    id: string, label: string, value: number | undefined,
+    apply: (next: number | undefined) => void, step?: number,
+  ) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <TextField id={id} type="number" step={step} value={value ?? ''}
+        onChange={(event) => apply(event.target.value
+          ? Number(event.target.value) : undefined)} />
+    </div>
+  );
+  const checkField = (
+    label: string, checked: boolean, apply: (next: boolean) => void,
+  ) => (
+    <CheckboxField className="builder-check builder-check-mb12"
+      label={label} checked={checked}
+      onChange={(event) => apply(event.target.checked)} />
+  );
+  const selectField = (
+    id: string, label: string, value: string,
+    options: [string, string][], apply: (next: string) => void,
+  ) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <SelectField id={id} value={value}
+        onChange={(event) => apply(event.target.value)}>
+        {options.map(([optionValue, optionLabel]) => (
+          <option key={optionValue} value={optionValue}>
+            {optionLabel}
+          </option>
+        ))}
+      </SelectField>
+    </div>
+  );
+  const linesField = (
+    id: string, label: string, value: string,
+    apply: (next: string) => void,
+  ) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <TextAreaField id={id} rows={4} value={value}
+        onChange={(event) => apply(event.target.value)} />
+    </div>
+  );
+  const parsePairs = (text: string) => text.split('\n')
+    .map((line) => line.split('|').map((part) => part.trim()))
+    .filter((parts) => parts[0])
+    .map(([value, label]) => ({
+      value, label: withSingleText(label || value),
+    }));
+  switch (component.type) {
+    case 'cardList': {
+      const config = component.cardList;
+      const itemsText = (config?.items ?? []).map((item) => [
+        item.id, singleTextValue(item.title),
+        singleTextValue(item.subtitle), singleTextValue(item.badge),
+        item.progress ?? '',
+      ].join(' | ')).join('\n');
+      return (<>
+        <Hint text={tr('formBuilder.p1bCardHint')} />
+        <div className="grid-2">
+          {selectField('prop-card-layout', tr('formBuilder.p1bLayout'),
+            config?.layout ?? 'card',
+            [['card', tr('formBuilder.p1bLayoutCard')],
+              ['gallery', tr('formBuilder.p1bLayoutGallery')],
+              ['section', tr('formBuilder.p1bLayoutSection')]],
+            (layout) => onPatch({
+              cardList: { ...config, layout: layout as never },
+            }))}
+          {selectField('prop-card-columns', tr('formBuilder.p1bColumns'),
+            String(config?.columns ?? 3),
+            [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4']],
+            (columns) => onPatch({
+              cardList: { ...config, columns: Number(columns) as never },
+            }))}
+        </div>
+        {checkField(tr('formBuilder.p1bSelectable'),
+          config?.selectable !== false,
+          (selectable) => onPatch({
+            cardList: { ...config, selectable },
+            ignored: selectable ? undefined : true,
+          }))}
+        {linesField('prop-card-items', tr('formBuilder.p1bCardItems'),
+          itemsText, (text) => {
+            const previous = new Map((config?.items ?? [])
+              .map((item) => [item.id, item]));
+            const items = text.split('\n')
+              .map((line) => line.split('|')
+                .map((part) => part.trim()))
+              .filter((parts) => parts[0])
+              .map(([id, title, subtitle, badge, progress]) => ({
+                ...previous.get(id),
+                id,
+                title: withSingleText(title || id),
+                subtitle: subtitle
+                  ? withSingleText(subtitle) : undefined,
+                badge: badge ? withSingleText(badge) : undefined,
+                progress: progress && Number.isFinite(Number(progress))
+                  ? Math.max(0, Math.min(100, Number(progress)))
+                  : undefined,
+              }));
+            onPatch({ cardList: { ...config, items } });
+          })}
+      </>);
+    }
+    case 'smartInput': {
+      const config = component.smartInput;
+      const kind = config?.kind ?? 'phone';
+      return (<>
+        {selectField('prop-smart-kind', tr('formBuilder.p1bSmartKind'),
+          kind,
+          [['phone', tr('formBuilder.p1bKindPhone')],
+            ['email', tr('formBuilder.p1bKindEmail')],
+            ['address', tr('formBuilder.p1bKindAddress')],
+            ['otp', tr('formBuilder.p1bKindOtp')],
+            ['segmented', tr('formBuilder.p1bKindSegmented')],
+            ['color', tr('formBuilder.p1bKindColor')]],
+          (next) => onPatch({
+            smartInput: { ...config, kind: next as never },
+          }))}
+        {kind === 'otp' && numField('prop-smart-otp',
+          tr('formBuilder.p1bOtpLength'), config?.otpLength,
+          (otpLength) => onPatch({
+            smartInput: { kind, ...config, otpLength },
+          }))}
+        {kind === 'segmented' && linesField('prop-smart-options',
+          tr('formBuilder.p1bSegmentedOptions'),
+          (config?.options ?? []).map((option) => [
+            option.value, singleTextValue(option.label),
+          ].join(' | ')).join('\n'),
+          (text) => onPatch({
+            smartInput: { kind, ...config, options: parsePairs(text) },
+          }))}
+        {kind === 'color' && (
+          <div className="field">
+            <label htmlFor="prop-smart-swatches">
+              {tr('formBuilder.p1bSwatches')}</label>
+            <TextField id="prop-smart-swatches"
+              value={(config?.swatches ?? []).join(', ')}
+              placeholder="#0e7490, #d97706"
+              onChange={(event) => onPatch({
+                smartInput: {
+                  kind, ...config,
+                  swatches: event.target.value.split(',')
+                    .map((item) => item.trim()).filter(Boolean),
+                },
+              })} />
+          </div>
+        )}
+      </>);
+    }
+    case 'barcode': {
+      const config = component.barcode;
+      return (<>
+        {selectField('prop-barcode-format',
+          tr('formBuilder.p1bBarcodeFormat'), config?.format ?? 'qr',
+          [['qr', 'QR'],
+            ['barcode', tr('formBuilder.p1bBarcodeBars')]],
+          (format) => onPatch({
+            barcode: { ...config, format: format as never },
+          }))}
+        <div className="field">
+          <label htmlFor="prop-barcode-display">
+            {tr('formBuilder.p1bBarcodeDisplay')}</label>
+          <TextField id="prop-barcode-display"
+            value={config?.displayValue ?? ''}
+            onChange={(event) => onPatch({
+              barcode: {
+                ...config,
+                displayValue: event.target.value || undefined,
+              },
+            })} />
+        </div>
+        {checkField(tr('formBuilder.p1bBarcodeScan'),
+          config?.showScanInput !== false,
+          (showScanInput) => onPatch({
+            barcode: { ...config, showScanInput },
+          }))}
+        <div className="field">
+          <label htmlFor="prop-barcode-pattern">
+            {tr('formBuilder.p1bBarcodePattern')}</label>
+          <TextField id="prop-barcode-pattern"
+            value={config?.pattern ?? ''} placeholder="[A-Z0-9-]{6,}"
+            onChange={(event) => onPatch({
+              barcode: {
+                ...config, pattern: event.target.value || undefined,
+              },
+            })} />
+        </div>
+      </>);
+    }
+    case 'mapPicker': {
+      const config = component.mapPicker;
+      return (<>
+        <div className="grid-2">
+          {numField('prop-map-lat', tr('formBuilder.p1bMapCenterLat'),
+            config?.centerLat,
+            (centerLat) => onPatch({
+              mapPicker: { ...config, centerLat },
+            }), 0.0001)}
+          {numField('prop-map-lng', tr('formBuilder.p1bMapCenterLng'),
+            config?.centerLng,
+            (centerLng) => onPatch({
+              mapPicker: { ...config, centerLng },
+            }), 0.0001)}
+        </div>
+        {numField('prop-map-span', tr('formBuilder.p1bMapSpan'),
+          config?.spanDegrees,
+          (spanDegrees) => onPatch({
+            mapPicker: { ...config, spanDegrees },
+          }), 0.01)}
+        {checkField(tr('formBuilder.p1bMapRequireAddress'),
+          config?.requireAddress === true,
+          (requireAddress) => onPatch({
+            mapPicker: { ...config, requireAddress },
+          }))}
+      </>);
+    }
+    case 'unitDuration': {
+      const config = component.unitDuration;
+      const mode = config?.mode ?? 'unit';
+      return (<>
+        {selectField('prop-unit-mode', tr('formBuilder.p1bUnitMode'),
+          mode,
+          [['unit', tr('formBuilder.p1bModeUnit')],
+            ['duration', tr('formBuilder.p1bModeDuration')],
+            ['recurring', tr('formBuilder.p1bModeRecurring')]],
+          (next) => onPatch({
+            unitDuration: { ...config, mode: next as never },
+          }))}
+        {mode === 'unit' && linesField('prop-unit-units',
+          tr('formBuilder.p1bUnits'),
+          (config?.units ?? []).map((unit) => [
+            unit.value, singleTextValue(unit.label),
+          ].join(' | ')).join('\n'),
+          (text) => onPatch({
+            unitDuration: { mode, ...config, units: parsePairs(text) },
+          }))}
+        {mode !== 'recurring' && (
+          <div className="grid-2">
+            {numField('prop-unit-min', tr('formBuilder.p1bMin'),
+              config?.min,
+              (min) => onPatch({
+                unitDuration: { mode, ...config, min },
+              }))}
+            {numField('prop-unit-max', tr('formBuilder.p1bMax'),
+              config?.max,
+              (max) => onPatch({
+                unitDuration: { mode, ...config, max },
+              }))}
+          </div>
+        )}
+      </>);
+    }
+    case 'codeEditor': {
+      const config = component.codeEditor;
+      const kind = config?.kind ?? 'formula';
+      return (<>
+        <div className="grid-2">
+          {selectField('prop-code-kind', tr('formBuilder.p1bCodeKind'),
+            kind,
+            [['formula', tr('formBuilder.p1bCodeFormula')],
+              ['json', tr('formBuilder.p1bCodeJson')],
+              ['markdown', tr('formBuilder.p1bCodeMarkdown')]],
+            (next) => onPatch({
+              codeEditor: { ...config, kind: next as never },
+            }))}
+          {numField('prop-code-rows', tr('formBuilder.p1bCodeRows'),
+            config?.rows,
+            (rows) => onPatch({
+              codeEditor: { kind, ...config, rows },
+            }))}
+        </div>
+        {kind === 'formula' && (
+          <div className="field">
+            <label htmlFor="prop-code-refs">
+              {tr('formBuilder.p1bCodeRefs')}</label>
+            <TextField id="prop-code-refs"
+              value={(config?.refs ?? []).join(', ')}
+              placeholder="amount, qty"
+              onChange={(event) => onPatch({
+                codeEditor: {
+                  kind, ...config,
+                  refs: event.target.value.split(',')
+                    .map((item) => item.trim()).filter(Boolean),
+                },
+              })} />
+          </div>
+        )}
+        {kind === 'markdown' && checkField(
+          tr('formBuilder.p1bCodePreview'),
+          config?.showPreview !== false,
+          (showPreview) => onPatch({
+            codeEditor: { kind, ...config, showPreview },
+          }))}
+      </>);
+    }
+    default:
+      return null;
+  }
+}
+
 function PropertyPanel({ identity, locale, component, components, variables, onPatch }: {
   identity: Identity;
   locale: Locale;
@@ -1980,12 +2289,13 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
   const hasPlaceholder = ['text', 'textarea', 'number', 'date', 'select',
     'richText', 'password', 'multiSelect', 'person', 'dataObjectSelect',
     'serviceModelSelect', 'lookup', 'tagbox', 'treeSelect', 'masked',
-    'currency'].includes(component.type);
+    'currency', 'smartInput', 'barcode', 'mapPicker', 'unitDuration',
+    'codeEditor'].includes(component.type);
   const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource' | 'style' | 'validation' | 'event'>('basic');
   const hasDatasource = ['select', 'radio', 'checkboxGroup', 'multiSelect',
     'masterDetail', 'gridData', 'dataObjectSelect', 'serviceModelSelect',
     'serviceButton', 'serviceModelTable', 'list', 'lookup', 'tagbox',
-    'treeSelect'].includes(component.type);  const hasPageDatasource = ['datatable', 'kpi', 'chart', 'list']
+    'treeSelect', 'cardList'].includes(component.type);  const hasPageDatasource = ['datatable', 'kpi', 'chart', 'list']
     .includes(component.type);
   return (
     <div>
@@ -2179,7 +2489,8 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
       <ParityPropertyEditor identity={identity} component={component} onPatch={onPatch} />
       <P0ElementPropertyEditor component={component} onPatch={onPatch} />
       <P1WorkflowPropertyEditor component={component} onPatch={onPatch} />
-      <P0GridPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
+      <P0GridPropertyEditor component={component} onPatch={onPatch} />
+      <P1bPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
         <Hint text={tr('formBuilder.showsTheFormSCurrentValidationErrors')} />
       )}
       <div className="field">
@@ -5395,6 +5706,53 @@ function CanvasMock({ component, locale, currentUser }: {
           <MockPart part="value" slot={1}>{label}</MockPart>
         </MockControl>
       );
+    case 'cardList': {
+      const items = (component.cardList?.items ?? []).slice(0, 3);
+      return (
+        <span data-mock className="builder-mock mock-table-real">
+          <span className="mock-table-head">
+            {items.length > 0 ? items.map((item) => (
+              <span key={item.id}>{canvasDisplayText(
+                resolveLabel(item.title, locale), currentUser)}</span>
+            )) : <span>{label}</span>}
+          </span>
+          <span className="mock-table-row" aria-hidden><i /></span>
+        </span>
+      );
+    }
+    case 'smartInput': case 'unitDuration':
+      return (
+        <MockControl kind="select"
+          className="builder-mock mock-input mock-select">
+          <MockPart part="value" slot={1} className="mock-input-text">
+            {placeholder}
+          </MockPart>
+          <MockPart part="suffix" slot={3} className="mock-input-suffix">
+            <CanonicalIcon action={component.type === 'smartInput'
+              ? 'edit' : 'calendar'} />
+          </MockPart>
+        </MockControl>
+      );
+    case 'barcode':
+      return (
+        <MockControl kind="file" className="builder-mock mock-dashed">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action="grid" />
+          </MockPart>
+          <MockPart part="value" slot={1}>
+            {component.barcode?.displayValue || label}
+          </MockPart>
+        </MockControl>
+      );
+    case 'mapPicker':
+      return (
+        <MockControl kind="file" className="builder-mock mock-dashed">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action="search" />
+          </MockPart>
+          <MockPart part="value" slot={1}>{label}</MockPart>
+        </MockControl>
+      );
     case 'auditDiff': {
       const entries = component.auditDiff?.entries ?? [];
       return (
@@ -5435,6 +5793,8 @@ function CanvasMock({ component, locale, currentUser }: {
         </MockControl>
       );
     }
+    case 'codeEditor':
+      return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
     case 'gridData': case 'propertyGrid':
       return <span data-mock className="builder-mock mock-table" aria-hidden><i /><i /><i /></span>;    case 'subform': case 'panel': case 'tabs': case 'wizard':
     case 'accordion': case 'masterDetail': case 'splitter':
