@@ -5490,3 +5490,15 @@ body .ant-tabs-extra-content{flex:0 0 auto}
   .scroll-cue-wrap.has-more{padding-bottom:48px}
   .scroll-cue-wrap.has-more::after{bottom:48px}
 }
+/* ===== UI Gate Inspect/Hub/Admin (2026-12-24) =====
+   Hub row: ds-btn can giua de hub-row-main -> tieu de can giua, ten dai
+   tran de badge. Khoa can trai + ellipsis trong khung. */
+.ds-btn.hub-row-main{align-items:flex-start;text-align:left;min-width:0}
+.hub-row-main strong,.hub-row-main span{max-width:100%}
+/* Inspect bien/bieu thuc: flex-basis tren input trong .ds-field cot
+   thanh chieu cao ~160px (cung lop loi Work mobile select). Basis ap
+   cho wrapper field, input/button cao token. */
+.inspect-evaluate{align-items:flex-start}
+.inspect-evaluate>.ds-field{flex:1 1 160px;min-width:0}
+.inspect-evaluate input{flex:none;width:100%;box-sizing:border-box}
+.inspect-evaluate>.ds-btn{flex:0 0 auto;min-height:32px}
