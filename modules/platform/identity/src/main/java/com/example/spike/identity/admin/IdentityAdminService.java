@@ -608,11 +608,17 @@ public class IdentityAdminService {
         a.setActor(actor == null || actor.isBlank() ? "system" : actor);
         a.setDetail(detail);
         audits.save(a);
-        unifiedAudit.record(tenant(tenant), AuditDefaults.CONFIG,
-                "identity." + action.toLowerCase(), actor,
+        String category = action.contains("STEP_UP")
+                ? AuditDefaults.SESSION
+                : action.contains("POLICY") ? AuditDefaults.ABAC
+                        : AuditDefaults.CONFIG;
+        unifiedAudit.record(AuditTrail.AuditEvent.user(tenant(tenant),
+                category, "identity." + action.toLowerCase(), actor,
                 "identityProvider", tenant(tenant),
                 action.contains("REJECTED") ? AuditDefaults.FAILURE
-                        : AuditDefaults.SUCCESS, detail);
+                        : AuditDefaults.SUCCESS, detail)
+                .withContext(AuditTrail.Context.of("identity",
+                        "identity/admin").withSensitive(true)));
     }
 
     private String tenant(String tenant) {

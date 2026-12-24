@@ -1,5 +1,5 @@
 /**
- * Unified audit trail write, read and search: outbox, mirror, index projection and app-log capture, behind audit.api.
+ * Unified audit trail write, read and search: per-tenant append-only hash chain, masked diff, retention/checkpoint, outbox, mirror, index projection and app-log capture, behind audit.api.
  *
  * <p>Not responsible for: Business history and housekeeping (history); the audit operator HTTP surface (hub).
  *

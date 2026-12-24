@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.spike.audit.api.AuditDefaults;
+import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.kernel.http.ApiHeaders;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.RecordStoreException;
@@ -35,12 +37,15 @@ public class RecordExportController {
 
     private final ObjectProvider<JdbcProjectionService> projection;
     private final ActorFactory actors;
+    private final ObjectProvider<AuditTrail> audit;
 
     public RecordExportController(
             ObjectProvider<JdbcProjectionService> projection,
-            ActorFactory actors) {
+            ActorFactory actors,
+            ObjectProvider<AuditTrail> audit) {
         this.projection = projection;
         this.actors = actors;
+        this.audit = audit;
     }
 
     @GetMapping(ApiPaths.EXPORT)
@@ -59,8 +64,19 @@ public class RecordExportController {
             throw new RecordHttpException("RECORD_STORE_UNAVAILABLE",
                     503, "Xuất dữ liệu chưa sẵn sàng");
         }
-        JdbcProjectionService.ExportResult result = service.exportCsv(
-                actor, typeKey, limit == null ? 0 : limit);
+        JdbcProjectionService.ExportResult result;
+        try {
+            result = service.exportCsv(actor, typeKey,
+                    limit == null ? 0 : limit);
+        } catch (RuntimeException e) {
+            recordExport(actor, typeKey, AuditDefaults.FAILURE,
+                    "error=" + e.getClass().getSimpleName());
+            throw e;
+        }
+        recordExport(actor, typeKey, AuditDefaults.SUCCESS,
+                "rows=" + result.rows() + " truncated="
+                        + result.truncated() + " policyVersion="
+                        + result.policyVersion());
         String safeType = typeKey.replaceAll("[^A-Za-z0-9_.-]", "_");
         return ResponseEntity.ok()
                 .contentType(new MediaType("text", "csv",
@@ -75,6 +91,20 @@ public class RecordExportController {
                 .header("X-Policy-Version",
                         String.valueOf(result.policyVersion()))
                 .body(result.csv().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Unified audit: export is sensitive data leaving the system. */
+    private void recordExport(ActorContext actor, String typeKey,
+                              String outcome, String detail) {
+        AuditTrail trail = audit == null ? null : audit.getIfAvailable();
+        if (trail == null) {
+            return;
+        }
+        trail.record(AuditTrail.AuditEvent.user(actor.tenantId(),
+                AuditDefaults.EXPORT, "record.export", actor.userId(),
+                "recordType", typeKey, outcome, detail)
+                .withContext(AuditTrail.Context.of("recordstore",
+                        "record/export").withSensitive(true)));
     }
 
     @ExceptionHandler(RecordHttpException.class)

@@ -590,17 +590,26 @@ class ArchitectureRatchetTest {
             // InspectInstanceService already read the audit trail
             // before 6a (observed), so the allowlist records the real
             // consumer instead of splitting a seventh audit contract.
+            // ADR-0008: recordstore joins for record-export audit.
             Map.entry("com.example.spike.audit.api.AuditTrail",
                     Set.of("audit", "assignment", "comments", "content",
                             "dataobject", "design", "eventregistry", "form",
                             "governance", "history", "hub", "identity",
-                            "inspect", "page", "sla", "work")),
+                            "inspect", "page", "recordstore", "sla",
+                            "work")),
             Map.entry("com.example.spike.audit.api.AuditTrailReader",
                     Set.of("audit", "hub", "inspect")),
             Map.entry("com.example.spike.audit.api.AuditSearch",
                     Set.of("audit", "hub", "sla")),
             Map.entry("com.example.spike.audit.api.AuditIndexAdmin",
                     Set.of("audit", "hub")),
+            // ADR-0008: hash-chain admin is hub-operator only;
+            // request context is set by the app assembly (not a
+            // module) and read inside audit.
+            Map.entry("com.example.spike.audit.api.AuditChainAdmin",
+                    Set.of("audit", "hub")),
+            Map.entry("com.example.spike.audit.api.AuditRequestContext",
+                    Set.of("audit")),
             Map.entry("com.example.spike.secrets.api.SecretResolver",
                     Set.of("secrets", "serviceregistry", "identity")),
             Map.entry("com.example.spike.secrets.api.SecretLookup",

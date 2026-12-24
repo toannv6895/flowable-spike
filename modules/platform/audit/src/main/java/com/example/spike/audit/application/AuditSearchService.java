@@ -71,7 +71,7 @@ public class AuditSearchService implements AuditSearch {
     @Transactional(readOnly = true)
     public SearchResult search(String tenantId, Filters filters) {
         String tenant = AuditDefaults.normalizeTenant(tenantId);
-        if (properties.isEnabled()) {
+        if (properties.isEnabled() && !filters.postgresOnly()) {
             try {
                 return searchQuickwit(tenant, filters);
             } catch (RuntimeException e) {
@@ -142,7 +142,7 @@ public class AuditSearchService implements AuditSearch {
     public AggregationsResult aggregations(String tenantId,
                                            Filters filters) {
         String tenant = AuditDefaults.normalizeTenant(tenantId);
-        if (properties.isEnabled()) {
+        if (properties.isEnabled() && !filters.postgresOnly()) {
             try {
                 return aggregationsQuickwit(tenant, filters);
             } catch (RuntimeException e) {
@@ -347,6 +347,17 @@ public class AuditSearchService implements AuditSearch {
             eq(cb, predicates, root.get("scopeId"), filters.scopeId());
             eq(cb, predicates, root.get("auditType"), filters.auditType());
             eq(cb, predicates, root.get("subType"), filters.subType());
+            eq(cb, predicates, root.get("sourceModule"),
+                    lower(filters.module()));
+            eq(cb, predicates, root.get("screen"), filters.screen());
+            eq(cb, predicates, root.get("sessionRef"),
+                    filters.sessionRef());
+            eq(cb, predicates, root.get("correlationId"),
+                    filters.correlationId());
+            if (filters.sensitive() != null) {
+                predicates.add(cb.equal(root.get("sensitive"),
+                        filters.sensitive()));
+            }
             if (filters.from() != null) {
                 predicates.add(cb.greaterThanOrEqualTo(
                         root.get("createdAt"), filters.from()));
@@ -387,6 +398,15 @@ public class AuditSearchService implements AuditSearch {
         addEq(sql, params, "scope_id", filters.scopeId());
         addEq(sql, params, "audit_type", filters.auditType());
         addEq(sql, params, "sub_type", filters.subType());
+        addEq(sql, params, "source_module", lower(filters.module()));
+        addEq(sql, params, "screen", filters.screen());
+        addEq(sql, params, "session_ref", filters.sessionRef());
+        addEq(sql, params, "correlation_id",
+                filters.correlationId());
+        if (filters.sensitive() != null) {
+            sql.append(" and sensitive = ?");
+            params.add(filters.sensitive());
+        }
         if (filters.from() != null) {
             sql.append(" and created_at >= ?");
             params.add(Timestamp.from(filters.from()));
@@ -491,6 +511,13 @@ public class AuditSearchService implements AuditSearch {
         item.put("auditType", row.getAuditType());
         item.put("subType", row.getSubType());
         item.put("correlationId", row.getCorrelationId());
+        item.put("seq", row.getSeq());
+        item.put("entryHash", row.getEntryHash());
+        item.put("module", row.getSourceModule());
+        item.put("screen", row.getScreen());
+        item.put("sessionRef", row.getSessionRef());
+        item.put("ipPrefix", row.getIpPrefix());
+        item.put("sensitive", row.isSensitive());
         return item;
     }
 

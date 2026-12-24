@@ -83,6 +83,11 @@ public class AuditQuickwitController {
             @RequestParam(required = false) String scopeId,
             @RequestParam(required = false) String auditType,
             @RequestParam(required = false) String subType,
+            @RequestParam(required = false) String module,
+            @RequestParam(required = false) String screen,
+            @RequestParam(required = false) String sessionRef,
+            @RequestParam(required = false) String correlationId,
+            @RequestParam(required = false) Boolean sensitive,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
@@ -101,7 +106,9 @@ public class AuditQuickwitController {
         var result = searchService.search(identity.effectiveTenant(),
                 filters(category, action, actor, resourceType, resourceId,
                         outcome, scopeType, scopeId, auditType, subType,
-                        q, from, to, effectiveLimit, offset));
+                        module, screen, sessionRef, correlationId,
+                        sensitive, q, from, to, effectiveLimit,
+                        offset));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("items", result.items());
         body.put("source", result.source());
@@ -122,6 +129,11 @@ public class AuditQuickwitController {
             @RequestParam(required = false) String scopeId,
             @RequestParam(required = false) String auditType,
             @RequestParam(required = false) String subType,
+            @RequestParam(required = false) String module,
+            @RequestParam(required = false) String screen,
+            @RequestParam(required = false) String sessionRef,
+            @RequestParam(required = false) String correlationId,
+            @RequestParam(required = false) Boolean sensitive,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
@@ -136,7 +148,8 @@ public class AuditQuickwitController {
                 identity.effectiveTenant(),
                 filters(category, action, actor, resourceType, resourceId,
                         outcome, scopeType, scopeId, auditType, subType,
-                        q, from, to, 0, 0));
+                        module, screen, sessionRef, correlationId,
+                        sensitive, q, from, to, 0, 0));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("source", result.source());
         body.put("degraded", result.degraded());
@@ -158,6 +171,11 @@ public class AuditQuickwitController {
             @RequestParam(required = false) String scopeId,
             @RequestParam(required = false) String auditType,
             @RequestParam(required = false) String subType,
+            @RequestParam(required = false) String module,
+            @RequestParam(required = false) String screen,
+            @RequestParam(required = false) String sessionRef,
+            @RequestParam(required = false) String correlationId,
+            @RequestParam(required = false) Boolean sensitive,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
@@ -171,7 +189,8 @@ public class AuditQuickwitController {
         return searchService.statsExact(identity.effectiveTenant(),
                 filters(category, action, actor, resourceType, resourceId,
                         outcome, scopeType, scopeId, auditType, subType,
-                        q, from, to, 0, 0));
+                        module, screen, sessionRef, correlationId,
+                        sensitive, q, from, to, 0, 0));
     }
 
     @GetMapping("/api/hub/audit-index")
@@ -300,7 +319,9 @@ public class AuditQuickwitController {
             String category, String action, String actor,
             String resourceType, String resourceId, String outcome,
             String scopeType, String scopeId, String auditType,
-            String subType, String q, String from, String to,
+            String subType, String module, String screen,
+            String sessionRef, String correlationId, Boolean sensitive,
+            String q, String from, String to,
             int limit, int offset) {
         String wantedCategory;
         String wantedOutcome;
@@ -314,7 +335,8 @@ public class AuditQuickwitController {
         return new AuditSearch.Filters(wantedCategory, action,
                 actor, resourceType, resourceId, wantedOutcome, q,
                 parse(from), parse(to), limit, offset,
-                scopeType, scopeId, auditType, subType);
+                scopeType, scopeId, auditType, subType, module,
+                screen, sessionRef, correlationId, sensitive);
     }
 
     private static void requirePage(int limit, int offset) {

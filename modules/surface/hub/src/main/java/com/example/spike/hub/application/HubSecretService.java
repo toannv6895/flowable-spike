@@ -1,5 +1,7 @@
 package com.example.spike.hub.application;
 
+import com.example.spike.audit.api.AuditDefaults;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +46,7 @@ public class HubSecretService {
     public Map<String, Object> list(
             HeaderAccessService.Identity identity) {
         require(identity, false);
-        return support.audited(identity, "secret.list", RES_SECRET,
+        return support.audited(identity, AuditDefaults.VIEW, "secret.list", RES_SECRET,
                 support.tenant(identity), null, () -> {
                     TenantSecrets.Listing listing = call(() ->
                             secrets.list(support.tenant(identity)));
@@ -61,7 +63,7 @@ public class HubSecretService {
             HeaderAccessService.Identity identity, String name,
             Object rawValue) {
         require(identity, true);
-        return support.audited(identity, "secret.put", RES_SECRET,
+        return support.audited(identity, AuditDefaults.SECRET, "secret.put", RES_SECRET,
                 name, null, () -> {
                     if (!(rawValue instanceof String value)) {
                         throw HubException.invalid(
@@ -76,7 +78,7 @@ public class HubSecretService {
     public Map<String, Object> delete(
             HeaderAccessService.Identity identity, String name) {
         require(identity, true);
-        return support.audited(identity, "secret.delete", RES_SECRET,
+        return support.audited(identity, AuditDefaults.SECRET, "secret.delete", RES_SECRET,
                 name, null, () -> {
                     call(() -> {
                         secrets.delete(support.tenant(identity), name);

@@ -100,6 +100,38 @@ public class HubSupport {
         }
     }
 
+    /**
+     * Audited work under an explicit category (VIEW for sensitive
+     * reads, SECRET/AUTHORITY/ABAC for secret/role/policy changes)
+     * so the unified trail classifies by what happened, not only
+     * by the hub surface. Context module/screen derive from the
+     * action prefix; session/IP/correlation come from the
+     * per-request audit context.
+     */
+    public <T> T audited(HeaderAccessService.Identity identity,
+                         String category, String action,
+                         String resourceType, String resourceId,
+                         String detail, Supplier<T> work) {
+        try {
+            T result = work.get();
+            audit.record(AuditTrail.AuditEvent.user(tenant(identity),
+                    category, action, identity.userId(), resourceType,
+                    resourceId, AuditDefaults.SUCCESS, detail)
+                    .withContext(AuditTrail.Context.of("hub",
+                            "hub/" + action)));
+            return result;
+        } catch (RuntimeException e) {
+            audit.record(AuditTrail.AuditEvent.user(tenant(identity),
+                    category, action, identity.userId(), resourceType,
+                    resourceId, AuditDefaults.FAILURE,
+                    (detail == null ? "" : detail + " ")
+                            + "error=" + failureLabel(e))
+                    .withContext(AuditTrail.Context.of("hub",
+                            "hub/" + action)));
+            throw e;
+        }
+    }
+
     /** Audited write also placed on the instance scoped trail. */
     public <T> T auditedScoped(HeaderAccessService.Identity identity,
                                String action, String resourceType,

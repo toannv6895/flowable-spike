@@ -58,7 +58,7 @@ tools/arch/check-index --check
 | `org` | platform | Danh tính, bảo mật & kiểm toán | Overlay tổ chức nghiệp vụ: org unit, position, user profile, delegate rule, routing theo availability | Login/IdP/directory sync (`identity` sở hữu) | `com.example.spike.org` | [`modules/platform/org/`](platform/org/) |
 | `security` | platform | Danh tính, bảo mật & kiểm toán | ABAC evaluator/resource, management access, model content guard, security policy | Login/session (`identity`); lưu secret (`secrets`) | `com.example.spike.security` | [`modules/platform/security/`](platform/security/) |
 | `secrets` | platform | Danh tính, bảo mật & kiểm toán | Resolve `secret://` reference qua vault lookup và HTTP transport có gắn secret; tenant secret store, bound-secret resolution và OAuth2 client registry theo tenant (chỉ giữ reference) và thu hồi token đã mint khi disable/rotate (denylist + RFC 7009) | Access policy (`security`); cấu hình IdP (`identity`) | `com.example.spike.secrets` | [`modules/platform/secrets/`](platform/secrets/) |
-| `audit` | platform | Danh tính, bảo mật & kiểm toán | Ghi/đọc/tìm audit trail hợp nhất: outbox, mirror, index projection, app-log capture | Lịch sử nghiệp vụ/housekeeping (`history`); bề mặt HTTP vận hành audit (`hub`) | `com.example.spike.audit` | [`modules/platform/audit/`](platform/audit/) |
+| `audit` | platform | Danh tính, bảo mật & kiểm toán | Ghi/đọc/tìm audit trail hợp nhất: hash chain append-only theo tenant, diff mask+hash, retention/checkpoint, outbox, mirror, index projection, app-log capture | Lịch sử nghiệp vụ/housekeeping (`history`); bề mặt HTTP vận hành audit (`hub`) | `com.example.spike.audit` | [`modules/platform/audit/`](platform/audit/) |
 
 ## Platform — Dữ liệu, nội dung & truy vấn (10)
 
@@ -181,7 +181,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 41 module, 226 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
+Tổng: 41 module, 227 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
 
 ```mermaid
 flowchart LR
@@ -346,6 +346,7 @@ flowchart LR
   recordmodel --> datadictionary
   recordmodel --> expression
   recordmodel --> kernel
+  recordstore --> audit
   recordstore --> expression
   recordstore --> kernel
   recordstore --> recordmodel
@@ -489,7 +490,7 @@ flowchart LR
 | `page` | `audit`, `engineshared`, `form`, `kernel`, `masterdata`, `query`, `sla`, `web` |
 | `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
 | `recordmodel` | `datadictionary`, `expression`, `kernel` |
-| `recordstore` | `expression`, `kernel`, `recordmodel` |
+| `recordstore` | `audit`, `expression`, `kernel`, `recordmodel` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
 | `security` | `assignment`, `engineshared`, `org`, `web` |

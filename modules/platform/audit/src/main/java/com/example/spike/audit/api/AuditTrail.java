@@ -23,6 +23,41 @@ import java.util.Set;
  */
 public interface AuditTrail {
 
+    /**
+     * Enrichment context of one audit row (hash-chain đợt 2026-12-24):
+     * which module/screen produced it, the caller's session and IP,
+     * and the masked field diff. {@code sessionId} and {@code ip} are
+     * RAW caller values: the writer stores only a truncated hash of
+     * the session ({@code session_ref}) and the truncated network
+     * prefix of the IP (IPv4 /24, IPv6 /48) — never the raw values.
+     * {@code diff} maps field name to a {@code [before, after]} pair
+     * (either side may be null); the writer masks sensitive values
+     * and stores mask + hash, never a secret/sensitive raw value.
+     * Any field may be null; missing module/screen/session/IP/
+     * correlation fall back to {@link AuditRequestContext} (set per
+     * HTTP request by the app assembly) when present.
+     */
+    public record Context(String module, String screen,
+                          String sessionId, String ip,
+                          Map<String, java.util.List<Object>> diff,
+                          Boolean sensitive) {
+
+        public static Context of(String module, String screen) {
+            return new Context(module, screen, null, null, null, null);
+        }
+
+        public Context withDiff(
+                Map<String, java.util.List<Object>> fieldDiff) {
+            return new Context(module, screen, sessionId, ip,
+                    fieldDiff, sensitive);
+        }
+
+        public Context withSensitive(boolean flag) {
+            return new Context(module, screen, sessionId, ip, diff,
+                    flag);
+        }
+    }
+
     /** Scoped-trail placement for an operational audit row. */
     public record Scope(String scopeType, String scopeId,
                         String subScopeId, String auditType,
@@ -33,14 +68,15 @@ public interface AuditTrail {
                              String actorType, String actor,
                              String resourceType, String resourceId,
                              String outcome, String detail,
-                             String correlationId, Scope scope) {
+                             String correlationId, Scope scope,
+                             Context context) {
         /** Pre-correlation constructor; existing callers unchanged. */
         public AuditEvent(String tenantId, String category, String action,
                           String actorType, String actor,
                           String resourceType, String resourceId,
                           String outcome, String detail) {
             this(tenantId, category, action, actorType, actor, resourceType,
-                    resourceId, outcome, detail, null, null);
+                    resourceId, outcome, detail, null, null, null);
         }
 
         public AuditEvent(String tenantId, String category, String action,
@@ -49,13 +85,41 @@ public interface AuditTrail {
                           String outcome, String detail,
                           String correlationId) {
             this(tenantId, category, action, actorType, actor, resourceType,
-                    resourceId, outcome, detail, correlationId, null);
+                    resourceId, outcome, detail, correlationId, null,
+                    null);
+        }
+
+        /** Pre-context constructor; existing callers unchanged. */
+        public AuditEvent(String tenantId, String category, String action,
+                          String actorType, String actor,
+                          String resourceType, String resourceId,
+                          String outcome, String detail,
+                          String correlationId, Scope scope) {
+            this(tenantId, category, action, actorType, actor, resourceType,
+                    resourceId, outcome, detail, correlationId, scope,
+                    null);
         }
 
         public AuditEvent withCorrelationId(String correlation) {
             return new AuditEvent(tenantId, category, action, actorType,
                     actor, resourceType, resourceId, outcome, detail,
-                    correlation, scope);
+                    correlation, scope, context);
+        }
+
+        /** Same row with module/screen/session/IP/diff context. */
+        public AuditEvent withContext(Context ctx) {
+            return new AuditEvent(tenantId, category, action, actorType,
+                    actor, resourceType, resourceId, outcome, detail,
+                    correlationId, scope, ctx);
+        }
+
+        /** Same row with a masked field diff (before/after pairs). */
+        public AuditEvent withDiff(
+                Map<String, java.util.List<Object>> fieldDiff) {
+            Context base = context == null
+                    ? new Context(null, null, null, null, null, null)
+                    : context;
+            return withContext(base.withDiff(fieldDiff));
         }
 
         /** Same row, also placed on the instance scoped trail. */
@@ -67,7 +131,7 @@ public interface AuditTrail {
                     correlationId, scopeType == null || scopeId == null
                             ? null
                             : new Scope(scopeType, scopeId, subScopeId,
-                                    auditType, subType));
+                                    auditType, subType), context);
         }
 
         public static AuditEvent user(String tenant, String category,
@@ -113,7 +177,21 @@ public interface AuditTrail {
                               String subType, String content,
                               String creationType, String creatorId,
                               Map<String, Object> payload,
-                              String correlationId) {
+                              String correlationId, Context context) {
+
+        /** Pre-context constructor; existing callers unchanged. */
+        public ScopedAudit(String tenantId, String scopeType,
+                           String scopeId, String subScopeId,
+                           String scopeDefinitionId, String type,
+                           String subType, String content,
+                           String creationType, String creatorId,
+                           Map<String, Object> payload,
+                           String correlationId) {
+            this(tenantId, scopeType, scopeId, subScopeId,
+                    scopeDefinitionId, type, subType, content,
+                    creationType, creatorId, payload, correlationId,
+                    null);
+        }
     }
 
     /** Fluent builder mirroring the Enterprise AuditService builder. */
@@ -130,6 +208,7 @@ public interface AuditTrail {
         private String creatorId;
         private Map<String, Object> payload;
         private String correlationId;
+        private Context context;
 
         private ScopedAuditBuilder() {
         }
@@ -154,11 +233,14 @@ public interface AuditTrail {
         public ScopedAuditBuilder correlationId(String v) {
             correlationId = v; return this;
         }
+        public ScopedAuditBuilder context(Context v) {
+            context = v; return this;
+        }
 
         public ScopedAudit build() {
             return new ScopedAudit(tenantId, scopeType, scopeId, subScopeId,
                     scopeDefinitionId, type, subType, content, creationType,
-                    creatorId, payload, correlationId);
+                    creatorId, payload, correlationId, context);
         }
     }
 

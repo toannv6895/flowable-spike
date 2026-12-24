@@ -75,12 +75,13 @@ class HubSecretServiceTest {
                 .containsEntry("reference",
                         "secret://tenant/erp-token");
         assertThat(body.toString()).doesNotContain(VALUE);
-        ArgumentCaptor<String> detail =
-                ArgumentCaptor.forClass(String.class);
-        verify(audit).record(any(), any(), any(), any(), any(), any(),
-                any(), detail.capture());
-        assertThat(detail.getValue() == null
-                || !detail.getValue().contains(VALUE)).isTrue();
+        ArgumentCaptor<AuditTrail.AuditEvent> event =
+                ArgumentCaptor.forClass(AuditTrail.AuditEvent.class);
+        verify(audit).record(event.capture());
+        assertThat(event.getValue().category()).isEqualTo("SECRET");
+        assertThat(event.getValue().detail() == null
+                || !event.getValue().detail().contains(VALUE))
+                .isTrue();
     }
 
     @Test
@@ -139,10 +140,10 @@ class HubSecretServiceTest {
                 .isInstanceOf(HubException.class)
                 .extracting(e -> ((HubException) e).getStatus())
                 .isEqualTo(400);
-        ArgumentCaptor<String> detail =
-                ArgumentCaptor.forClass(String.class);
-        verify(audit).record(any(), any(), any(), any(), any(), any(),
-                any(), detail.capture());
-        assertThat(detail.getValue()).doesNotContain(VALUE);
+        ArgumentCaptor<AuditTrail.AuditEvent> event =
+                ArgumentCaptor.forClass(AuditTrail.AuditEvent.class);
+        verify(audit).record(event.capture());
+        assertThat(event.getValue().category()).isEqualTo("SECRET");
+        assertThat(event.getValue().detail()).doesNotContain(VALUE);
     }
 }

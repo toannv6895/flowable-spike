@@ -1,3 +1,10 @@
+# Audit hash chain (2026-12-24, ADR-0008, branch
+# hub-audit-20261224 on main 0620d87b): AuditChainAdmin +
+# AuditRequestContext contracts (apiSurfaceAudit 5/54->7/71),
+# recordstore->audit edge (record export), moduleEdges
+# 191->192, crossModuleImports 1033->1039 (hub +2, page +2,
+# recordstore +2), edge hub->audit 20->22, page->audit 2->4.
+# Architect-reviewed, exact measured.
 # Hub integrator merge 4/4 (2026-12-24): hub-multienv
 # e453ca0 onto revoke+dns-pin+gitlab merges; migration
 # renumbered V48->V49. Baseline additive exact:
@@ -460,8 +467,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1033
-metric.moduleEdges=191
+metric.crossModuleImports=1039
+metric.moduleEdges=192
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -484,8 +491,8 @@ metric.frameworkApiPage=3
 metric.apiSurfaceWorkClasses=1
 metric.apiSurfaceWorkPublicMembers=12
 metric.frameworkApiWork=0
-metric.apiSurfaceAuditClasses=5
-metric.apiSurfaceAuditPublicMembers=54
+metric.apiSurfaceAuditClasses=7
+metric.apiSurfaceAuditPublicMembers=71
 metric.frameworkApiAudit=0
 metric.apiSurfaceSecretsClasses=9
 metric.apiSurfaceSecretsPublicMembers=37
@@ -667,7 +674,7 @@ edge.history->form=1
 edge.history->identity=1
 edge.history->security=2
 edge.history->web=1
-edge.hub->audit=20
+edge.hub->audit=22
 edge.hub->content=5
 edge.hub->dataobject=1
 edge.hub->eventregistry=1
@@ -699,7 +706,7 @@ edge.notification->org=1
 edge.notification->secrets=4
 edge.notification->security=1
 edge.notification->web=1
-edge.page->audit=2
+edge.page->audit=4
 edge.page->engineshared=1
 edge.page->form=9
 edge.page->masterdata=3
@@ -712,6 +719,7 @@ edge.query->search=2
 edge.query->web=1
 edge.recordmodel->datadictionary=11
 edge.recordmodel->expression=12
+edge.recordstore->audit=2
 edge.recordstore->expression=13
 edge.recordstore->recordmodel=56
 edge.search->assignment=1
