@@ -23,9 +23,14 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>PUT /api/hub/oauth-clients/{key} {displayName?,
  *       tokenUrl, tokenExchangeUrl?, clientId, clientSecretRef,
  *       authMethod?, scope?, audience?,
- *       allowedPropagationModes?, status?, expectedVersion?}
- *       -&gt; metadata; absent expectedVersion is create-only
- *       (existing key 409), a stale version is 409</li>
+ *       allowedPropagationModes?, status?, expectedVersion?,
+ *       revocationUrl?}
+ *       -&gt; metadata + tokenRevocation counts; absent
+ *       expectedVersion is create-only (existing key 409), a
+ *       stale version is 409. Disabling or rotating a
+ *       credential-bearing field revokes minted tokens
+ *       (denylist immediately, RFC 7009 at revocationUrl
+ *       when registered)</li>
  *   <li>DELETE /api/hub/oauth-clients/{key} -&gt; {clientKey,
  *       deleted}; only when DISABLED, ACTIVE is 409</li>
  * </ul>
