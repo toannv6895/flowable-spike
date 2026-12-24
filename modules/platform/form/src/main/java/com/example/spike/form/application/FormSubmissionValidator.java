@@ -296,7 +296,8 @@ public class FormSubmissionValidator {
             // Element P0 có permissionGroups: caller ngoài nhóm không
             // được nộp giá trị (fail-closed), required cũng không bắt.
             boolean elementPermitted = (!FormElementValidator.isElement(type)
-                    && !FormP1WorkflowValidator.isInput(type))
+                    && !FormP1WorkflowValidator.isInput(type)
+                    && !FormP1VizValidator.isChatThread(type))
                     || FormElementValidator.permissionAllowed(component,
                             caller(state).groups(), caller(state).system());
             if (!elementPermitted && !ignoreValidation
@@ -919,6 +920,10 @@ public class FormSubmissionValidator {
         if (FormP1WorkflowValidator.isInput(type)) {
             return FormP1WorkflowValidator.checkValue(
                     component, type, value, path, problems);
+        }
+        if (FormP1VizValidator.isChatThread(type)) {
+            return FormP1VizValidator.checkChatValue(
+                    component, value, path, problems);
         }
         if (FormElementValidator.isElement(type)) {
             JsonNode elementValue = FormElementValidator.checkValue(

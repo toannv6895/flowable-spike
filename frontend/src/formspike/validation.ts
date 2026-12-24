@@ -17,6 +17,7 @@ import {
   isP1WorkflowEmpty, P1_WORKFLOW_TYPES, validateP1WorkflowValue,
 } from './p1Workflow';
 import { isP1bElementType, validateP1bValue } from './p1bElements';
+import { validateChatValue } from './p1Viz';
 // Validation cấu hình (validations[]) + required, dùng chung cho Form.Item
 // rules, wizard step, validationPanel và kiểm tra trước action trên page.
 // Thuần hàm, không React/antd.
@@ -231,7 +232,9 @@ export function validateValue(
   if (((P1_WORKFLOW_TYPES as readonly string[]).includes(component.type)
       && validateP1WorkflowValue(component, value) !== null)
     || (isP1bElementType(component.type)
-      && !validateP1bValue(component, value))) {
+      && !validateP1bValue(component, value))
+    || (component.type === 'chatThread'
+      && validateChatValue(value, component.chatThread) !== null)) {
     errors.push(MESSAGES[locale].pattern(label));
   }
   if (component.type === 'tagbox'
@@ -372,7 +375,8 @@ export function validateComponents(
         || evaluateCondition(component.requiredWhen, scope, false, options);
       if (!required && !hasValidations(component)
         && component.type !== 'file'
-        && component.type !== 'propertyGrid') continue;
+        && component.type !== 'propertyGrid'
+        && component.type !== 'chatThread') continue;
       for (const message of validateValue(
         component, value, scope, locale,
         { required, expressionOptions: options })) {

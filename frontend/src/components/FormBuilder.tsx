@@ -101,6 +101,7 @@ import {
   ATTACHMENT_ALLOW_DELETE, ATTACHMENT_PREVIEW_TYPES,
   AttachmentAllowDelete, AttachmentPreviewType, GalleryScopeType,
   FormTab, RecordBinding, PROPERTY_FIELD_TYPES, PropertyField,
+  MiniChartKind, OrgChartNode, PRESENCE_STATES, PresenceState,
   PropertyFieldType, SplitterConfig, TabConfig,
 } from '../formspike/schema';
 import {
@@ -2277,6 +2278,309 @@ function P1bPropertyEditor({ component, onPatch }: {
   }
 }
 
+/** Thuộc tính riêng element P1 cụm C (miniChart/orgChart/chatThread/
+ *  a11yToolbar) + permissionGroups (ẩn runtime, backend fail-closed). */
+function P1CPropertyEditor({ component, onPatch }: {
+  component: FormComponent;
+  onPatch: (patch: Partial<FormComponent>) => void;
+}) {
+  if (!['miniChart', 'orgChart', 'chatThread', 'a11yToolbar']
+    .includes(component.type)) {
+    return null;
+  }
+  const numField = (
+    id: string, label: string, value: number | undefined,
+    apply: (next: number | undefined) => void,
+  ) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <TextField id={id} type="number" value={value ?? ''}
+        onChange={(event) => apply(event.target.value
+          ? Number(event.target.value) : undefined)} />
+    </div>
+  );
+  const checkField = (
+    label: string, checked: boolean, apply: (next: boolean) => void,
+  ) => (
+    <CheckboxField className="builder-check builder-check-mb12"
+      label={label} checked={checked}
+      onChange={(event) => apply(event.target.checked)} />
+  );
+  const presenceSelect = (
+    value: string | undefined, apply: (next: PresenceState) => void,
+  ) => (
+    <SelectField aria-label={tr('formBuilder.presence')}
+      value={value ?? 'offline'}
+      onChange={(event) => apply(event.target.value as PresenceState)}>
+      {PRESENCE_STATES.map((state) => (
+        <option key={state} value={state}>{state}</option>
+      ))}
+    </SelectField>
+  );
+  const permissionField = (
+    <div className="field">
+      <label htmlFor="prop-p1c-permission">
+        {tr('formBuilder.elementPermissionGroups')}</label>
+      <TextField id="prop-p1c-permission"
+        value={(component.permissionGroups ?? []).join(', ')}
+        onChange={(event) => {
+          const groups = event.target.value.split(',')
+            .map((group) => group.trim()).filter(Boolean);
+          onPatch({
+            permissionGroups: groups.length ? groups : undefined,
+          });
+        }} />
+    </div>
+  );
+  if (component.type === 'miniChart') {
+    const config = component.miniChart ?? {};
+    const points = config.points ?? [];
+    const patch = (next: Partial<NonNullable<
+      FormComponent['miniChart']>>) => onPatch({
+      miniChart: { ...config, ...next },
+    });
+    return (<>
+      <Hint text={tr('formBuilder.miniChartHint')} />
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="prop-minichart-kind">
+            {tr('formBuilder.miniChartKind')}</label>
+          <SelectField id="prop-minichart-kind"
+            value={config.kind ?? 'gauge'}
+            onChange={(event) => patch({
+              kind: event.target.value as MiniChartKind,
+            })}>
+            <option value="gauge">{tr('formBuilder.miniChartGauge')}</option>
+            <option value="sparkline">
+              {tr('formBuilder.miniChartSparkline')}</option>
+            <option value="heatmap">
+              {tr('formBuilder.miniChartHeatmap')}</option>
+            <option value="funnel">{tr('formBuilder.miniChartFunnel')}</option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-minichart-unit">
+            {tr('formBuilder.miniChartUnit')}</label>
+          <TextField id="prop-minichart-unit" value={config.unit ?? ''}
+            onChange={(event) => patch({
+              unit: event.target.value || undefined,
+            })} />
+        </div>
+        {numField('prop-minichart-min', 'min', config.min,
+          (min) => patch({ min }))}
+        {numField('prop-minichart-max', 'max', config.max,
+          (max) => patch({ max }))}
+      </div>
+      {checkField(tr('formBuilder.miniChartShowValues'),
+        config.showValues !== false,
+        (showValues) => patch({ showValues }))}
+      <div className="field">
+        <label>{tr('formBuilder.miniChartPoints')}</label>
+        {points.map((point, index) => (
+          <div key={index} className="builder-option"
+            style={{ marginTop: 6 }}>
+            <TextField aria-label={tr('formBuilder.name')}
+              value={localizedValue(point.label, 'vi')}
+              onChange={(event) => patch({
+                points: points.map((item, i) => i === index
+                  ? {
+                    ...item,
+                    label: withLocalizedValue(
+                      item.label, 'vi', event.target.value),
+                  } : item),
+              })} />
+            <TextField aria-label={tr('formBuilder.value')} type="number"
+              value={point.value}
+              onChange={(event) => patch({
+                points: points.map((item, i) => i === index
+                  ? { ...item, value: Number(event.target.value) || 0 }
+                  : item),
+              })} />
+            <DsIconBtn label={tr('form.removeRow')} danger
+              onClick={() => patch({
+                points: points.filter((_, i) => i !== index),
+              })} icon={<DeleteOutlined />} dataIcon="trash" />
+          </div>
+        ))}
+        <DsIconBtn label={tr('formBuilder.addPoint')}
+          onClick={() => patch({
+            points: [...points, {
+              label: { vi: 'Mục mới', en: 'New point' }, value: 0,
+            }],
+          })} icon={<PlusOutlined />} dataIcon="plus" />
+      </div>
+      {permissionField}
+    </>);
+  }
+  if (component.type === 'orgChart') {
+    const config = component.orgChart ?? {};
+    const nodes = config.nodes ?? [];
+    const patch = (next: Partial<NonNullable<
+      FormComponent['orgChart']>>) => onPatch({
+      orgChart: { ...config, ...next },
+    });
+    const patchNode = (index: number, next: Partial<OrgChartNode>) =>
+      patch({
+        nodes: nodes.map((node, i) => (i === index
+          ? { ...node, ...next } : node)),
+      });
+    return (<>
+      <Hint text={tr('formBuilder.orgChartHint')} />
+      <div className="field">
+        <label htmlFor="prop-orgchart-orientation">
+          {tr('formBuilder.orgChartOrientation')}</label>
+        <SelectField id="prop-orgchart-orientation"
+          value={config.orientation ?? 'vertical'}
+          onChange={(event) => patch({
+            orientation: event.target.value as 'vertical' | 'horizontal',
+          })}>
+          <option value="vertical">{tr('formBuilder.vertical')}</option>
+          <option value="horizontal">{tr('formBuilder.horizontal')}</option>
+        </SelectField>
+      </div>
+      {checkField(tr('formBuilder.orgChartShowPresence'),
+        config.showPresence !== false,
+        (showPresence) => patch({ showPresence }))}
+      <div className="field">
+        <label>{tr('formBuilder.orgChartNodes')}</label>
+        {nodes.map((node, index) => (
+          <div key={index} className="builder-option"
+            style={{ marginTop: 6 }}>
+            <TextField aria-label={tr('formBuilder.name')}
+              value={localizedValue(node.name, 'vi')}
+              onChange={(event) => patchNode(index, {
+                name: withLocalizedValue(node.name, 'vi', event.target.value),
+              })} />
+            <TextField aria-label={tr('formBuilder.orgChartTitle')}
+              placeholder={tr('formBuilder.orgChartTitle')}
+              value={localizedValue(node.title, 'vi')}
+              onChange={(event) => patchNode(index, {
+                title: withLocalizedValue(
+                  node.title, 'vi', event.target.value),
+              })} />
+            <SelectField aria-label={tr('formBuilder.orgChartParent')}
+              value={node.parentId ?? ''}
+              onChange={(event) => patchNode(index, {
+                parentId: event.target.value || undefined,
+              })}>
+              <option value="">{tr('formBuilder.orgChartRoot')}</option>
+              {nodes.filter((item) => item.id !== node.id)
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {localizedValue(item.name, 'vi') || item.id}
+                  </option>
+                ))}
+            </SelectField>
+            {presenceSelect(node.presence,
+              (presence) => patchNode(index, { presence }))}
+            <DsIconBtn label={tr('form.removeRow')} danger
+              onClick={() => patch({
+                nodes: nodes.filter((_, i) => i !== index),
+              })} icon={<DeleteOutlined />} dataIcon="trash" />
+          </div>
+        ))}
+        <DsIconBtn label={tr('formBuilder.addPerson')}
+          onClick={() => patch({
+            nodes: [...nodes, {
+              id: `person${nodes.length + 1}-${Date.now() % 100000}`,
+              name: { vi: 'Người mới', en: 'New person' },
+              parentId: nodes[0]?.id, presence: 'offline',
+            }],
+          })} icon={<PlusOutlined />} dataIcon="plus" />
+      </div>
+      {permissionField}
+    </>);
+  }
+  if (component.type === 'chatThread') {
+    const config = component.chatThread ?? {};
+    const participants = config.participants ?? [];
+    const patch = (next: Partial<NonNullable<
+      FormComponent['chatThread']>>) => onPatch({
+      chatThread: { ...config, ...next },
+    });
+    return (<>
+      <Hint text={tr('formBuilder.chatHint')} />
+      {checkField(tr('formBuilder.chatAllowMention'),
+        config.allowMention !== false,
+        (allowMention) => patch({ allowMention }))}
+      <div className="grid-2">
+        {numField('prop-chat-max-messages',
+          tr('formBuilder.chatMaxMessages'), config.maxMessages,
+          (maxMessages) => patch({ maxMessages }))}
+        {numField('prop-chat-max-length',
+          tr('formBuilder.chatMaxLength'), config.maxLength,
+          (maxLength) => patch({ maxLength }))}
+      </div>
+      <div className="field">
+        <label>{tr('formBuilder.chatParticipants')}</label>
+        {participants.map((participant, index) => (
+          <div key={index} className="builder-option"
+            style={{ marginTop: 6 }}>
+            <TextField aria-label={tr('formBuilder.chatParticipantId')}
+              placeholder={tr('formBuilder.chatParticipantId')}
+              value={participant.id}
+              onChange={(event) => patch({
+                participants: participants.map((item, i) => i === index
+                  ? { ...item, id: event.target.value } : item),
+              })} />
+            <TextField aria-label={tr('formBuilder.name')}
+              value={localizedValue(participant.name, 'vi')}
+              onChange={(event) => patch({
+                participants: participants.map((item, i) => i === index
+                  ? {
+                    ...item,
+                    name: withLocalizedValue(
+                      item.name, 'vi', event.target.value),
+                  } : item),
+              })} />
+            {presenceSelect(participant.presence, (presence) => patch({
+              participants: participants.map((item, i) => i === index
+                ? { ...item, presence } : item),
+            }))}
+            <DsIconBtn label={tr('form.removeRow')} danger
+              onClick={() => patch({
+                participants: participants.filter((_, i) => i !== index),
+              })} icon={<DeleteOutlined />} dataIcon="trash" />
+          </div>
+        ))}
+        <DsIconBtn label={tr('formBuilder.addPerson')}
+          onClick={() => patch({
+            participants: [...participants, {
+              id: `user${participants.length + 1}`,
+              name: { vi: 'Người mới', en: 'New person' },
+              presence: 'offline',
+            }],
+          })} icon={<PlusOutlined />} dataIcon="plus" />
+      </div>
+      {permissionField}
+    </>);
+  }
+  const config = component.a11yToolbar ?? {};
+  const patch = (next: Partial<NonNullable<
+    FormComponent['a11yToolbar']>>) => onPatch({
+    a11yToolbar: { ...config, ...next },
+  });
+  return (<>
+    <Hint text={tr('formBuilder.a11yHint')} />
+    {checkField(tr('formBuilder.a11yFontScale'),
+      config.fontScale !== false, (fontScale) => patch({ fontScale }))}
+    {checkField(tr('form.a11yContrast'),
+      config.contrast !== false, (contrast) => patch({ contrast }))}
+    {checkField(tr('form.a11yReducedMotion'),
+      config.reducedMotion !== false,
+      (reducedMotion) => patch({ reducedMotion }))}
+    {checkField(tr('form.a11yFocus'),
+      config.focusHighlight !== false,
+      (focusHighlight) => patch({ focusHighlight }))}
+    {checkField(tr('form.a11yShortcuts'),
+      config.shortcutHelp !== false,
+      (shortcutHelp) => patch({ shortcutHelp }))}
+    {checkField(tr('formBuilder.a11yPersist'),
+      config.persist !== false, (persist) => patch({ persist }))}
+    {permissionField}
+  </>);
+}
+
 function PropertyPanel({ identity, locale, component, components, variables, onPatch }: {
   identity: Identity;
   locale: Locale;
@@ -2290,7 +2594,7 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
     'richText', 'password', 'multiSelect', 'person', 'dataObjectSelect',
     'serviceModelSelect', 'lookup', 'tagbox', 'treeSelect', 'masked',
     'currency', 'smartInput', 'barcode', 'mapPicker', 'unitDuration',
-    'codeEditor'].includes(component.type);
+    'codeEditor', 'chatThread'].includes(component.type);
   const [propTab, setPropTab] = useState<'basic' | 'advanced' | 'condition' | 'datasource' | 'style' | 'validation' | 'event'>('basic');
   const hasDatasource = ['select', 'radio', 'checkboxGroup', 'multiSelect',
     'masterDetail', 'gridData', 'dataObjectSelect', 'serviceModelSelect',
@@ -2324,6 +2628,8 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
         || component.type === 'textDisplay'
         || component.type === 'list'
         || component.type === 'attachmentList'
+        || component.type === 'miniChart'
+        || component.type === 'orgChart'
         || component.type === 'imageGallery') && (
         <div className="field">
           <label htmlFor="prop-variable">{tr('common.variable')}
@@ -2489,8 +2795,9 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
       <ParityPropertyEditor identity={identity} component={component} onPatch={onPatch} />
       <P0ElementPropertyEditor component={component} onPatch={onPatch} />
       <P1WorkflowPropertyEditor component={component} onPatch={onPatch} />
-      <P0GridPropertyEditor component={component} onPatch={onPatch} />
-      <P1bPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
+      <P1bPropertyEditor component={component} onPatch={onPatch} />
+      <P1CPropertyEditor component={component} onPatch={onPatch} />
+      <P0GridPropertyEditor component={component} onPatch={onPatch} />      {component.type === 'validationPanel' && (
         <Hint text={tr('formBuilder.showsTheFormSCurrentValidationErrors')} />
       )}
       <div className="field">
@@ -3273,6 +3580,64 @@ function GalleryPropertyEditor({ identity, component, onPatch }: {
       <CheckboxField className="builder-check builder-check-mb8" label={tr('formBuilder.openDocument')} checked={component.openDocument !== false} aria-label={tr('formBuilder.openDocument')} onChange={(event) => onPatch({
             openDocument: event.target.checked ? undefined : false,
           })} />
+      <div className="grid-2" data-testid="gallery-enhance-props">
+        <div className="field">
+          <label htmlFor="prop-gallery-layout">
+            {tr('formBuilder.galleryLayout')}</label>
+          <SelectField id="prop-gallery-layout"
+            value={component.documentGallery?.layout ?? 'grid'}
+            onChange={(event) => onPatch({
+              documentGallery: {
+                ...component.documentGallery,
+                layout: event.target.value as 'grid' | 'list',
+              },
+            })}>
+            <option value="grid">{tr('formBuilder.galleryGrid')}</option>
+            <option value="list">{tr('formBuilder.galleryList')}</option>
+          </SelectField>
+        </div>
+        <div className="field">
+          <label htmlFor="prop-gallery-pagesize">
+            {tr('formBuilder.galleryPageSize')}</label>
+          <TextField id="prop-gallery-pagesize" type="number" min={1}
+            value={component.documentGallery?.pageSize ?? ''}
+            placeholder="12"
+            onChange={(event) => onPatch({
+              documentGallery: {
+                ...component.documentGallery,
+                pageSize: event.target.value
+                  ? Number(event.target.value) : undefined,
+              },
+            })} />
+        </div>
+      </div>
+      <CheckboxField className="builder-check builder-check-mb8"
+        label={tr('formBuilder.galleryFilterByType')}
+        checked={component.documentGallery?.filterByType !== false}
+        onChange={(event) => onPatch({
+          documentGallery: {
+            ...component.documentGallery,
+            filterByType: event.target.checked,
+          },
+        })} />
+      <CheckboxField className="builder-check builder-check-mb8"
+        label={tr('formBuilder.gallerySearch')}
+        checked={component.documentGallery?.search !== false}
+        onChange={(event) => onPatch({
+          documentGallery: {
+            ...component.documentGallery,
+            search: event.target.checked,
+          },
+        })} />
+      <CheckboxField className="builder-check builder-check-mb8"
+        label={tr('formBuilder.galleryLightbox')}
+        checked={component.documentGallery?.lightbox !== false}
+        onChange={(event) => onPatch({
+          documentGallery: {
+            ...component.documentGallery,
+            lightbox: event.target.checked,
+          },
+        })} />
       <DefinitionChecks
         label={tr('common.documentType')}
         definitions={definitions}
@@ -5793,6 +6158,106 @@ function CanvasMock({ component, locale, currentUser }: {
         </MockControl>
       );
     }
+    case 'miniChart': {
+      const kind = component.miniChart?.kind ?? 'gauge';
+      const points = component.miniChart?.points ?? [];
+      return (
+        <MockControl kind="mini-chart"
+          className="builder-mock mock-chart">
+          <MockPart part="value" slot={0}>
+            <svg viewBox="0 0 120 56" width={120} height={56}
+              aria-hidden>
+              {kind === 'gauge' ? (<>
+                <path d="M 12 50 A 48 48 0 0 1 108 50" fill="none"
+                  stroke="currentColor" strokeOpacity={0.25}
+                  strokeWidth={9} strokeLinecap="round" />
+                <path d="M 12 50 A 48 48 0 0 1 84 14" fill="none"
+                  stroke="currentColor" strokeWidth={9}
+                  strokeLinecap="round" />
+              </>) : kind === 'sparkline' ? (
+                <polyline fill="none" stroke="currentColor" strokeWidth={3}
+                  points="6,44 34,28 62,36 90,14 114,20" />
+              ) : kind === 'heatmap' ? (<>
+                {[0, 1, 2, 3, 4, 5, 6, 7].map((index) => (
+                  <rect key={index} x={6 + (index % 4) * 28}
+                    y={6 + Math.floor(index / 4) * 24} width={24}
+                    height={20} rx={3} fill="currentColor"
+                    opacity={0.2 + (index % 4) * 0.2} />
+                ))}
+              </>) : (<>
+                {[100, 72, 48].map((width, index) => (
+                  <rect key={index} x={10} y={6 + index * 17}
+                    width={width} height={12} rx={3}
+                    fill="currentColor" opacity={1 - index * 0.25} />
+                ))}
+              </>)}
+            </svg>
+          </MockPart>
+          <MockPart part="label" slot={1}>
+            {points[0]
+              ? canvasDisplayText(
+                resolveLabel(points[0].label, locale), currentUser)
+              : label}
+          </MockPart>
+        </MockControl>
+      );
+    }
+    case 'orgChart': {
+      const nodes = (component.orgChart?.nodes ?? []).slice(0, 4);
+      return (
+        <MockControl kind="org-chart" className="builder-mock mock-chart">
+          <MockPart part="value" slot={0}>
+            <svg viewBox="0 0 120 56" width={120} height={56} aria-hidden>
+              <rect x={42} y={4} width={36} height={16} rx={4}
+                fill="none" stroke="currentColor" />
+              <path d="M60 20 V30 M24 30 H96 M24 30 V38 M96 30 V38"
+                fill="none" stroke="currentColor" />
+              <rect x={6} y={38} width={36} height={16} rx={4}
+                fill="none" stroke="currentColor" />
+              <rect x={78} y={38} width={36} height={16} rx={4}
+                fill="none" stroke="currentColor" />
+            </svg>
+          </MockPart>
+          <MockPart part="label" slot={1}>
+            {nodes[0]
+              ? canvasDisplayText(
+                resolveLabel(nodes[0].name, locale), currentUser)
+              : label}
+          </MockPart>
+        </MockControl>
+      );
+    }
+    case 'chatThread':
+      return (
+        <MockControl kind="chat-thread" className="builder-mock mock-chart">
+          <MockPart part="value" slot={0}>
+            <svg viewBox="0 0 120 56" width={120} height={56} aria-hidden>
+              <rect x={6} y={6} width={62} height={18} rx={8}
+                fill="none" stroke="currentColor" />
+              <rect x={52} y={30} width={62} height={18} rx={8}
+                fill="currentColor" opacity={0.35} />
+            </svg>
+          </MockPart>
+          <MockPart part="suffix" slot={1}>
+            <CanonicalIcon action="send" />
+          </MockPart>
+        </MockControl>
+      );
+    case 'a11yToolbar':
+      return (
+        <MockControl kind="a11y-toolbar"
+          className="builder-mock mock-input mock-select">
+          <MockPart part="prefix" slot={0} className="mock-input-prefix">
+            <CanonicalIcon action="eye" />
+          </MockPart>
+          <MockPart part="value" slot={1} className="mock-input-text">
+            {label}
+          </MockPart>
+          <MockPart part="suffix" slot={2} className="mock-input-suffix">
+            <CanonicalIcon action="question" />
+          </MockPart>
+        </MockControl>
+      );
     case 'codeEditor':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
     case 'gridData': case 'propertyGrid':

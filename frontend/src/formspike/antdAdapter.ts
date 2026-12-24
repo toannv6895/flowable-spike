@@ -257,7 +257,8 @@ export const ALL_COMPONENT_TYPES = [
   'savedView', 'activityTimeline', 'approvalChecklist', 'importWizard',
   'auditDiff', 'notificationCenter',
   'cardList', 'smartInput', 'barcode', 'mapPicker', 'unitDuration',
-  'codeEditor',] as const;
+  'codeEditor',
+  'miniChart', 'orgChart', 'chatThread', 'a11yToolbar',] as const;
 
 export function staticOptions(
   ds: Datasource | undefined, locale: Locale,

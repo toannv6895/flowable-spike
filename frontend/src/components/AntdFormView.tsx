@@ -57,7 +57,7 @@ import {
   CopyOutlined, DeleteOutlined, PlusOutlined, UploadOutlined,
 } from '@ant-design/icons';
 import {
-  AttachmentListView, ChartView, DisplayDescription, DocumentGalleryView,
+  AttachmentListView, ChartView, DisplayDescription,
   ImageGalleryView, ListView, MasterDetailView, PdfViewerView,
   QueryTableView, ServiceModelTableView, UnifiedPageDataView, WorkListView,
 } from './AntdDisplay';
@@ -113,6 +113,20 @@ export { AntdPageView } from './AntdDisplay';
 // Element P0 lát A: adapter riêng lazy-load, chỉ tải chunk khi form
 // có lookup/tagbox/treeSelect/masked/currency/dateRange.
 const P0ElementField = lazy(() => import('./elements/P0ElementField'));
+// P1 cụm C viz/collab/a11y: adapter riêng lazy-load theo element.
+const MiniChartField = lazy(() => import('./elements/P1VizField')
+  .then((module) => ({ default: module.MiniChartField })));
+const OrgChartField = lazy(() => import('./elements/P1VizField')
+  .then((module) => ({ default: module.OrgChartField })));
+const ChatThreadField = lazy(() => import('./elements/P1VizField')
+  .then((module) => ({ default: module.ChatThreadField })));
+const A11yToolbarField = lazy(() => import('./elements/P1VizField')
+  .then((module) => ({ default: module.A11yToolbarField })));
+const DocumentGalleryField = lazy(() => import('./elements/P1VizField')
+  .then((module) => ({ default: module.DocumentGalleryField })));
+const P1C_TYPE_SET = new Set([
+  'miniChart', 'orgChart', 'chatThread', 'a11yToolbar', 'documentGallery',
+]);
 const P0_ELEMENT_TYPE_SET = new Set([
   'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
 ]);
@@ -1222,6 +1236,17 @@ function FieldControl(props: {
           />
         </Suspense>
       );
+    case 'chatThread':
+      return (
+        <Suspense fallback={<Spin />}>
+          <ChatThreadField
+            component={c} locale={ctx.locale} disabled={props.disabled}
+            placeholder={placeholder} value={props.value}
+            onChange={props.onChange}
+            currentUser={{ id: ctx.identity.user, name: ctx.identity.user }}
+          />
+        </Suspense>
+      );
     case 'richText': return <RichTextField disabled={props.disabled} value={props.value as string | undefined} onChange={props.onChange as never} />;
     case 'signature':
       return <SignatureField disabled={props.disabled} locale={ctx.locale} value={props.value as string | undefined} onChange={props.onChange as never} />;
@@ -1256,7 +1281,8 @@ function renderComponent(
   if (!isVisible(c, scope, ctx.identity.user, ctx.exprOptions)) return null;
   // Lát B: permissionGroups trên element dữ liệu/layout ẩn ở runtime;
   // backend vẫn chặn khi nộp/truy vấn (fail-closed).
-  if (['gridData', 'propertyGrid', 'splitter', 'masterDetail']
+  if (['gridData', 'propertyGrid', 'splitter', 'masterDetail',
+    'miniChart', 'orgChart', 'a11yToolbar', 'documentGallery']
     .includes(c.type)
     && !hasElementPermission(c.permissionGroups, ctx.userGroups)) {
     return null;
@@ -1645,10 +1671,32 @@ function renderComponent(
       return <QueryTableView identity={ctx.identity} component={c} locale={ctx.locale} />;
     case 'documentGallery':
       return (
-        <DocumentGalleryView
-          identity={ctx.identity} component={c} locale={ctx.locale} values={scope}
-          runtimeScope={ctx.runtimeScope}
-        />
+        <Suspense fallback={<Spin />}>
+          <DocumentGalleryField
+            identity={ctx.identity} component={c} locale={ctx.locale}
+            values={scope} runtimeScope={ctx.runtimeScope}
+          />
+        </Suspense>
+      );
+    case 'miniChart':
+      return (
+        <Suspense fallback={<Spin />}>
+          <MiniChartField component={c} locale={ctx.locale}
+            variableValue={c.variable ? scope[c.variable] : undefined} />
+        </Suspense>
+      );
+    case 'orgChart':
+      return (
+        <Suspense fallback={<Spin />}>
+          <OrgChartField component={c} locale={ctx.locale}
+            variableValue={c.variable ? scope[c.variable] : undefined} />
+        </Suspense>
+      );
+    case 'a11yToolbar':
+      return (
+        <Suspense fallback={<Spin />}>
+          <A11yToolbarField component={c} locale={ctx.locale} />
+        </Suspense>
       );
     case 'pdfViewer':
       return (
@@ -2187,7 +2235,8 @@ function renderComponent(
         && (required || c.validations?.length || c.type === 'file'
           || P0_ELEMENT_TYPE_SET.has(c.type)
           || P1_WORKFLOW_TYPE_SET.has(c.type)
-          || P1B_ELEMENT_TYPE_SET.has(c.type)) ? [{
+          || P1B_ELEMENT_TYPE_SET.has(c.type)
+          || c.type === 'chatThread') ? [{
         validator: async (_rule: unknown, value: unknown) => {
           const errors = validateValue(c, value, scope, ctx.locale,
             { required, expressionOptions: ctx.exprOptions });

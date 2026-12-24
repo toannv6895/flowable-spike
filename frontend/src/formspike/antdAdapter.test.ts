@@ -72,13 +72,13 @@ describe('antd adapter: condition semantics', () => {
 });
 
 describe('antd adapter: misc', () => {
-  it('covers 85 component types (84 palette + hidden, P1 A+B +12)', () => {
-    expect(ALL_COMPONENT_TYPES).toHaveLength(85);
-    expect(new Set(ALL_COMPONENT_TYPES).size).toBe(85);    for (const type of ['button', 'link', 'list', 'person',
+  it('covers 89 component types (88 palette + hidden, P1 A+B+C +16)', () => {
+    expect(ALL_COMPONENT_TYPES).toHaveLength(89);
+    expect(new Set(ALL_COMPONENT_TYPES).size).toBe(89);    for (const type of ['button', 'link', 'list', 'person',
       'createInstanceButton', 'userEventListenerButton', 'expressionButton',
       'serviceButton', 'dataObjectSelect', 'dataObjectTable',
       'serviceModelSelect', 'serviceModelTable', 'attachmentList',
-      'imageGallery']) {
+      'imageGallery', 'miniChart', 'orgChart', 'chatThread', 'a11yToolbar']) {
       expect(ALL_COMPONENT_TYPES).toContain(type);
     }
   });

@@ -701,7 +701,7 @@ function galleryKind(ref: FileRef): GalleryKind {
   return 'file';
 }
 
-function GalleryKindIcon({ fileRef, size = 28 }: {
+export function GalleryKindIcon({ fileRef, size = 28 }: {
   fileRef: FileRef; size?: number;
 }) {
   const kind = galleryKind(fileRef);
@@ -716,7 +716,7 @@ function GalleryKindIcon({ fileRef, size = 28 }: {
  * rendition, then the inline original, then the mime icon; the large
  * modal embeds previewUrl (docx/text -> PDF rendition).
  */
-function GalleryPreview(props: {
+export function GalleryPreview(props: {
   identity: Identity; fileRef: FileRef; height: number; large?: boolean;
 }) {
   const kind = galleryKind(props.fileRef);
@@ -784,7 +784,7 @@ function GalleryPreview(props: {
  * Refetches when the resolved query or bound file ids change (e.g. an
  * upload in the same form landed in the same scope).
  */
-function useGalleryItems(
+export function useGalleryItems(
   identity: Identity,
   component: FormComponent,
   values: Record<string, unknown>,
