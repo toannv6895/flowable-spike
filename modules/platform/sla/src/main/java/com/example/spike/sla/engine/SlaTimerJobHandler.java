@@ -11,6 +11,7 @@ import org.flowable.job.service.impl.persistence.entity.JobEntity;
 import org.flowable.variable.api.delegate.VariableScope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -50,6 +51,31 @@ public class SlaTimerJobHandler implements JobHandler {
     @Override
     public void execute(JobEntity job, String configuration, VariableScope variableScope,
                         CommandContext commandContext) {
+        // MDC scope for the Flowable async-executor thread
+        // (observability): job + timer id on every log line of this
+        // firing, previous map restored in finally so the pooled
+        // executor thread returns without this timer's context.
+        java.util.Map<String, String> previousMdc =
+                MDC.getCopyOfContextMap();
+        MDC.put("job", "sla-timer-job");
+        if (configuration != null && !configuration.isBlank()) {
+            MDC.put("slaTimerId", configuration.trim());
+        }
+        try {
+            executeInternal(job, configuration, variableScope,
+                    commandContext);
+        } finally {
+            if (previousMdc == null || previousMdc.isEmpty()) {
+                MDC.clear();
+            } else {
+                MDC.setContextMap(previousMdc);
+            }
+        }
+    }
+
+    private void executeInternal(JobEntity job, String configuration,
+                                 VariableScope variableScope,
+                                 CommandContext commandContext) {
         Long timerId;
         try {
             timerId = Long.valueOf(configuration);

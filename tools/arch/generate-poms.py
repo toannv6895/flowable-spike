@@ -119,6 +119,11 @@ APP_RUNTIME = [
     # (nearest definition) and prod/postgres would fail to boot.
     ("com.fasterxml.jackson.core:jackson-databind", None),
     ("org.springframework.boot:spring-boot-starter-actuator", None),
+    # Observability assembly: Micrometer Tracing + OTel OTLP
+    # exporter (export off by default) and the Prometheus scrape
+    # registry; both auto-configured, no direct imports in app.
+    ("org.springframework.boot:spring-boot-starter-opentelemetry", None),
+    ("io.micrometer:micrometer-registry-prometheus", "runtime"),
     ("org.eclipse.angus:angus-mail", "runtime"),
     ("software.amazon.awssdk:url-connection-client", None),
 ]
