@@ -240,7 +240,7 @@ export function fieldNames(
 
 export const ALL_COMPONENT_TYPES = [
   'text', 'number', 'select', 'textarea', 'hidden', 'date', 'radio',
-  'checkbox', 'switch', 'file', 'userPicker', 'subform', 'richText',
+  'checkbox', 'switch', 'file', 'userPicker', 'subform', 'richText', 'queryBuilder',
   'signature', 'slider', 'password', 'checkboxGroup', 'multiSelect',
   'heading', 'label', 'divider', 'image', 'badge', 'progress', 'panel',
   'tabs', 'wizard', 'accordion', 'modal', 'alert', 'actionButton', 'chart',
@@ -253,7 +253,7 @@ export const ALL_COMPONENT_TYPES = [
   'serviceModelTable', 'attachmentList', 'imageGallery',
   'datatable', 'kpi', 'scopeDetail', 'work-action', 'record',
   'lookup', 'tagbox', 'treeSelect', 'masked', 'currency', 'dateRange',
-  'gridData', 'propertyGrid', 'splitter',] as const;
+  'gridData', 'propertyGrid', 'splitter', 'kanban', 'calendar',] as const;
 
 export function staticOptions(
   ds: Datasource | undefined, locale: Locale,

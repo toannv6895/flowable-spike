@@ -18,6 +18,12 @@
     "@fullcalendar/list": "6.1.22",
     "@fullcalendar/react": "6.1.22",
     "@fullcalendar/timegrid": "6.1.22",
+    "@react-querybuilder/antd": "8.29.4",
+    "@tiptap/core": "3.35.3",
+    "@tiptap/extension-link": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/react": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3",
     "antd": "6.7.4",
     "bpmn-moddle": "^10.4.0",
     "dayjs": "1.11.23",
@@ -28,6 +34,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-pdf": "11.1.0",
+    "react-querybuilder": "8.29.4",
     "tiny-svg": "^4.1.4"
   },
   "devDependencies": {

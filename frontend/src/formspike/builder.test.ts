@@ -30,7 +30,8 @@ describe('builder: createComponent', () => {
   it('palette covers the required types including display types', () => {
     expect(PALETTE.map((item) => item.type)).toEqual([
       'text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox',
-      'switch', 'file', 'userPicker', 'subform', 'richText', 'signature',
+      'switch', 'file', 'userPicker', 'subform', 'richText', 'queryBuilder',
+      'signature',
       'slider', 'password', 'checkboxGroup', 'multiSelect', 'groupOfPeople',
       'panel', 'tabs', 'wizard', 'accordion', 'modal', 'alert',
       'actionButton', 'chart', 'validationPanel',
@@ -47,7 +48,7 @@ describe('builder: createComponent', () => {
       'record', 'lookup', 'tagbox', 'treeSelect', 'masked', 'currency',
       'dateRange', 'kanban', 'calendar',
     ]);
-    expect(PALETTE).toHaveLength(74);
+    expect(PALETTE).toHaveLength(75);
   });
 
   it('thuật ngữ VI: taskList là Danh sách việc (F6 terminology)', () => {
@@ -554,8 +555,8 @@ describe('editor UX: palette groups/search, moveSibling, breadcrumb', () => {
     expect(searchPalette('chu ky').map((i) => i.type)).toContain('signature');
     expect(searchPalette('bảng').length).toBeGreaterThan(2);
     expect(searchPalette('wizard').map((i) => i.type)).toEqual(['wizard']);
-    expect(searchPalette('')).toHaveLength(71);
-    expect(searchPalette('', 'page')).toHaveLength(73);
+    expect(searchPalette('')).toHaveLength(72);
+    expect(searchPalette('', 'page')).toHaveLength(74);
     expect(searchPalette('khong-ton-tai-xyz')).toEqual([]);
   });
   it('moveSibling lên/xuống, biên giữ nguyên, nested đúng scope', () => {

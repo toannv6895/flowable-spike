@@ -6601,3 +6601,40 @@ body .ant-btn-dangerous.ant-btn-disabled{
    panel-listview-bottom-balance). Kéo flex hết panel như listview
    khác, bỏ max-height cũ chặn ở 650px. */
 .hub-panel>.hub-list{flex:1 1 auto;min-height:160px;max-height:none}
+/* p0e richText/queryBuilder/wizard desktop */
+.p0e-rich { border: 1px solid var(--ds-frame); border-radius: var(--ds-radius); background: var(--ds-surface); }
+.p0e-rich-toolbar { padding: 6px 8px; border-bottom: 1px solid var(--ds-frame); display: flex; }
+.p0e-rich-linkrow { display: flex; padding: 8px; }
+.p0e-rich-body { position: relative; }
+.p0e-rich-placeholder { position: absolute; top: 10px; left: 12px; color: var(--ds-text-muted); pointer-events: none; }
+.p0e-rich-content { padding: 8px 12px; outline: none; color: var(--ds-text); }
+.p0e-rich-content p { margin: 0 0 8px; }
+.p0e-rich-content h2 { font-size: 16px; margin: 8px 0; }
+.p0e-rich-content h3 { font-size: 14px; margin: 8px 0; }
+.p0e-rich-content blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--ds-primary); color: var(--ds-text-muted); }
+.p0e-rich-content pre { background: var(--ds-surface-2); padding: 8px; border-radius: 6px; overflow-x: auto; }
+.p0e-rich-content a { color: var(--ds-primary); }
+.p0e-rich-count { padding: 4px 12px 8px; text-align: right; color: var(--ds-text-muted); font-size: 12px; }
+.p0e-rich-count-over { color: var(--ds-danger); }
+.p0e-query .ruleGroup { border: 1px solid var(--ds-frame); border-radius: var(--ds-radius); background: var(--ds-surface); padding: 10px; }
+.p0e-query .ruleGroup-body { display: flex; flex-direction: column; gap: 8px; }
+.p0e-query .rule { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.p0e-query-alert { margin-top: 8px; }
+.p0e-query-summary { display: block; margin-top: 8px; }
+.p0e-wizard-progress { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; color: var(--ds-text-muted); font-size: 12px; }
+.p0e-prop-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; margin-bottom: 8px; }
+
+
+/* Query builder: rule controls nằm ngang, không xếp dọc full-width. */
+.p0e-query .ruleGroup-header,
+.p0e-query .rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.p0e-query .ruleGroup-header .ant-select { width: 120px !important; }
+.p0e-query .rule .ant-select { width: 180px !important; }
+.p0e-query .rule .ant-input-number { width: 140px; }
+.p0e-query .ruleGroup-body { display: flex; flex-direction: column; gap: 8px; }
+.p0e-query .ruleGroup { border: 1px solid var(--ds-border, #d9d9d9); border-radius: 8px; padding: 10px; }

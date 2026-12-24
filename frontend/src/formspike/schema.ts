@@ -16,7 +16,7 @@ export type Condition = string | ConditionNode;
 export type ComponentType =
   | 'text' | 'number' | 'select' | 'textarea' | 'hidden'
   | 'date' | 'radio' | 'checkbox' | 'switch' | 'file'
-  | 'userPicker' | 'subform' | 'richText' | 'signature'
+  | 'userPicker' | 'subform' | 'richText' | 'signature' | 'queryBuilder'
   | 'slider' | 'password' | 'checkboxGroup' | 'multiSelect'
   // Display-only: chỉ hiển thị, không vào payload submit. progress có thể
   // đọc variable (0-100) nhưng không ghi; panel/tabs/wizard/accordion/modal
@@ -144,6 +144,7 @@ export interface FormTab {
   permissionGroups?: string[];
   /** Cho đóng tab lúc chạy (chỉ khi tabConfig.type editable-card). */
   closable?: boolean;
+  description?: LocalizedText;
   /** Điều kiện hiện tab (backend tôn trọng khi submit: ẩn = loại biến con). */
   visibleWhen?: Condition;
   /** Bật khi điều kiện đúng; sai thì con chỉ đọc, không bắt required. */
@@ -178,6 +179,73 @@ export interface FormStepSection {
   visibleWhen?: Condition;
   enabledWhen?: Condition;
   disabled?: boolean;
+  /** wizard: mô tả ngắn dưới tiêu đề bước (runtime + builder). */
+  description?: LocalizedText;
+}
+
+/** Công cụ thanh định dạng richText (allowlist, khớp sanitizer server). */
+export type RichTextTool =
+  | 'bold' | 'italic' | 'underline' | 'strike' | 'heading2' | 'heading3'
+  | 'bulletList' | 'orderedList' | 'blockquote' | 'codeBlock' | 'link'
+  | 'undo' | 'redo';
+
+/** Cấu hình richText: giá trị vẫn là chuỗi HTML đã sanitize phía server. */
+export interface RichTextConfig {
+  toolbar?: RichTextTool[];
+  /** Giới hạn ký tự text thuần; server kiểm lại lúc nộp. */
+  maxLength?: number;
+  minHeight?: number;
+  /** Che giá trị trong bản ghi kiểm toán như mật khẩu. */
+  sensitive?: boolean;
+}
+
+export type QueryFieldType = 'text' | 'number' | 'date' | 'boolean' | 'select';
+
+export type QueryOperator =
+  | '=' | '!=' | '<' | '<=' | '>' | '>=' | 'contains' | 'beginsWith'
+  | 'endsWith' | 'in' | 'notIn' | 'between' | 'null' | 'notNull';
+
+export interface QueryField {
+  name: string;
+  label: LocalizedText;
+  type: QueryFieldType;
+  /** Thu hẹp operator cho phép; vắng = mặc định theo type. */
+  operators?: QueryOperator[];
+  options?: { label: LocalizedText; value: string | number }[];
+}
+
+/** Cấu hình queryBuilder: trường/operator là allowlist phía server. */
+export interface QueryBuilderConfig {
+  fields: QueryField[];
+  maxDepth?: number;
+  maxRules?: number;
+  allowGroups?: boolean;
+  sensitive?: boolean;
+}
+
+export interface QueryRule {
+  field: string;
+  operator: QueryOperator;
+  value?: string | number | boolean | (string | number)[];
+}
+
+/** AST điều kiện canonical (giá trị biến queryBuilder). */
+export interface QueryGroup {
+  combinator: 'and' | 'or';
+  not?: boolean;
+  rules: (QueryRule | QueryGroup)[];
+}
+
+/** Cấu hình wizard (container các bước, biến con phẳng). */
+export interface WizardConfig {
+  orientation?: 'horizontal' | 'vertical';
+  /** Cho nhảy tới bước đã qua bằng cách bấm tiêu đề bước. */
+  allowJump?: boolean;
+  showProgress?: boolean;
+  /** Mặc định true: Next kiểm bước hiện tại trước khi qua. */
+  validateOnNext?: boolean;
+  nextLabel?: LocalizedText;
+  backLabel?: LocalizedText;
 }
 
 /** Một rule validation cấu hình trên component (ngoài required/type-check
@@ -880,6 +948,12 @@ export interface FormComponent {
   /** Datatable: click dòng mở detail scope (case/process/task) trong drawer. */
   rowClickScopeType?: 'case' | 'process' | 'task';
   rowClickIdField?: string;
+  /** richText: thanh công cụ/giới hạn ký tự/chiều cao/che kiểm toán. */
+  richText?: RichTextConfig;
+  /** queryBuilder: trường + operator allowlist, trần độ sâu/số rule. */
+  queryBuilder?: QueryBuilderConfig;
+  /** wizard: hướng/nhảy bước/tiến độ/nhãn nút/kiểm khi Next. */
+  wizard?: WizardConfig;
   /** work-action: key action model; actiondefinitionkey là shape
    *  observed {id,key} khi import. */
   actionKey?: string;
