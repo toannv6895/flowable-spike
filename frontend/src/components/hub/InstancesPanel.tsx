@@ -11,6 +11,7 @@ import {
   SearchOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
+import { can, usePermissions } from '../../api/rbacPermissions';
 import { CommentsPanel } from '../comments/CommentsPanel';
 import { describeError } from '../../formspike/api';
 import { IconBtn, toastError, toastSuccess, toastWarning, RefreshBtn } from '../ui';
@@ -20,8 +21,8 @@ import {
 import {
   INSTANCE_STATUS_OPTIONS, INSTANCE_TYPE_FILTERS, VariableType,
   activityLabel, bulkToastKind, formatBytes, formatDateTime,
-  hasHubPermission, instanceActions,
-  instanceSubtitle, instanceTitle, isHubReadOnly,
+  instanceActions,
+  instanceSubtitle, instanceTitle, isHubReadOnly, shortTechId,
   isSecretVariableName, parseVariableInput, statusLabel, typeLabel,
   variableText, variableTypeOf,
 } from './logic';
@@ -34,6 +35,8 @@ import { MigrationPanel } from './MigrationPanel';
 const PER_PAGE = 20;
 
 export function InstancesPanel({ identity }: { identity: Identity }) {
+  const { permissions } = usePermissions(identity);
+  const canMigrate = can(permissions, 'hubInstanceMigrate');
   // Tất cả mặc định (ui-9): process không bị giấu sau tab Case.
   const [type, setType] = useState('all');
   const [status, setStatus] = useState('');
@@ -518,13 +521,13 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
               <Button icon={<PlusOutlined aria-hidden />}
                 loading={busy}
                 disabled={!varName.trim() || busy}
+                title={!varName.trim() ? tr('hub.variableName') : undefined}
                 onClick={() => { void saveVariable(varName, varValue); }}>
                 {tr('hub.variableAdd')}
               </Button>
             </div>
             )}
-            {hasHubPermission(identity.groups,
-              'hub:instance:work:migrate') && detail.type !== 'task'
+            {canMigrate && detail.type !== 'task'
               && !['completed', 'terminated', 'deleted']
                 .includes(detail.status ?? '') && (
               <MigrationPanel identity={identity} detail={detail}
@@ -578,8 +581,25 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
             )}
             <details className="hub-tech">
               <summary>{typeLabel(detail.type)} ID</summary>
-              <code>{detail.id}</code>
-              {detail.definitionId && <code>{detail.definitionId}</code>}
+              <span className="hub-tech-row">
+                <code>{shortTechId(detail.id)}</code>
+                <Button size="small" type="link"
+                  aria-label={`${tr('documents.copy')} ${typeLabel(detail.type)} ID`}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(detail.id);
+                  }}>{tr('documents.copy')}</Button>
+              </span>
+              {detail.definitionId && (
+                <span className="hub-tech-row">
+                  <code>{shortTechId(detail.definitionId)}</code>
+                  <Button size="small" type="link"
+                    aria-label={`${tr('documents.copy')} ${tr('common.definition')} ID`}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(
+                        detail.definitionId ?? '');
+                    }}>{tr('documents.copy')}</Button>
+                </span>
+              )}
             </details>
           </div>
         )}

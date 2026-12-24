@@ -14,7 +14,7 @@ import {
   InspectWaitingEvent, inspectApi,
 } from './api';
 import {
-  activityNames, canAccessInspect, clampZoom, diagramViewBox,
+  activityNames, clampZoom, diagramViewBox,
   DiagramView, FIT_VIEW, formatLocalTime,
   formatLocalTimeWithSeconds, formatValue, identityLinkLabel,
   inspectHash, inspectRouteFromHash, InspectRoute,
@@ -31,6 +31,9 @@ import {
   InstanceToolsPanel, RecordingPanel, TestModelTools,
 } from './ParityPanels';
 import { GlobalCommandSearch } from '../hub/ParityPanels';
+import {
+  can, hasPermission, usePermissions,
+} from '../../api/rbacPermissions';
 // Inspect: list + chạy thử/bộ kiểm thử bên trái; chi tiết phiên là
 // lưới diagram (căn giữa, fit-to-view, zoom/pan/fullscreen/minimap)
 // + panel ngữ cảnh phải dùng hết không gian (tab Biến / Cây thực
@@ -220,7 +223,11 @@ interface NodeMenu {
 }
 
 export function InspectShell({ identity }: { identity: Identity }) {
-  const allowed = canAccessInspect(identity.groups);
+  const { permissions } = usePermissions(identity);
+  const allowed = hasPermission(
+    permissions, 'inspect:instance:view');
+  const canWrite = can(permissions, 'inspectWrite');
+  const canDelete = can(permissions, 'inspectDelete');
   const [instances, setInstances] = useState<InspectInstance[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -786,7 +793,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
           <span className="muted">{tr('inspect.listTruncated')}</span>
         )}
 
-        {definitions.length > 0 && (
+        {canWrite && definitions.length > 0 && (
         <>
         <div className="inspect-side-head">
           <strong>{tr('inspect.testRun')}</strong>
@@ -828,7 +835,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
         </>
         )}
 
-        {testModels.length > 0 && (
+        {canWrite && testModels.length > 0 && (
         <>
         <div className="inspect-side-head">
           <strong>{tr('inspect.testSets')}</strong>
@@ -858,10 +865,12 @@ export function InspectShell({ identity }: { identity: Identity }) {
         </div>
         </>
         )}
-        <TestModelTools identity={identity} testModels={testModels} />
+        {canWrite && (
+          <TestModelTools identity={identity} testModels={testModels} />)}
+        {canWrite && (
         <RecordingPanel identity={identity} definitions={definitions}
           onOpen={(type, id) => void openDetail(
-            { type, id }, 'push')} />
+            { type, id }, 'push')} />)}
       </aside>
 
       <main className="inspect-main">
@@ -897,7 +906,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                 onClick={() => { setQuery(''); setPage(0); }}>
                 {tr('inspect.clearSearch')}
               </Btn>
-            ) : !linkError && definitions[0] && (() => {
+            ) : !linkError && canWrite && definitions[0] && (() => {
               const first = definitions.find(
                 (d) => (d.requiredVariables?.length ?? 0) === 0)
                 ?? definitions[0];
@@ -1016,12 +1025,12 @@ export function InspectShell({ identity }: { identity: Identity }) {
               <div className="inspect-actions" style={{
                 marginLeft: 'auto', flex: '0 0 auto',
               }}>
-                {finished && (
+                {(finished || !canWrite) && (
                   <span className="inspect-chip">
                     {tr('inspect.readOnly')}
                   </span>
                 )}
-                {detail.canPause && (
+                {canWrite && detail.canPause && (
                   <Btn variant="secondary" type="button"
                     onClick={() => void act(() => inspectApi.step(
                       identity, detail.type, detail.id, 'pause'))}>
@@ -1029,7 +1038,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     {tr('inspect.pause')}
                   </Btn>
                 )}
-                {detail.canResume && (
+                {canWrite && detail.canResume && (
                   <Btn variant="secondary" type="button"
                     onClick={() => void act(() => inspectApi.step(
                       identity, detail.type, detail.id, 'resume'))}>
@@ -1037,7 +1046,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     {tr('inspect.resume')}
                   </Btn>
                 )}
-                {!finished && (detail.jobs ?? []).some(
+                {canWrite && !finished && (detail.jobs ?? []).some(
                   (job) => job.kind === 'executable') && (
                   <Btn variant="secondary" type="button"
                     onClick={() => void act(() => inspectApi.step(
@@ -1046,7 +1055,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     {tr('inspect.stepJob')}
                   </Btn>
                 )}
-                {!finished && waiting.some(
+                {canWrite && !finished && waiting.some(
                   (event) => event.kind === 'timer') && (() => {
                   const timer = waiting.find(
                     (event) => event.kind === 'timer')!;
@@ -1058,7 +1067,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     </Btn>
                   );
                 })()}
-                {detail.isTestRun && (
+                {canDelete && detail.isTestRun && (
                   <Btn variant="danger" type="button" className="inspect-danger-btn"
                     title={tr('inspect.deleteTest')}
                     onClick={() => setConfirmAction({
@@ -1086,9 +1095,6 @@ export function InspectShell({ identity }: { identity: Identity }) {
               </div>
             </section>
 
-            <InstanceToolsPanel identity={identity} detail={detail}
-              onRefresh={() => void openDetail(
-                { type: detail.type, id: detail.id }, 'none')} />
             <div className="inspect-detail-grid" style={{ alignItems: 'start' }}>
               <section className="inspect-card inspect-diagram-card" style={{ height: 'auto' }}
                 ref={diagramCardRef}
@@ -1246,7 +1252,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               ? tr('inspect.stateCompleted')
                               : tr('inspect.statePending')}
                       </span>
-                      {!finished
+                      {canWrite && !finished
                         && (breakpointIds.has(nodeMenu.element.id)
                           || nodeMenu.element.state !== 'completed') && (
                         breakpointIds.has(nodeMenu.element.id) ? (
@@ -1286,7 +1292,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                           </>
                         )
                       )}
-                      {!finished
+                      {canWrite && !finished
                         && nodeMenu.element.state === 'current' && (() => {
                           // Exact waiting execution/listener for this
                           // node; never a definition id or a guess.
@@ -1483,7 +1489,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                   width: 84, paddingRight: 2,
                                   textAlign: 'right',
                                 }}>
-                                  {!finished && !suspended
+                                  {canWrite && !finished && !suspended
                                     && !variable.truncated && (
                                   <DsIconBtn dataIcon="edit"
                                     label={tr('inspect.editVariable')}
@@ -1496,7 +1502,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                           : JSON.stringify(variable.value));
                                     }} />
                                   )}
-                                  {!finished && !suspended && (
+                                  {canWrite && !finished && !suspended && (
                                   <DsIconBtn dataIcon="trash"
                                     label={`${tr('inspect.deleteVariable')}: ${variable.name}`}
                                     icon={<DeleteOutlined aria-hidden />}
@@ -1517,7 +1523,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                           </tbody>
                         </table>
                       )}
-                    {!finished && !suspended && (
+                    {canWrite && !finished && !suspended && (
                     <div className="inspect-evaluate">
                       <TextField value={newVarName}
                         placeholder={tr('inspect.variableName')}
@@ -1707,7 +1713,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               {formatLocalTime(event.dueDate)}
                             </span>
                           )}
-                          {!finished && (
+                          {canWrite && !finished && (
                           <Btn variant="primary" type="button"
                             aria-label={`${tr('inspect.trigger')} ${event.name ?? ''}`}
                             onClick={() => triggerWaiting(event)}>
@@ -1765,7 +1771,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                                 </pre>
                               </details>
                             )}
-                            {!finished && (
+                            {canWrite && !finished && (
                               <Btn variant="primary" type="button"
                                
                                 onClick={() => setConfirmAction({
@@ -1788,7 +1794,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                         ))}
                       </>
                     )}
-                    {!finished && (
+                    {canWrite && !finished && (
                     <div className="inspect-evaluate">
                       <TextField value={triggerName}
                         placeholder={tr('inspect.triggerName')}
@@ -1939,6 +1945,10 @@ export function InspectShell({ identity }: { identity: Identity }) {
                 )}
               </section>
             </div>
+            {canWrite && (
+              <InstanceToolsPanel identity={identity} detail={detail}
+                onRefresh={() => void openDetail(
+                  { type: detail.type, id: detail.id }, 'none')} />)}
           </>
         )}
       </main>

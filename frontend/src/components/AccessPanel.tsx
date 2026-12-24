@@ -89,8 +89,8 @@ interface GroupRow {
   externalId?: string | null;
 }
 
-export function AccessPanel({ identity, mode }:
-  { identity: Identity; mode: 'org' | 'admin' }) {
+export function AccessPanel({ identity, mode, readOnly = false }:
+  { identity: Identity; mode: 'org' | 'admin'; readOnly?: boolean }) {
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [knownPerms, setKnownPerms] = useState<string[]>([]);
   const [dept, setDept] = useState<{ id: number; department: string;
@@ -123,7 +123,7 @@ export function AccessPanel({ identity, mode }:
         setSchedule(await call(identity, '/sync-schedule'));
         setSaml(await call(identity, '/saml'));
       }
-    } catch (e) { toastError(String(e)); }
+    } catch (e) { if (!readOnly) toastError(String(e)); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [identity.tenant, mode]);
 
@@ -134,6 +134,32 @@ export function AccessPanel({ identity, mode }:
     catch (e) { toastError(String(e)); }
   };
 
+  if (mode === 'org' && readOnly) {
+    return (
+      <div className="access-grid">
+        <div className="card" data-row="true"
+          aria-label={tr('identity.groupsAndRoles')}>
+          <div className="identity-sync-head">
+            <h3><TeamOutlined aria-hidden /> {tr('identity.groupsRoles')}</h3>
+            <IconBtn label={tr('common.refresh')}
+              onClick={() => void load()}>
+              <ReloadOutlined />
+            </IconBtn>
+          </div>
+          {groups.length === 0 && (
+            <p className="muted">{tr('common.unavailable')}</p>)}
+          {groups.map((g) => (
+            <p key={`${g.kind}-${g.key}`} className="access-row">
+              <span className="org-count">{g.kind}</span>
+              <strong>{g.key}</strong>
+              <span className="muted">{g.displayName}</span>
+              <span className="muted">{(g.members ?? []).length}</span>
+            </p>
+          ))}
+        </div>
+      </div>
+    );
+  }
   if (mode === 'org') {
     return (
       <div className="access-grid">

@@ -33,7 +33,10 @@ import { ReportsPanel } from './reports/ReportsPanel';
 import type { SearchItem } from './reports/api';
 import { SlaChip, SlaDetail } from './sla/SlaIndicator';
 import { slaClient } from '../api/slaClient';
-import { useSlaAllowed } from '../api/rbacPermissions';
+import {
+  can, usePermissions, useSlaAllowed, visibleWorkSearchTypes,
+  visibleWorkSections,
+} from '../api/rbacPermissions';
 import {
   SLA_FILTER_OPTIONS, SlaStatusFilter,
 } from './sla/slaIndicator';
@@ -120,11 +123,29 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     return () => window.removeEventListener('bad-task-link', showNotice);
   }, []);
   const slaAllowed = useSlaAllowed(identity);
+  const { permissions } = usePermissions(identity);
+  const workSections = visibleWorkSections(permissions);
+  const canCreate = can(permissions, 'workCreate');
+  const canWrite = can(permissions, 'workWrite');
+  const searchTypes = visibleWorkSearchTypes(permissions);
   const [section, setSection] = useState<Section>(
     initialTaskLink ? 'tasks' : 'work');
   useEffect(() => {
-    if (pendingDocument) setSection('documents');
+    if (pendingDocument && workSections.includes('documents')) {
+      setSection('documents');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingDocument]);
+  // Route guard section: deep-link/trạng thái cũ trỏ section
+  // không có quyền Xem thì về section được phép đầu tiên.
+  useEffect(() => {
+    if (workSections.length > 0
+      && !workSections.includes(section)) {
+      setSection(workSections.includes('work')
+        ? 'work' : (workSections[1] ?? 'home'));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workSections.join(','), section]);
   const [createOpen, setCreateOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [apps, setApps] = useState<WorkspaceAppSummary[]>([]);
@@ -254,6 +275,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
   const [forceTaskSelection, setForceTaskSelection] = useState(false);
   // Ctrl+K trong Work: global search (Design giữ Ctrl+K riêng của nó).
   useEffect(() => {
+    if (searchTypes.length === 0) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -262,7 +284,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchTypes.join(',')]);
 
   // Sort/SLA/search/filter/paging are server-side over the whole
   // set; the client only prepends a pinned item (just claimed /
@@ -844,21 +867,29 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
           dưới nút sticky cũ (đè tab Work/Việc), nay nút cố định một
           cột riêng, nav cuộn trong phần còn lại — không chồng lấn. */}
       <div className="work-sidebar-wrap">
+        {canCreate && (
         <Btn variant="secondary" className="work-create"
           onClick={() => setCreateOpen(true)}>
           <PlusOutlined aria-hidden /> {tr('work.createNew')}
         </Btn>
+        )}
       <TabScrollCue className="work-sidebar" label={tr('common.work')}>
+        {(searchTypes.length > 0 || canWrite) && (
         <div className="work-sidebar-searchrow">
+          {searchTypes.length > 0 && (
           <Btn variant="ghost" className="work-nav"
             onClick={() => setSearchOpen(true)}>
             <SearchOutlined aria-hidden /> {tr('form.search')}
             <kbd className="work-nav-kbd">{tr('common.ctrlK')}</kbd>
           </Btn>
+          )}
+          {canWrite && (
           <WorkActions identity={identity} locale={locale} labeled
             excludeKeys={['createLoanCaseAction']}
             onExecuted={() => { void refreshInstances(); void refreshTasks(); }} />
+          )}
         </div>
+        )}
         <Btn variant="ghost"
           className={`work-nav${section === 'home' ? ' active' : ''}`}
           onClick={() => { setPinnedKey(null); setSection('home'); }}>
@@ -913,6 +944,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
            ['reports', <BarChartOutlined aria-hidden />, tr('reports.reports')],
            ['dashboards', <DashboardOutlined aria-hidden />, tr('dashboards.dashboards')],
            ['documents', <FolderOutlined aria-hidden />, tr('common.documents')]] as const)
+          .filter(([key]) => workSections.includes(key))
           .map(([key, icon, label]) => (
             <Btn variant="ghost" key={key}
               className={`work-nav${section === key ? ' active' : ''}`}
@@ -923,6 +955,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
       </TabScrollCue>
       </div>
       <div className="work-main">
+        {canCreate && (
         <CreateNewModal identity={identity} locale={locale} open={createOpen}
           apps={apps} handlers={handlers}
           onClose={() => setCreateOpen(false)}
@@ -939,8 +972,9 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
             setSection('tasks');
             void refreshTasks();
           }} />
-        {section === 'dashboards' && <DashboardsPanel identity={identity} />}
-        {section === 'documents' && (
+        )}
+        {section === 'dashboards' && workSections.includes('dashboards') && <DashboardsPanel identity={identity} />}
+        {section === 'documents' && workSections.includes('documents') && (
           <DocumentsPanel identity={identity} refreshNonce={filesNonce}
             openItem={pendingDocument ?? pendingAuditDocument}
             onOpenItemConsumed={() => {
@@ -948,20 +982,25 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
               setPendingAuditDocument(null);
             }} />
         )}
-        {section === 'reports' && (
+        {section === 'reports' && workSections.includes('reports') && (
           <ReportsPanel identity={identity} onOpenItem={openSearchItem} />
         )}
+        {searchTypes.length > 0 && (
         <GlobalSearch identity={identity} open={searchOpen}
           onClose={() => setSearchOpen(false)} onOpenItem={openSearchItem} />
-        {section === 'home' && (
+        )}
+        {section === 'home' && workSections.includes('home') && (
           <section className="card" style={{ marginBottom: 16 }}>
             <h2>{tr('common.home')}</h2>
             <div className="work-report-grid">
+              {workSections.includes('tasks') && (
               <Btn variant="ghost" className="work-report-card"
                 onClick={() => setSection('tasks')}>
                 <CheckSquareOutlined aria-hidden /><span>{tr('work.taskLabel')}</span>
                 <strong>{(taskTotalCounts ?? taskCounts)?.open ?? tasks.length}</strong>
               </Btn>
+              )}
+              {workSections.includes('tasks') && (
               <Btn variant="ghost" className="work-report-card"
                 onClick={() => {
                   setTaskFilter('mine');
@@ -970,20 +1009,26 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 <UserOutlined aria-hidden /><span>{tr('common.forMe')}</span>
                 <strong>{(taskTotalCounts ?? taskCounts)?.mine ?? '…'}</strong>
               </Btn>
+              )}
+              {workSections.includes('work') && (
               <Btn variant="ghost" className="work-report-card"
                 onClick={() => setSection('work')}>
                 <ApartmentOutlined aria-hidden /><span>{tr('common.case')}</span>
                 <strong>{instanceCounts?.case ?? '…'}</strong>
               </Btn>
+              )}
+              {workSections.includes('work') && (
               <Btn variant="ghost" className="work-report-card"
                 onClick={() => setSection('work')}>
                 <RocketOutlined aria-hidden /><span>{tr('common.process')}</span>
                 <strong>{instanceCounts?.process ?? '…'}</strong>
               </Btn>
+              )}
             </div>
           </section>
         )}
-        {(section === 'work' || section === 'tasks') && (
+        {((section === 'work' && workSections.includes('work'))
+          || (section === 'tasks' && workSections.includes('tasks'))) && (
         <div className="work-columns">
           <div className="work-listcol" data-region="work.list">
             <div className="work-list-search">
@@ -1047,7 +1092,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                 {slaAllowed && <option value="slaDue">{tr('work.sortBySLADue')}</option>}
                 {slaAllowed && <option value="urgency">{tr('work.sortByUrgency')}</option>}
               </SelectField>
-              {section === 'tasks' && (
+              {section === 'tasks' && canWrite && (
                 <Btn variant="secondary" className="work-get-next"
                   disabled={gettingNext} aria-label={tr('work.getNext')}
                   title={tr('work.getNext')}
@@ -1305,7 +1350,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                           panel trống phải có CTA Tạo mới tại chỗ
                           (sidebar mobile nằm ngoài khung cuộn);
                           có app thì app là CTA, không lặp Tạo mới. */}
-                      {listEmpty && apps.length === 0 && (
+                      {listEmpty && canCreate && apps.length === 0 && (
                         <>
                           <p className="muted work-empty-hint">
                             {tr('work.noWorkDetailHint')}</p>
@@ -1378,7 +1423,7 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       <p><strong>{listEmpty
                         ? tr('work.noTasksDetailTitle')
                         : tr('work.selectTaskHint')}</strong></p>
-                      {listEmpty
+                      {listEmpty && canCreate
                         && canCreateFromTaskEmpty(taskFilter) && (
                         <p className="muted work-empty-hint">
                           {tr('work.noTasksDetailHint')}</p>
@@ -1390,7 +1435,8 @@ export function WorkPanel({ identity, locale, pendingDocument = null,
                       {/* UI Gate 2026-12-24: filter tạo được mà
                           không có app thì CTA Tạo mới tại chỗ;
                           có app thì app là CTA (không lặp). */}
-                      {listEmpty && canCreateFromTaskEmpty(taskFilter)
+                      {listEmpty && canCreate
+                        && canCreateFromTaskEmpty(taskFilter)
                         && apps.length === 0 && (
                         <Btn variant="primary"
                           className="work-empty-cta"

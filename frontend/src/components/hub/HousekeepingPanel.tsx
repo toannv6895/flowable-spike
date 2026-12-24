@@ -14,7 +14,9 @@ import { describeError, requestJson } from '../../formspike/api';
 import {
   EditorLoading, InlineError, Pager, ScrollCue,
   toastError, toastSuccess, RefreshBtn } from '../ui';
-import { hasHubPermission } from './logic';
+import {
+  can, hasPermission, usePermissions,
+} from '../../api/rbacPermissions';
 import { dayLabel } from '../audit/auditSearchLogic';
 import { HubEmpty } from './shared';
 
@@ -49,7 +51,6 @@ interface PreviewBody {
 }
 
 const PAGE_SIZE = 10;
-const EXECUTE_PERMISSION = 'hub:instance:housekeeping:execute';
 const COUNT_LABELS: [keyof Counts, () => string][] = [
   ['processInstances', () => tr('common.process')],
   ['caseInstances', () => tr('common.case')],
@@ -108,8 +109,11 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
   const batchValid = batchSize != null
     && Number.isInteger(batchSize)
     && batchSize >= 1 && batchSize <= 500;
-  const canExecute = hasHubPermission(identity.groups,
-    EXECUTE_PERMISSION);
+  const { permissions } = usePermissions(identity);
+  const canExecute = can(permissions,
+    'hubHousekeepingExecute');
+  const canWrite = hasPermission(permissions,
+    'hub:instance:housekeeping:update');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -308,6 +312,7 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
         <label>
           {tr('housekeeping.retention')}
           <InputNumber min={0} max={9999} value={retentionDays}
+            disabled={!canWrite}
             status={retentionValid ? undefined : 'error'}
             aria-label={tr('housekeeping.retention')}
             aria-invalid={!retentionValid}
@@ -326,20 +331,22 @@ export function HousekeepingPanel({ identity }: { identity: Identity }) {
         </label>
         <label>
           {tr('housekeeping.schedule')}
-          <Switch checked={scheduleEnabled}
+          <Switch checked={scheduleEnabled} disabled={!canWrite}
             aria-label={tr('housekeeping.schedule')}
             onChange={setScheduleEnabled} />
         </label>
-        <Button icon={<SaveOutlined />} loading={busy}
-          disabled={!retentionValid}
-          onClick={() => void saveConfig()}>
-          {tr('common.save')}
-        </Button>
-        <Button icon={<PlayCircleOutlined />} loading={busy}
-          disabled={!retentionValid}
-          onClick={() => void dryRun()}>
-          {tr('housekeeping.dryRun')}
-        </Button>
+        {canWrite && (
+          <Button icon={<SaveOutlined />} loading={busy}
+            disabled={!retentionValid}
+            onClick={() => void saveConfig()}>
+            {tr('common.save')}
+          </Button>)}
+        {canWrite && (
+          <Button icon={<PlayCircleOutlined />} loading={busy}
+            disabled={!retentionValid}
+            onClick={() => void dryRun()}>
+            {tr('housekeeping.dryRun')}
+          </Button>)}
         {canExecute && (
           <span className="housekeeping-danger">
             <Button danger icon={<PlayCircleOutlined />} loading={busy}

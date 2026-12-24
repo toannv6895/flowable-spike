@@ -163,6 +163,8 @@ export function taskLabelBox(w: number, h: number, hasBottomMarker: boolean): {
 export function computeFitView(input: {
   width: number; height: number;
   minX: number; minY: number; maxX: number; maxY: number;
+  /** Sàn scale riêng (fit ban đầu desktop giữ nhãn đọc được). */
+  minScale?: number;
 }): {
   scale: number; clipped: boolean;
   x: number; y: number; width: number; height: number;
@@ -175,7 +177,7 @@ export function computeFitView(input: {
     (input.height - pad * 2) / boundsH,
     1.15,
   );
-  const scale = Math.max(fitScale, BPMN_FIT_MIN_SCALE);
+  const scale = Math.max(fitScale, input.minScale ?? BPMN_FIT_MIN_SCALE);
   const viewWidth = input.width / scale;
   const viewHeight = input.height / scale;
   const padCanvas = pad / scale;
@@ -960,7 +962,7 @@ export interface BpmnCanvasEditor {
   redo: () => void;
   canUndo: () => boolean;
   canRedo: () => boolean;
-  zoomFit: () => void;
+  zoomFit: (opts?: { minScale?: number }) => void;
   zoomBy: (factor: number) => void;
   getGraph: () => BpmnGraph;
   setSimulationMarkers: (active: string[], visited: string[], edges: string[]) => void;
@@ -1375,7 +1377,7 @@ export function createBpmnEditor(
     redo: () => commandStack.redo(),
     canUndo: () => commandStack.canUndo(),
     canRedo: () => commandStack.canRedo(),
-    zoomFit: () => {
+    zoomFit: (opts) => {
       const width = container.clientWidth;
       const height = container.clientHeight;
       if (!width || !height) return;
@@ -1403,7 +1405,7 @@ export function createBpmnEditor(
       // Fit trọn bounds (sàn tuyệt đối BPMN_FIT_MIN_SCALE);
       // graph cực rộng mới clipped + neo đầu graph.
       const view = computeFitView({
-        width, height, minX, minY, maxX, maxY,
+        width, height, minX, minY, maxX, maxY, minScale: opts?.minScale,
       });
       container.dataset.fitScale = view.scale.toFixed(3);
       container.dataset.fitClipped = String(view.clipped);

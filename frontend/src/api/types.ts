@@ -114,6 +114,17 @@ export interface DictionaryFieldDef {
   pattern?: string | null;
   labels?: Record<string, string> | null;
   order?: number | null;
+  // Mở rộng core-generic GĐ1 (backend FieldDef): mặc định + quan hệ.
+  referenceType?: string | null;
+  unique?: boolean | null;
+  indexed?: boolean | null;
+  searchable?: boolean | null;
+  aggregatable?: boolean | null;
+  defaultExpression?: string | null;
+  computedExpression?: string | null;
+  minValue?: string | null;
+  maxValue?: string | null;
+  onDeleteBehavior?: string | null;
 }
 
 export interface DictionaryTypeDef {

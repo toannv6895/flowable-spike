@@ -85,6 +85,11 @@ public class WorkController {
     private final HeaderAccessService accessControl;
     private final AssignmentTargets assignmentTargets;
 
+    /** oidc = danh tính do BFF tiêm từ phiên IdP đã xác thực. */
+    @org.springframework.beans.factory.annotation.Value(
+            "${spike.identity.mode:dev-header}")
+    private String identityMode;
+
     public WorkController(WorkTaskService taskService, WorkInstanceService instanceService,
                           SampleProcessService sampleProcessService,
                           SampleCaseService sampleCaseService,
@@ -488,7 +493,11 @@ public class WorkController {
             throw new WorkException(ErrorCodes.FORBIDDEN, 403,
                     "This user is not a member of the workspace");
         }
-        if (seedUser.isEmpty()) {
+        if (seedUser.isEmpty() && !"oidc".equals(identityMode)) {
+            // Dev-header: header tự khai nên phải thuộc danh bạ
+            // tenant. OIDC: BFF đã xác thực với IdP và tiêm
+            // user/group từ phiên, danh bạ đồng bộ chậm không
+            // được chặn người dùng hợp lệ (kể cả admin) khỏi Work.
             var directory = assignmentTargets.options(tenantId, "user", null);
             if (!directory.isEmpty() && directory.stream()
                     .noneMatch(option -> identity.userId().equals(option.key()))) {

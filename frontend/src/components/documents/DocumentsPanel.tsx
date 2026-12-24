@@ -32,6 +32,7 @@ import {
   type DocumentSearchResult,
 } from './logic';
 import { Btn, IconBtn as DsIconBtn } from '../../ui';
+import { can, usePermissions } from '../../api/rbacPermissions';
 // Work Documents: breadcrumb folder browser over the content API, plus
 // DOC-10 flat search (own-decision UI; the demo library has no search
 // box) and DOC-08 list thumbnails. Icon toolbar, short labels,
@@ -173,6 +174,8 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
   const pagedItems = searchActive ? items : pageSlice(items, safeDocPage, DOC_PAGE_SIZE);
   const breadcrumb = buildBreadcrumb(folder);
   const canCreate = canCreateIn(folder) && !searchActive;
+  const { permissions } = usePermissions(identity);
+  const canWrite = can(permissions, 'documentWrite');
 
   const run = async (action: () => Promise<void>, success?: string) => {
     setBusy(true);
@@ -295,19 +298,19 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
       key: 'download', icon: <DownloadOutlined aria-hidden />,
       label: DOC_LABELS.download,
     }] : []),
-    ...(canNewVersion(item) ? [{
+    ...(canWrite && canNewVersion(item) ? [{
       key: 'newVersion', icon: <UploadOutlined aria-hidden />,
       label: DOC_LABELS.newVersion,
     }] : []),
-    ...(canEdit(item) ? [{
+    ...(canWrite && canEdit(item) ? [{
       key: 'rename', icon: <EditOutlined aria-hidden />,
       label: DOC_LABELS.rename,
     }] : []),
-    ...(canMoveCopy(item) ? [
+    ...(canWrite && canMoveCopy(item) ? [
       { key: 'move', icon: <SwapOutlined aria-hidden />, label: DOC_LABELS.move },
       { key: 'copy', icon: <CopyOutlined aria-hidden />, label: DOC_LABELS.copy },
     ] : []),
-    ...(canDelete(item) ? [{
+    ...(canWrite && canDelete(item) ? [{
       key: 'delete', icon: <DeleteOutlined aria-hidden />,
       label: DOC_LABELS.delete, danger: true,
     }] : []),
@@ -344,18 +347,22 @@ export function DocumentsPanel({ identity, refreshNonce = 0,
             </span>
           ))}
         </nav>
-        {!canCreate && !busy && (
+        {canWrite && !canCreate && !busy && (
           <span className="muted doc-upload-hint">
             {DOC_LABELS.uploadHint}</span>)}
         <span className="row doc-toolbar-actions">
+          {canWrite && (
           <IconBtn label={DOC_LABELS.upload} disabled={!canCreate || busy}
             onClick={() => uploadInputRef.current?.click()}>
             <UploadOutlined />
           </IconBtn>
+          )}
+          {canWrite && (
           <IconBtn label={DOC_LABELS.newFolder} disabled={!canCreate || busy}
             onClick={() => { setNameValue(''); setNameModal({ kind: 'createFolder' }); }}>
             <FolderAddOutlined />
           </IconBtn>
+          )}
           <IconBtn label={DOC_LABELS.downloadAll}
             disabled={searchActive || !folder || folder.id === 'top'
               || items.length === 0 || busy}
