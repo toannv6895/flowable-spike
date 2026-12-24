@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PermissionAccess } from './rbacLogic';
 import {
   MATRIX_ACTIONS, MATRIX_ROWS, cellSummary, matrixPermissions,
-  matrixToAccess, pickerCells, pickerChanges,
+  matrixToAccess, needsAssignTerms, pickerCells, pickerChanges,
   pickerInitialState, rowPermissions,
 } from './rbacMatrixLogic';
 
@@ -238,4 +238,22 @@ describe('adapter GET /api/rbac/matrix một lượt', () => {
       subjectId: 'g1', direct: false, directEffect: 'none',
     });
   });
+});
+
+describe('lý do/hạn gán theo loại cấp quyền', () => {
+  const change = (subjectType: string) => [{
+    permission: 'sla:sla:view', roleChanges: [],
+    subjectChanges: [{ subjectType, subjectId: 'x',
+      effect: 'allow' as const }],
+  }];
+  it('nhóm thường không bắt buộc, người dùng/nhạy cảm bắt buộc',
+    () => {
+      expect(needsAssignTerms(change('group'), new Set()))
+        .toBe(false);
+      expect(needsAssignTerms(change('user'), new Set()))
+        .toBe(true);
+      expect(needsAssignTerms(change('group'),
+        new Set(['sla:sla:view']))).toBe(true);
+      expect(needsAssignTerms([], new Set())).toBe(false);
+    });
 });

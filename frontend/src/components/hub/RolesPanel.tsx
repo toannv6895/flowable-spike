@@ -102,6 +102,7 @@ export function RolesPanel({ identity, canWrite }: {
   const [pickedUsers, setPickedUsers] = useState<string[]>([]);
   const [pickedGroups, setPickedGroups] = useState<string[]>([]);
   const [featureReason, setFeatureReason] = useState('');
+  const [featureTermsOpen, setFeatureTermsOpen] = useState(false);
   const [featureDays, setFeatureDays] =
     useState<number | undefined>(undefined);
   const [featureBusy, setFeatureBusy] = useState(false);
@@ -444,11 +445,20 @@ export function RolesPanel({ identity, canWrite }: {
   const hasDirectAssign = featureDiff.subjectChanges
     .some((change) => change.action === 'assign');
   const hasSubjectChange = featureDiff.subjectChanges.length > 0;
+  const featureSensitive = access != null
+    && (access.sensitive ?? isSensitivePermission(
+      access.permission,
+      catalog.length > 0 ? catalogSensitive : undefined));
+  const featureTermsRequired = hasSubjectChange
+    && (featureSensitive || featureDiff.subjectChanges
+      .some((change) => change.subjectType === 'user'));
 
   const applyFeature = async () => {
     if (!access || featureBusy || featureChangeCount === 0) return;
-    if ((hasSubjectChange && !featureReason.trim())
-        || (hasDirectAssign && !featureDays)) {
+    if ((featureTermsRequired && !featureReason.trim())
+        || (featureTermsRequired && hasDirectAssign
+          && !featureDays)
+        || (featureDays && !featureReason.trim())) {
       toastError(tr('hub.featureReasonExpiryRequired'));
       return;
     }
@@ -457,7 +467,7 @@ export function RolesPanel({ identity, canWrite }: {
       const result = await hubApi.applyPermissionChanges(
         identity, access.permission, {
           reason: featureReason.trim() || null,
-          expiresAt: hasDirectAssign && featureDays
+          expiresAt: featureDays
             ? new Date(Date.now()
               + featureDays * 24 * 3600 * 1000).toISOString()
             : null,
@@ -605,16 +615,8 @@ export function RolesPanel({ identity, canWrite }: {
                       <> · {tr('hub.assignExpiry')}:{' '}
                         {formatDateTime(grant.expiresAt)}</>
                     )}
-                    {' · '}{tr('hub.approvalRequestedBy', [
-                      grant.requestedBy])}
                   </p>
                 ))}
-              {self && (
-                <p className="muted hub-rbac-self-note">
-                  <LockOutlined aria-hidden />{' '}
-                  {tr('hub.approvalSelfNote')}
-                </p>
-              )}
               <div className="hub-rbac-pending-actions">
                 <Popconfirm
                   title={tr('hub.approvalApproveConfirm', [roleName])}
@@ -626,9 +628,7 @@ export function RolesPanel({ identity, canWrite }: {
                   }}>
                   <span>
                     <Button type="primary" loading={busy}
-                      disabled={self}
-                      title={self
-                        ? tr('hub.approvalSelfNote') : undefined}>
+                      disabled={self}>
                       {tr('hub.approvalApprove')}
                     </Button>
                   </span>
@@ -833,15 +833,24 @@ export function RolesPanel({ identity, canWrite }: {
           </div>
 
           <div className="hub-rbac-feature-apply">
+            {!featureTermsRequired && !featureTermsOpen ? (
+              <Button type="link" size="small"
+                className="hub-rbac-terms-toggle"
+                onClick={() => setFeatureTermsOpen(true)}>
+                {tr('hub.assignTerms')}
+              </Button>
+            ) : (<>
             <label className="hub-rbac-field">
               <span className="muted">
                 {tr('hub.assignReason')}
-                {hasSubjectChange ? ' *' : ''}
+                {featureTermsRequired || featureDays
+                  ? ' *' : ''}
               </span>
               <Input value={featureReason} disabled={!canWrite}
                 aria-label={tr('hub.assignReason')}
                 placeholder={tr('hub.assignReasonPlaceholder')}
-                status={hasSubjectChange && !featureReason.trim()
+                status={(featureTermsRequired || featureDays)
+                  && !featureReason.trim()
                   ? 'error' : undefined}
                 onChange={(event) =>
                   setFeatureReason(event.target.value)} />
@@ -849,19 +858,22 @@ export function RolesPanel({ identity, canWrite }: {
             <label className="hub-rbac-field">
               <span className="muted">
                 {tr('hub.assignExpiry')}
-                {hasDirectAssign ? ' *' : ''}
+                {featureTermsRequired && hasDirectAssign
+                  ? ' *' : ''}
               </span>
               <Select value={featureDays} disabled={!canWrite}
                 aria-label={tr('hub.assignExpiry')}
-                placeholder={tr('hub.assignExpiry')}
-                status={hasDirectAssign && !featureDays
-                  ? 'error' : undefined}
+                placeholder={tr('hub.assignNoExpiry')}
+                allowClear
+                status={featureTermsRequired && hasDirectAssign
+                  && !featureDays ? 'error' : undefined}
                 options={[30, 90, 180, 365].map((days) => ({
                   value: days,
                   label: tr('hub.assignExpiryDays', [days]),
                 }))}
                 onChange={(days) => setFeatureDays(days)} />
             </label>
+            </>)}
             <Button type="primary" data-primary="true"
               loading={featureBusy}
               disabled={!canWrite || featureChangeCount === 0}
@@ -871,10 +883,8 @@ export function RolesPanel({ identity, canWrite }: {
             <span className="muted">
               {featureChangeCount === 0
                 ? tr('hub.featureNoChanges')
-                : hasSubjectChange
-                  ? tr('hub.featureReasonExpiryRequired')
-                  : tr('hub.featureChangeCount', [
-                    featureChangeCount])}
+                : tr('hub.featureChangeCount', [
+                  featureChangeCount])}
             </span>
           </div>
 

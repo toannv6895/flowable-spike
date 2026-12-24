@@ -5448,6 +5448,9 @@ body .ant-input-number .ant-input-number-input{
   .hub-rbac-matrix-effect{gap:8px}
 }
 .hub-rbac-matrix-picker .hub-rbac-feature-roles{max-height:288px;overflow-y:auto;scrollbar-gutter:stable;border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;padding:2px 10px}
+.hub-rbac-selected-chips{display:flex;flex-wrap:wrap;gap:6px}
+.hub-rbac-terms-toggle{align-self:flex-start;padding-left:0}
+.hub-rbac-matrix-picker .hub-rbac-picker{max-height:288px;overflow-y:auto;scrollbar-gutter:stable;border:1px solid var(--border,var(--ds-border-subtle));border-radius:10px;padding:2px 10px}
 @media (max-width:640px){
   .hub-rbac-matrix-panel .hub-rbac-legend .hub-search{flex:1 1 180px;max-width:none}
   .hub-rbac-area-matrix th:first-child{min-width:112px;width:112px}

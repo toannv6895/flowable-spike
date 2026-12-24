@@ -1,7 +1,7 @@
 import { t as tr } from '../../i18n';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Button, Checkbox, Input, Modal, Select, Skeleton, Tag,
+  Button, Checkbox, Input, Modal, Select, Skeleton, Tabs, Tag,
 } from 'antd';
 import {
   CheckOutlined, CloseOutlined, EyeOutlined, LockOutlined,
@@ -19,8 +19,9 @@ import {
 } from './rbacLogic';
 import {
   MATRIX_ACTIONS, MATRIX_ROWS, MatrixRow, PickerState,
-  cellSummary, matrixPermissions, matrixToAccess, pickerCells,
-  pickerChanges, pickerInitialState, rowPermissions,
+  cellSummary, matrixPermissions, matrixToAccess,
+  needsAssignTerms, pickerCells, pickerChanges,
+  pickerInitialState, rowPermissions,
 } from './rbacMatrixLogic';
 import { HubEmpty, HubError } from './shared';
 
@@ -89,6 +90,8 @@ export function RbacMatrixPanel({
   const [target, setTarget] = useState<PickerTarget | null>(null);
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerTab, setPickerTab] = useState('roles');
+  const [termsOpen, setTermsOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [days, setDays] = useState<number | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -143,6 +146,8 @@ export function RbacMatrixPanel({
     setTarget({ title, permissions: usable });
     setPicker(pickerInitialState(usable, accessByPermission));
     setPickerQuery('');
+    setPickerTab('roles');
+    setTermsOpen(false);
     setReason('');
     setDays(undefined);
   };
@@ -153,16 +158,21 @@ export function RbacMatrixPanel({
   const changeCount = changes.reduce((sum, change) =>
     sum + change.roleChanges.length
     + change.subjectChanges.length, 0);
-  const hasSubjectChange = changes.some(
-    (change) => change.subjectChanges.length > 0);
   const hasAssign = changes.some((change) =>
     change.subjectChanges.some(
       (subject) => subject.effect !== 'none'));
+  // Lý do/hạn chỉ bắt buộc cấp trực tiếp người dùng hoặc
+  // quyền nhạy cảm; vai/nhóm thường ẩn sau nút mở tuỳ chọn.
+  const termsRequired = needsAssignTerms(changes, new Set(
+    (target?.permissions ?? []).filter((permission) =>
+      catalogByKey.get(permission)?.sensitive
+      ?? accessByPermission[permission]?.sensitive)));
 
   const apply = async () => {
     if (!target || busy || changeCount === 0) return;
-    if ((hasSubjectChange && !reason.trim())
-        || (hasAssign && !days)) {
+    if ((termsRequired && !reason.trim())
+        || (termsRequired && hasAssign && !days)
+        || (days && !reason.trim())) {
       toastError(tr('hub.featureReasonExpiryRequired'));
       return;
     }
@@ -171,7 +181,7 @@ export function RbacMatrixPanel({
       // Một lượt POST /api/rbac/matrix/cells cho cả lô ô.
       const result = await hubApi.applyMatrixCells(identity, {
         reason: reason.trim() || null,
-        expiresAt: hasAssign && days
+        expiresAt: days
           ? new Date(Date.now()
             + days * 24 * 3600 * 1000).toISOString()
           : null,
@@ -269,6 +279,37 @@ export function RbacMatrixPanel({
       touchedGroups: new Set([...prev.touchedGroups, id]),
     };
   });
+
+  const selectedChips = picker ? [
+    ...Object.entries(picker.roleEdits)
+      .filter(([, effect]) => effect !== 'none')
+      .map(([id, effect]) => ({
+        key: `role:${id}`, effect,
+        label: roleName(id),
+        clear: () => setRoleEffect(id, 'none'),
+      })),
+    ...Object.entries(picker.userEdits)
+      .filter(([, effect]) => effect !== 'none')
+      .map(([id, effect]) => ({
+        key: `user:${id}`, effect, label: id,
+        clear: () => setSubjectEffect('user', id, 'none'),
+      })),
+    ...Object.entries(picker.groupEdits)
+      .filter(([, effect]) => effect !== 'none')
+      .map(([id, effect]) => ({
+        key: `group:${id}`, effect,
+        label: groupLabel(id),
+        clear: () => setSubjectEffect('group', id, 'none'),
+      })),
+  ] : [];
+  const selectedCounts = {
+    roles: selectedChips
+      .filter((chip) => chip.key.startsWith('role:')).length,
+    users: selectedChips
+      .filter((chip) => chip.key.startsWith('user:')).length,
+    groups: selectedChips
+      .filter((chip) => chip.key.startsWith('group:')).length,
+  };
 
   const subjectEffectBoxes = (
     kind: 'user' | 'group', id: string, label: string,
@@ -444,10 +485,6 @@ export function RbacMatrixPanel({
       {!loading && visibleRows.length === 0 && (
         <HubEmpty text={tr('hub.matrixRowEmpty')} />
       )}
-      <p className="muted hub-rbac-matrix-note">
-        {tr('hub.matrixNote')}
-      </p>
-
       <section className="hub-rbac-preview"
         aria-label={tr('hub.previewTitle')}>
         <h4>{tr('hub.previewTitle')}</h4>
@@ -537,8 +574,30 @@ export function RbacMatrixPanel({
               prefix={<SearchOutlined aria-hidden />}
               onChange={(event) =>
                 setPickerQuery(event.target.value)} />
-
-            <h4>{tr('hub.featureRoles')}</h4>
+            {selectedChips.length > 0 && (
+              <div className="hub-chips hub-rbac-selected-chips">
+                {selectedChips.map((chip) => (
+                  <Tag key={chip.key} closable={canWrite}
+                    color={chip.effect === 'deny'
+                      ? 'red' : 'green'}
+                    onClose={(event) => {
+                      event.preventDefault();
+                      chip.clear();
+                    }}>
+                    {chip.label}
+                  </Tag>
+                ))}
+              </div>
+            )}
+            <Tabs activeKey={pickerTab}
+              onChange={setPickerTab}
+              items={[
+                {
+                  key: 'roles',
+                  label: `${tr('hub.pickerRoles')} (${
+                    selectedCounts.roles})`,
+                  children: (
+                    <>
             <ul className="hub-rbac-feature-roles">
               {pickerRoles
                 .filter((role) => matches(
@@ -599,10 +658,19 @@ export function RbacMatrixPanel({
               <HubEmpty text={tr('hub.roleEmpty')} />
             )}
 
-            <div className="hub-rbac-columns">
+                    </>
+                  ),
+                },
+                {
+                  key: 'users',
+                  label: `${tr('common.users')} (${
+                    selectedCounts.users})`,
+                  children: (
               <section aria-label={tr('hub.featurePickUsers')}>
-                <h4>{tr('hub.featurePickUsers')}</h4>
                 <div className="hub-rbac-picker">
+                  {users.filter((user) => matches(
+                    `${user.label ?? ''} ${user.id}`)).length === 0
+                    && <HubEmpty text={tr('hub.emptyUsers')} />}
                   {users
                     .filter((user) => matches(
                       `${user.label ?? ''} ${user.id}`))
@@ -620,9 +688,19 @@ export function RbacMatrixPanel({
                     ))}
                 </div>
               </section>
+                  ),
+                },
+                {
+                  key: 'groups',
+                  label: `${tr('common.groups')} (${
+                    selectedCounts.groups})`,
+                  children: (
               <section aria-label={tr('hub.featurePickGroups')}>
-                <h4>{tr('hub.featurePickGroups')}</h4>
                 <div className="hub-rbac-picker">
+                  {groups.filter((group) => matches(
+                    `${groupLabel(group.id)} ${group.id}`))
+                    .length === 0
+                    && <HubEmpty text={tr('hub.emptyGroups')} />}
                   {groups
                     .filter((group) => matches(
                       `${groupLabel(group.id)} ${group.id}`))
@@ -636,31 +714,42 @@ export function RbacMatrixPanel({
                     ))}
                 </div>
               </section>
-            </div>
+                  ),
+                },
+              ]} />
 
+            {!termsRequired && !termsOpen ? (
+              <Button type="link" size="small"
+                className="hub-rbac-terms-toggle"
+                onClick={() => setTermsOpen(true)}>
+                {tr('hub.assignTerms')}
+              </Button>
+            ) : (
             <div className="hub-rbac-feature-apply">
               <label className="hub-rbac-field">
                 <span className="muted">
                   {tr('hub.assignReason')}
-                  {hasSubjectChange ? ' *' : ''}
+                  {termsRequired || days ? ' *' : ''}
                 </span>
                 <Input value={reason} disabled={!canWrite}
                   aria-label={tr('hub.assignReason')}
                   placeholder={tr('hub.assignReasonPlaceholder')}
-                  status={hasSubjectChange && !reason.trim()
-                    ? 'error' : undefined}
+                  status={(termsRequired || days)
+                    && !reason.trim() ? 'error' : undefined}
                   onChange={(event) =>
                     setReason(event.target.value)} />
               </label>
               <label className="hub-rbac-field">
                 <span className="muted">
                   {tr('hub.assignExpiry')}
-                  {hasAssign ? ' *' : ''}
+                  {termsRequired && hasAssign ? ' *' : ''}
                 </span>
                 <Select value={days} disabled={!canWrite}
                   aria-label={tr('hub.assignExpiry')}
-                  placeholder={tr('hub.assignExpiry')}
-                  status={hasAssign && !days ? 'error' : undefined}
+                  placeholder={tr('hub.assignNoExpiry')}
+                  allowClear
+                  status={termsRequired && hasAssign && !days
+                    ? 'error' : undefined}
                   options={[30, 90, 180, 365].map((value) => ({
                     value,
                     label: tr('hub.assignExpiryDays', [value]),
@@ -668,6 +757,7 @@ export function RbacMatrixPanel({
                   onChange={(value) => setDays(value)} />
               </label>
             </div>
+            )}
 
             <section className="hub-rbac-matrix-pending"
               aria-label={tr('hub.matrixPendingTitle')}>

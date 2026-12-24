@@ -234,10 +234,10 @@ public class RbacFeatureAccessService {
     }
 
     /**
-     * Yêu cầu thay đổi theo tính năng. Có {@code subjectChanges}
-     * thì {@code reason} bắt buộc cho cả user lẫn group, và
-     * {@code expiresAt} bắt buộc khi có chủ thể được chọn (hạn
-     * tối đa như gán trực tiếp user).
+     * Yêu cầu thay đổi theo tính năng. Lý do + hạn gán chỉ bắt
+     * buộc khi cấp trực tiếp người dùng hoặc quyền nhạy cảm;
+     * vai/nhóm thường không hạn, lý do tuỳ chọn cho audit.
+     * Chọn hạn tạm thời thì lý do thành bắt buộc.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record ChangesRequest(String reason, Instant expiresAt,
@@ -708,7 +708,8 @@ public class RbacFeatureAccessService {
         if (roleChanges.isEmpty() && subjectChanges.isEmpty()) {
             throw RbacException.invalid("Không có thay đổi nào");
         }
-        String reason = validateTerms(request, subjectChanges);
+        String reason = validateTerms(key, request,
+                subjectChanges);
         List<RolePlan> plans = planRoleChanges(tenantId, key,
                 roleChanges);
         validateSubjectChanges(tenantId, actor, actorGroups, key,
@@ -747,7 +748,7 @@ public class RbacFeatureAccessService {
         if (roleChanges.isEmpty() && subjectChanges.isEmpty()) {
             throw RbacException.invalid("Không có thay đổi nào");
         }
-        validateTerms(request, subjectChanges);
+        validateTerms(key, request, subjectChanges);
         planRoleChanges(tenantId, key, roleChanges);
         validateSubjectChanges(tenantId, actor, actorGroups, key,
                 subjectChanges);
@@ -759,7 +760,8 @@ public class RbacFeatureAccessService {
                             String currentEffect) {
     }
 
-    private String validateTerms(ChangesRequest request,
+    private String validateTerms(String key,
+                                 ChangesRequest request,
                                  List<SubjectChange> subjectChanges) {
         String reason = request.reason() == null ? null
                 : request.reason().trim();
@@ -782,22 +784,34 @@ public class RbacFeatureAccessService {
                     "Hạn gán theo tính năng tối đa 366 ngày");
         }
         if (!subjectChanges.isEmpty()) {
-            // Đường tính năng bắt buộc lý do cho cả user lẫn group;
-            // hạn dùng bắt buộc khi cấp quyền (chọn chủ thể).
-            if (reason == null) {
+            // Doanh nghiệp thường: vai/nhóm là cấu trúc bền, gán
+            // không hạn, lý do chỉ để audit. Chỉ cấp trực tiếp
+            // người dùng và quyền nhạy cảm mới bắt buộc lý do +
+            // hạn; hạn tạm thời tự chọn cũng cần lý do.
+            boolean sensitive = registry.isSensitive(key);
+            boolean needsReason = sensitive
+                    || request.expiresAt() != null
+                    || subjectChanges.stream().anyMatch(
+                            change -> change != null
+                                    && "user".equals(
+                                            change.subjectType()));
+            if (needsReason && reason == null) {
                 throw RbacException.invalid(
-                        "Thay đổi chủ thể theo tính năng bắt buộc "
-                                + "có lý do");
+                        "Cấp trực tiếp người dùng, quyền nhạy cảm "
+                                + "hoặc gán tạm thời bắt buộc có "
+                                + "lý do");
             }
-            boolean anySelected = subjectChanges.stream()
+            boolean needsExpiry = subjectChanges.stream()
                     .anyMatch(change -> change != null
                             && !"none".equals(
                                     change.effectiveEffect())
-                            && change.effectiveEffect() != null);
-            if (anySelected && request.expiresAt() == null) {
+                            && change.effectiveEffect() != null
+                            && (sensitive || "user".equals(
+                                    change.subjectType())));
+            if (needsExpiry && request.expiresAt() == null) {
                 throw RbacException.invalid(
-                        "Cấp quyền theo tính năng bắt buộc có hạn "
-                                + "dùng cho cả user và group");
+                        "Cấp trực tiếp người dùng hoặc quyền nhạy "
+                                + "cảm bắt buộc có hạn dùng");
             }
         }
         return reason;

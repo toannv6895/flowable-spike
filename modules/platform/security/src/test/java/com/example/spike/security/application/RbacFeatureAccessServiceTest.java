@@ -348,20 +348,38 @@ class RbacFeatureAccessServiceTest {
                             .isNotNull();
                 });
 
-        // Thiếu lý do / hạn dùng bị chặn cho cả user lẫn group.
+        // Nhóm thường, quyền thường: không lý do, không hạn.
+        var groupPlain = feature.changes("tenant-a", "admin-1",
+                Set.of("admin"), "sla:sla:view",
+                new ChangesRequest(null, null, List.of(),
+                        List.of(new SubjectChange("group", "g2",
+                                true))));
+        assertThat(groupPlain.pendingApprovals()).isEmpty();
+        assertThat(service.decide("tenant-a", "u-g2",
+                Set.of("g2"), "sla:sla:view", List.of())
+                .allowed()).isTrue();
+        // Gán tạm thời (có hạn) mà thiếu lý do bị chặn.
         assertThatThrownBy(() -> feature.changes("tenant-a",
                 "admin-1", Set.of("admin"), "sla:sla:view",
                 new ChangesRequest(null, expiry(), List.of(),
-                        List.of(new SubjectChange("group", "g2",
-                                true))))).isInstanceOf(
+                        List.of(new SubjectChange("group",
+                                "ops-team", true))))).isInstanceOf(
                 RbacException.class)
                 .extracting(e -> ((RbacException) e).getStatus())
                 .isEqualTo(400);
+        // Cấp trực tiếp người dùng thiếu hạn bị chặn.
         assertThatThrownBy(() -> feature.changes("tenant-a",
                 "admin-1", Set.of("admin"), "sla:sla:view",
                 new ChangesRequest("lý do", null, List.of(),
-                        List.of(new SubjectChange("group", "g2",
+                        List.of(new SubjectChange("user", "u-new",
                                 true))))).isInstanceOf(
+                RbacException.class);
+        // Quyền nhạy cảm cho nhóm thiếu lý do/hạn bị chặn.
+        assertThatThrownBy(() -> feature.changes("tenant-a",
+                "admin-1", Set.of("admin"), "hub:secret:write",
+                new ChangesRequest(null, null, List.of(),
+                        List.of(new SubjectChange("group",
+                                "ops-team", true))))).isInstanceOf(
                 RbacException.class);
 
         // Bỏ chọn user: mất quyền trực tiếp, group giữ nguyên.

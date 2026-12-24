@@ -337,6 +337,19 @@ export function pickerCells(
   ]);
 }
 
+/** Lý do + hạn gán chỉ bắt buộc khi cấp trực tiếp người dùng
+ * hoặc quyền nhạy cảm; vai/nhóm thường không hạn, lý do tuỳ
+ * chọn (audit). Chọn hạn tạm thời thì lý do thành bắt buộc —
+ * kiểm ở nơi gọi khi đã có hạn. */
+export function needsAssignTerms(
+  changes: PickerChange[],
+  sensitivePermissions: Set<string>,
+): boolean {
+  return changes.some((change) => change.subjectChanges.some(
+    (subject) => subject.subjectType === 'user'
+      || sensitivePermissions.has(change.permission)));
+}
+
 // --- Adapter GET /api/rbac/matrix một lượt --------------------
 // Hàng backend = một permission; chuyển về PermissionAccess
 // nội bộ để tổng hợp ô khu vực × hành động và picker dùng
