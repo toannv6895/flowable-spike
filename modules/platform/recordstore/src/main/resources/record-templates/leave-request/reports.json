@@ -2,7 +2,7 @@
   {
     "key": "leave_days_by_unit",
     "labels": {
-      "vi": "Ngày phép theo đơn vị",
+      "vi": "Ngày phép theo đơn vị (đã duyệt)",
       "en": "Leave days by unit"
     },
     "definition": {
@@ -17,7 +17,39 @@
           "function": "COUNT"
         }
       ],
-      "filter": null
+      "filter": {
+        "op": "eq",
+        "field": "status",
+        "value": "APPROVED"
+      }
+    }
+  },
+  {
+    "key": "advance_by_unit",
+    "labels": {
+      "vi": "Ứng lương theo đơn vị",
+      "en": "Salary advances by unit"
+    },
+    "definition": {
+      "sourceTypeKey": "salary_advance",
+      "groupByField": "orgUnit",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "amount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "op": "in",
+        "field": "status",
+        "value": [
+          "APPROVED",
+          "PAID"
+        ]
+      }
     }
   }
 ]

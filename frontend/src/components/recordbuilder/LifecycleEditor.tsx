@@ -154,6 +154,13 @@ function TransitionRow({
         value={transition.callerGroups ?? []}
         onChange={(groups) => set({ callerGroups: groups })}
       />
+      <CheckboxField
+        label={t('actionOnly')}
+        checked={transition.actionOnly === true}
+        onChange={(event) => set({
+          actionOnly: event.target.checked,
+        })}
+      />
       <p className="rb-muted">{t('guard')}</p>
       <FieldOperatorValuePicker
         fields={definition.fields}

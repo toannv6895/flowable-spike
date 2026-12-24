@@ -17,5 +17,23 @@
         "toDate"
       ]
     }
+  },
+  {
+    "key": "salary_advance_print",
+    "labels": {
+      "vi": "In phiếu ứng lương",
+      "en": "Print salary advance"
+    },
+    "definition": {
+      "typeKey": "salary_advance",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "employee",
+        "orgUnit",
+        "amount",
+        "period"
+      ]
+    }
   }
 ]

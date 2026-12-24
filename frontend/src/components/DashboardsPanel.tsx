@@ -639,7 +639,7 @@ export function DashboardsPanel({ identity }: { identity: Identity }) {
         gap: 8, fontSize: 16,
       }}>SLA</h2>
       <div style={{
-        display: 'grid', gap: 16, alignItems: 'start',
+        display: 'grid', gap: 16, alignItems: 'stretch',
         gridTemplateColumns: narrow
           ? 'minmax(0,1fr)' : 'repeat(2, minmax(0,1fr))',
       }}>

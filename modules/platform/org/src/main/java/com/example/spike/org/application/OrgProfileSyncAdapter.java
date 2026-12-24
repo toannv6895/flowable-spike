@@ -44,7 +44,7 @@ public class OrgProfileSyncAdapter implements OrgProfileSync {
                 p.getManagerOverrideExpiresAt(), p.isActive(),
                 p.getExternalId(), p.getSource(), p.getDepartment(),
                 p.getJobTitle(), p.getLastSyncAt(), p.getScimExtensionJson(),
-                p.getCreatedAt(), p.getUpdatedAt());
+                p.getCreatedAt(), p.getUpdatedAt(), p.getEmployeeId());
     }
 
     static UnitData toData(OrgUnit u) {
@@ -115,6 +115,12 @@ public class OrgProfileSyncAdapter implements OrgProfileSync {
         profile.setJobTitle(data.jobTitle());
         profile.setLastSyncAt(data.lastSyncAt());
         profile.setScimExtensionJson(data.scimExtensionJson());
+        // employeeId là overlay tổ chức: DTO đồng bộ không mang
+        // giá trị thì giữ nguyên mã đã gán tay, không xoá lặng.
+        if (data.employeeId() != null
+                && !data.employeeId().isBlank()) {
+            profile.setEmployeeId(data.employeeId().trim());
+        }
         profile.touch();
         return toData(profiles.save(profile));
     }

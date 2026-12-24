@@ -166,4 +166,32 @@ class ExpressionEngineTest {
         assertThat(eval("dateOf($now, 'Asia/Ho_Chi_Minh')", Map.of()))
                 .isEqualTo(LocalDate.of(2026, 12, 23));
     }
+
+    @Test
+    void workingDaysBoCuoiTuanVaNgayLeCauHinh() {
+        // 2027-01-01 thứ Sáu, 02-03 cuối tuần, 04 thứ Hai.
+        Map<String, Object> record = Map.of(
+                "from", LocalDate.of(2027, 1, 1),
+                "to", LocalDate.of(2027, 1, 4));
+        assertThat(eval("workingDays(from, to)", record))
+                .isEqualTo(new BigDecimal("2"));
+        assertThat(eval("workingDays(from, to, '2027-01-01')", record))
+                .isEqualTo(new BigDecimal("1"));
+        // Ngày lễ rơi cuối tuần không trừ hai lần.
+        assertThat(eval("workingDays(from, to, '2027-01-02')", record))
+                .isEqualTo(new BigDecimal("2"));
+        // Khoảng ngược cho số âm đối xứng để guard chặn.
+        assertThat(eval("workingDays(to, from)", record))
+                .isEqualTo(new BigDecimal("-2"));
+        // Nửa ngày: biểu thức computed của template trừ 0.5.
+        assertThat(eval("workingDays(from, from) - 0.5", record))
+                .isEqualTo(new BigDecimal("0.5"));
+        Map<String, Object> nullRecord = new java.util.HashMap<>();
+        nullRecord.put("from", null);
+        nullRecord.put("to", LocalDate.of(2027, 1, 4));
+        assertThat(eval("workingDays(from, to)", nullRecord)).isNull();
+        assertThatThrownBy(() -> eval(
+                "workingDays(from, to, 'khong-phai-ngay')", record))
+                .isInstanceOf(ExpressionException.class);
+    }
 }

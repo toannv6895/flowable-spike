@@ -25,6 +25,8 @@ import com.example.spike.recordstore.api.DataAccessPolicy;
 import com.example.spike.recordstore.api.DataActionDefinition;
 import com.example.spike.recordstore.api.DataGrant;
 import com.example.spike.recordstore.api.PrintTemplateDefinition;
+import com.example.spike.recordstore.api.RecordApprovalBinding;
+import com.example.spike.recordstore.api.RecordApprovalBindings;
 import com.example.spike.recordstore.api.RecordCommands;
 import com.example.spike.recordstore.api.ReportDefinition;
 import com.example.spike.recordstore.api.RecordStore;
@@ -33,6 +35,7 @@ import com.example.spike.recordstore.api.RecordView;
 import com.example.spike.recordstore.api.TemplateInstallPreview;
 import com.example.spike.recordstore.api.TemplateInstallResult;
 import com.example.spike.recordstore.api.TemplateScreenPublisher;
+import com.example.spike.security.api.TemplateSurfaceAccessPort;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -67,6 +70,9 @@ public class TemplateInstallExecutor {
     private final ObjectProvider<RecordReportService> reports;
     private final ObjectProvider<RecordPrintService> prints;
     private final ObjectProvider<TemplateScreenPublisher> screens;
+    private final ObjectProvider<TemplateSurfaceAccessPort>
+            surfaceAccess;
+    private final ObjectProvider<RecordApprovalBindings> approvals;
     private final RecordStore store;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -81,6 +87,11 @@ public class TemplateInstallExecutor {
                                            prints,
                                    ObjectProvider<TemplateScreenPublisher>
                                            screens,
+                                   ObjectProvider<
+                                           TemplateSurfaceAccessPort>
+                                           surfaceAccess,
+                                   ObjectProvider<RecordApprovalBindings>
+                                           approvals,
                                    RecordStore store) {
         this.definitions = definitions;
         this.actions = actions;
@@ -88,7 +99,25 @@ public class TemplateInstallExecutor {
         this.reports = reports;
         this.prints = prints;
         this.screens = screens;
+        this.surfaceAccess = surfaceAccess;
+        this.approvals = approvals;
         this.store = store;
+    }
+
+    /** Constructor tương thích: chưa cổng bề mặt/khai báo duyệt. */
+    public TemplateInstallExecutor(RecordDefinitionService definitions,
+                                   DataActionDefinitionService actions,
+                                   ObjectProvider<DataAccessPolicyService>
+                                           policies,
+                                   ObjectProvider<RecordReportService>
+                                           reports,
+                                   ObjectProvider<RecordPrintService>
+                                           prints,
+                                   ObjectProvider<TemplateScreenPublisher>
+                                           screens,
+                                   RecordStore store) {
+        this(definitions, actions, policies, reports, prints, screens,
+                null, null, store);
     }
 
     /** Constructor test/cũ: không có bề mặt báo cáo/in/màn hình. */
@@ -97,8 +126,8 @@ public class TemplateInstallExecutor {
                                    ObjectProvider<DataAccessPolicyService>
                                            policies,
                                    RecordStore store) {
-        this(definitions, actions, policies, null, null, null,
-                store);
+        this(definitions, actions, policies, null, null, null, null,
+                null, store);
     }
 
     /** Constructor test: có cổng publish màn hình của gói. */
@@ -110,7 +139,7 @@ public class TemplateInstallExecutor {
                                            screens,
                                    RecordStore store) {
         this(definitions, actions, policies, null, null, screens,
-                store);
+                null, null, store);
     }
 
     public record InstallOptions(String cloneSuffix,
@@ -160,6 +189,10 @@ public class TemplateInstallExecutor {
         if (!pkg.grants().isEmpty()) {
             items.add(policyItem(actor, pkg));
         }
+        for (TemplatePackage.SurfaceAccess access
+                : pkg.surfaceAccess()) {
+            items.add(surfaceAccessItem(actor, pkg, access));
+        }
         for (TemplatePackage.NamedDefinition report : pkg.reports()) {
             items.add(reportItem(actor, report));
         }
@@ -169,6 +202,9 @@ public class TemplateInstallExecutor {
         }
         for (TemplatePackage.ScreenDefinition screen : pkg.screens()) {
             items.add(screenItem(actor, pkg, screen));
+        }
+        for (RecordApprovalBinding approval : pkg.approvals()) {
+            items.add(approvalItem(actor, approval));
         }
         if (!pkg.sampleRows().isEmpty()) {
             items.add(new TemplateInstallPreview.Item(
@@ -350,6 +386,17 @@ public class TemplateInstallExecutor {
                 changed |= s.outcome()
                         == TemplateInstallResult.StepOutcome.MERGED;
             }
+            for (TemplatePackage.SurfaceAccess access
+                    : effective.surfaceAccess()) {
+                TemplateInstallResult.Step s =
+                        installSurfaceAccess(actor, effective, access);
+                steps.add(s);
+                changed |= s.outcome()
+                        == TemplateInstallResult.StepOutcome.CREATED
+                        || s.outcome()
+                                == TemplateInstallResult.StepOutcome
+                                        .MERGED;
+            }
         } catch (RuntimeException e) {
             steps.add(step("INSTALL", pkg.templateKey(),
                     TemplateInstallResult.StepOutcome.FAILED,
@@ -393,6 +440,23 @@ public class TemplateInstallExecutor {
                 : effective.screens()) {
             TemplateInstallResult.Step s =
                     installScreen(actor, effective, screen);
+            steps.add(s);
+            changed |= s.outcome()
+                    == TemplateInstallResult.StepOutcome.CREATED;
+            if (s.outcome()
+                    == TemplateInstallResult.StepOutcome.FAILED
+                    || s.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .CONFLICT) {
+                return result(pkg, options,
+                        TemplateInstallResult.Status.PARTIAL, steps,
+                        actor);
+            }
+        }
+        for (RecordApprovalBinding approval
+                : effective.approvals()) {
+            TemplateInstallResult.Step s =
+                    installApproval(actor, approval);
             steps.add(s);
             changed |= s.outcome()
                     == TemplateInstallResult.StepOutcome.CREATED;
@@ -941,6 +1005,171 @@ public class TemplateInstallExecutor {
                         + " grant + publish");
     }
 
+
+    private TemplateSurfaceAccessPort surfaceAccessPort() {
+        return surfaceAccess == null ? null
+                : surfaceAccess.getIfAvailable();
+    }
+
+    private static TemplateSurfaceAccessPort.SurfaceGrant surfaceGrant(
+            TemplatePackage pkg,
+            TemplatePackage.SurfaceAccess access) {
+        return new TemplateSurfaceAccessPort.SurfaceGrant(pkg.templateKey(),
+                access.group(), access.labels(),
+                access.permissions());
+    }
+
+    private TemplateInstallPreview.Item surfaceAccessItem(
+            ActorContext actor, TemplatePackage pkg,
+            TemplatePackage.SurfaceAccess access) {
+        String detail = "Group " + access.group() + " nhận "
+                + access.permissions().size()
+                + " permission bề mặt: "
+                + String.join(", ", access.permissions());
+        TemplateSurfaceAccessPort port = surfaceAccessPort();
+        if (port == null) {
+            return item(
+                    TemplateInstallPreview.ItemKind.SURFACE_ACCESS,
+                    access.group(),
+                    TemplateInstallPreview.ItemAction.CONFLICT,
+                    "Bề mặt RBAC chưa sẵn sàng; " + detail);
+        }
+        try {
+            return switch (port.state(actor.tenantId(),
+                    surfaceGrant(pkg, access))) {
+                case CREATE -> item(
+                        TemplateInstallPreview.ItemKind.SURFACE_ACCESS,
+                        access.group(),
+                        TemplateInstallPreview.ItemAction.CREATE,
+                        detail);
+                case MERGE -> item(
+                        TemplateInstallPreview.ItemKind.SURFACE_ACCESS,
+                        access.group(),
+                        TemplateInstallPreview.ItemAction.MERGE,
+                        detail);
+                case ALREADY_INSTALLED -> item(
+                        TemplateInstallPreview.ItemKind.SURFACE_ACCESS,
+                        access.group(),
+                        TemplateInstallPreview.ItemAction
+                                .ALREADY_INSTALLED,
+                        detail);
+                case CONFLICT -> item(
+                        TemplateInstallPreview.ItemKind.SURFACE_ACCESS,
+                        access.group(),
+                        TemplateInstallPreview.ItemAction.CONFLICT,
+                        "Role bề mặt trùng mã khác nội dung hoặc "
+                                + "permission không hợp lệ; "
+                                + detail);
+            };
+        } catch (RuntimeException e) {
+            return item(
+                    TemplateInstallPreview.ItemKind.SURFACE_ACCESS,
+                    access.group(),
+                    TemplateInstallPreview.ItemAction.CONFLICT,
+                    safeMessage(e));
+        }
+    }
+
+    private RecordApprovalBindings approvalService() {
+        return approvals == null ? null : approvals.getIfAvailable();
+    }
+
+    private TemplateInstallPreview.Item approvalItem(
+            ActorContext actor, RecordApprovalBinding want) {
+        RecordApprovalBindings service = approvalService();
+        if (service == null) {
+            return item(TemplateInstallPreview.ItemKind.APPROVAL,
+                    want.bindingKey(),
+                    TemplateInstallPreview.ItemAction.DEFERRED,
+                    "Hàng đợi duyệt chờ bề mặt Work sẵn sàng");
+        }
+        var existing = service.find(actor.tenantId(),
+                want.bindingKey());
+        if (existing.isEmpty()) {
+            return item(TemplateInstallPreview.ItemKind.APPROVAL,
+                    want.bindingKey(),
+                    TemplateInstallPreview.ItemAction.CREATE,
+                    "Tạo hàng đợi duyệt cho loại " + want.typeKey());
+        }
+        boolean same = existing.get().equals(want);
+        return item(TemplateInstallPreview.ItemKind.APPROVAL,
+                want.bindingKey(),
+                same ? TemplateInstallPreview.ItemAction
+                                .ALREADY_INSTALLED
+                        : TemplateInstallPreview.ItemAction.CONFLICT,
+                same ? "Đã có đúng nội dung gói"
+                        : "Đã có khai báo duyệt trùng mã khác nội "
+                                + "dung, không ghi đè");
+    }
+
+    private TemplateInstallResult.Step installApproval(
+            ActorContext actor, RecordApprovalBinding want) {
+        RecordApprovalBindings service = approvalService();
+        if (service == null) {
+            return step("APPROVAL", want.bindingKey(),
+                    TemplateInstallResult.StepOutcome.DEFERRED,
+                    "Hàng đợi duyệt chờ bề mặt Work sẵn sàng");
+        }
+        var existing = service.find(actor.tenantId(),
+                want.bindingKey());
+        if (existing.isPresent()) {
+            return step("APPROVAL", want.bindingKey(),
+                    existing.get().equals(want)
+                            ? TemplateInstallResult.StepOutcome
+                                    .ALREADY_INSTALLED
+                            : TemplateInstallResult.StepOutcome
+                                    .CONFLICT,
+                    existing.get().equals(want)
+                            ? "Đã có đúng nội dung gói"
+                            : "Trùng mã khác nội dung, không ghi đè");
+        }
+        try {
+            service.upsert(actor, want);
+            return step("APPROVAL", want.bindingKey(),
+                    TemplateInstallResult.StepOutcome.CREATED,
+                    "Đã tạo hàng đợi duyệt cho loại "
+                            + want.typeKey());
+        } catch (RuntimeException e) {
+            return step("APPROVAL", want.bindingKey(),
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    safeMessage(e));
+        }
+    }
+
+    private TemplateInstallResult.Step installSurfaceAccess(
+            ActorContext actor, TemplatePackage pkg,
+            TemplatePackage.SurfaceAccess access) {
+        TemplateSurfaceAccessPort port = surfaceAccessPort();
+        if (port == null) {
+            throw new RecordStoreException(
+                    com.example.spike.recordstore.api.TemplateErrorCodes
+                            .UNAVAILABLE,
+                    "Bề mặt RBAC chưa sẵn sàng");
+        }
+        var state = port.ensure(actor.tenantId(), actor.userId(),
+                surfaceGrant(pkg, access));
+        return switch (state) {
+            case CREATE -> step("SURFACE_ACCESS", access.group(),
+                    TemplateInstallResult.StepOutcome.CREATED,
+                    "Đã tạo role bề mặt + gán group "
+                            + access.group());
+            case MERGE -> step("SURFACE_ACCESS", access.group(),
+                    TemplateInstallResult.StepOutcome.MERGED,
+                    "Đã gán role bề mặt cho group "
+                            + access.group());
+            case ALREADY_INSTALLED -> step("SURFACE_ACCESS",
+                    access.group(),
+                    TemplateInstallResult.StepOutcome.ALREADY_INSTALLED,
+                    "Group " + access.group()
+                            + " đã có đủ quyền bề mặt của gói");
+            case CONFLICT -> throw new RecordStoreException(
+                    com.example.spike.recordstore.api.TemplateErrorCodes
+                            .CONFLICT,
+                    "Role bề mặt của group " + access.group()
+                            + " trùng mã khác nội dung, không ghi đè");
+        };
+    }
+
     private TemplateInstallResult.Step installSample(ActorContext actor,
                                                      TemplatePackage pkg,
                                                      String suffix) {
@@ -1092,7 +1321,33 @@ public class TemplateInstallExecutor {
                                 List<TemplatePackage.SampleRow>>() {
                         }),
                 renameScreens(pkg, suffix, typeKeys, actionKeys,
-                        reportKeys, printKeys));
+                        reportKeys, printKeys),
+                // Group bề mặt là group tenant, bản clone dùng
+                // chung role/assignment với bản gốc.
+                pkg.surfaceAccess(),
+                pkg.approvals().stream()
+                        .map(a -> renameApproval(a, suffix, typeKeys,
+                                actionKeys))
+                        .toList());
+    }
+
+
+    private RecordApprovalBinding renameApproval(
+            RecordApprovalBinding a, String suffix,
+            Set<String> typeKeys, Set<String> actionKeys) {
+        return new RecordApprovalBinding(a.bindingKey() + suffix,
+                a.labels(), renameType(a.typeKey(), suffix, typeKeys),
+                a.pendingStatuses(), a.approverGroups(),
+                a.approverUserField(), a.scopeField(),
+                a.approveActionKey() != null
+                        && actionKeys.contains(a.approveActionKey())
+                        ? a.approveActionKey() + suffix
+                        : a.approveActionKey(),
+                a.approveTransition(), a.rejectTransition(),
+                a.cancelTransition(), a.approvedStatuses(),
+                a.rejectedStatuses(), a.cancelledStatuses(),
+                a.dueHours(), a.atRiskHours(), a.titleField(),
+                a.detailFields(), a.enabled());
     }
 
     /**
@@ -1379,17 +1634,34 @@ public class TemplateInstallExecutor {
                                                         : t.labels()),
                                         t.safeCallerGroups().stream()
                                                 .sorted().toList(),
-                                        t.safeActionOnly()))
+                                        t.actionOnly()))
                         .sorted(java.util.Comparator.comparing(
                                 com.example.spike.recordmodel.api
                                         .StateTransition::name))
+                        .toList(),
+                type.safeConstraints().stream()
+                        .map(c -> new com.example.spike.recordmodel.api
+                                .RecordConstraint(c.name(), c.kind(),
+                                        c.expression() == null ? null
+                                                : c.expression().trim(),
+                                        c.safeGroupFields().stream()
+                                                .sorted().toList(),
+                                        c.startField(), c.endField(),
+                                        c.safeStatuses().stream()
+                                                .sorted().toList(),
+                                        new java.util.TreeMap<>(
+                                                c.safeMessages())))
+                        .sorted(java.util.Comparator.comparing(
+                                com.example.spike.recordmodel.api
+                                        .RecordConstraint::name))
                         .toList(),
                 type.safeLockedStatuses().stream().sorted().toList());
         return mapper.writeValueAsString(normalized);
     }
 
     private static FieldDef normalizeField(FieldDef f) {
-        return new FieldDef(f.name(), f.typeRef(), f.effectiveKind(),
+        return new FieldDef(f.name(),
+                "REFERENCE".equals(f.effectiveKind().name()) ? null : f.typeRef(), f.effectiveKind(),
 f.required(), f.unique(), f.indexed(), f.searchable(),
                 f.aggregatable(), normalizeExpr(f.defaultExpression()),
                 normalizeExpr(f.computedExpression()), f.pattern(),
@@ -1441,7 +1713,8 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                 RecordTypeDefinition.DefinitionStatus.DRAFT, type.dictionaryKey(),
                 type.safeFields(), type.safeAllowedGroups(),
                 type.initialStatus(), null, type.safeLabels(),
-                type.safeTransitions(), type.safeLockedStatuses());
+                type.safeTransitions(), type.safeConstraints(),
+                type.safeLockedStatuses());
     }
 
     private static TemplateInstallResult.Step step(

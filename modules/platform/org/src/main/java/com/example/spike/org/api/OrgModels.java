@@ -58,13 +58,35 @@ public final class OrgModels {
                               @JsonAlias("managerId") String managerUserId,
                               List<String> positionCodes, String positionCode,
                               Boolean active, String positionValidFrom,
-                              String positionValidTo) {
+                              String positionValidTo,
+                              @JsonAlias("employeeNumber") String employeeId) {
+        /** Constructor cũ không employeeId cho caller/test cũ. */
+        public UserRequest(String userId, String displayName, String email,
+                           Long orgUnitId, String orgUnitCode,
+                           String managerUserId, List<String> positionCodes,
+                           String positionCode, Boolean active,
+                           String positionValidFrom, String positionValidTo) {
+            this(userId, displayName, email, orgUnitId, orgUnitCode,
+                    managerUserId, positionCodes, positionCode, active,
+                    positionValidFrom, positionValidTo, null);
+        }
     }
 
     public record UserView(Long id, String tenantId, String userId, String displayName, String name,
                            String email, Long orgUnitId, String orgUnitCode, String managerUserId,
                            List<String> positionCodes, String primaryPositionCode,
-                           Integer level, BigDecimal authorityLimit, boolean active) {
+                           Integer level, BigDecimal authorityLimit, boolean active,
+                           String employeeId) {
+        /** Constructor cũ không employeeId cho caller/test cũ. */
+        public UserView(Long id, String tenantId, String userId, String displayName,
+                        String name, String email, Long orgUnitId, String orgUnitCode,
+                        String managerUserId, List<String> positionCodes,
+                        String primaryPositionCode, Integer level,
+                        BigDecimal authorityLimit, boolean active) {
+            this(id, tenantId, userId, displayName, name, email, orgUnitId,
+                    orgUnitCode, managerUserId, positionCodes,
+                    primaryPositionCode, level, authorityLimit, active, null);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

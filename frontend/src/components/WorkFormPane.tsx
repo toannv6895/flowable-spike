@@ -36,8 +36,7 @@ const NO_FORM_CODES = new Set([
 ]);
 
 export function WorkFormPane({ identity, locale, target, handlers,
-  readOnly = false, onValuesChange, onFormPresence, summary,
-  noFormHint }: {
+  readOnly = false, onValuesChange, onFormPresence, summary }: {
   identity: Identity;
   locale: Locale;
   target: WorkFormTarget;
@@ -50,9 +49,6 @@ export function WorkFormPane({ identity, locale, target, handlers,
   onFormPresence?: (hasForm: boolean) => void;
   /** Useful facts shown instead of a blank no-form panel. */
   summary?: { label: string; value: string }[];
-  /** Next step for the no-form state, by task state (claim/complete
-      live in the header; the hint points there, no duplicate CTA). */
-  noFormHint?: string;
 }) {
   const [schema, setSchema] = useState<FormSchema | null>(null);
   const [variables, setVariables] = useState<Record<string, unknown>>({});
@@ -175,7 +171,6 @@ export function WorkFormPane({ identity, locale, target, handlers,
       <div className="work-empty-state work-no-form" role="status"
         data-region="work.form">
         <p><strong>{tr('work.noFormAttached')}</strong></p>
-        <p className="muted">{noFormHint ?? tr('work.noFormHint')}</p>
         {summary && summary.length > 0 && (
           <dl className="work-no-form-summary">
             {summary.map((row) => (

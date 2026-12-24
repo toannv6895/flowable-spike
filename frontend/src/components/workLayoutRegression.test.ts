@@ -123,14 +123,10 @@ describe('no-form task detail không trống nửa panel (adversarial-8)', () =>
       + '{flex:1 1 auto;min-height:0;overflow:hidden}');
   });
 
-  it('empty state nói hành động tiếp theo theo trạng thái task', () => {
-    expect(panel).toContain('work.noFormCompleteHint');
-    expect(panel).toContain('work.noFormClaimHint');
-    // Delegate PENDING: nút chính là Trả việc, hint phải khớp
-    // (regression qa-runtime-1/qa-ui-1/adversarial-2).
-    expect(panel).toContain("detailTask.delegationState === 'PENDING'");
-    expect(panel).toContain('work.noFormResolveHint');
-    expect(formPane).toContain('noFormHint ?? tr(\'work.noFormHint\')');
+  it('empty state chỉ trạng thái, không đoạn giải thích AI slop', () => {
+    expect(panel).not.toContain('noFormHint');
+    expect(formPane).not.toContain('noFormHint');
+    expect(formPane).toContain("tr('work.noFormAttached')");
     expect(formPane).toContain(
       'className="work-empty-state work-no-form" role="status"');
   });
