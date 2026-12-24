@@ -170,6 +170,12 @@ export function normalizeFormDefinition(
       ? { expressionSemanticsVersion: record.expressionSemanticsVersion }
       : {}),
     ...(record.favorite === true ? { favorite: true } : {}),
+    ...(asLocalizedText(record.description)
+      ? { description: asLocalizedText(record.description) } : {}),
+    ...(Array.isArray(record.allowedGroups)
+      ? { allowedGroups: record.allowedGroups.filter(
+          (g): g is string => typeof g === 'string' && g.trim() !== '') }
+      : {}),
     ...(['case', 'process', 'none'].includes(String(record.scopeType))
       ? { scopeType: record.scopeType as 'case' | 'process' | 'none' } : {}),
     ...(asString(record.scopeFormKey)
@@ -904,6 +910,12 @@ export function normalizeUnifiedPageDefinition(
       ? { expressionSemanticsVersion: record.expressionSemanticsVersion }
       : {}),
     ...(record.favorite === true ? { favorite: true } : {}),
+    ...(asLocalizedText(record.description)
+      ? { description: asLocalizedText(record.description) } : {}),
+    ...(Array.isArray(record.allowedGroups)
+      ? { allowedGroups: record.allowedGroups.filter(
+          (g): g is string => typeof g === 'string' && g.trim() !== '') }
+      : {}),
     ...(['case', 'process', 'none'].includes(String(record.scopeType))
       ? { scopeType: record.scopeType as 'case' | 'process' | 'none' } : {}),
     ...(asString(record.scopeFormKey)

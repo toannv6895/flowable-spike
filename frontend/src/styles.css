@@ -6041,3 +6041,78 @@ body .ant-input[disabled],body .ant-select-disabled .ant-select-selector{
 .hub-rbac-wide .hub-rbac-catalog th:not(:first-child),.hub-rbac-wide .hub-rbac-catalog td{width:64px;padding-inline:4px}
 .hub-rbac-wide .hub-rbac-catalog thead th{font-size:11px;white-space:normal;line-height:1.2}
 .hub-rbac-grid{grid-template-columns:272px minmax(0,1fr)}
+
+/* ===== UI9C editors desktop: panel tổng quan Form/Page/BPMN +
+   breadcrumb lớp chung =====
+   Panel phải khi chưa chọn: thông tin chung sửa được + thống kê,
+   không còn hộp trống 60% màn. Breadcrumb editor: segment co giãn
+   có sàn đọc được, tab model giữ tối thiểu 240px trước khi ellipsis,
+   cụm meta phải không ép breadcrumb/tab thành vài ký tự. */
+.builder-overview-hint,.bpmn-overview-hint{margin:0 0 8px;font-size:13px}
+.builder-overview .builder-mini{margin-bottom:12px}
+.builder-overview-title{margin:4px 0 10px;font-size:13px}
+.builder-overview-stats{display:grid;grid-template-columns:1fr 1fr;
+  gap:10px 14px;margin:14px 0 0;padding-top:12px;
+  border-top:1px solid var(--border)}
+.builder-overview-stats dt{color:var(--muted);font-size:12px;margin-bottom:2px}
+.builder-overview-stats dd{margin:0;font-weight:600;font-size:14px}
+.bpmn-overview{margin-top:14px;padding-top:12px;
+  border-top:1px solid var(--border)}
+.bpmn-overview-types{display:flex;flex-direction:column;gap:2px}
+.bpmn-overview-type{display:flex;justify-content:space-between;
+  align-items:center;width:100%;text-align:left}
+.design-editor-chrome .design-model-tabs{gap:8px}
+.design-breadcrumb-inline{display:inline-flex;align-items:center;gap:4px;
+  flex:0 1 auto;min-width:0}
+.design-breadcrumb-inline .design-crumb-seg{flex:0 1 auto;
+  max-width:190px;min-width:72px}
+.design-editor-chrome .design-model-tablist{flex:1 1 auto;min-width:0;
+  display:inline-flex}
+.design-editor-chrome .design-model-tab{flex:0 1 auto;min-width:180px}
+.design-editor-chrome .design-model-tab-name{overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.design-editor-chrome .editor-shell-inline{flex:0 1 auto;min-width:0}
+@media (max-width:1100px){
+  .design-breadcrumb-inline .design-crumb-seg{max-width:130px;min-width:56px}
+  .design-editor-chrome .design-model-tab{min-width:140px}
+}
+
+/* UI9C round2: mock bang/KPI/chart du lieu that + breadcrumb meta
+   icon-only o desktop hep de breadcrumb/tab khong bi ep cat. */
+.mock-table-real{display:flex;flex-direction:column;width:100%;
+  border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.mock-table-head,.mock-table-row{display:grid;
+  grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;
+  padding:6px 10px;font-size:12px}
+.mock-table-head{background:var(--surface-2);font-weight:600;
+  border-bottom:1px solid var(--border)}
+.mock-table-row{border-bottom:1px solid var(--border)}
+.mock-table-row:last-child{border-bottom:0}
+.mock-table-row span{overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.mock-table-skeleton i{display:block;height:10px;border-radius:4px;
+  background:var(--surface-2)}
+.mock-chart{display:flex;align-items:flex-end;gap:14px;width:100%;
+  min-height:84px;padding:8px 6px 0}
+.mock-chart-col{display:flex;flex-direction:column;align-items:center;
+  gap:4px;flex:1;font-size:11px;color:var(--muted)}
+.mock-chart-col i{display:block;width:26px;border-radius:4px 4px 0 0;
+  background:var(--accent)}
+.bpmn-overview .builder-overview-stats div:last-child{grid-column:1/-1}
+@media (max-width:1600px){
+  .design-editor-chrome .editor-shell-action-label{display:none}
+  .design-breadcrumb-inline .design-crumb-seg{max-width:170px}
+}
+
+/* UI9C round3: bang mock cot deu bang flex, breadcrumb rong hon khi
+   meta da icon-only, KPI can giua doc. */
+.mock-table-head,.mock-table-row{display:flex;width:100%;
+  box-sizing:border-box}
+.mock-table-head>span,.mock-table-row>span{flex:1 1 0;min-width:0}
+.mock-table-head>span:last-child,.mock-table-row>span:last-child{
+  text-align:right}
+.builder-item .mock-empty-data{display:flex;flex-direction:column;
+  align-items:center;justify-content:center;min-height:56px;gap:2px}
+@media (max-width:1600px){
+  .design-breadcrumb-inline .design-crumb-seg{max-width:230px}
+}
