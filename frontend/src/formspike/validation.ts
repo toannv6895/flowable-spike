@@ -274,6 +274,26 @@ export function validateComponents(
           ? rows.length === 0
           : !value || typeof value !== 'object' || Array.isArray(value)
             || Object.keys(value as Record<string, unknown>).length === 0;
+        if (component.repeat && component.grid?.minRows !== undefined
+          && rows.length < component.grid.minRows) {
+          errors.push({
+            variable: component.variable,
+            componentId: component.id,
+            label,
+            message: tr('form.gridMinRows',
+              [String(component.grid.minRows)]),
+          });
+        }
+        if (component.repeat && component.grid?.maxRows !== undefined
+          && rows.length > component.grid.maxRows) {
+          errors.push({
+            variable: component.variable,
+            componentId: component.id,
+            label,
+            message: tr('form.gridMaxRows',
+              [String(component.grid.maxRows)]),
+          });
+        }
         if (subRequired && subEmpty) {
           errors.push({
             variable: component.variable,

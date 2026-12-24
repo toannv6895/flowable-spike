@@ -408,6 +408,30 @@ export interface RecordComponentEvents {
   onRecordSaved?: FormAction[];
 }
 
+/** Ghi đè một cột grid theo variable của component con. */
+export interface GridColumnConfig {
+  variable: string;
+  label?: LocalizedText;
+  width?: number;
+  align?: 'left' | 'center' | 'right';
+  /** Cộng tổng cột ở chân bảng. */
+  total?: boolean;
+}
+
+/** Grid master-detail trên subform repeat (chứng từ nhiều detail). */
+export interface SubformGridConfig {
+  display?: 'cards' | 'grid';
+  columns?: GridColumnConfig[];
+  /** Cho nhập dòng từ CSV/TSV (dán hoặc file). */
+  importable?: boolean;
+  minRows?: number;
+  maxRows?: number;
+  /** Binding child record: loại bản ghi detail + trường cha trên
+   *  detail; lưu master kèm detail qua cùng payload biến form. */
+  childTypeKey?: string;
+  childParentField?: string;
+}
+
 export interface FormComponent {
   id: string;
   type: ComponentType;
@@ -439,6 +463,10 @@ export interface FormComponent {
    *  panel label là tiêu đề, biến con phẳng. */
   components?: FormComponent[];
   repeat?: boolean;
+  /** subform repeat: hiển thị thẻ xếp dọc (mặc định) hay grid
+   *  master-detail nhập nhiều dòng detail trong một bảng. Cột suy
+   *  từ component con; grid.columns ghi đè nhãn/rộng/căn/tổng. */
+  grid?: SubformGridConfig;
   /** tabs: các tab, biến của component con trong mọi tab nằm phẳng. */
   tabs?: FormTab[];
   /** wizard: các bước, biến con phẳng. accordion: các mục, biến con phẳng. */
