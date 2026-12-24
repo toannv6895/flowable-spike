@@ -24,7 +24,6 @@ export interface CommentAttachment {
   name: string;
   size?: number;
   contentType?: string;
-  downloadUrl?: string;
 }
 
 export interface CollabComment {
@@ -122,7 +121,9 @@ export function normalizeAttachment(raw: unknown): CommentAttachment | null {
     name: name ?? t('comments.attachmentFallback'),
     size: num(raw.size) ?? num(raw.fileSize) ?? num(raw.sizeBytes),
     contentType: str(raw.contentType) ?? str(raw.mimeType),
-    downloadUrl: str(raw.downloadUrl) ?? str(raw.url) ?? str(raw.href),
+    // Không tin downloadUrl/url/href từ payload: URL tải luôn dựng
+    // nội bộ theo comment+attachment id, tránh fetch kèm header
+    // identity sang host lạ nếu payload bị chèn (QA F08).
   };
 }
 
@@ -317,11 +318,10 @@ export const commentsApi = {
       ?? null;
   },
 
-  /** URL tải tệp khi backend không trả downloadUrl trong payload. */
+  /** URL tải tệp luôn nội bộ theo id (không tin URL từ payload). */
   attachmentUrl(commentId: string, attachment: CommentAttachment): string {
-    return attachment.downloadUrl
-      ?? `${BASE}/${encodeURIComponent(commentId)}/attachments/`
-        + `${encodeURIComponent(attachment.id)}/content`;
+    return `${BASE}/${encodeURIComponent(commentId)}/attachments/`
+      + `${encodeURIComponent(attachment.id)}/content`;
   },
 
   async downloadAttachment(
