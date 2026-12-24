@@ -251,7 +251,8 @@
         },
         "callerGroups": [
           "manager",
-          "hr"
+          "hr",
+          "staff"
         ],
         "actionOnly": true
       }

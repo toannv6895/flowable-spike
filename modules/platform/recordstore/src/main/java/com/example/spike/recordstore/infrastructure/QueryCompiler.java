@@ -127,7 +127,11 @@ final class QueryCompiler {
             return "NOT (" + node(not.child(), alias, depth + 1, params) + ")";
         }
         if (filter instanceof RecordQuery.FilterNode.IsNull isNull) {
-            String expr = fieldExpression(requireField(isNull.field()), alias);
+            String expr = isSystemTextField(isNull.field())
+                    && def.field(isNull.field()) == null
+                    ? alias + "." + systemTextColumn(isNull.field())
+                    : fieldExpression(requireField(isNull.field()),
+                            alias);
             return expr + (isNull.negated() ? " IS NOT NULL" : " IS NULL");
         }
         if (filter instanceof RecordQuery.FilterNode.ReferenceEq ref) {
@@ -218,42 +222,53 @@ final class QueryCompiler {
 
     private String comparison(RecordQuery.FilterNode.Comparison cmp,
                               String alias, List<Object> params) {
-        if ("status".equals(cmp.field())) {
-            // Trường hệ thống vòng đời: lọc theo trạng thái là nhu
-            // cầu báo cáo/danh sách cơ bản (vd chỉ đơn đã duyệt);
-            // cổng phân quyền đã xếp status vào trường hệ thống
-            // truy vấn được, hàng vẫn bị predicate phạm vi chặn.
-            if (access != null && gate != null) {
+        if (isSystemTextField(cmp.field())
+                && def.field(cmp.field()) == null) {
+            // Cot he thong (status/createdBy/...): bao cao loc theo
+            // trang thai duyet, dong bo duyet loc pending.
+            if ("status".equals(cmp.field()) && access != null
+                    && gate != null) {
                 gate.assertFieldQueryable(access, "status");
             }
-            String expr = alias + ".status";
+            String expr = alias + "."
+                    + systemTextColumn(cmp.field());
             return switch (cmp.op()) {
                 case EQ -> {
-                    params.add(statusValue(cmp.value()));
+                    params.add(requireTextValue(cmp));
                     yield expr + " = ?";
                 }
                 case NE -> {
-                    params.add(statusValue(cmp.value()));
-                    yield expr + " <> ?";
+                    params.add(requireTextValue(cmp));
+                    yield "(" + expr + " IS NULL OR " + expr
+                            + " <> ?)";
                 }
                 case IN -> {
                     if (!(cmp.value() instanceof List<?> values)
                             || values.isEmpty()
                             || values.size() > MAX_IN_VALUES) {
-                        throw notAllowed("Trường status: danh sách IN"
-                                + " cần 1.." + MAX_IN_VALUES
-                                + " giá trị");
+                        throw notAllowed("Trường " + cmp.field()
+                                + ": danh sách IN cần 1.."
+                                + MAX_IN_VALUES + " giá trị");
                     }
                     List<String> marks = new ArrayList<>();
                     for (Object item : values) {
-                        params.add(statusValue(item));
+                        if (!(item instanceof String text)) {
+                            throw notAllowed("Trường " + cmp.field()
+                                    + ": cần chuỗi");
+                        }
+                        params.add(text);
                         marks.add("?");
                     }
                     yield expr + " IN ("
                             + String.join(", ", marks) + ")";
                 }
-                default -> throw notAllowed(
-                        "Trường status chỉ lọc eq/ne/in");
+                case STARTS_WITH -> {
+                    params.add(escapeLike(requireTextValue(cmp))
+                            + "%");
+                    yield expr + " LIKE ? ESCAPE '\\'";
+                }
+                default -> throw notAllowed("Trường " + cmp.field()
+                        + " không lọc được với toán tử này");
             };
         }
         FieldDef field = requireField(cmp.field());
@@ -541,6 +556,32 @@ final class QueryCompiler {
         orderParts.add(alias + ".id ASC");
         return new CompiledSort(String.join(", ", orderParts),
                 expressions, ascending, fields, names);
+    }
+
+    static boolean isSystemTextField(String name) {
+        return name != null && (name.equals("status")
+                || name.equals("createdBy")
+                || name.equals("updatedBy")
+                || name.equals("businessKey")
+                || name.equals("externalId"));
+    }
+
+    static String systemTextColumn(String name) {
+        return switch (name) {
+            case "createdBy" -> "created_by";
+            case "updatedBy" -> "updated_by";
+            case "businessKey" -> "business_key";
+            case "externalId" -> "external_id";
+            default -> "status";
+        };
+    }
+
+    private String requireTextValue(
+            RecordQuery.FilterNode.Comparison cmp) {
+        if (cmp.value() instanceof String text) {
+            return text;
+        }
+        throw notAllowed("Trường " + cmp.field() + ": cần chuỗi");
     }
 
     static boolean isSystemSortField(String name) {

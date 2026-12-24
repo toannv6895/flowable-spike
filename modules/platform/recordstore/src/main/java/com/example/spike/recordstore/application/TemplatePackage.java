@@ -6,6 +6,7 @@ import java.util.Map;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.DataActionDefinition;
 import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.RecordApprovalBinding;
 import com.example.spike.recordstore.api.RecordTemplateSummary;
 
 /**
@@ -26,7 +27,9 @@ public record TemplatePackage(String templateKey, int version,
                               List<NamedDefinition> printTemplates,
                               List<SampleRow> sampleRows,
                               List<ScreenDefinition> screens,
-                              List<SurfaceAccess> surfaceAccess) {
+                              List<SurfaceAccess> surfaceAccess,
+                              List<RecordApprovalBinding> approvals) {
+
 
     /**
      * Quyền bề mặt (RBAC) gói yêu cầu cho một group tenant
@@ -59,7 +62,7 @@ public record TemplatePackage(String templateKey, int version,
                            List<ScreenDefinition> screens) {
         this(templateKey, version, labels, descriptions, domainLabels,
                 types, actions, grants, reports, printTemplates,
-                sampleRows, screens, List.of());
+                sampleRows, screens, List.of(), List.of());
     }
 
     /** Định nghĩa báo cáo/mẫu in đóng gói: khoá + nhãn + thân JSON. */
@@ -119,6 +122,8 @@ public record TemplatePackage(String templateKey, int version,
         screens = screens == null ? List.of() : List.copyOf(screens);
         surfaceAccess = surfaceAccess == null ? List.of()
                 : List.copyOf(surfaceAccess);
+        approvals = approvals == null ? List.of()
+                : List.copyOf(approvals);
     }
 
     public RecordTemplateSummary summary() {

@@ -19,7 +19,7 @@ public record TemplateInstallPreview(String templateKey, int version,
 
     public enum ItemKind {
         TYPE, ACTION, POLICY, SURFACE_ACCESS, REPORT, PRINT_TEMPLATE,
-        FORM, PAGE, SAMPLE
+        FORM, PAGE, APPROVAL, SAMPLE
     }
 
     public enum ItemAction {

@@ -2,7 +2,7 @@
   {
     "key": "leave_days_by_unit",
     "labels": {
-      "vi": "Ngày phép theo đơn vị",
+      "vi": "Ngày phép theo đơn vị (đã duyệt)",
       "en": "Leave days by unit"
     },
     "definition": {

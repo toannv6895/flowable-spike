@@ -25,6 +25,7 @@ import { EditorLoading, tabsMoreProps, toastApiError, toastError, toastSuccess }
 import { Btn, IconBtn as DsIconBtn } from '../ui';
 import { CanonicalIcon } from '../icons';
 import { CommentsPanel } from './comments/CommentsPanel';
+import { RecordApprovalPanel } from './RecordApprovalPanel';
 
 type Row = Record<string, unknown>;
 const rows = (v: unknown): Row[] => Array.isArray(v) ? v.filter(isRecord) : [];
@@ -771,6 +772,8 @@ export function TaskDetailPanel({ identity, task, formContent, onClose,
         )}
       </div>
       <SlaDetail sla={sla} hideCompletionDue />
+      <RecordApprovalPanel identity={identity} taskId={task.taskId}
+        onChanged={onChanged} />
       {loading && !detail && activeTab !== 'form' && <EditorLoading />}
       <Tabs className="work-detail-tabs" activeKey={activeTab}
         tabBarExtraContent={{ right: (

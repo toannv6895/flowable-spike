@@ -111,6 +111,11 @@ const STRINGS = {
     computed: 'Tự tính',
     dateRangeInvalid: 'Từ ngày phải trước hoặc bằng Đến ngày.',
     positiveNumber: 'Số phải lớn hơn 0.',
+    statusFilter: 'Trạng thái',
+    defaultStatus: 'Mặc định của báo cáo',
+    groupValue: 'Đơn vị / nhóm',
+    periodFrom: 'Từ ngày',
+    periodTo: 'Đến ngày',
   },
   en: {
     reports: 'Reports',
@@ -215,6 +220,11 @@ const STRINGS = {
     computed: 'Computed',
     dateRangeInvalid: 'From date must be on or before To date.',
     positiveNumber: 'Number must be greater than 0.',
+    statusFilter: 'Status',
+    defaultStatus: 'Report default',
+    groupValue: 'Unit / group',
+    periodFrom: 'From date',
+    periodTo: 'To date',
   },
 } as const;
 
