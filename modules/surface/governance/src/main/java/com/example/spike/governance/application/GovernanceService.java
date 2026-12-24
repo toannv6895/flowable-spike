@@ -48,7 +48,10 @@ import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -77,6 +80,38 @@ public class GovernanceService implements GovernanceAccess {
     private final GovAssignmentRepository assignments;
     private final AuditTrail audit;
     private final ObjectMapper mapper = new ObjectMapper();
+    /**
+     * Isolated capture transaction (setter-injected so unit tests
+     * constructing the service directly keep working; Spring always
+     * provides it in production).
+     */
+    private TransactionTemplate requiresNew;
+
+    @Autowired
+    void setTransactionManager(PlatformTransactionManager manager) {
+        TransactionTemplate template = new TransactionTemplate(manager);
+        template.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.requiresNew = template;
+    }
+
+    /**
+     * Capture in its own transaction: a registry-only model makes
+     * the owning module throw 404 across a transactional proxy,
+     * which marks the participating transaction rollback-only.
+     * Catching that inside the read transaction surfaced as
+     * UnexpectedRollbackException (500) at commit instead of the
+     * intended empty history, so the attempt must roll back alone.
+     */
+    private GovRevisionEntity captureIsolated(
+            EngineAccess.Identity identity,
+            AppPackages.ModelRef ref, String source) {
+        if (requiresNew == null) {
+            return captureIfChanged(identity, ref, source);
+        }
+        return requiresNew.execute(status ->
+                captureIfChanged(identity, ref, source));
+    }
     /**
      * Per-app bootstrap locks: two concurrent first-creates/imports
      * of the same app must produce exactly one owner assignment
@@ -1257,7 +1292,7 @@ public class GovernanceService implements GovernanceAccess {
                 identity.effectiveTenant(), appKey, workspaceKey)) {
             try {
                 int before = latestSeq(identity, ref);
-                GovRevisionEntity row = captureIfChanged(identity, ref,
+                GovRevisionEntity row = captureIsolated(identity, ref,
                         source);
                 if (row.getSeq() > before) {
                     captured++;
@@ -1345,7 +1380,7 @@ public class GovernanceService implements GovernanceAccess {
     private void captureIfDefined(EngineAccess.Identity identity,
                                   AppPackages.ModelRef ref) {
         try {
-            captureIfChanged(identity, ref, "auto");
+            captureIsolated(identity, ref, "auto");
         } catch (DesignException e) {
             if (e.getStatus() != 404) {
                 throw e;
