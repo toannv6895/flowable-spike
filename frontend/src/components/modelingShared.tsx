@@ -255,7 +255,7 @@ export function filterPaletteGroups(
  * Tile label ellipsis một dòng, title giữ tên đầy đủ.
  */
 export function ModelingPalette({ ariaLabel, region, groups, dragMime, hint,
-  onAdd, searchHints }: {
+  onAdd, searchHints, defaultOpen = [0, 1] }: {
   ariaLabel: string;
   /** Hook đo lường data-region (integrator F4, một chỗ cho BPMN/CMMN):
    * nơi gọi khai 'bpmn.palette' / 'cmmn.palette'. DMN không có palette
@@ -268,13 +268,16 @@ export function ModelingPalette({ ariaLabel, region, groups, dragMime, hint,
   /** Concepts that are not palette items (e.g. sentry = a connection):
    * searching the term explains where it lives instead of empty. */
   searchHints?: { terms: string[]; text: string }[];
+  /** Nhóm mở sẵn theo chỉ số (mặc định 2 nhóm đầu); BPMN chỉ mở
+   * Công việc để mọi tiêu đề nhóm vừa palette desktop. */
+  defaultOpen?: number[];
 }) {
   const [query, setQuery] = useState('');
   // First two groups open (Events+Tasks / Containers+Tasks); group
   // names are localized, so do not match on the English name.
   // Keyed by group index, not the localized name: switching VI/EN
   // must keep the same groups open instead of collapsing all.
-  const [open, setOpen] = useState<Set<number>>(() => new Set([0, 1]));
+  const [open, setOpen] = useState<Set<number>>(() => new Set(defaultOpen));
   const visible = useMemo(
     () => filterPaletteGroups(groups, query), [groups, query],
   );

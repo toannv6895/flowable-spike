@@ -5707,3 +5707,105 @@ section[data-region="sla.failed-signals"]{padding-block:12px}
 .ant-table-wrapper .ant-empty-description{color:var(--ds-text-muted)}
 .lifecycle-empty-state{min-height:calc(100dvh - 300px);display:flex;
   flex-direction:column;align-items:center;justify-content:center;gap:10px}
+
+/* ===== UI9B palette desktop Form/Page/BPMN 2026-12-24 =====
+   Palette fit desktop: Form/Page luoi 3 cot icon+nhan ngan, chi mo
+   san 2 nhom dung nhieu, bo pill Cuon xuong (chip={false}, giu
+   fade+scrollbar); BPMN tach su kien thanh Bat dau/Ket thuc/
+   Cho-bien thu gon, mo san Cong viec, moi tieu de nhom vua palette.
+   Toolbar editor/builder mot thang 32px. Chi desktop; mobile giu
+   rule cu phia tren. */
+.builder-palette-tile{height:56px;min-height:56px}
+@media (min-width:761px){
+  .builder-layout{grid-template-columns:252px minmax(0,1fr) 292px;gap:12px}
+  .builder-layout.right-collapsed{grid-template-columns:252px minmax(0,1fr) 44px}
+  .builder-palette,.builder-properties{border-radius:8px;padding:10px}
+  .builder-left-tabs{margin-bottom:8px}
+  .ds-btn.builder-left-tab{min-height:32px;height:32px;padding:4px 10px}
+  .builder-search-row{margin-bottom:2px}
+  .builder-palette-group{margin-bottom:2px}
+  .ds-btn.builder-palette-group-title{min-height:30px;height:30px;
+    padding:2px;font-size:11px;font-weight:700;letter-spacing:.06em;
+    text-transform:uppercase;color:var(--ds-text-muted)}
+  .builder-palette-grid{grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:6px;padding:2px 0 8px}
+  .ds-btn.builder-palette-tile{height:56px;min-height:56px;padding:6px 2px;
+    gap:3px;border-radius:8px}
+  .builder-palette-tile-icon{font-size:18px;line-height:1}
+  .builder-palette-tile-label{font-size:11px;line-height:14px;max-width:100%;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+  .builder-topbar{padding:6px 10px;margin:0 0 10px;min-height:44px;
+    border-radius:8px;box-shadow:none}
+  .builder-topbar .ds-btn,.builder-topbar .ds-icon-btn,
+  .builder-topbar .builder-mode-toggle,
+  .builder-topbar .builder-mode-toggle button{
+    height:32px;min-height:32px;box-sizing:border-box}
+  .builder-topbar .ds-icon-btn{width:32px}
+  .builder-canvas-head{min-height:32px;margin-bottom:6px}
+  .builder-canvas-head .ds-icon-btn{width:32px;height:32px;min-height:32px}
+  .builder-canvas-head select{height:32px;min-height:32px}
+  .builder-canvas-stage{padding:12px;border-radius:8px}
+  .builder-paper{border:1px solid var(--ds-frame);border-radius:8px;
+    padding:16px 20px;box-shadow:0 2px 12px rgba(36,49,58,.08)}
+  .builder-item{padding:8px 10px}
+  .form-builder-root .scroll-cue-wrap.has-more .scroll-cue{padding-bottom:12px}
+  .builder-properties-empty{padding:14px}
+}
+@media (min-width:901px){
+  .bpmn-layout{grid-template-columns:204px minmax(0,1fr) 248px;gap:10px}
+  .bpmn-palette{gap:2px;padding:8px;border-radius:8px}
+  .bpmn-palette-search{top:-8px;padding:2px 0 6px}
+  .bpmn-palette-search input{height:32px;box-sizing:border-box;font-size:13px}
+  .bpmn-palette-group{gap:2px}
+  button.bpmn-palette-title{min-height:28px;height:28px;padding:2px 4px;
+    font-size:11px}
+  .bpmn-palette-count{color:var(--ds-text-muted);font-size:11px}
+  .bpmn-palette-item{min-height:32px;height:32px;padding:4px 8px;gap:8px;
+    border-radius:6px;font-size:13px}
+  .bpmn-palette-glyph{font-size:16px}
+  .bpmn-canvas-wrap{border:1px solid var(--ds-frame);border-radius:8px}
+  .bpmn-properties{border-radius:8px;padding:10px}
+  .bpmn-properties-empty{flex:none;padding:14px}
+  .bpmn-minimap{width:168px;height:104px;border-radius:6px}
+  .bpmn-editor .modeling-toolbar{gap:6px;margin-bottom:8px}
+  .bpmn-editor .modeling-toolbar .icon-btn,
+  .bpmn-editor .modeling-toolbar .btn.builder-mini,
+  .bpmn-editor .modeling-toolbar .builder-mode-toggle,
+  .bpmn-editor .modeling-toolbar .builder-mode-toggle button,
+  .bpmn-editor .modeling-toolbar .bpmn-search,
+  .bpmn-editor .modeling-toolbar .bpmn-search input{
+    height:32px;min-height:32px;box-sizing:border-box}
+  .bpmn-editor .modeling-toolbar .icon-btn{width:32px}
+  .bpmn-editor .modeling-toolbar .bpmn-search input{width:168px}
+}
+
+/* UI9B vong2: tile 52 + tieu de nhom 28 de du 6 tieu de nhom vua
+   palette desktop, panel/canvas can day, bo hint mo coi BPMN,
+   toolbar BPMN moi nut 32. */
+.builder-palette-tile{height:52px;min-height:52px}
+@media (min-width:761px){
+  .ds-btn.builder-palette-tile{height:52px;min-height:52px;padding:5px 1px}
+  .ds-btn.builder-palette-group-title{min-height:28px;height:28px}
+  .builder-palette-group-title .muted{margin-left:auto;font-weight:400;
+    letter-spacing:0}
+  .builder-palette-group-title .anticon{margin-left:4px}
+  .ds-btn.builder-left-tab{min-height:30px;height:30px}
+  .builder-palette{padding-top:8px}
+  .builder-properties{min-height:max(240px,calc(100dvh - 176px))}
+  .builder-canvas-stage{min-height:max(240px,calc(100dvh - 216px))}
+  .builder-paper{min-height:calc(100dvh - 240px)}
+}
+@media (min-width:901px){
+  .bpmn-properties>.bpmn-properties-empty{flex:none}
+  .bpmn-palette-hint{display:none}
+  .bpmn-editor .modeling-toolbar button:not(.toolbar-overflow-menu button){
+    height:32px;min-height:32px;box-sizing:border-box}
+}
+
+/* UI9B vong3: panel Thuoc tinh gian can day palette (thang LOCAL_CSS
+   min-height:0 cua ScrollCue), Page chi mo san Du lieu de du 6
+   tieu de nhom vua palette. */
+@media (min-width:761px){
+  .form-builder-root .builder-layout>.scroll-cue-wrap>.scroll-cue.builder-properties{
+    min-height:max(240px,calc(100dvh - 176px))}
+}

@@ -16,8 +16,9 @@ describe('UI Gate desktop Design fix', () => {
   });
 
   it('tile palette Form/Page mot chieu cao', () => {
+    // UI9B palette desktop: tile gon 52px luoi 3 cot thay 76px/2 cot.
     expect(block).toContain(
-      '.builder-palette-tile{height:76px;min-height:76px}');
+      '.builder-palette-tile{height:52px;min-height:52px}');
   });
 
   it('toolbar editor/builder mot thang control', () => {
