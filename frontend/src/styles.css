@@ -4135,11 +4135,6 @@ body .ant-select-sm,body .ant-picker-small{min-height:var(--ds-control-h-sm)}
 .comments-rich-list li{margin:2px 0}
 .comments-rich-link{color:var(--ds-primary);text-decoration:underline;
   overflow-wrap:anywhere}
-.comments-rich-quote{margin:4px 0;padding:2px 0 2px 10px;
-  border-left:3px solid var(--ds-primary-tint-solid);
-  color:var(--ds-text-muted)}
-.comments-rich-code{padding:0 4px;border-radius:4px;
-  background:var(--ds-surface-2);font-size:.92em}
 @media (max-width:560px){
   .comments-rich-toolbar{gap:0;flex-wrap:nowrap}
   .comments-rich-toolbar>*{flex:1 1 0;min-width:0}

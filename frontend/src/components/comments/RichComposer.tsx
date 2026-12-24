@@ -2,8 +2,9 @@
 // chỉ hiện khi focus/có nội dung (gọn khi chưa viết). Định dạng:
 // đậm/nghiêng/gạch chân/danh sách/liên kết/@nhắc tên/emoji/đính kèm.
 // Dán (paste) chỉ nhận text thuần + tệp — HTML từ Word/web không vào
-// editor; khi gửi, richText.editorHtmlToBody sanitize allowlist và
-// nội dung không định dạng vẫn gửi plain text như cũ.
+// editor; khi gửi, richText.editorHtmlToPayload cho payload contract
+// ADR-0005: có định dạng -> bodyHtml allowlist hẹp, không định dạng
+// -> body plain text như cũ.
 import {
   useCallback, useEffect, useRef, useState,
 } from 'react';
@@ -21,7 +22,8 @@ import {
   type MentionUser,
 } from './logic';
 import {
-  bodyToEditorHtml, editorHtmlToBody, safeHref,
+  bodyToEditorHtml, editorHtmlToPayload, safeHref,
+  type CommentBodyPayload,
 } from './richText';
 
 /** Backend CommentConstants.MAX_BODY_LENGTH. */
@@ -47,13 +49,15 @@ export interface RichComposerProps {
   placeholder: string;
   submitLabel: string;
   initial?: string;
+  initialBodyHtml?: string | null;
   autoFocus?: boolean;
   allowFiles?: boolean;
   busy?: boolean;
   narrow?: boolean;
   /** Danh sách chưa tải được / không có quyền: khóa viết. */
   disabled?: boolean;
-  onSubmit: (message: string, files: File[]) => Promise<boolean>;
+  onSubmit: (payload: CommentBodyPayload, files: File[])
+    => Promise<boolean>;
   onCancel?: () => void;
 }
 
@@ -71,7 +75,8 @@ const NO_FORMATS: Formats = {
 };
 
 export function RichComposer({
-  users, placeholder, submitLabel, initial = '', autoFocus,
+  users, placeholder, submitLabel, initial = '', initialBodyHtml,
+  autoFocus,
   allowFiles = true, busy, narrow, disabled, onSubmit, onCancel,
 }: RichComposerProps) {
   useLocale();
@@ -96,25 +101,27 @@ export function RichComposer({
   const toolbarVisible = !disabled
     && (focused || hasContent || linkOpen || emojiOpen);
 
-  const currentBody = useCallback((): string => {
+  const currentPayload = useCallback((): CommentBodyPayload => {
     const editor = editorRef.current;
-    return editor ? editorHtmlToBody(editor.innerHTML) : '';
+    return editor ? editorHtmlToPayload(editor.innerHTML) : { body: '' };
   }, []);
 
   const syncState = useCallback(() => {
-    const body = currentBody();
+    // Giới hạn 4000 tính trên text thuần, không tính thẻ HTML.
+    const { body } = currentPayload();
     setHasContent(body.trim() !== '');
     setBodyLength(body.length);
-  }, [currentBody]);
+  }, [currentPayload]);
 
-  // Nạp nội dung sửa một lần: rich -> HTML subset đã sanitize,
+  // Nạp nội dung sửa một lần: bodyHtml -> HTML subset đã sanitize,
   // plain cũ -> đoạn văn đã escape (bodyToEditorHtml). innerHTML ở
   // đây chỉ nhận chuỗi do serializer của mình sinh, không phải HTML
   // thô từ server/user.
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
-    editor.innerHTML = initial ? bodyToEditorHtml(initial) : '';
+    editor.innerHTML = initial || initialBodyHtml
+      ? bodyToEditorHtml(initial, initialBodyHtml) : '';
     syncState();
     if (autoFocus) {
       editor.focus();
@@ -242,18 +249,19 @@ export function RichComposer({
   }, [linkUrl, restoreSelection, saveSelection, syncState]);
 
   const submit = useCallback(async () => {
-    const body = currentBody();
-    if (!body.trim() || busy || disabled || body.length > COMMENT_BODY_MAX) {
+    const payload = currentPayload();
+    if (!payload.body.trim() || busy || disabled
+      || payload.body.length > COMMENT_BODY_MAX) {
       return;
     }
-    if (await onSubmit(body, files)) {
+    if (await onSubmit(payload, files)) {
       const editor = editorRef.current;
       if (editor) editor.innerHTML = '';
       setFiles([]);
       setMention(null);
       syncState();
     }
-  }, [currentBody, busy, disabled, onSubmit, files, syncState]);
+  }, [currentPayload, busy, disabled, onSubmit, files, syncState]);
 
   const addFiles = useCallback((incoming: File[]) => {
     if (incoming.length > 0) {

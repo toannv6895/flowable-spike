@@ -33,7 +33,7 @@ import {
 } from './logic';
 import { RichComposer } from './RichComposer';
 import { RichMessage } from './RichMessage';
-import { bodyPlainText } from './richText';
+import type { CommentBodyPayload } from './richText';
 import { Btn, Chip, IconBtn as DsIconBtn } from '../../ui';
 // Chỉ emoji backend cho phép (CommentConstants.ALLOWED_EMOJIS).
 const REACTION_CHOICES = ['👍', '❤️', '😂', '🎉', '👀'];
@@ -316,13 +316,14 @@ export function CommentsPanel({
   };
 
   const create = async (
-    message: string, files: File[], parentId?: string,
+    payload: CommentBodyPayload, files: File[], parentId?: string,
   ): Promise<boolean> => {
     setBusy(parentId ?? 'root');
     try {
       const created = await commentsApi.create(identity, {
-        scopeType, scopeId, parentId, message,
-        mentions: extractMentions(bodyPlainText(message), users),
+        scopeType, scopeId, parentId, message: payload.body,
+        bodyHtml: payload.bodyHtml,
+        mentions: extractMentions(payload.body, users),
       });
       if (created) {
         replace(created);
@@ -341,13 +342,13 @@ export function CommentsPanel({
   };
 
   const saveEdit = async (
-    comment: CollabComment, message: string,
+    comment: CollabComment, payload: CommentBodyPayload,
   ): Promise<boolean> => {
     setBusy(comment.id);
     try {
       const updated = await commentsApi.update(
-        identity, comment.id, message, comment.version,
-        extractMentions(bodyPlainText(message), users));
+        identity, comment.id, payload.body, comment.version,
+        extractMentions(payload.body, users), payload.bodyHtml);
       if (updated) replace(updated); else await load(true);
       setEditing(null);
       return true;
@@ -370,7 +371,10 @@ export function CommentsPanel({
       const hasReplies = comments.some((c) => c.parentId === comment.id);
       setComments((current) => hasReplies
         ? current.map((c) => c.id === comment.id
-          ? { ...c, deleted: true, message: '', attachments: [] } : c)
+          ? {
+            ...c, deleted: true, message: '', bodyHtml: null,
+            attachments: [],
+          } : c)
         : current.filter((c) => c.id !== comment.id));
       toastSuccess(tr('comments.deletedToast'));
     } catch (removeError) {
@@ -515,15 +519,18 @@ export function CommentsPanel({
             {comment.deleted ? (
               <p className="muted comments-text">{tr('comments.deleted')}</p>
             ) : editing === comment.id ? (
-              <RichComposer users={users} narrow={narrow} initial={comment.message}
+              <RichComposer users={users} narrow={narrow}
+                initial={comment.message}
+                initialBodyHtml={comment.bodyHtml}
                 placeholder={tr('comments.editPlaceholder')}
                 submitLabel={tr('comments.save')}
                 allowFiles={false} autoFocus busy={busy === comment.id}
                 onCancel={() => setEditing(null)}
-                onSubmit={(message) => saveEdit(comment, message)} />
+                onSubmit={(payload) => saveEdit(comment, payload)} />
             ) : (
               <div className="comments-text">
-                <RichMessage body={comment.message} users={users} />
+                <RichMessage body={comment.message}
+                  bodyHtml={comment.bodyHtml} users={users} />
               </div>
             )}
             {comment.attachments.length > 0 && (
@@ -593,8 +600,8 @@ export function CommentsPanel({
                 submitLabel={tr('comments.send')}
                 busy={busy === comment.id}
                 onCancel={() => setReplyTo(null)}
-                onSubmit={(message, files) =>
-                  create(message, files, comment.id)} />
+                onSubmit={(payload, files) =>
+                  create(payload, files, comment.id)} />
             )}
           </div>
         </article>
@@ -703,7 +710,7 @@ export function CommentsPanel({
             ? tr('comments.composerUnavailable')
             : tr('comments.writePlaceholder')}
           submitLabel={tr('comments.send')} busy={busy === 'root'}
-          onSubmit={(message, files) => create(message, files)} />
+          onSubmit={(payload, files) => create(payload, files)} />
       )}
       <input ref={attachRef} type="file" multiple hidden
         aria-label={tr('comments.attachToComment')}
@@ -764,7 +771,8 @@ export function CommentsPanel({
                   )}
                 </div>
                 <div className="comments-text" style={{ marginTop: 4 }}>
-                  <RichMessage body={historyOf.message} users={users} />
+                  <RichMessage body={historyOf.message}
+                    bodyHtml={historyOf.bodyHtml} users={users} />
                 </div>
               </li>
             )}
@@ -790,7 +798,8 @@ export function CommentsPanel({
                   )}
                 </div>
                 <div className="comments-text" style={{ marginTop: 4 }}>
-                  <RichMessage body={entry.message} users={users} />
+                  <RichMessage body={entry.message}
+                    bodyHtml={entry.bodyHtml} users={users} />
                 </div>
               </li>
             ))}

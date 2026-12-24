@@ -4,20 +4,21 @@
 // hàng chính, client không bao giờ chèn HTML thô vào DOM — renderer
 // dựng React node từ cây đã parse, không dangerouslySetInnerHTML.
 //
-// Tương thích dữ liệu cũ: body plain-text không chứa thẻ allowlist
-// sạch thì parseRich trả null và UI hiện nguyên văn như text (kể cả
-// khi text cũ chứa "<b>…<script>…" — có thẻ/attr ngoài allowlist là
-// toàn bộ body bị coi là text thuần, không sống lại thành HTML).
-//
-// Contract lưu trữ (cùng trường body hiện tại):
-// - Không định dạng: gửi plain text như cũ (email excerpt/mention
-//   regex phía backend không đổi).
-// - Có định dạng: gửi HTML subset dưới đây, đã sanitize tại client;
-//   backend sanitize lại khi ghi và trả cùng dạng đã sạch.
+// Contract một nguồn sự thật (ADR-0005, phía backend): bodyHtml là
+// HTML đã sanitize với allowlist hẹp p/br/strong/em/u/ul/ol/li/a,
+// a[href] chỉ http/https; body luôn là text thuần trích xuất.
+// - Không định dạng: gửi body plain text như cũ, không gửi bodyHtml
+//   (backend lưu bodyHtml=null).
+// - Có định dạng: gửi bodyHtml (không nhét HTML vào body); backend
+//   sanitize lại khi ghi và tự trích body text thuần.
+// - Render: chỉ bodyHtml mới được parse thành rich; body plain cũ
+//   (kể cả chứa "<b>…<script>…") luôn hiện nguyên văn như text.
+// Mention/attachment là quan hệ riêng phía backend, không phải chip
+// HTML: span/data-mention/s/blockquote/code/mailto không thuộc
+// allowlist và bị bỏ vỏ/mất href tại đây như phía backend.
 
 export type RichTag =
-  | 'p' | 'br' | 'b' | 'strong' | 'i' | 'em' | 'u' | 's'
-  | 'ul' | 'ol' | 'li' | 'a' | 'blockquote' | 'code' | 'span';
+  | 'p' | 'br' | 'strong' | 'em' | 'u' | 'ul' | 'ol' | 'li' | 'a';
 
 export type RichNode =
   | { type: 'text'; text: string }
@@ -25,19 +26,23 @@ export type RichNode =
       type: 'element';
       tag: RichTag;
       href?: string;
-      mentionUserId?: string;
       children: RichNode[];
     };
 
 const ALLOWED_TAGS = new Set<string>([
-  'p', 'br', 'b', 'strong', 'i', 'em', 'u', 's',
-  'ul', 'ol', 'li', 'a', 'blockquote', 'code', 'span',
+  'p', 'br', 'strong', 'em', 'u', 'ul', 'ol', 'li', 'a',
 ]);
+
+/** Thẻ editor sinh ra (execCommand bold/italic) chuẩn hoá như backend. */
+const NORMALIZED_TAGS: Record<string, RichTag> = {
+  b: 'strong', i: 'em',
+};
 
 /** Thẻ editor trình duyệt sinh ra nhưng không lưu: div = đoạn,
  * font/strike/sub/sup… bỏ vỏ giữ chữ (chế độ lenient khi gửi). */
 const UNWRAP_TAGS = new Set<string>([
-  'div', 'font', 'strike', 'sub', 'sup', 'small', 'mark',
+  'div', 'font', 'strike', 's', 'blockquote', 'code', 'span',
+  'sub', 'sup', 'small', 'mark',
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article',
 ]);
 
@@ -102,10 +107,11 @@ function escapeHtml(value: string): string {
 }
 
 /**
- * URL link an toàn: chỉ http/https/mailto tuyệt đối. Chặn
- * javascript:/data:/vbscript:/file:/blob:, protocol-relative //,
- * backslash lách scheme, control/tab/newline chèn trong scheme,
- * mailto chứa CRLF/header. Trả URL đã chuẩn hoá hoặc null.
+ * URL link an toàn: chỉ http/https tuyệt đối (đúng allowlist
+ * backend; mailto cũng mất href). Chặn javascript:/data:/
+ * vbscript:/file:/blob:, protocol-relative //, backslash lách
+ * scheme, control/tab/newline chèn trong scheme. Trả URL đã
+ * chuẩn hoá hoặc null.
  */
 export function safeHref(raw: string | undefined): string | null {
   if (!raw) return null;
@@ -117,13 +123,8 @@ export function safeHref(raw: string | undefined): string | null {
   const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$/.exec(compact);
   if (!match) return null;
   const scheme = match[1].toLowerCase();
-  if (scheme !== 'http' && scheme !== 'https' && scheme !== 'mailto') {
+  if (scheme !== 'http' && scheme !== 'https') {
     return null;
-  }
-  if (scheme === 'mailto') {
-    // Một địa chỉ đơn, không header (?subject=…%0d%0a) lách CRLF.
-    if (/[\r\n]/.test(decoded) || match[2].includes('?')) return null;
-    return `mailto:${match[2]}`;
   }
   try {
     const url = new URL(compact);
@@ -224,7 +225,6 @@ interface Frame {
   tag: RichTag | null; // null = gốc / thẻ bỏ vỏ (lenient)
   sourceTag?: string; // thẻ gốc khi bỏ vỏ / div->p, để đóng đúng khung
   href?: string;
-  mentionUserId?: string;
   children: RichNode[];
 }
 
@@ -265,7 +265,7 @@ export function parseRich(
     }
     return pushNode({
       type: 'element', tag: frame.tag, href: frame.href,
-      mentionUserId: frame.mentionUserId, children: frame.children,
+      children: frame.children,
     });
   };
 
@@ -287,7 +287,8 @@ export function parseRich(
       continue;
     }
     if (token.kind === 'close') {
-      const { tag } = token;
+      const tag = NORMALIZED_TAGS[token.tag] ?? token.tag;
+      if (strict && NORMALIZED_TAGS[token.tag]) return null;
       if (DROP_CONTENT_TAGS.has(tag)) {
         if (strict) return null;
         continue;
@@ -314,7 +315,9 @@ export function parseRich(
       continue;
     }
     // token open
-    const { tag, attrs, selfClosing } = token;
+    const { attrs, selfClosing } = token;
+    if (strict && NORMALIZED_TAGS[token.tag]) return null;
+    const tag: string = NORMALIZED_TAGS[token.tag] ?? token.tag;
     if (DROP_CONTENT_TAGS.has(tag)) {
       if (strict) return null;
       if (!selfClosing && !VOID_DROP_TAGS.has(tag)) dropDepth = 1;
@@ -355,7 +358,6 @@ export function parseRich(
     }
     // Attr allowlist theo thẻ.
     let href: string | undefined;
-    let mentionUserId: string | undefined;
     for (const attr of attrs) {
       if (tag === 'a' && attr.name === 'href') {
         const safe = safeHref(attr.value);
@@ -368,13 +370,6 @@ export function parseRich(
           || attr.name === 'title')) {
         // Hệ thống tự gắn target/rel khi render; title bỏ qua.
         continue;
-      } else if (tag === 'span'
-        && (attr.name === 'data-mention' || attr.name === 'data-user-id')) {
-        const id = stripControlChars(decodeEntities(attr.value)).trim();
-        if (/^[\p{L}\p{N}._-]{1,64}$/u.test(id)) mentionUserId = id;
-        else if (strict) return null;
-      } else if (tag === 'span' && attr.name === 'class') {
-        continue; // class hệ thống cho chip; renderer không dùng class user
       } else if (strict) {
         return null;
       }
@@ -384,14 +379,6 @@ export function parseRich(
       // Link không href an toàn: bỏ vỏ giữ chữ (cả hai chế độ khi
       // lenient; strict đã return ở href xấu, thiếu href thì ở đây).
       if (strict) return null;
-      stack.push({ tag: null, sourceTag: tag, children: [] });
-      if (selfClosing && !closeFrame()) return null;
-      continue;
-    }
-    if (tag === 'span' && !mentionUserId) {
-      // span thường không mang nghĩa: bỏ vỏ giữ chữ. Ở strict, span
-      // không chip vẫn hợp lệ về an toàn nên không ép text thuần —
-      // nhưng cũng không tính là rich tag.
       stack.push({ tag: null, sourceTag: tag, children: [] });
       if (selfClosing && !closeFrame()) return null;
       continue;
@@ -408,7 +395,7 @@ export function parseRich(
       continue;
     }
     stack.push({
-      tag: tag as RichTag, href, mentionUserId, children: [],
+      tag: tag as RichTag, href, children: [],
     });
     if (selfClosing && !closeFrame()) return null;
   }
@@ -429,15 +416,14 @@ export function richPlainText(nodes: RichNode[]): string {
       if (node.type === 'text') { out += node.text; continue; }
       if (node.tag === 'br') { out += '\n'; continue; }
       walk(node.children);
-      if (node.tag === 'p' || node.tag === 'li'
-        || node.tag === 'blockquote') out += '\n';
+      if (node.tag === 'p' || node.tag === 'li') out += '\n';
     }
   };
   walk(nodes);
   return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Body (rich hoặc plain cũ) -> text thuần để trích mention/đếm. */
+/** HTML (bodyHtml/editor) -> text thuần; không phải rich thì text gốc. */
 export function bodyPlainText(body: string): string {
   const rich = parseRich(body);
   return rich ? richPlainText(rich) : stripControlChars(body).trim();
@@ -449,10 +435,7 @@ function serializeNodes(nodes: RichNode[]): string {
     if (node.type === 'text') { out += escapeHtml(node.text); continue; }
     if (node.tag === 'br') { out += '<br>'; continue; }
     const attrs = node.tag === 'a' && node.href
-      ? ` href="${escapeHtml(node.href)}"`
-      : node.tag === 'span' && node.mentionUserId
-        ? ` data-mention="${escapeHtml(node.mentionUserId)}"`
-        : '';
+      ? ` href="${escapeHtml(node.href)}"` : '';
     out += `<${node.tag}${attrs}>${serializeNodes(node.children)}</${node.tag}>`;
   }
   return out;
@@ -464,8 +447,7 @@ export function serializeRich(nodes: RichNode[]): string {
 }
 
 const FORMAT_TAGS = new Set<string>([
-  'b', 'strong', 'i', 'em', 'u', 's', 'ul', 'ol', 'li', 'a',
-  'blockquote', 'code',
+  'strong', 'em', 'u', 'ul', 'ol', 'li', 'a',
 ]);
 
 function hasFormat(nodes: RichNode[]): boolean {
@@ -474,19 +456,29 @@ function hasFormat(nodes: RichNode[]): boolean {
 }
 
 /**
- * Nội dung editor (innerHTML contentEditable) -> body gửi đi:
- * - rỗng (chỉ khoảng trắng/thẻ trống) -> ''
- * - không định dạng -> plain text như cũ
- * - có định dạng -> HTML subset đã sanitize, đoạn văn <p>, xuống
- *   dòng <br>. Mọi thẻ/attr ngoài allowlist bị loại tại đây.
+ * Payload gửi bình luận theo contract backend (ADR-0005):
+ * body là text thuần (mention/đếm ký tự/hiển thị dự phòng),
+ * bodyHtml chỉ có khi nội dung thật sự có định dạng.
  */
-export function editorHtmlToBody(html: string): string {
+export interface CommentBodyPayload {
+  body: string;
+  bodyHtml?: string;
+}
+
+/**
+ * Nội dung editor (innerHTML contentEditable) -> payload gửi đi:
+ * - rỗng (chỉ khoảng trắng/thẻ trống) -> { body: '' }
+ * - không định dạng -> { body: plain text } như cũ, không bodyHtml
+ * - có định dạng -> { body: text trích xuất, bodyHtml: HTML subset
+ *   allowlist hẹp đã sanitize tại client } (backend sanitize lại).
+ */
+export function editorHtmlToPayload(html: string): CommentBodyPayload {
   const nodes = parseRich(html, false)
     ?? [{ type: 'text' as const, text: stripControlChars(decodeEntities(
       html.replace(/<[^>]*>/g, ''))) }];
   const text = richPlainText(nodes);
-  if (!text) return '';
-  if (!hasFormat(nodes)) return text;
+  if (!text) return { body: '' };
+  if (!hasFormat(nodes)) return { body: text };
   // Chuẩn hoá: bọc nút cấp gốc không phải block vào <p> để dạng lưu
   // trữ nhất quán; bỏ <p> rỗng ở đầu/cuối.
   const blocks: RichNode[] = [];
@@ -501,8 +493,7 @@ export function editorHtmlToBody(html: string): string {
   };
   for (const node of nodes) {
     if (node.type === 'element'
-      && (node.tag === 'p' || node.tag === 'ul' || node.tag === 'ol'
-        || node.tag === 'blockquote')) {
+      && (node.tag === 'p' || node.tag === 'ul' || node.tag === 'ol')) {
       flush();
       if (richPlainText([node]) !== '') blocks.push(node);
     } else {
@@ -510,13 +501,16 @@ export function editorHtmlToBody(html: string): string {
     }
   }
   flush();
-  return serializeRich(blocks);
+  return { body: text, bodyHtml: serializeRich(blocks) };
 }
 
-/** Body đã lưu -> HTML an toàn để nạp lại vào editor khi sửa.
- * Plain cũ: escape thành đoạn văn; rich: serialize cây đã parse. */
-export function bodyToEditorHtml(body: string): string {
-  const rich = parseRich(body);
+/** Bình luận đã lưu -> HTML an toàn để nạp lại vào editor khi sửa.
+ * Có bodyHtml hợp lệ: serialize cây đã parse; còn lại body là text
+ * thuần nên escape thành đoạn văn (không sống lại thành HTML). */
+export function bodyToEditorHtml(
+  body: string, bodyHtml?: string | null,
+): string {
+  const rich = bodyHtml ? parseRich(bodyHtml) : null;
   if (rich) return serializeRich(rich);
   return stripControlChars(body)
     .split(/\n{2,}/)
