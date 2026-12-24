@@ -179,7 +179,14 @@ export function previewImport(
   mapping: Record<string, string>, fileName?: string,
 ): ImportPreview {
   const parsed = parseCsv(csvText);
-  const headers = parsed[0] ?? [];
+  // Tiêu đề trùng tên: hậu tố (2)/(3) để ánh xạ theo tên không mơ hồ
+  // và khoá cột trong bảng xem trước không trùng.
+  const seenHeaders = new Map<string, number>();
+  const headers = (parsed[0] ?? []).map((header) => {
+    const count = (seenHeaders.get(header) ?? 0) + 1;
+    seenHeaders.set(header, count);
+    return count > 1 ? `${header} (${count})` : header;
+  });
   const maxRows = Math.min(config?.maxRows ?? 1000, 10000);
   const rows = parsed.slice(1, 1 + maxRows);
   const errors: { row: number; field: string }[] = [];

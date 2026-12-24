@@ -138,9 +138,12 @@ final class FormP1VizValidator {
             return false;
         }
         boolean any = false;
-        for (String locale : List.of("vi", "en")) {
-            JsonNode value = node.get(locale);
-            if (value != null && !value.isNull()) {
+        for (var entry : node.properties()) {
+            if (!Set.of("vi", "en").contains(entry.getKey())) {
+                return false;
+            }
+            JsonNode value = entry.getValue();
+            if (!value.isNull()) {
                 if (!value.isString()) {
                     return false;
                 }
@@ -158,8 +161,9 @@ final class FormP1VizValidator {
         if (cfg == null) {
             return;
         }
-        String kind = text(cfg, "kind");
-        if (kind != null && !MINI_KINDS.contains(kind)) {
+        if (cfg.hasNonNull("kind")
+                && (text(cfg, "kind") == null
+                || !MINI_KINDS.contains(text(cfg, "kind")))) {
             invalid(problems, "miniChart kind must be gauge, sparkline, "
                     + "heatmap or funnel");
         }
@@ -205,7 +209,8 @@ final class FormP1VizValidator {
             invalid(problems, "miniChart min must be below max");
         }
         String unit = text(cfg, "unit");
-        if (unit != null && unit.length() > 16) {
+        if (cfg.hasNonNull("unit")
+                && (unit == null || unit.length() > 16)) {
             invalid(problems, "miniChart unit must be at most 16 chars");
         }
         JsonNode height = cfg.get("height");
@@ -228,9 +233,10 @@ final class FormP1VizValidator {
         if (cfg == null) {
             return;
         }
-        String orientation = text(cfg, "orientation");
-        if (orientation != null
-                && !Set.of("vertical", "horizontal").contains(orientation)) {
+        if (cfg.hasNonNull("orientation")
+                && (text(cfg, "orientation") == null
+                || !Set.of("vertical", "horizontal")
+                        .contains(text(cfg, "orientation")))) {
             invalid(problems,
                     "orgChart orientation must be vertical or horizontal");
         }
@@ -274,10 +280,22 @@ final class FormP1VizValidator {
                 invalid(problems, "orgChart duplicate node id: " + id);
                 return;
             }
-            String presence = text(node, "presence");
-            if (presence != null && !PRESENCE.contains(presence)) {
+            if (node.hasNonNull("presence")
+                    && (text(node, "presence") == null
+                    || !PRESENCE.contains(text(node, "presence")))) {
                 invalid(problems, "orgChart presence must be online, "
                         + "away or offline");
+                return;
+            }
+            if (node.hasNonNull("title")
+                    && !isLocalizedText(node.get("title"))) {
+                invalid(problems, "orgChart node title must be a "
+                        + "localized text");
+                return;
+            }
+            if (node.hasNonNull("parentId")
+                    && text(node, "parentId") == null) {
+                invalid(problems, "orgChart parentId must be a string");
                 return;
             }
             parentOf.put(id, text(node, "parentId"));
@@ -368,8 +386,9 @@ final class FormP1VizValidator {
                         "chatThread duplicate participant id: " + id);
                 return;
             }
-            String presence = text(participant, "presence");
-            if (presence != null && !PRESENCE.contains(presence)) {
+            if (participant.hasNonNull("presence")
+                    && (text(participant, "presence") == null
+                    || !PRESENCE.contains(text(participant, "presence")))) {
                 invalid(problems, "chatThread presence must be online, "
                         + "away or offline");
                 return;
@@ -385,8 +404,9 @@ final class FormP1VizValidator {
         if (cfg == null) {
             return;
         }
-        String layout = text(cfg, "layout");
-        if (layout != null && !Set.of("grid", "list").contains(layout)) {
+        if (cfg.hasNonNull("layout")
+                && (text(cfg, "layout") == null
+                || !Set.of("grid", "list").contains(text(cfg, "layout")))) {
             invalid(problems,
                     "documentGallery layout must be grid or list");
         }
@@ -459,8 +479,10 @@ final class FormP1VizValidator {
                 String authorId = text(message, "authorId");
                 String messageText = text(message, "text");
                 String at = text(message, "at");
-                if (!ok || id == null || id.isBlank() || !seen.add(id)
+                if (!ok || id == null || id.isBlank() || id.length() > 128
+                        || !seen.add(id)
                         || authorId == null || authorId.isBlank()
+                        || authorId.length() > 128
                         || messageText == null
                         || messageText.isBlank()
                         || messageText.trim().length() > maxLength
@@ -472,12 +494,25 @@ final class FormP1VizValidator {
                 clean.put("id", id);
                 clean.put("authorId", authorId);
                 String authorName = text(message, "authorName");
+                if (message.hasNonNull("authorName")
+                        && (authorName == null
+                        || authorName.length() > 200)) {
+                    ok = false;
+                    break;
+                }
                 if (authorName != null && !authorName.isBlank()) {
                     clean.put("authorName", authorName);
                 }
                 clean.put("text", messageText.trim());
                 clean.put("at", at);
                 JsonNode mentions = message.get("mentions");
+                if (mentions != null && !mentions.isNull()
+                        && cfg != null
+                        && !cfg.path("allowMention").asBoolean(true)
+                        && mentions.isArray() && !mentions.isEmpty()) {
+                    ok = false;
+                    break;
+                }
                 if (mentions != null && !mentions.isNull()) {
                     if (!mentions.isArray() || mentions.size() > 20) {
                         ok = false;

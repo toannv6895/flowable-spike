@@ -94,12 +94,11 @@ final class FormElementValidator {
 
     static void validateDefinition(JsonNode component, String type,
                                    List<ValidationProblem> problems) {
-        if (!isElement(type)) {
-            return;
-        }
-        if (FormP1bElementValidator.isElement(type)) {
-            FormP1bElementValidator.validateDefinition(
-                    component, type, problems);
+        // Cụm B tự kiểm cả config đặt sai type nên gọi cho mọi
+        // component, kể cả type ngoài ELEMENT_TYPES.
+        FormP1bElementValidator.validateDefinition(
+                component, type, problems);
+        if (!isElement(type) || FormP1bElementValidator.isElement(type)) {
             return;
         }
         switch (type) {

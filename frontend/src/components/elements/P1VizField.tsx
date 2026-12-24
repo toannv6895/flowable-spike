@@ -1,12 +1,13 @@
 import { t as tr } from '../../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Avatar, Badge, Button, Card, Empty, Input, List, Modal,
-  Pagination, Segmented, Space, Spin, Tag, Tooltip, Typography,
+  Alert, Avatar, Badge, Button, Card, Dropdown, Empty, Input, List,
+  Modal, Pagination, Segmented, Space, Spin, Tag, Tooltip, Typography,
 } from 'antd';
 import {
   DownloadOutlined, LeftOutlined, MinusOutlined, PlusOutlined,
-  QuestionCircleOutlined, RightOutlined, SendOutlined,
+  QuestionCircleOutlined, RightOutlined, SearchOutlined,
+  SendOutlined, UserAddOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
 import { DS_TOKENS } from '../../designSystem';
@@ -141,7 +142,7 @@ export function MiniChartField(props: {
     body = (
       <div data-testid="mini-chart-heatmap" style={{
         display: 'grid', gap: 6,
-        gridTemplateColumns: 'repeat(auto-fill,minmax(72px,1fr))',
+        gridTemplateColumns: 'repeat(auto-fit,minmax(72px,1fr))',
       }}>
         {cells.map((cell, index) => (
           <div key={index} title={`${cell.label}: ${cell.value}`}
@@ -150,7 +151,8 @@ export function MiniChartField(props: {
               background: `color-mix(in srgb, ${DS_TOKENS.color.primary} `
                 + `${Math.round(14 + cell.intensity * 86)}%, `
                 + `${DS_TOKENS.color.surface})`,
-              color: cell.intensity > 0.55
+              // Chữ trắng chỉ khi nền đủ đậm đạt AA cho chữ nhỏ.
+              color: cell.intensity > 0.9
                 ? DS_TOKENS.color.surface : DS_TOKENS.color.text,
             }}>
             <div style={{ fontSize: 12 }}>{cell.label}</div>
@@ -193,7 +195,7 @@ export function MiniChartField(props: {
     );
   }
   return (
-    <Card size="small" title={label || undefined}
+    <Card size="small" aria-label={label || undefined}
       data-testid="mini-chart" data-kind={kind}>
       {body}
     </Card>
@@ -211,7 +213,7 @@ function OrgNodeCard(props: {
   const title = resolveLabel(node.title, props.locale);
   return (
     <div style={{
-      display: 'flex',
+      display: 'flex', minWidth: 0, maxWidth: '100%',
       flexDirection: props.horizontal ? 'row' : 'column',
       alignItems: props.horizontal ? 'flex-start' : 'center',
       gap: 8,
@@ -220,7 +222,8 @@ function OrgNodeCard(props: {
         display: 'flex', alignItems: 'center', gap: 8,
         border: `1px solid ${DS_TOKENS.color.borderSubtle}`,
         borderRadius: 8, padding: '8px 12px',
-        background: DS_TOKENS.color.surface, minWidth: 168,
+        background: DS_TOKENS.color.surface,
+        minWidth: 0, width: 220, maxWidth: '100%',
       }}>
         <Avatar size={32} style={{
           background: DS_TOKENS.color.primary, flex: 'none',
@@ -274,7 +277,8 @@ export function OrgChartField(props: {
   const tree = orgTree(nodes);
   const horizontal = c.orgChart?.orientation === 'horizontal';
   return (
-    <Card size="small" title={resolveLabel(c.label, props.locale) || undefined}
+    <Card size="small"
+      aria-label={resolveLabel(c.label, props.locale) || undefined}
       data-testid="org-chart">
       {tree.length === 0
         ? <CenteredEmpty text={tr('form.orgChartEmpty')} />
@@ -402,7 +406,10 @@ export function ChatThreadField(props: {
                 {message.mentions?.length ? (
                   <Space size={4} wrap style={{ marginTop: 2 }}>
                     {message.mentions.map((mention) => (
-                      <Tag key={mention} color="cyan">
+                      <Tag key={mention} color="cyan" style={{
+                        maxWidth: '100%', whiteSpace: 'normal',
+                        overflowWrap: 'anywhere',
+                      }}>
                         @{resolveLabel(
                           participants.find((item) => item.id === mention)
                             ?.name, props.locale) || mention}
@@ -416,13 +423,24 @@ export function ChatThreadField(props: {
       </div>
       <Space.Compact style={{ width: '100%', marginTop: 8 }}>
         {config.allowMention !== false && mentionOptions.length > 0 ? (
-          <Button disabled={props.disabled}
-            aria-label={tr('form.chatMention')}
-            title={tr('form.chatMention')}
-            onClick={() => {
-              const first = mentionOptions[0];
-              setDraft((current) => `${current}@${first.label} `);
-            }}>@</Button>
+          <Dropdown disabled={props.disabled} trigger={['click']}
+            menu={{
+              items: mentionOptions.map((option) => ({
+                key: option.value, label: option.label,
+              })),
+              onClick: ({ key }) => {
+                const picked = mentionOptions.find(
+                  (option) => option.value === key);
+                if (picked) {
+                  setDraft((current) => `${current}@${picked.label} `);
+                }
+              },
+            }}>
+            <Button disabled={props.disabled}
+              icon={<UserAddOutlined aria-hidden />}
+              aria-label={tr('form.chatMention')}
+              title={tr('form.chatMention')} />
+          </Dropdown>
         ) : null}
         <Input
           value={draft} disabled={props.disabled}
@@ -471,6 +489,33 @@ export function A11yToolbarField(props: {
     }
     root.style.fontSize = prefs.fontScale !== 100
       ? `${prefs.fontScale}%` : '';
+    const contrastVars: Record<string, string> = {
+      '--ds-text': '#000000', '--ds-text-muted': '#1f2937',
+      '--ds-placeholder': '#1f2937', '--ds-border-subtle': '#64748b',
+      '--ds-border-mid': '#475569', '--ds-frame': '#334155',
+      '--ds-primary': '#0b556e', '--text': '#000000',
+      '--muted': '#1f2937', '--border': '#64748b',
+      '--accent': '#0b556e',
+    };
+    // Tắt tương phản: khôi phục giá trị token gốc, không xoá biến
+    // (applyDesignTokens bơm biến inline trên <html>).
+    const tokenVars: Record<string, string> = {
+      '--ds-text': DS_TOKENS.color.text,
+      '--ds-text-muted': DS_TOKENS.color.textMuted,
+      '--ds-placeholder': DS_TOKENS.color.placeholder,
+      '--ds-border-subtle': DS_TOKENS.color.borderSubtle,
+      '--ds-border-mid': DS_TOKENS.color.borderMid,
+      '--ds-frame': DS_TOKENS.color.frame,
+      '--ds-primary': DS_TOKENS.color.primary,
+      '--text': DS_TOKENS.color.text,
+      '--muted': DS_TOKENS.color.textMuted,
+      '--border': DS_TOKENS.color.frame,
+      '--accent': DS_TOKENS.color.primary,
+    };
+    for (const [name, value] of Object.entries(contrastVars)) {
+      root.style.setProperty(
+        name, prefs.contrast ? value : tokenVars[name]);
+    }
     if (persist) {
       try {
         window.localStorage.setItem(A11Y_STORAGE_KEY, JSON.stringify(prefs));
@@ -486,7 +531,6 @@ export function A11yToolbarField(props: {
       style={{
         display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center',
       }}>
-      {label ? <Typography.Text strong>{label}</Typography.Text> : null}
       {config.fontScale !== false ? (
         <Space.Compact>
           <Button icon={<MinusOutlined />}
@@ -497,9 +541,13 @@ export function A11yToolbarField(props: {
               ...current,
               fontScale: stepFontScale(current.fontScale, -1),
             }))} />
-          <Button aria-label={`${prefs.fontScale}%`}>
+          <span aria-live="polite" style={{
+            display: 'inline-flex', alignItems: 'center',
+            padding: '0 12px', border: `1px solid ${DS_TOKENS.color.borderSubtle}`,
+            borderLeft: 0, borderRight: 0, minHeight: 32,
+          }}>
             {prefs.fontScale}%
-          </Button>
+          </span>
           <Button icon={<PlusOutlined />}
             aria-label={tr('form.a11yFontLarger')}
             title={tr('form.a11yFontLarger')}
@@ -594,7 +642,8 @@ export function DocumentGalleryField(props: {
       ? [{ value: 'file', label: tr('form.galleryFiles') }] : []),
   ];
   return (
-    <Card size="small" title={resolveLabel(c.label, props.locale)}
+    <Card size="small"
+      aria-label={resolveLabel(c.label, props.locale)}
       data-testid="document-gallery">
       {error || downloadError ? (
         <Alert type="error" message={error || downloadError}
@@ -602,10 +651,14 @@ export function DocumentGalleryField(props: {
       ) : null}
       <Space wrap style={{ marginBottom: 8 }}>
         {config.search !== false ? (
-          <Input.Search
+          <Input aria-label={tr('form.search')}
             placeholder={tr('form.search')} allowClear
+            prefix={<SearchOutlined aria-hidden />}
             style={{ width: 280 }}
-            onSearch={(value) => { setKeyword(value); setPage(1); }}
+            onPressEnter={(event) => {
+              setKeyword((event.target as HTMLInputElement).value);
+              setPage(1);
+            }}
             onChange={(event) => {
               if (!event.target.value) { setKeyword(''); setPage(1); }
             }}
@@ -613,6 +666,7 @@ export function DocumentGalleryField(props: {
         ) : null}
         {config.filterByType !== false && kinds.length > 1 ? (
           <Segmented options={kindOptions} value={kind}
+            aria-label={tr('form.galleryAll')}
             onChange={(value) => {
               setKind(value as GalleryKind | 'all');
               setPage(1);
@@ -717,8 +771,8 @@ export function DocumentGalleryField(props: {
           <Space orientation="vertical" style={{ width: '100%' }}>
             <GalleryPreview identity={props.identity} fileRef={lightboxRef}
               height={500} large />
-            <Space style={{
-              display: 'flex', justifyContent: 'space-between',
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 12,
               width: '100%',
             }}>
               <Button icon={<LeftOutlined />}
@@ -727,10 +781,12 @@ export function DocumentGalleryField(props: {
                 disabled={filtered.length < 2}
                 onClick={() => setLightboxIndex(
                   lightboxStep(lightboxIndex, filtered.length, -1))} />
-              <Typography.Text type="secondary">
+              <Typography.Text type="secondary"
+                style={{ flex: 1, textAlign: 'center' }}>
                 {lightboxIndex + 1} / {filtered.length}
               </Typography.Text>
-              <Button onClick={() => download(lightboxRef)}>
+              <Button icon={<DownloadOutlined aria-hidden />}
+                onClick={() => download(lightboxRef)}>
                 {tr('common.download')}
               </Button>
               <Button icon={<RightOutlined />}
@@ -739,7 +795,7 @@ export function DocumentGalleryField(props: {
                 disabled={filtered.length < 2}
                 onClick={() => setLightboxIndex(
                   lightboxStep(lightboxIndex, filtered.length, 1))} />
-            </Space>
+            </div>
           </Space>
         ) : null}
       </Modal>

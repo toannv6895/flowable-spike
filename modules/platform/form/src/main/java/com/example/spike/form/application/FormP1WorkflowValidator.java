@@ -163,6 +163,35 @@ final class FormP1WorkflowValidator {
         return true;
     }
 
+    /** Trường tuỳ chọn phải đúng kiểu khi có mặt (fail-closed). */
+    private static void stringField(JsonNode cfg, String field, String type,
+                                    List<ValidationProblem> problems) {
+        JsonNode value = cfg == null ? null : cfg.get(field);
+        if (value != null && !value.isNull() && !value.isString()) {
+            invalid(problems, type + " " + field + " must be a string");
+        }
+    }
+
+    private static void localizedField(JsonNode cfg, String field,
+                                       String type,
+                                       List<ValidationProblem> problems) {
+        JsonNode value = cfg == null ? null : cfg.get(field);
+        if (value != null && !value.isNull() && !localized(cfg, field)) {
+            invalid(problems, type + " " + field
+                    + " must be a localized text");
+        }
+    }
+
+    private static void enumField(JsonNode cfg, String field,
+                                  Set<String> allowed, String type,
+                                  List<ValidationProblem> problems) {
+        JsonNode value = cfg == null ? null : cfg.get(field);
+        if (value != null && !value.isNull()
+                && (!value.isString() || !allowed.contains(value.asString()))) {
+            invalid(problems, type + " " + field + " is not supported");
+        }
+    }
+
     private static void intRange(JsonNode cfg, String field, int min, int max,
                                  String type,
                                  List<ValidationProblem> problems) {
@@ -252,7 +281,36 @@ final class FormP1WorkflowValidator {
         return names;
     }
 
-    private static boolean validFilter(JsonNode filter, Set<String> fields) {
+    /** Toán tử cho phép theo từng trường (rỗng = mọi toán tử). */
+    private static Map<String, Set<String>> fieldOperators(JsonNode cfg) {
+        Map<String, Set<String>> out = new java.util.HashMap<>();
+        JsonNode fields = cfg == null ? null : cfg.get("fields");
+        if (fields == null || !fields.isArray()) {
+            return out;
+        }
+        for (JsonNode field : fields) {
+            String name = text(field, "name");
+            JsonNode operators = field == null ? null
+                    : field.get("operators");
+            if (name == null || operators == null || !operators.isArray()
+                    || operators.isEmpty()) {
+                continue;
+            }
+            Set<String> allowed = new HashSet<>();
+            for (JsonNode operator : operators) {
+                if (operator.isString()) {
+                    allowed.add(operator.asString());
+                }
+            }
+            if (!allowed.isEmpty()) {
+                out.put(name, allowed);
+            }
+        }
+        return out;
+    }
+
+    private static boolean validFilter(JsonNode filter, Set<String> fields,
+                                       Map<String, Set<String>> operators) {
         if (filter == null || !filter.isObject()) {
             return false;
         }
@@ -263,6 +321,10 @@ final class FormP1WorkflowValidator {
             return false;
         }
         if (!fields.isEmpty() && !fields.contains(field)) {
+            return false;
+        }
+        Set<String> allowed = operators.get(field);
+        if (allowed != null && !allowed.contains(operator)) {
             return false;
         }
         boolean needsValue = !"empty".equals(operator)
@@ -295,7 +357,7 @@ final class FormP1WorkflowValidator {
                 for (JsonNode filter : filters) {
                     unknownKeys(filter, Set.of("field", "operator", "value"),
                             "savedView filter", problems);
-                    if (!validFilter(filter, fields)) {
+                    if (!validFilter(filter, fields, fieldOperators(cfg))) {
                         invalid(problems, "savedView filter is invalid");
                         break;
                     }
@@ -317,10 +379,14 @@ final class FormP1WorkflowValidator {
                 unknownKeys(event, Set.of("id", "title", "description",
                         "actor", "at", "kind"), "activityTimeline event",
                         problems);
-                String kind = text(event, "kind");
-                if (kind != null && !LEVELS.contains(kind)) {
-                    invalid(problems, "activityTimeline kind is invalid");
-                }
+                enumField(event, "kind", LEVELS, "activityTimeline event",
+                        problems);
+                localizedField(event, "description",
+                        "activityTimeline event", problems);
+                stringField(event, "actor", "activityTimeline event",
+                        problems);
+                stringField(event, "at", "activityTimeline event",
+                        problems);
             }
         }
     }
@@ -342,6 +408,10 @@ final class FormP1WorkflowValidator {
                     "required", "assignee"), "approvalChecklist step",
                     problems);
             boolField(step, "required", "approvalChecklist step", problems);
+            localizedField(step, "description", "approvalChecklist step",
+                    problems);
+            stringField(step, "assignee", "approvalChecklist step",
+                    problems);
         }
     }
 
@@ -368,6 +438,10 @@ final class FormP1WorkflowValidator {
             if (report) {
                 unknownKeys(field, Set.of("name", "label", "required"),
                         "importWizard field", problems);
+            }
+            if (report) {
+                boolField(field, "required", "importWizard field",
+                        problems);
             }
             String name = text(field, "name");
             if (name == null || !IDENTIFIER.matcher(name).matches()
@@ -397,10 +471,7 @@ final class FormP1WorkflowValidator {
         unknownKeys(cfg, Set.of("mode", "entries", "showUnchanged"),
                 "auditDiff config", problems);
         boolField(cfg, "showUnchanged", "auditDiff", problems);
-        String mode = text(cfg, "mode");
-        if (mode != null && !AUDIT_MODES.contains(mode)) {
-            invalid(problems, "auditDiff mode is not supported");
-        }
+        enumField(cfg, "mode", AUDIT_MODES, "auditDiff", problems);
         JsonNode entries = cfg.get("entries");
         itemIds(entries, "auditDiff entries", 500, "label", problems);
         if (entries != null && entries.isArray()) {
@@ -408,10 +479,12 @@ final class FormP1WorkflowValidator {
                 unknownKeys(entry, Set.of("id", "label", "before", "after",
                         "detail", "level", "score"), "auditDiff entry",
                         problems);
-                String level = text(entry, "level");
-                if (level != null && !LEVELS.contains(level)) {
-                    invalid(problems, "auditDiff level is invalid");
-                }
+                enumField(entry, "level", LEVELS, "auditDiff entry",
+                        problems);
+                stringField(entry, "before", "auditDiff entry", problems);
+                stringField(entry, "after", "auditDiff entry", problems);
+                localizedField(entry, "detail", "auditDiff entry",
+                        problems);
                 JsonNode score = entry.get("score");
                 if (score != null && !score.isNull()
                         && (!score.isNumber() || score.asDouble() < 0
@@ -434,10 +507,12 @@ final class FormP1WorkflowValidator {
             for (JsonNode item : items) {
                 unknownKeys(item, Set.of("id", "title", "body", "at",
                         "level", "read"), "notificationCenter item", problems);
-                String level = text(item, "level");
-                if (level != null && !LEVELS.contains(level)) {
-                    invalid(problems, "notificationCenter level is invalid");
-                }
+                enumField(item, "level", LEVELS, "notificationCenter item",
+                        problems);
+                localizedField(item, "body", "notificationCenter item",
+                        problems);
+                stringField(item, "at", "notificationCenter item",
+                        problems);
                 boolField(item, "read", "notificationCenter item", problems);
             }
         }
@@ -488,7 +563,7 @@ final class FormP1WorkflowValidator {
         Set<String> fields = savedViewFields(cfg, new java.util.ArrayList<>());
         ArrayNode outFilters = MAPPER.createArrayNode();
         for (JsonNode filter : filters) {
-            if (!validFilter(filter, fields)) {
+            if (!validFilter(filter, fields, fieldOperators(cfg))) {
                 return null;
             }
             for (Map.Entry<String, JsonNode> entry : filter.properties()) {
@@ -509,11 +584,13 @@ final class FormP1WorkflowValidator {
             outFilters.add(out);
         }
         ObjectNode out = MAPPER.createObjectNode();
-        String viewId = text(value, "viewId");
-        if (viewId != null && !viewId.isBlank()) {
+        if (value.hasNonNull("viewId")) {
+            String viewId = text(value, "viewId");
+            if (viewId == null || viewId.isBlank() || viewId.length() > 128) {
+                return null;
+            }
             JsonNode views = cfg.get("views");
-            boolean known = views == null || !views.isArray()
-                    || views.isEmpty();
+            boolean known = false;
             if (views != null && views.isArray()) {
                 for (JsonNode view : views) {
                     if (viewId.equals(text(view, "id"))) {
@@ -521,7 +598,9 @@ final class FormP1WorkflowValidator {
                     }
                 }
             }
-            // Góc nhìn người dùng tự lưu (allowSave) có id ngoài config.
+            // Góc nhìn người dùng tự lưu (allowSave) có id ngoài config;
+            // ngoài trường hợp đó id lạ bị từ chối kể cả khi chưa khai
+            // góc nhìn nào trong config.
             if (!known && !cfg.path("allowSave").asBoolean(false)) {
                 return null;
             }
@@ -570,7 +649,8 @@ final class FormP1WorkflowValidator {
                 return null;
             }
             String note = text(item, "note");
-            if (note != null && note.length() > 1000) {
+            if (item.hasNonNull("note")
+                    && (note == null || note.length() > 1000)) {
                 return null;
             }
             if (requireNote && checkedNode.asBoolean()
@@ -651,10 +731,11 @@ final class FormP1WorkflowValidator {
         }
         ObjectNode out = MAPPER.createObjectNode();
         String fileName = text(value, "fileName");
+        if (value.hasNonNull("fileName")
+                && (fileName == null || fileName.length() > 255)) {
+            return null;
+        }
         if (fileName != null && !fileName.isBlank()) {
-            if (fileName.length() > 255) {
-                return null;
-            }
             out.put("fileName", fileName.trim());
         }
         out.put("totalRows", total);

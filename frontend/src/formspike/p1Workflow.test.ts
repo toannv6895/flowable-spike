@@ -172,4 +172,11 @@ describe('P1 A palette/payload/normalize/validation', () => {
     expect(validateP1WorkflowValue(approval,
       [{ stepId: 'docs', checked: true }])).toBeNull();
   });
+  it('tiêu đề CSV trùng tên được hậu tố để ánh xạ không mơ hồ', () => {
+    const preview = previewImport('code,code\nA,1\nB,2', {
+      fields: [{ name: 'code', label: 'Mã', required: true }],
+    }, { code: 'code' });
+    expect(preview.headers).toEqual(['code', 'code (2)']);
+    expect(preview.result.validRows).toBe(2);
+  });
 });

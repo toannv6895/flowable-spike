@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Avatar, Button, ColorPicker, DatePicker, Empty, Input, InputNumber,
   Progress, QRCode, Segmented, Select, Tag,
@@ -178,12 +179,23 @@ function SmartInputField(props: P1bElementFieldProps) {
         && config.otpLength <= 10 ? config.otpLength : 6;
       return (
         <Input.OTP length={length} disabled={props.disabled}
+          aria-label={resolveLabel(c.label, locale)}
           value={value}
           onChange={(next) => props.onChange?.(next || undefined)}
           data-testid="p1b-smart-otp" />
       );
     }
     case 'segmented':
+      if (!(config?.options?.length)) {
+        return (
+          <div style={{ ...FRAME, minHeight: 72, display: 'flex',
+            alignItems: 'center', justifyContent: 'center' }}
+            data-testid="p1b-smart-segmented">
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={tr('form.p1bCardEmpty')} />
+          </div>
+        );
+      }
       return (
         <Segmented block disabled={props.disabled}
           aria-label={resolveLabel(c.label, locale)}
@@ -202,6 +214,7 @@ function SmartInputField(props: P1bElementFieldProps) {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center',
           flexWrap: 'wrap' }} data-testid="p1b-smart-color">
           <ColorPicker disabled={props.disabled}
+            aria-label={resolveLabel(c.label, locale)}
             value={value || undefined} showText
             presets={swatches.length ? [{
               label: tr('form.p1bSwatches'), colors: swatches,
@@ -282,9 +295,12 @@ function MapPickerField(props: P1bElementFieldProps) {
     && config.height <= 640 ? config.height : 280;
   const ratio = current
     ? mapRatioOfPoint(current.lat, current.lng, config) : null;
+  // Địa chỉ gõ trước khi chọn điểm giữ cục bộ, không bịa toạ độ tâm.
+  const [draftAddress, setDraftAddress] = useState('');
   const emit = (lat: number, lng: number, address?: string) => {
     props.onChange?.({
-      lat, lng, address: address ?? current?.address ?? '',
+      lat, lng,
+      address: address ?? current?.address ?? draftAddress,
     });
   };
   const lines = [0.2, 0.4, 0.6, 0.8];
@@ -372,12 +388,16 @@ function MapPickerField(props: P1bElementFieldProps) {
               emit(current?.lat ?? (config?.centerLat ?? 10.7769), lng);
             }
           }} />
-        <Input disabled={props.disabled} value={current?.address ?? ''}
+        <Input disabled={props.disabled}
+          value={current?.address ?? draftAddress}
           aria-label={tr('form.p1bAddress')}
           placeholder={props.placeholder ?? tr('form.p1bAddress')}
           onChange={(event) => {
-            const base = current ?? mapPointFromRatio(0.5, 0.5, config);
-            emit(base.lat, base.lng, event.target.value);
+            if (current) {
+              emit(current.lat, current.lng, event.target.value);
+            } else {
+              setDraftAddress(event.target.value);
+            }
           }} />
       </div>
       <span className="sr-only">{resolveLabel(c.label, locale)}</span>

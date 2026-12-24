@@ -61,6 +61,13 @@ function SavedViewField(props: P1WorkflowFieldProps) {
   const [savedViews, setSavedViews] = useState(config?.views ?? []);
   const [field, setField] = useState(config?.fields?.[0]?.name ?? '');
   const [operator, setOperator] = useState<SavedViewOperator>('eq');
+  const allowedOperators = config?.fields?.find(
+    (item) => item.name === field)?.operators;
+  const operatorOptions = allowedOperators?.length
+    ? SAVED_VIEW_OPERATORS.filter((item) => allowedOperators.includes(item))
+    : SAVED_VIEW_OPERATORS;
+  const maxFilters = Math.min(config?.maxFilters ?? 20, 50);
+  const needsValue = operator !== 'empty' && operator !== 'notEmpty';
   const [filterValue, setFilterValue] = useState('');
   const [viewName, setViewName] = useState('');
   const emit = (filters: SavedViewFilter[], viewId?: string) => {
@@ -89,6 +96,8 @@ function SavedViewField(props: P1WorkflowFieldProps) {
           <Space wrap style={{ marginBottom: 8 }}>
             {current.filters.map((filter, index) => (
               <Tag key={index} closable={!props.disabled}
+                style={{ maxWidth: '100%', whiteSpace: 'normal',
+                  overflowWrap: 'anywhere' }}
                 onClose={() => emit(current.filters.filter(
                   (_item, itemIndex) => itemIndex !== index))}>
                 {savedViewFilterLabel(filter, config, locale)}
@@ -102,10 +111,17 @@ function SavedViewField(props: P1WorkflowFieldProps) {
           options={(config?.fields ?? []).map((item) => ({
             value: item.name, label: resolveLabel(item.label, locale),
           }))}
-          onChange={setField} />
+          onChange={(next) => {
+            setField(next);
+            const allowed = config?.fields?.find(
+              (item) => item.name === next)?.operators;
+            if (allowed?.length && !allowed.includes(operator)) {
+              setOperator(allowed[0]);
+            }
+          }} />
         <Select aria-label={tr('form.p1Operator')} value={operator}
           disabled={props.disabled} style={{ width: 170 }}
-          options={SAVED_VIEW_OPERATORS.map((item) => ({
+          options={operatorOptions.map((item) => ({
             value: item, label: tr(OPERATOR_KEYS[item]),
           }))}
           onChange={setOperator} />
@@ -114,7 +130,10 @@ function SavedViewField(props: P1WorkflowFieldProps) {
             disabled={props.disabled} style={{ width: 180 }}
             onChange={(event) => setFilterValue(event.target.value)} />
         )}
-        <Button icon={<FilterOutlined />} disabled={props.disabled || !field}
+        <Button icon={<FilterOutlined />}
+          disabled={props.disabled || !field
+            || (needsValue && !filterValue.trim())
+            || current.filters.length >= maxFilters}
           onClick={() => {
             emit([...current.filters, {
               field, operator,
@@ -277,7 +296,7 @@ function ImportWizardField(props: P1WorkflowFieldProps) {
         : defaultImportMapping(
           previewImport(csvText, config, {}).headers, config), fileName)
     : null), [csvText, config, mapping, fileName]);
-  const apply = (text: string, name?: string) => {
+  const apply = (text: string, name?: string, fromFile = false) => {
     setCsvText(text);
     setFileName(name);
     const first = previewImport(text, config, {}, name);
@@ -285,6 +304,7 @@ function ImportWizardField(props: P1WorkflowFieldProps) {
     setMapping(nextMapping);
     const result = previewImport(text, config, nextMapping, name).result;
     props.onChange?.(result);
+    if (!fromFile) return;
     setJobs((prev) => [{
       name: name ?? tr('form.p1ImportPreview'),
       status: result.status,
@@ -309,7 +329,7 @@ function ImportWizardField(props: P1WorkflowFieldProps) {
         <Upload accept=".csv,text/csv" showUploadList={false}
           disabled={props.disabled}
           beforeUpload={(file) => {
-            void file.text().then((text) => apply(text, file.name));
+            void file.text().then((text) => apply(text, file.name, true));
             return false;
           }}>
           <Button icon={<UploadOutlined />} disabled={props.disabled}>

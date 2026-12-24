@@ -6638,3 +6638,19 @@ body .ant-btn-dangerous.ant-btn-disabled{
 .p0e-query .rule .ant-input-number { width: 140px; }
 .p0e-query .ruleGroup-body { display: flex; flex-direction: column; gap: 8px; }
 .p0e-query .ruleGroup { border: 1px solid var(--ds-border, #d9d9d9); border-radius: 8px; padding: 10px; }
+
+/* Thanh trợ năng (a11yToolbar): data-a11y-* trên <html> phải có
+   hiệu lực thật. Tương phản cao ghi đè biến token tại runtime
+   (token một nguồn, CSS không định nghĩa biến). */
+html[data-a11y-motion="reduced"] *,
+html[data-a11y-motion="reduced"] *::before,
+html[data-a11y-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+html[data-a11y-focus="strong"] :focus-visible {
+  outline: 3px solid var(--ds-primary) !important;
+  outline-offset: 2px !important;
+}

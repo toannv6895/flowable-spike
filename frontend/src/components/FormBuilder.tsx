@@ -16,6 +16,8 @@ import {
   DownOutlined, MobileOutlined, RedoOutlined, RightOutlined,
   RocketOutlined, TabletOutlined, UndoOutlined,
   EyeInvisibleOutlined, EyeOutlined, SettingOutlined,
+  ClockCircleOutlined, EnvironmentOutlined, FileTextOutlined,
+  QrcodeOutlined,
   PlusOutlined, ReloadOutlined, FolderOpenOutlined, FileAddOutlined,
   SwapOutlined,
 } from '@ant-design/icons';
@@ -5959,7 +5961,9 @@ function CanvasMock({ component, locale, currentUser }: {
       return (
         <MockControl kind="file" className="builder-mock mock-dashed">
           <MockPart part="prefix" slot={0} className="mock-input-prefix">
-            <CanonicalIcon action="eye" />
+            {component.type === 'documentGallery'
+              ? <FileTextOutlined aria-hidden />
+              : <CanonicalIcon action="eye" />}
           </MockPart>
           <MockPart part="value" slot={1}>{label}</MockPart>
         </MockControl>
@@ -6169,8 +6173,9 @@ function CanvasMock({ component, locale, currentUser }: {
             {placeholder}
           </MockPart>
           <MockPart part="suffix" slot={3} className="mock-input-suffix">
-            <CanonicalIcon action={component.type === 'smartInput'
-              ? 'edit' : 'calendar'} />
+            {component.type === 'smartInput'
+              ? <MobileOutlined aria-hidden />
+              : <ClockCircleOutlined aria-hidden />}
           </MockPart>
         </MockControl>
       );
@@ -6178,7 +6183,7 @@ function CanvasMock({ component, locale, currentUser }: {
       return (
         <MockControl kind="file" className="builder-mock mock-dashed">
           <MockPart part="prefix" slot={0} className="mock-input-prefix">
-            <CanonicalIcon action="grid" />
+            <QrcodeOutlined aria-hidden />
           </MockPart>
           <MockPart part="value" slot={1}>
             {component.barcode?.displayValue || label}
@@ -6189,7 +6194,7 @@ function CanvasMock({ component, locale, currentUser }: {
       return (
         <MockControl kind="file" className="builder-mock mock-dashed">
           <MockPart part="prefix" slot={0} className="mock-input-prefix">
-            <CanonicalIcon action="search" />
+            <EnvironmentOutlined aria-hidden />
           </MockPart>
           <MockPart part="value" slot={1}>{label}</MockPart>
         </MockControl>

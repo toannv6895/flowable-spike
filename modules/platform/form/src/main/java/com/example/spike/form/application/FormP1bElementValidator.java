@@ -59,6 +59,14 @@ final class FormP1bElementValidator {
 
     static void validateDefinition(JsonNode component, String type,
                                    List<ValidationProblem> problems) {
+        // Config cụm B đặt trên type khác là lỗi định nghĩa (như cụm
+        // A/C), không bỏ qua lặng lẽ.
+        for (String field : ELEMENT_TYPES) {
+            if (!field.equals(type) && component.hasNonNull(field)) {
+                invalid(problems, field + " config is only allowed on "
+                        + field + " components");
+            }
+        }
         if (!isElement(type)) {
             return;
         }
@@ -115,13 +123,53 @@ final class FormP1bElementValidator {
     private static boolean enumOk(JsonNode cfg, String field,
                                   Set<String> allowed, String label,
                                   List<ValidationProblem> problems) {
-        String value = text(cfg, field);
-        if (value != null && !allowed.contains(value)) {
+        JsonNode node = cfg == null ? null : cfg.get(field);
+        if (node != null && !node.isNull()
+                && (!node.isString() || !allowed.contains(node.asString()))) {
             invalid(problems, label + " " + field + " must be one of "
                     + allowed);
             return false;
         }
         return true;
+    }
+
+    private static void boolOk(JsonNode cfg, String field, String label,
+                               List<ValidationProblem> problems) {
+        JsonNode node = cfg == null ? null : cfg.get(field);
+        if (node != null && !node.isNull() && !node.isBoolean()) {
+            invalid(problems, label + " " + field + " must be a boolean");
+        }
+    }
+
+    private static void stringOk(JsonNode cfg, String field, String label,
+                                 List<ValidationProblem> problems) {
+        JsonNode node = cfg == null ? null : cfg.get(field);
+        if (node != null && !node.isNull() && !node.isString()) {
+            invalid(problems, label + " " + field + " must be a string");
+        }
+    }
+
+    /** Nhãn địa phương hoá: chuỗi hoặc {vi,en} không khoá lạ. */
+    private static void localizedOk(JsonNode cfg, String field,
+                                    String label,
+                                    List<ValidationProblem> problems) {
+        JsonNode node = cfg == null ? null : cfg.get(field);
+        if (node == null || node.isNull() || node.isString()) {
+            return;
+        }
+        boolean ok = node.isObject();
+        if (ok) {
+            for (var entry : node.properties()) {
+                if (!Set.of("vi", "en").contains(entry.getKey())
+                        || !entry.getValue().isString()) {
+                    ok = false;
+                }
+            }
+        }
+        if (!ok) {
+            invalid(problems, label + " " + field
+                    + " must be a localized text");
+        }
     }
 
     private static void intRange(JsonNode cfg, String field, int min,
@@ -146,6 +194,7 @@ final class FormP1bElementValidator {
         }
         enumOk(cfg, "layout", Set.of("card", "gallery", "section"),
                 "cardList", problems);
+        boolOk(cfg, "selectable", "cardList", problems);
         intRange(cfg, "columns", 1, 4, "cardList", problems);
         JsonNode items = cfg.get("items");
         if (items == null || items.isNull()) {
@@ -180,6 +229,21 @@ final class FormP1bElementValidator {
             enumOk(item, "status",
                     Set.of("info", "success", "warning", "danger"),
                     "cardList item", problems);
+            boolOk(item, "disabled", "cardList item", problems);
+            localizedOk(item, "title", "cardList item", problems);
+            localizedOk(item, "subtitle", "cardList item", problems);
+            localizedOk(item, "description", "cardList item", problems);
+            localizedOk(item, "badge", "cardList item", problems);
+            stringOk(item, "avatarText", "cardList item", problems);
+            String imageSrc = text(item, "imageSrc");
+            if (item.hasNonNull("imageSrc") && (imageSrc == null
+                    || !(imageSrc.startsWith("https://")
+                    || imageSrc.startsWith("http://")
+                    || imageSrc.startsWith("data:image/")
+                    || imageSrc.startsWith("/")))) {
+                invalid(problems, "cardList item imageSrc must be an "
+                        + "http(s)/data:image/relative URL");
+            }
             JsonNode progress = item.get("progress");
             if (progress != null && !progress.isNull()
                     && (!progress.isNumber()
@@ -204,6 +268,15 @@ final class FormP1bElementValidator {
         }
         Set<String> seen = new HashSet<>();
         for (JsonNode option : options) {
+            if (option.isObject()) {
+                option.properties().forEach(entry -> {
+                    if (!Set.of("value", "label").contains(entry.getKey())) {
+                        invalid(problems, label + " has unknown key: "
+                                + entry.getKey());
+                    }
+                });
+                localizedOk(option, "label", label, problems);
+            }
             String value = option.isObject() ? text(option, "value")
                     : null;
             if (value == null || value.isBlank() || !seen.add(value)) {
@@ -268,6 +341,9 @@ final class FormP1bElementValidator {
         }
         enumOk(cfg, "format", Set.of("qr", "barcode"), "barcode",
                 problems);
+        boolOk(cfg, "showScanInput", "barcode", problems);
+        stringOk(cfg, "displayValue", "barcode", problems);
+        stringOk(cfg, "pattern", "barcode", problems);
         intRange(cfg, "size", 80, 320, "barcode", problems);
         String pattern = text(cfg, "pattern");
         if (pattern != null) {
@@ -296,6 +372,7 @@ final class FormP1bElementValidator {
         if (cfg == null) {
             return;
         }
+        boolOk(cfg, "requireAddress", "mapPicker", problems);
         numberRange(cfg, "centerLat", -90, 90, problems);
         numberRange(cfg, "centerLng", -180, 180, problems);
         numberRange(cfg, "spanDegrees", 0.0001, 10, problems);
@@ -333,6 +410,11 @@ final class FormP1bElementValidator {
             validatePairs(cfg.get("units"), "unitDuration units",
                     problems);
         }
+        JsonNode step = cfg.get("step");
+        if (step != null && !step.isNull()
+                && (!step.isNumber() || step.asDouble() <= 0)) {
+            invalid(problems, "unitDuration step must be a positive number");
+        }
         JsonNode min = cfg.get("min");
         JsonNode max = cfg.get("max");
         if (min != null && !min.isNull() && !min.isNumber()
@@ -361,6 +443,7 @@ final class FormP1bElementValidator {
                     + "formula/json/markdown");
             return;
         }
+        boolOk(cfg, "showPreview", "codeEditor", problems);
         intRange(cfg, "rows", 3, 30, "codeEditor", problems);
         intRange(cfg, "maxLength", 1, 100000, "codeEditor", problems);
         JsonNode refs = cfg.get("refs");
