@@ -29,9 +29,13 @@ import java.util.regex.Pattern;
 public final class SecretRefs {
 
     public static final String PREFIX = "secret://";
+    public static final String TENANT_STORE_PREFIX =
+            "secret://tenant/";
 
     private static final Pattern TENANT_NAME =
             Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,127}");
+    private static final Pattern TENANT_STORE_NAME =
+            Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
     private static final Pattern LEGACY_NAME =
             Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,255}");
     private static final Pattern ENV_NAME =
@@ -67,6 +71,29 @@ public final class SecretRefs {
 
     public static boolean isTenantReference(String reference) {
         return tenantName(reference) != null;
+    }
+
+    /**
+     * Tenant-store name of {@code secret://tenant/<name>}, or
+     * null when the reference is not in that exact form. No
+     * trimming, no extra path segment, no {@code ..}, no
+     * percent-encoding: the name is a store key inside the
+     * caller's tenant, never a path. This is the one grammar
+     * every module validates against (design 2026-12-24 D4).
+     */
+    public static String tenantStoreName(String reference) {
+        if (reference == null
+                || !reference.startsWith(TENANT_STORE_PREFIX)) {
+            return null;
+        }
+        String name = reference.substring(
+                TENANT_STORE_PREFIX.length());
+        return TENANT_STORE_NAME.matcher(name).matches()
+                && !name.contains("..") ? name : null;
+    }
+
+    public static boolean isTenantStoreReference(String reference) {
+        return tenantStoreName(reference) != null;
     }
 
     /** Parsed backend reference; {@code scheme} null means legacy. */

@@ -1,6 +1,7 @@
 package com.example.spike.eventregistry.application;
 
 import com.example.spike.eventregistry.api.EventDefaults;
+import com.example.spike.secrets.api.BoundSecretPort;
 import com.example.spike.secrets.api.SecretContext;
 import com.example.spike.secrets.api.SecretLookup;
 import com.example.spike.secrets.api.SecretRefs;
@@ -31,23 +32,59 @@ public class EventSecretResolver {
 
     private final Environment environment;
     private final SecretLookup platform;
+    private final BoundSecretPort boundSecrets;
 
     public EventSecretResolver(Environment environment) {
-        this(environment, null);
+        this(environment, null, null);
+    }
+
+    public EventSecretResolver(Environment environment,
+                               SecretLookup platform) {
+        this(environment, platform, null);
     }
 
     @Autowired
     public EventSecretResolver(Environment environment,
-                               SecretLookup platform) {
+                               SecretLookup platform,
+                               BoundSecretPort boundSecrets) {
         this.environment = environment;
         this.platform = platform;
+        this.boundSecrets = boundSecrets;
     }
 
     /** Secret value, or null when it cannot be resolved in scope. */
     public String resolve(SecretContext context, String secretRef) {
+        return resolve(context, secretRef, false);
+    }
+
+    /**
+     * Channel-auth resolution with the no-value-leak matrix
+     * (design 2026-12-24 §3.4): {@code tenantStoreAllowed} is
+     * true only where the secret value never leaves this
+     * machine — inbound apiKey/HMAC verification and outbound
+     * HMAC signing. Outbound apiKey (the value is sent to a
+     * designer-chosen destination) and every other caller pass
+     * false, and a {@code secret://tenant/<name>} reference
+     * then fails closed exactly like a missing secret.
+     * Legacy {@code secret://<name>} references keep the
+     * operator-binding path in every cell.
+     */
+    public String resolve(SecretContext context, String secretRef,
+                          boolean tenantStoreAllowed) {
         if (context == null || secretRef == null
                 || secretRef.isBlank()) {
             return null;
+        }
+        if (secretRef.startsWith(SecretRefs.TENANT_STORE_PREFIX)) {
+            if (!tenantStoreAllowed || boundSecrets == null) {
+                return null;
+            }
+            try {
+                return boundSecrets
+                        .resolveBound(context, secretRef).value();
+            } catch (BoundSecretPort.SecretNotFoundException e) {
+                return null;
+            }
         }
         if (context.isTenantAuthored()) {
             return platform == null ? null
@@ -83,6 +120,9 @@ public class EventSecretResolver {
         if (context == null) {
             return null;
         }
+        // No hash copy of a tenant-store secret exists
+        // (tenantName is null for secret://tenant/<name>):
+        // two sources of truth for one secret are refused.
         String name = context.isTenantAuthored()
                 ? SecretRefs.tenantName(secretRef)
                 : legacyName(secretRef);

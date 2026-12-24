@@ -607,6 +607,17 @@ class ArchitectureRatchetTest {
             Map.entry("com.example.spike.secrets.api.SecretRefs",
                     Set.of("secrets", "serviceregistry", "identity",
                             "eventregistry", "notification")),
+            // OAuth slice (design 2026-12-24 D3/D4): bound
+            // secret resolution for serviceregistry/eventregistry
+            // (governance joins with the git slice), OAuth client
+            // admin via hub, runtime via serviceregistry.
+            Map.entry("com.example.spike.secrets.api.BoundSecretPort",
+                    Set.of("secrets", "serviceregistry",
+                            "eventregistry")),
+            Map.entry("com.example.spike.secrets.api.OAuthClientAdmin",
+                    Set.of("secrets", "hub")),
+            Map.entry("com.example.spike.secrets.api.OAuthClientRuntime",
+                    Set.of("secrets", "serviceregistry")),
             Map.entry("com.example.spike.web.api.HttpTransport",
                     Set.of("web", "serviceregistry", "identity")),
             Map.entry("com.example.spike.security.api.AbacAccess",

@@ -56,7 +56,14 @@ public interface TenantSecrets {
     void delete(String tenantId, String name);
 
     /**
-     * Runtime resolution with explicit tenant context.
+     * @deprecated Runtime callers resolve through
+     * {@link BoundSecretPort} with a full
+     * {@link SecretContext} fixed from a binding record
+     * (design 2026-12-24 D3/D4); this overload carries no
+     * purpose or destination and remains only for the Hub
+     * admin surface and tests. New callers must not use it.
+     *
+     * <p>Runtime resolution with explicit tenant context.
      * {@code secret://tenant/<name>} resolves only inside
      * {@code tenantId} (missing or another tenant's name returns
      * {@code null}); any other reference delegates to the legacy
