@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -49,6 +50,17 @@ public class SlaSignalEffectLedgerService implements SlaSignalEffectLedger {
         this.effects = effects;
         this.wallClock = wallClock;
         this.transaction = new TransactionTemplate(transactionManager);
+        // REQUIRES_NEW is load-bearing: the fast path runs from an
+        // AFTER_COMMIT listener, where a REQUIRED template would
+        // join the completing transaction (resources still bound,
+        // no actual transaction active) and the Flowable effect
+        // then fails with "No active transaction" (integrator
+        // merge 2026-12-24, SlaIntegrationWiringTest). Suspending
+        // it gives ledger row + effect a real transaction, the
+        // same pattern the pending-signal claim/mark-done updates
+        // already use.
+        this.transaction.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
