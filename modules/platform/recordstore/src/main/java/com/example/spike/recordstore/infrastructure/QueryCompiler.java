@@ -12,7 +12,10 @@ import java.util.function.Function;
 
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
+import com.example.spike.recordmodel.api.FieldSensitivity;
 import com.example.spike.recordstore.api.ActorContext;
+import com.example.spike.recordstore.api.CompiledAccess;
+import com.example.spike.recordstore.api.DataAccessGate;
 import com.example.spike.recordstore.api.ErrorCodes;
 import com.example.spike.recordstore.api.RecordQuery;
 import com.example.spike.recordstore.api.RecordStoreException;
@@ -31,6 +34,14 @@ import com.example.spike.recordstore.domain.FieldTypes;
  * biểu thức safe-cast trên JSONB. Predicate tenant + loại +
  * {@code deleted_at IS NULL} do store gắn ngoài compiler này, tại
  * một cổng duy nhất (cổng E4); caller không thêm/bỏ được.
+ *
+ * <p>GĐ5: khi có {@link CompiledAccess} của cổng phân quyền, mọi
+ * trường chạm ở filter/sort (kể cả trong {@code ChildExists}) phải
+ * qua {@code gate.assertFieldQueryable} — trường ẩn hoặc quyền
+ * không đồng nhất giữa các grant bị từ chối nêu trường, vì lọc/
+ * sắp/đếm trên trường ẩn là oracle dò giá trị. Predicate hàng của
+ * loại con cũng được nhúng vào {@code EXISTS} để dòng con ngoài
+ * phạm vi không làm cha hiện diện.
  */
 final class QueryCompiler {
 
@@ -45,16 +56,41 @@ final class QueryCompiler {
     private final Map<String, PromotionRegistry.Slot> slots;
     private final ActorContext actor;
     private final Function<String, DefinitionSnapshot> childDefinitions;
+    private final DataAccessGate gate;
+    private final CompiledAccess access;
+    private final Function<String, CompiledAccess> childAccess;
+    /** Trường sensitive + computed taint từ sensitive (QA GĐ5). */
+    private final java.util.Set<String> tainted;
     private int nodes;
 
     QueryCompiler(DefinitionSnapshot def,
                   Map<String, PromotionRegistry.Slot> slots,
                   ActorContext actor,
                   Function<String, DefinitionSnapshot> childDefinitions) {
+        this(def, slots, actor, childDefinitions, null, null, null);
+    }
+
+    /**
+     * @param access quyền đã biên dịch của chính loại này (null =
+     *               đường nội bộ/test cũ, chỉ sàn sensitive)
+     * @param childAccess tra quyền READ của loại con theo typeKey;
+     *                    trả null/ném NOT_FOUND = loại con ngoài
+     *                    quyền, lọc ChildExists bị từ chối
+     */
+    QueryCompiler(DefinitionSnapshot def,
+                  Map<String, PromotionRegistry.Slot> slots,
+                  ActorContext actor,
+                  Function<String, DefinitionSnapshot> childDefinitions,
+                  DataAccessGate gate, CompiledAccess access,
+                  Function<String, CompiledAccess> childAccess) {
         this.def = def;
         this.slots = slots == null ? Map.of() : slots;
         this.actor = actor;
         this.childDefinitions = childDefinitions;
+        this.gate = gate;
+        this.access = access;
+        this.childAccess = childAccess;
+        this.tainted = FieldSensitivity.taintedFieldNames(def.fields());
     }
 
     record CompiledFilter(String sql, List<Object> params) {
@@ -135,23 +171,49 @@ final class QueryCompiler {
         }
         DefinitionSnapshot childDef =
                 childDefinitions.apply(field.child().childTypeKey());
-        if (childDef == null || !childDef.actorAllowed(actor)) {
-            // Không vượt quyền loại đích: cùng lỗi như trường lạ.
+        CompiledAccess childCompiled = null;
+        if (access != null) {
+            // GĐ5: quyền loại con do cổng quyết (gồm fallback
+            // allowedGroups), không tự kiểm allowedGroups ở đây.
+            try {
+                childCompiled = childAccess == null ? null
+                        : childAccess.apply(field.child().childTypeKey());
+            } catch (RecordStoreException e) {
+                childCompiled = null;
+            }
+            if (childDef == null || childCompiled == null) {
+                // Không vượt quyền loại đích: cùng lỗi như trường lạ.
+                throw notAllowed("Trường " + child.childField()
+                        + " không được phép lọc");
+            }
+        } else if (childDef == null || !childDef.actorAllowed(actor)) {
             throw notAllowed("Trường " + child.childField()
                     + " không được phép lọc");
         }
         QueryCompiler sub = new QueryCompiler(childDef, Map.of(), actor,
-                childDefinitions);
+                childDefinitions, gate, childCompiled, childAccess);
         sub.nodes = nodes;
         String inner = child.filter() == null ? "TRUE"
                 : sub.node(child.filter(), "c", depth + 1, params);
         nodes = sub.nodes;
         params.add(field.child().childTypeKey());
-        return "EXISTS (SELECT 1 FROM record_instance c "
-                + "WHERE c.tenant_id = " + alias + ".tenant_id "
-                + "AND c.parent_id = " + alias + ".id "
-                + "AND c.deleted_at IS NULL AND (" + inner + ") "
-                + "AND c.type_key = ?)";
+        StringBuilder sql = new StringBuilder(
+                "EXISTS (SELECT 1 FROM record_instance c "
+                        + "WHERE c.tenant_id = " + alias + ".tenant_id "
+                        + "AND c.parent_id = " + alias + ".id "
+                        + "AND c.deleted_at IS NULL AND (" + inner + ") "
+                        + "AND c.type_key = ?");
+        if (childCompiled != null) {
+            // Predicate hàng của loại con viết theo alias r (hợp
+            // đồng cổng): bọc một lớp EXISTS theo id để alias r
+            // trỏ đúng dòng con c mà không phá tương quan cha.
+            sql.append(" AND EXISTS (SELECT 1 FROM record_instance r "
+                    + "WHERE r.id = c.id AND (")
+                    .append(JdbcRecordStore.predicateSql(childCompiled))
+                    .append("))");
+            params.addAll(JdbcRecordStore.predicateParams(childCompiled));
+        }
+        return sql.append(")").toString();
     }
 
     private String comparison(RecordQuery.FilterNode.Comparison cmp,
@@ -363,9 +425,18 @@ final class QueryCompiler {
             throw notAllowed("Trường " + name
                     + " không có trong định nghĩa loại " + def.typeKey());
         }
-        if (field.sensitive()
-                && !actor.groups().contains(DefinitionSnapshot.ADMIN_GROUP)) {
-            // Lọc/sắp trên trường nhạy cảm là oracle suy giá trị (E4).
+        if (access != null && gate != null) {
+            // GĐ5 điều khoản quan trọng nhất: trường ẩn/không đồng
+            // nhất cấm ở mọi vị trí truy vấn, lỗi nêu trường.
+            gate.assertFieldQueryable(access, name);
+        }
+        if (field.sensitive() || tainted.contains(name)) {
+            // Lọc/sắp/groupBy/measure trên trường sensitive hoặc
+            // computed taint từ sensitive là oracle dò giá trị
+            // bằng nhị phân: cấm cho MỌI actor kể cả admin tenant
+            // (QA GĐ5 #3, thiết kế §0.1/§3). Admin đọc giá trị
+            // trên hàng qua get/list có audit là đường khác;
+            // truy vấn theo giá trị thì không.
             throw notAllowed("Trường " + name + " không được phép lọc");
         }
         requireSafeName(name);

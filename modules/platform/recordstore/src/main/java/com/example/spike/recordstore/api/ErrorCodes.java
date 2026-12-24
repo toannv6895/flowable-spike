@@ -71,6 +71,20 @@ public final class ErrorCodes {
     public static final String RECONCILIATION_FORBIDDEN =
             "RECONCILIATION_FORBIDDEN";
 
+    // ---- GĐ5: phân quyền dữ liệu loại/hàng/trường ----
+    /** Thiếu thao tác trên loại actor thấy được (403, không kèm số liệu). */
+    public static final String ACCESS_FORBIDDEN =
+            "RECORD_ACCESS_FORBIDDEN";
+    /** Filter/sort/groupBy/measure trên trường ẩn hoặc không đồng nhất. */
+    public static final String FIELD_NOT_QUERYABLE =
+            "RECORD_FIELD_NOT_QUERYABLE";
+    /** Payload ghi chứa trường ẩn/chỉ-đọc, hoặc chạm trường ẩn. */
+    public static final String FIELD_ACCESS_DENIED =
+            "RECORD_FIELD_ACCESS_DENIED";
+    /** Hàng tạo ra / trạng thái sau sửa nằm ngoài phạm vi grant. */
+    public static final String ROW_OUT_OF_SCOPE =
+            "RECORD_ROW_OUT_OF_SCOPE";
+
     private ErrorCodes() {
     }
 }

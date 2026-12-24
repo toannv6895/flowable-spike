@@ -32,6 +32,21 @@ public final class ApiPaths {
             "/reconciliation/runs";
     public static final String RECONCILIATION_REPAIR =
             "/reconciliation/findings/{findingId}/repair";
+    /** Xuất CSV một loại qua cổng EXPORT (GĐ5 lát C). */
+    public static final String EXPORT = "/{typeKey}/export";
+    /** Quản trị chính sách phân quyền dữ liệu (GĐ5, chỉ admin). */
+    public static final String DATA_ACCESS_POLICIES =
+            "/data-access-policies";
+    public static final String DATA_ACCESS_POLICY =
+            "/data-access-policies/{policyKey}";
+    public static final String DATA_ACCESS_POLICY_DRAFT =
+            "/data-access-policies/{policyKey}/draft";
+    public static final String DATA_ACCESS_POLICY_PUBLISH =
+            "/data-access-policies/{policyKey}/publish";
+    public static final String DATA_ACCESS_POLICY_RETIRE =
+            "/data-access-policies/{policyKey}/retire";
+    public static final String DATA_ACCESS_POLICY_SIMULATE =
+            "/data-access-policies/simulate";
 
     private ApiPaths() {
     }

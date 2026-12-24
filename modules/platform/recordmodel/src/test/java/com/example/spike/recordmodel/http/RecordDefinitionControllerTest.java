@@ -17,6 +17,9 @@ import com.example.spike.recordmodel.application.RecordDefinitionValidator;
 import com.example.spike.recordmodel.application.RecordModelTestFixtures;
 import com.example.spike.recordmodel.application.LegacyDirtyDataAnalyzer;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.env.StandardEnvironment;
+
+import com.example.spike.kernel.context.CurrentUserContext;
 
 class RecordDefinitionControllerTest {
 
@@ -26,7 +29,15 @@ class RecordDefinitionControllerTest {
                     RecordDefinitionValidator.withoutExpressionEngine(),
                     new RecordModelTestFixtures.FakeDictionaryService().add(dictionary()),
                     (tenant, typeKey) -> 0),
-            new LegacyDirtyDataAnalyzer());
+            new LegacyDirtyDataAnalyzer(),
+            new CurrentUserContext(),
+            devEnvironment());
+
+    private static StandardEnvironment devEnvironment() {
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.setActiveProfiles("dev");
+        return environment;
+    }
 
     private RecordTypeDefinition salesOrder() {
         return definition("tenant-a", "order", List.of("sales"),
@@ -70,8 +81,13 @@ class RecordDefinitionControllerTest {
         assertEquals(404, assertThrows(RecordModelException.class,
                 () -> controller.publish("order", "mallory", "tenant-a", "ops"))
                 .status());
-        assertEquals(1, controller.publish("order", "alice", "tenant-a", "sales")
-                .version());
+        // F-G5-03: thành viên allowedGroups không publish được;
+        // quyền thiết kế tách quyền dữ liệu (designer/admin).
+        assertEquals(403, assertThrows(RecordModelException.class,
+                () -> controller.publish("order", "alice", "tenant-a", "sales"))
+                .status());
+        assertEquals(1, controller.publish("order", "alice", "tenant-a",
+                "sales,designer").version());
         assertEquals(1, controller.versions("order", "alice", "tenant-a", "sales")
                 .size());
     }

@@ -25,6 +25,7 @@ import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DataSourceUtils;
@@ -38,7 +39,11 @@ import com.example.spike.expression.api.ExpressionParser;
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.ActorContext;
+import com.example.spike.recordstore.api.CompiledAccess;
+import com.example.spike.recordstore.api.DataAccessGate;
 import com.example.spike.recordstore.api.DataActionCommand;
+import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.Operation;
 import com.example.spike.recordstore.api.DataActionExecutor;
 import com.example.spike.recordstore.api.DataActionResult;
 import com.example.spike.recordstore.api.ErrorCodes;
@@ -60,6 +65,18 @@ import tools.jackson.databind.ObjectMapper;
  * bước qua {@link RecordStore} tham gia cùng giao dịch (R0), đóng
  * execution {@code succeeded} + kết quả trong cùng giao dịch.
  * Assert/guard/quyền hỏng = rollback toàn bộ, khoá không bị tiêu.
+ *
+ * <p>GĐ5 (lát C): khi bean {@link DataAccessGate} hiện diện,
+ * executor kiểm thêm hai lớp của thiết kế §5 — quyền gọi theo
+ * grant ({@code grant.actions} chứa actionKey trên loại đích)
+ * giao với phạm vi dữ liệu của actor trên từng hàng chạm, kiểm
+ * động dưới khoá hàng (hàng có thể đổi chủ giữa chừng); id
+ * ngoài phạm vi trả 404 thống nhất như không tồn tại, kể cả
+ * dry-run. SoD khai trong định nghĩa ({@code sod.notCreator}/
+ * {@code sod.notLastModifier}) chặn actor tự duyệt hàng mình
+ * tạo/sửa gần nhất; actor tự động hoá (PROCESS/AGENT) không
+ * thoả SoD thay người duyệt. Cổng vắng mặt = GĐ5 chưa bật,
+ * hành vi callerGroups + sàn loại cũ giữ nguyên.
  */
 @Service
 @Profile("postgres")
@@ -81,19 +98,43 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
     private final RecordStore store;
     private final ObjectProvider<ExpressionParser> parser;
     private final ObjectProvider<Evaluator> evaluator;
+    /** Cổng phân quyền GĐ5; null = chưa bật (xem javadoc lớp). */
+    private final DataAccessGate gate;
     private final TransactionTemplate tx;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public JdbcDataActionExecutor(DataSource dataSource, RecordStore store,
                                   ObjectProvider<ExpressionParser> parser,
                                   ObjectProvider<Evaluator> evaluator) {
+        this(dataSource, store, parser, evaluator, (DataAccessGate) null);
+    }
+
+    public JdbcDataActionExecutor(DataSource dataSource, RecordStore store,
+                                  ObjectProvider<ExpressionParser> parser,
+                                  ObjectProvider<Evaluator> evaluator,
+                                  DataAccessGate gate) {
         this.dataSource = dataSource;
         this.store = store;
         this.parser = parser;
         this.evaluator = evaluator;
+        this.gate = gate;
         this.tx = new TransactionTemplate(
                 new DataSourceTransactionManager(dataSource));
         this.tx.setTimeout(TX_TIMEOUT_SECONDS);
+    }
+
+    @Autowired
+    public JdbcDataActionExecutor(
+            DataSource dataSource, RecordStore store,
+            ObjectProvider<ExpressionParser> parser,
+            ObjectProvider<Evaluator> evaluator,
+            ObjectProvider<DataAccessGate> gateProvider) {
+        this(dataSource, store, parser, evaluator,
+                gateProvider.getIfAvailable());
+        if (gate == null) {
+            LOG.warn("DataAccessGate absent: action executor runs"
+                    + " on legacy callerGroups + type floor (GD5 off)");
+        }
     }
 
     /** Trùng khoá idempotency: giao dịch này đã rollback, đọc bản đã commit. */
@@ -139,10 +180,21 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
      * Retention (GĐ2-B): xoá theo lô hàng succeeded quá expires_at,
      * SKIP LOCKED để job song song/replay không chặn nhau; hàng
      * chưa succeeded và change log không bị đụng.
+     *
+     * <p>QA GĐ5 #30: đây là <em>job hệ thống</em> — không actor,
+     * không tenant, và cố ý như vậy: retention áp mọi tenant theo
+     * {@code expires_at} đã chốt lúc đóng execution, caller dự
+     * kiến duy nhất là {@code ExecutionRetentionJob} theo lịch.
+     * Không bề mặt HTTP nào gọi tới đây; đừng nối endpoint vào
+     * phương thức này. Để bề mặt không mù, mỗi lô ghi audit log
+     * số hàng đã xoá <em>theo tenant</em> (RETURNING tenant_id)
+     * kèm mốc cắt — truy được tenant nào mất bao nhiêu execution
+     * ở lượt nào mà không cần actor giả.
      */
     @Override
     public int purgeExpiredExecutions(Instant now, int batchSize) {
         int batch = Math.max(1, Math.min(batchSize, MAX_PURGE_BATCH));
+        Instant cutoff = now == null ? Instant.now() : now;
         try (Connection conn = dataSource.getConnection();
              PreparedStatement ps = conn.prepareStatement(
                      "DELETE FROM data_action_execution WHERE id IN ("
@@ -150,11 +202,25 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                              + "WHERE status = 'succeeded' "
                              + "AND expires_at <= ? "
                              + "ORDER BY expires_at LIMIT ? "
-                             + "FOR UPDATE SKIP LOCKED)")) {
-            ps.setObject(1, OffsetDateTime.ofInstant(
-                    now == null ? Instant.now() : now, ZoneOffset.UTC));
+                             + "FOR UPDATE SKIP LOCKED) "
+                             + "RETURNING tenant_id")) {
+            ps.setObject(1, OffsetDateTime.ofInstant(cutoff,
+                    ZoneOffset.UTC));
             ps.setInt(2, batch);
-            return ps.executeUpdate();
+            Map<String, Integer> perTenant = new LinkedHashMap<>();
+            int deleted = 0;
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    perTenant.merge(rs.getString(1), 1, Integer::sum);
+                    deleted++;
+                }
+            }
+            if (deleted > 0) {
+                LOG.info("audit purgeExpiredExecutions cutoff={}"
+                                + " deleted={} perTenant={}",
+                        cutoff, deleted, perTenant);
+            }
+            return deleted;
         } catch (SQLException e) {
             throw storeError(e);
         }
@@ -205,6 +271,65 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             throw new RecordStoreException(ErrorCodes.NOT_FOUND,
                     "Không tìm thấy hành động");
         }
+        requireGrantAction(actor, command);
+    }
+
+    /**
+     * GĐ5 §5: quyền gọi theo grant — {@code grant.actions} phải
+     * chứa actionKey trên loại đích, giao với callerGroups ở
+     * trên (không lớp nào thay lớp nào). Hành động không đích
+     * không có loại để authorize: chỉ callerGroups + phạm vi
+     * hàng từng bước (ghi rõ là partial trong báo cáo lát).
+     * Grant lấy từ authorize READ ∪ TRANSITION vì {@code actions}
+     * là chiều riêng, không nằm trong operations.
+     */
+    private void requireGrantAction(ActorContext actor,
+                                    DataActionCommand command) {
+        if (gate == null || command.targetTypeKey() == null) {
+            return;
+        }
+        RecordTypeDefinition definition = store
+                .definition(actor, command.targetTypeKey())
+                .orElseThrow(() -> new RecordStoreException(
+                        ErrorCodes.NOT_FOUND,
+                        "Không tìm thấy hành động"));
+        List<DataGrant> grants = new ArrayList<>();
+        for (Operation operation : List.of(Operation.READ,
+                Operation.TRANSITION)) {
+            CompiledAccess access = authorizeOrNull(actor, definition,
+                    operation);
+            if (access != null) {
+                if (access.admin()) {
+                    return;
+                }
+                grants.addAll(access.grants());
+            }
+        }
+        boolean granted = grants.stream().anyMatch(grant ->
+                grant.actions() != null && grant.actions()
+                        .contains(command.actionKey()));
+        if (!granted) {
+            throw new RecordStoreException(ErrorCodes.NOT_FOUND,
+                    "Không tìm thấy hành động");
+        }
+    }
+
+    /** Null khi cổng từ chối thao tác trên loại (fail-closed). */
+    private CompiledAccess authorizeOrNull(ActorContext actor,
+                                           RecordTypeDefinition def,
+                                           Operation operation) {
+        CompiledAccess access;
+        try {
+            access = gate.authorize(actor, def, operation);
+        } catch (RecordStoreException denied) {
+            return null;
+        }
+        if (access == null || (!access.admin()
+                && (access.grants() == null
+                        || access.grants().isEmpty()))) {
+            return null;
+        }
+        return access;
     }
 
     private DataActionResult runInTx(ActorContext actor,
@@ -389,6 +514,27 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 "Kho bản ghi gặp lỗi, thử lại sau");
     }
 
+    /** Luật SoD đọc từ definition_json của version đang chạy. */
+    record SodRule(boolean notCreator, boolean notLastModifier) {
+        boolean declared() {
+            return notCreator || notLastModifier;
+        }
+    }
+
+    /** Dạng khai: {"notCreator":true,"notLastModifier":true}. */
+    static SodRule parseSodRule(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return new SodRule(false, false);
+        }
+        return new SodRule(bool(node, "notCreator"),
+                bool(node, "notLastModifier"));
+    }
+
+    private static boolean bool(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value != null && value.isBoolean() && value.asBoolean();
+    }
+
     // ---- Một lần chạy ----
 
     private final class Run {
@@ -408,6 +554,13 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         private final List<DataActionResult.StepTrace> trace =
                 new ArrayList<>();
         private RecordView target;
+        /** Cache authorize theo (loại, thao tác) trong một lần chạy. */
+        private final Map<String, CompiledAccess> accessCache =
+                new LinkedHashMap<>();
+        private final Map<String, RecordTypeDefinition> definitionCache =
+                new LinkedHashMap<>();
+        private SodRule sod;
+        private boolean sodLoaded;
         private int expandedSteps;
         private int recordsWritten;
         private int stepIndex = -1;
@@ -474,6 +627,11 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 throw new RecordStoreException(ErrorCodes.NOT_FOUND,
                         "Không tìm thấy bản ghi đích");
             }
+            // Phạm vi dữ liệu + SoD kiểm dưới khoá TRƯỚC
+            // expectedRowVersion: ngoài phạm vi không được học
+            // rowVersion hiện tại qua thông điệp xung đột.
+            requireRowScope(target, Operation.READ);
+            requireSod(target);
             if (command.expectedRowVersion() != null
                     && command.expectedRowVersion() != target.rowVersion()) {
                 throw new RecordStoreException(ErrorCodes.VERSION_CONFLICT,
@@ -870,6 +1028,7 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 for (Object item : items) {
                     commands.addAll(movementCommands(append, item));
                 }
+                requireMovementScope(commands);
                 List<MovementApi.MovementResult> results =
                         store.appendMovements(actor, commands);
                 for (Object item : items) {
@@ -1002,6 +1161,19 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                             clientId,
                             parentId, step.businessKey(), step.externalId(),
                             resolveValues(step.fieldValues(), item)));
+            // Tạo hàng ngoài predicate CREATE của chính actor bị
+            // chặn (thiết kế §3) — rollback toàn hành động, không
+            // tạo hàng mình không thấy rồi mất dấu.
+            if (gate != null) {
+                try {
+                    requireRowScope(view, Operation.CREATE);
+                } catch (RecordStoreException outOfScope) {
+                    throw new RecordStoreException(
+                            ErrorCodes.ACTION_GUARD_BLOCKED,
+                            "Bản ghi tạo ra nằm ngoài phạm vi dữ liệu"
+                                    + " được phép");
+                }
+            }
             if (index < 0) {
                 createdByStep.put(step.stepId(), view);
             }
@@ -1014,7 +1186,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         private void updateStep(DataActionCommand.Step.UpdateStep step,
                                 UUID itemTargetId, Object item) {
             RecordView current = requireTarget(step.typeKey(),
-                    itemTargetId != null ? itemTargetId : step.targetId());
+                    itemTargetId != null ? itemTargetId : step.targetId(),
+                    Operation.UPDATE);
             Map<String, Object> data = new LinkedHashMap<>(current.data());
             data.putAll(resolveValues(step.fieldValues(), item));
             RecordView view = store.update(actor,
@@ -1030,7 +1203,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         private void deleteStep(DataActionCommand.Step.DeleteStep step,
                                 UUID itemTargetId) {
             RecordView current = requireTarget(step.typeKey(),
-                    itemTargetId != null ? itemTargetId : step.targetId());
+                    itemTargetId != null ? itemTargetId : step.targetId(),
+                    Operation.DELETE);
             RecordView view = store.delete(actor,
                     new RecordCommands.DeleteRecordCommand(current.id(),
                             current.rowVersion()));
@@ -1045,7 +1219,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 DataActionCommand.Step.TransitionStep step,
                 UUID itemTargetId) {
             RecordView current = requireTarget(step.typeKey(),
-                    itemTargetId != null ? itemTargetId : step.targetId());
+                    itemTargetId != null ? itemTargetId : step.targetId(),
+                    Operation.TRANSITION);
             RecordView view = store.transition(actor,
                     new RecordCommands.TransitionRecordCommand(current.id(),
                             current.rowVersion(), step.transitionName()));
@@ -1064,6 +1239,7 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 Object item) {
             List<MovementApi.AppendCommand> commands =
                     movementCommands(step, item);
+            requireMovementScope(commands);
             List<MovementApi.MovementResult> results =
                     store.appendMovements(actor, commands);
             countWritten(step.stepId());
@@ -1076,6 +1252,8 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 throw invalidStep(step,
                         "reverseMovementsOf cần đích chính");
             }
+            requireRowScope(target, Operation.UPDATE);
+            requireSod(target);
             String reason = resolveText(step.reason(), null);
             List<MovementApi.MovementResult> results =
                     store.reverseMovementsOf(actor,
@@ -1118,6 +1296,33 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 }
                 trace.add(new DataActionResult.StepTrace(step.stepId(),
                         "appendMovement", "APPLIED", result.targetId()));
+            }
+        }
+
+        /**
+         * Mọi đích biến động phải trong phạm vi UPDATE của actor
+         * dưới khoá trước khi ghi; đích ngoài phạm vi = 404
+         * thống nhất. Đích vừa tạo trong lần chạy này đã qua
+         * kiểm CREATE và hàng còn khoá — kiểm lại vẫn đúng vì
+         * predicate CREATE/UPDATE có thể khác nhau.
+         */
+        private void requireMovementScope(
+                List<MovementApi.AppendCommand> commands) {
+            if (gate == null) {
+                return;
+            }
+            Set<String> seen = new LinkedHashSet<>();
+            for (MovementApi.AppendCommand append : commands) {
+                String key = append.targetTypeKey() + ":"
+                        + append.targetId();
+                if (!seen.add(key)) {
+                    continue;
+                }
+                RecordView view = store.getForUpdate(actor,
+                        append.targetTypeKey(), append.targetId())
+                        .orElseThrow(this::notFoundTarget);
+                requireRowScope(view, Operation.UPDATE);
+                requireSod(view);
             }
         }
 
@@ -1296,6 +1501,18 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
         }
 
         private RecordView requireTarget(String typeKey, UUID targetId) {
+            return requireTarget(typeKey, targetId, Operation.UPDATE);
+        }
+
+        /**
+         * Đích của bước dưới khoá hàng + phạm vi dữ liệu GĐ5:
+         * hàng ngoài predicate của actor cho thao tác này trả
+         * 404 thống nhất như không tồn tại (không oracle), SoD
+         * kiểm trên chính hàng chạm.
+         */
+        private RecordView requireTarget(String typeKey, UUID targetId,
+                                         Operation operation) {
+            RecordView view;
             if (targetId == null) {
                 if (target == null) {
                     throw new RecordStoreException(
@@ -1304,15 +1521,131 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 }
                 // Nạp lại trong giao dịch: rowVersion mới nhất sau
                 // các bước trước, hàng đã khoá từ lockTarget/bước trước.
-                return store.getForUpdate(actor, target.typeKey(),
+                view = store.getForUpdate(actor, target.typeKey(),
                         target.id()).orElseThrow(() ->
                         new RecordStoreException(ErrorCodes.NOT_FOUND,
                                 "Không tìm thấy bản ghi đích"));
+            } else {
+                view = store.getForUpdate(actor, typeKey, targetId)
+                        .orElseThrow(() -> new RecordStoreException(
+                                ErrorCodes.NOT_FOUND,
+                                "Không tìm thấy bản ghi đích"));
             }
-            return store.getForUpdate(actor, typeKey, targetId)
-                    .orElseThrow(() -> new RecordStoreException(
-                            ErrorCodes.NOT_FOUND,
-                            "Không tìm thấy bản ghi đích"));
+            requireRowScope(view, operation);
+            requireSod(view);
+            return view;
+        }
+
+        /** Phạm vi hàng theo cổng; vắng cổng = hành vi cũ. */
+        private void requireRowScope(RecordView view,
+                                     Operation operation) {
+            if (gate == null) {
+                return;
+            }
+            CompiledAccess access = accessFor(view.typeKey(),
+                    operation);
+            if (access == null) {
+                throw notFoundTarget();
+            }
+            if (access.admin()) {
+                return;
+            }
+            Map<String, Object> row = JdbcProjectionService.rowMap(
+                    view.typeKey(), view.status(), view.data(),
+                    view.createdBy(), view.updatedBy(), view.id(),
+                    actor.tenantId());
+            for (DataGrant grant : access.grants()) {
+                if (gate.rowMatches(actor, grant, row)) {
+                    return;
+                }
+            }
+            throw notFoundTarget();
+        }
+
+        private RecordStoreException notFoundTarget() {
+            return new RecordStoreException(ErrorCodes.NOT_FOUND,
+                    "Không tìm thấy bản ghi đích");
+        }
+
+        private CompiledAccess accessFor(String typeKey,
+                                         Operation operation) {
+            String key = typeKey + ":" + operation;
+            if (!accessCache.containsKey(key)) {
+                RecordTypeDefinition definition = definitionCache
+                        .computeIfAbsent(typeKey, type -> store
+                                .definition(actor, type).orElse(null));
+                accessCache.put(key, definition == null ? null
+                        : authorizeOrNull(actor, definition,
+                                operation));
+            }
+            return accessCache.get(key);
+        }
+
+        // ---- SoD khai trong định nghĩa hành động ----
+
+        private void requireSod(RecordView view) {
+            SodRule rule = sodRule();
+            if (!rule.declared()) {
+                return;
+            }
+            // Automation không thoả SoD thay người duyệt (§5).
+            if (actor.source() == ActorContext.Source.PROCESS
+                    || actor.source() == ActorContext.Source.AGENT) {
+                throw sodBlocked();
+            }
+            if (rule.notCreator()
+                    && actor.userId().equals(view.createdBy())) {
+                throw sodBlocked();
+            }
+            if (rule.notLastModifier()
+                    && actor.userId().equals(view.updatedBy())) {
+                throw sodBlocked();
+            }
+        }
+
+        private RecordStoreException sodBlocked() {
+            return new RecordStoreException(
+                    ErrorCodes.ACTION_GUARD_BLOCKED,
+                    "Người tạo hoặc sửa gần nhất không được tự thực"
+                            + " hiện hành động này");
+        }
+
+        /**
+         * Đọc khai báo {@code sod} từ hàng định nghĩa đã publish
+         * của đúng version lệnh đang chạy, trong giao dịch hiện
+         * tại. Định nghĩa không có trong DB (lệnh dựng tay) hoặc
+         * không khai sod = không SoD (tương thích ngược).
+         */
+        private SodRule sodRule() {
+            if (!sodLoaded) {
+                sodLoaded = true;
+                sod = loadSodRule();
+            }
+            return sod;
+        }
+
+        private SodRule loadSodRule() {
+            Connection conn = DataSourceUtils.getConnection(dataSource);
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT definition_json::text"
+                            + " FROM data_action_definition"
+                            + " WHERE tenant_id = ? AND action_key = ?"
+                            + " AND version = ?")) {
+                ps.setString(1, actor.tenantId());
+                ps.setString(2, command.actionKey());
+                ps.setInt(3, command.actionVersion());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return new SodRule(false, false);
+                    }
+                    return parseSodRule(mapper.readTree(rs.getString(1))
+                            .get("sod"));
+                }
+            } catch (SQLException e) {
+                throw storeError(e);
+            } finally {
+                DataSourceUtils.releaseConnection(conn, dataSource);
+            }
         }
 
         private void refreshTarget(RecordView view) {

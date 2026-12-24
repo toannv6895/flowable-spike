@@ -24,6 +24,13 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * đầu vào lạ bị từ chối, không bỏ qua im lặng. Bước dùng chung
  * hình dạng {@link DataActionCommand.Step} của executor — một
  * hình dạng duy nhất, không bản sao định nghĩa/executor lệch nhau.
+ *
+ * <p>GĐ5: {@code sod} khai phân tách nhiệm vụ (thiết kế §5) —
+ * {@code notCreator}: actor không được thực hiện hành động trên
+ * hàng mình tạo; {@code notLastModifier}: không trên hàng mình
+ * sửa gần nhất. Tuỳ chọn, vắng mặt = không SoD (tương thích
+ * ngược mọi định nghĩa cũ); executor đọc khai báo từ
+ * definition_json của đúng version đang chạy và kiểm dưới khoá.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DataActionDefinition(String tenantId, String actionKey,
@@ -33,7 +40,37 @@ public record DataActionDefinition(String tenantId, String actionKey,
                                    String targetTypeKey,
                                    List<InputDef> inputs,
                                    List<DataActionCommand.Step> steps,
-                                   String contentHash) {
+                                   String contentHash, SodDef sod) {
+
+    /** Tương thích ngược: định nghĩa chưa khai SoD. */
+    public DataActionDefinition(String tenantId, String actionKey,
+                                int version, Status status,
+                                Map<String, String> labels,
+                                List<String> callerGroups,
+                                String targetTypeKey,
+                                List<InputDef> inputs,
+                                List<DataActionCommand.Step> steps,
+                                String contentHash) {
+        this(tenantId, actionKey, version, status, labels,
+                callerGroups, targetTypeKey, inputs, steps,
+                contentHash, null);
+    }
+
+    /** Khai báo SoD; cả hai false = không áp SoD. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record SodDef(boolean notCreator,
+                         boolean notLastModifier) {
+
+        /** Thiếu trường = false, không lỗi null-primitive. */
+        @JsonCreator
+        public SodDef(
+                @JsonProperty("notCreator") Boolean notCreator,
+                @JsonProperty("notLastModifier")
+                Boolean notLastModifier) {
+            this(Boolean.TRUE.equals(notCreator),
+                    Boolean.TRUE.equals(notLastModifier));
+        }
+    }
 
     public enum Status { DRAFT, PUBLISHED, RETIRED }
 
@@ -52,10 +89,12 @@ public record DataActionDefinition(String tenantId, String actionKey,
             @JsonProperty("targetTypeKey") String targetTypeKey,
             @JsonProperty("inputs") List<InputDef> inputs,
             @JsonProperty("steps") List<DataActionCommand.Step> steps,
-            @JsonProperty("contentHash") String contentHash) {
+            @JsonProperty("contentHash") String contentHash,
+            @JsonProperty("sod") SodDef sod) {
         this(tenantId, actionKey, version == null ? 0 : version,
                 status == null ? Status.DRAFT : status, labels,
-                callerGroups, targetTypeKey, inputs, steps, contentHash);
+                callerGroups, targetTypeKey, inputs, steps, contentHash,
+                sod);
     }
 
     /** Đầu vào khai báo: tên + bắt buộc; giá trị kiểm ở executor/bước. */
@@ -77,6 +116,12 @@ public record DataActionDefinition(String tenantId, String actionKey,
     @JsonIgnore
     public List<InputDef> safeInputs() {
         return inputs == null ? List.of() : inputs;
+    }
+
+    @JsonIgnore
+    public boolean sodDeclared() {
+        return sod != null
+                && (sod.notCreator() || sod.notLastModifier());
     }
 
     @JsonIgnore

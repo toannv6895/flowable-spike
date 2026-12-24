@@ -86,12 +86,13 @@ class DataActionPublishPgTest {
              Statement st = conn.createStatement()) {
             st.execute("DROP SCHEMA IF EXISTS gd2a_test CASCADE");
             st.execute("CREATE SCHEMA gd2a_test");
+            st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA gd2a_test");
         }
         ds = new PGSimpleDataSource();
         ds.setUrl(url);
         ds.setUser(adminDs.getUser());
         ds.setPassword(adminDs.getPassword());
-        ds.setCurrentSchema("gd2a_test");
+        ds.setCurrentSchema("gd2a_test,public");
         Path migrations = Path.of("../../../app/src/main/resources/db/"
                 + "migration");
         try (Connection conn = ds.getConnection();
@@ -103,6 +104,9 @@ class DataActionPublishPgTest {
                     "V38__record_movement_rollup.sql",
                     "V37__data_action_definition.sql",
                     "V39__event_outbox.sql",
+                    "V43__data_access_policy.sql",
+                    "V42__external_call_journal.sql",
+                    "V41__record_projection.sql",
                     "V40__event_delivery_relay.sql")) {
                 st.execute(Files.readString(migrations.resolve(file)));
             }

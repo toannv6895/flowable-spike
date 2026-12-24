@@ -90,12 +90,13 @@ class EventOutboxPgTest {
              Statement st = conn.createStatement()) {
             st.execute("DROP SCHEMA IF EXISTS gd4o_test CASCADE");
             st.execute("CREATE SCHEMA gd4o_test");
+            st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA gd4o_test");
         }
         ds = new PGSimpleDataSource();
         ds.setUrl(url);
         ds.setUser(adminDs.getUser());
         ds.setPassword(adminDs.getPassword());
-        ds.setCurrentSchema("gd4o_test");
+        ds.setCurrentSchema("gd4o_test,public");
         Path migrations = Path.of("../../../app/src/main/resources/db/"
                 + "migration");
         try (Connection conn = ds.getConnection();
@@ -104,8 +105,12 @@ class EventOutboxPgTest {
                     "V34__record_index_shape.sql",
                     "V35__record_change_log_transitioned.sql",
                     "V36__data_action_execution.sql",
+                    "V37__data_action_definition.sql",
                     "V38__record_movement_rollup.sql",
                     "V39__event_outbox.sql",
+                    "V43__data_access_policy.sql",
+                    "V42__external_call_journal.sql",
+                    "V41__record_projection.sql",
                     "V40__event_delivery_relay.sql")) {
                 st.execute(Files.readString(migrations.resolve(file)));
             }

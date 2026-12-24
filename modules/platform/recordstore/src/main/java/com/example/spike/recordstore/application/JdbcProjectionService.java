@@ -28,12 +28,20 @@ import javax.sql.DataSource;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.ActorContext;
+import com.example.spike.recordstore.api.CompiledAccess;
+import com.example.spike.recordstore.api.DataAccessGate;
+import com.example.spike.recordstore.api.DataGrant;
 import com.example.spike.recordstore.api.ErrorCodes;
+import com.example.spike.recordstore.api.Operation;
 import com.example.spike.recordstore.api.ProjectionApi;
 import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.domain.ProjectionPolicy;
@@ -57,6 +65,21 @@ import tools.jackson.databind.ObjectMapper;
  * chiếu kể cả số tổng. Chiếu cục bộ trong PostgreSQL là bản tương
  * đương mặc định; chỉ mục ngoài là adapter tuỳ chọn, hỏng thì tìm
  * kiếm suy giảm có nhãn về bản cục bộ.
+ *
+ * <p>GĐ5 (lát C): khi bean {@link DataAccessGate} hiện diện, mọi
+ * bề mặt đọc của lớp này đi qua cổng phân quyền dữ liệu —
+ * search {@code SEARCH}, lịch sử {@code READ}, xuất CSV
+ * {@code EXPORT}: loại không có grant bị loại khỏi search, hàng
+ * ngoài predicate của actor bị loại <em>trước</em> khi đếm tổng/
+ * phân trang (tổng là dữ liệu), trường ẩn/sensitive vắng cả tên
+ * lẫn giá trị và lọc trên trường ẩn là lỗi nêu trường. Predicate
+ * hàng kiểm lại trên bản ghi nóng (nguồn sự thật) bằng
+ * {@code rowMatches} vì tài liệu chiếu không chứa mọi trường
+ * predicate; thu hồi quyền có hiệu lực ngay ở truy vấn kế tiếp,
+ * không chờ rebuild chiếu. Cổng vắng mặt = GĐ5 chưa bật cho
+ * tenant (thiết kế §7: tắt cờ quay về {@code allowedGroups}),
+ * hành vi GĐ4 giữ nguyên; export là bề mặt mới nên vắng cổng thì
+ * đóng (fail-closed), không xuất theo quyền loại cũ.
  */
 @Service
 @Profile("postgres")
@@ -66,10 +89,19 @@ public class JdbcProjectionService implements ProjectionApi {
             LoggerFactory.getLogger(JdbcProjectionService.class);
     private static final int MAX_LAG_SAMPLES = 1_000;
     private static final int MAX_REBUILD_ROUNDS = 10_000;
+    /** Trần ứng viên search khi lọc predicate hàng trong bộ nhớ. */
+    static final int SEARCH_CANDIDATE_CAP = 5_000;
+    /** Trần dòng một lần xuất CSV (governor bề mặt xuất). */
+    static final int EXPORT_MAX_ROWS = 10_000;
+    static final int EXPORT_DEFAULT_ROWS = 1_000;
+    /** Trần hàng quét khi xuất trước khi lọc predicate. */
+    static final int EXPORT_SCAN_CAP = 50_000;
 
     private final DataSource dataSource;
     private final ProjectionProperties properties;
     private final QuickwitProjectionAdapter external;
+    /** Cổng phân quyền GĐ5; null = chưa bật (xem javadoc lớp). */
+    private final DataAccessGate gate;
     private final ProjectionDefinitions definitions =
             new ProjectionDefinitions();
     private final ObjectMapper mapper = definitions.mapper();
@@ -87,9 +119,31 @@ public class JdbcProjectionService implements ProjectionApi {
     public JdbcProjectionService(DataSource dataSource,
                                  ProjectionProperties properties,
                                  QuickwitProjectionAdapter external) {
+        this(dataSource, properties, external, (DataAccessGate) null);
+    }
+
+    public JdbcProjectionService(DataSource dataSource,
+                                 ProjectionProperties properties,
+                                 QuickwitProjectionAdapter external,
+                                 DataAccessGate gate) {
         this.dataSource = dataSource;
         this.properties = properties;
         this.external = external;
+        this.gate = gate;
+    }
+
+    @Autowired
+    public JdbcProjectionService(
+            DataSource dataSource, ProjectionProperties properties,
+            QuickwitProjectionAdapter external,
+            ObjectProvider<DataAccessGate> gateProvider) {
+        this(dataSource, properties, external,
+                gateProvider.getIfAvailable());
+        if (gate == null) {
+            LOG.warn("DataAccessGate absent: projection search runs"
+                    + " on legacy type-level allowedGroups (GD5 off);"
+                    + " CSV export stays closed");
+        }
     }
 
     // ---- Consumer ----
@@ -381,13 +435,32 @@ public class JdbcProjectionService implements ProjectionApi {
 
     @Override
     public SearchResult search(ActorContext actor, SearchQuery query) {
+        // QA GĐ5 #19: hàng xoá mềm không phải bề mặt công khai —
+        // chỉ admin tenant bật được, và mỗi lần bật ghi audit.
+        if (query.includeDeleted()) {
+            requireAdmin(actor);
+            LOG.info("audit search includeDeleted tenant={} actor={}",
+                    actor.tenantId(), actor.userId());
+        }
         return inTx(conn -> {
             Map<String, ProjectionPolicy> policies =
                     definitions.policies(conn, actor.tenantId());
-            List<String> allowedTypes = allowedTypes(actor, policies,
-                    query.typeKeys());
-            validateFieldFilters(query, allowedTypes, policies);
-            Backlog backlog = backlog(conn, actor.tenantId());
+            // GĐ5: cổng là thẩm quyền duy nhất khi hiện diện —
+            // authorize SEARCH từng loại, loại bị từ chối vắng
+            // mặt lặng lẽ (search đa loại không 403 vì một loại).
+            Map<String, CompiledAccess> access = gate == null ? null
+                    : authorizeTypes(actor, policies, query.typeKeys(),
+                            Operation.SEARCH);
+            List<String> allowedTypes = access == null
+                    ? allowedTypes(actor, policies, query.typeKeys())
+                    : new ArrayList<>(access.keySet());
+            validateFieldFilters(query, allowedTypes, policies, access);
+            // Tồn đọng báo theo phạm vi actor thấy được, không
+            // phải số toàn tenant cho mọi người search (QA #19);
+            // admin vận hành vẫn thấy toàn tenant ở status().
+            Backlog backlog = ProjectionDefinitions.isAdmin(actor)
+                    ? backlog(conn, actor.tenantId())
+                    : backlog(conn, actor.tenantId(), allowedTypes);
             if (allowedTypes.isEmpty()) {
                 return new SearchResult(0, List.of(), backlog.asOf(),
                         backlog.count(), backlog.oldestAgeSeconds(),
@@ -395,21 +468,21 @@ public class JdbcProjectionService implements ProjectionApi {
             }
             if (properties.externalBackend()) {
                 try {
-                    return searchExternal(actor, query, allowedTypes,
-                            policies, backlog);
+                    return searchExternal(conn, actor, query,
+                            allowedTypes, policies, backlog, access);
                 } catch (RuntimeException e) {
                     lastExternalError = e.getMessage();
                     LOG.warn("External projection search failed,"
                             + " falling back: {}", e.getMessage());
                     SearchResult local = searchLocal(conn, actor, query,
-                            allowedTypes, policies, backlog);
+                            allowedTypes, policies, backlog, access);
                     return new SearchResult(local.total(), local.hits(),
                             local.asOf(), local.backlogCount(),
                             local.oldestBacklogAgeSeconds(), true);
                 }
             }
-            return searchLocal(conn, actor, query, allowedTypes, policies,
-                    backlog);
+            return searchLocal(conn, actor, query, allowedTypes,
+                    policies, backlog, access);
         });
     }
 
@@ -417,7 +490,8 @@ public class JdbcProjectionService implements ProjectionApi {
                                      SearchQuery query,
                                      List<String> allowedTypes,
                                      Map<String, ProjectionPolicy> policies,
-                                     Backlog backlog)
+                                     Backlog backlog,
+                                     Map<String, CompiledAccess> access)
             throws SQLException {
         StringBuilder where = new StringBuilder(
                 " WHERE tenant_id = ? AND type_key = ANY(?)");
@@ -448,8 +522,14 @@ public class JdbcProjectionService implements ProjectionApi {
         // đã chiếu trước khi trường thành nhạy cảm không được làm
         // lộ tồn tại qua khớp truy vấn hay số tổng (F10).
         boolean textQuery = !normalized.isBlank();
-        int fetchLimit = textQuery ? 5_000 : query.size();
-        int fetchOffset = textQuery ? 0 : query.page() * query.size();
+        // Có cổng: predicate hàng lọc sau khi nạp ứng viên nên
+        // phải nạp tới trần rồi mới đếm/phân trang — tổng và
+        // trang đều sau predicate, không đếm nhanh toàn tenant.
+        boolean postFilter = textQuery || access != null;
+        int fetchLimit = postFilter ? SEARCH_CANDIDATE_CAP
+                : query.size();
+        int fetchOffset = postFilter ? 0
+                : query.page() * query.size();
         List<Hit> candidates = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT record_id, type_key, status, fields::text,"
@@ -465,8 +545,11 @@ public class JdbcProjectionService implements ProjectionApi {
                     String typeKey = rs.getString(2);
                     Map<String, Object> fields = policies.get(typeKey)
                             .filterFields(parseMap(rs.getString(4)));
-                    if (textQuery && !matchesText(policies.get(typeKey),
-                            fields, normalized)) {
+                    // Có cổng: khớp văn bản kiểm lại sau mặt nạ
+                    // trường trong verifyHits — trường ẩn không
+                    // được làm lộ tồn tại qua khớp/tổng.
+                    if (access == null && textQuery && !matchesText(
+                            policies.get(typeKey), fields, normalized)) {
                         continue;
                     }
                     candidates.add(new Hit(rs.getObject(1, UUID.class),
@@ -475,9 +558,15 @@ public class JdbcProjectionService implements ProjectionApi {
                 }
             }
         }
+        boolean truncated = false;
+        if (access != null) {
+            truncated = candidates.size() >= SEARCH_CANDIDATE_CAP;
+            candidates = verifyHits(conn, actor, query, candidates,
+                    policies, access, normalized);
+        }
         long total;
         List<Hit> hits;
-        if (textQuery) {
+        if (postFilter) {
             total = candidates.size();
             int from = Math.min(query.page() * query.size(),
                     candidates.size());
@@ -497,15 +586,26 @@ public class JdbcProjectionService implements ProjectionApi {
         }
         return new SearchResult(total, hits, backlog.asOf(),
                 backlog.count(), backlog.oldestAgeSeconds(),
-                backlog.count() > 0 || lastExternalError != null);
+                backlog.count() > 0 || lastExternalError != null
+                        || truncated);
     }
 
-    private SearchResult searchExternal(ActorContext actor,
+    private SearchResult searchExternal(Connection conn,
+                                        ActorContext actor,
                                         SearchQuery query,
                                         List<String> allowedTypes,
                                         Map<String, ProjectionPolicy> policies,
-                                        Backlog backlog) {
+                                        Backlog backlog,
+                                        Map<String, CompiledAccess> access)
+            throws SQLException {
         int fetch = (query.page() + 1) * query.size() * 4 + 100;
+        if (access != null) {
+            // Predicate hàng lọc sau chỉ mục ngoài: nạp cửa sổ
+            // rộng hơn để tổng sau predicate không hụt lặng lẽ;
+            // chạm trần thì gắn nhãn suy giảm.
+            fetch = Math.min(SEARCH_CANDIDATE_CAP,
+                    Math.max(fetch, 1_000));
+        }
         List<Map<String, Object>> raw = external.search(actor.tenantId(),
                 allowedTypes, ProjectionPolicy.normalize(query.text()),
                 query.status(), query.includeDeleted(), fetch);
@@ -549,12 +649,18 @@ public class JdbcProjectionService implements ProjectionApi {
                     Instant.parse(String.valueOf(doc.get("updated_at"))),
                     Boolean.TRUE.equals(doc.get("deleted"))));
         }
+        boolean truncated = access != null && raw.size() >= fetch;
+        if (access != null) {
+            all = verifyHits(conn, actor, query, all, policies, access,
+                    ProjectionPolicy.normalize(query.text()));
+        }
         all.sort(Comparator.comparing(Hit::updatedAt).reversed());
         int from = Math.min(query.page() * query.size(), all.size());
         int to = Math.min(from + query.size(), all.size());
         return new SearchResult(all.size(), all.subList(from, to),
                 backlog.asOf(), backlog.count(),
-                backlog.oldestAgeSeconds(), backlog.count() > 0);
+                backlog.oldestAgeSeconds(),
+                backlog.count() > 0 || truncated);
     }
 
     @Override
@@ -564,11 +670,32 @@ public class JdbcProjectionService implements ProjectionApi {
         return inTx(conn -> {
             ProjectionPolicy policy = definitions
                     .policy(conn, actor.tenantId(), typeKey)
-                    .filter(p -> ProjectionDefinitions.actorAllowed(
-                            actor, p.definition()))
+                    .filter(p -> gate != null
+                            || ProjectionDefinitions.actorAllowed(
+                                    actor, p.definition()))
                     .orElseThrow(() -> new RecordStoreException(
                             ErrorCodes.NOT_FOUND,
                             "Không tìm thấy bản ghi"));
+            // GĐ5: lịch sử là bề mặt đọc — hàng ngoài phạm vi =
+            // 404 như không tồn tại, payload cắt theo trường
+            // actor đọc được trên chính hàng đó.
+            Set<String> readable = null;
+            if (gate != null) {
+                CompiledAccess access = authorizeOrNull(actor,
+                        policy.definition(), Operation.READ);
+                HotRow hot = loadHotRows(conn, actor.tenantId(),
+                        List.of(recordId)).get(recordId);
+                if (access == null || hot == null
+                        || !typeKey.equals(hot.typeKey())
+                        || !rowInScope(actor, access, hot)) {
+                    throw new RecordStoreException(
+                            ErrorCodes.NOT_FOUND,
+                            "Không tìm thấy bản ghi");
+                }
+                readable = gate.readableFieldsForRow(actor, access,
+                        rowMap(hot));
+            }
+            Set<String> readableFields = readable;
             List<HistoryEntry> entries = new ArrayList<>();
             try (PreparedStatement ps = conn.prepareStatement(
                     "SELECT event_id, op, actor_id, changed_fields::text,"
@@ -586,10 +713,12 @@ public class JdbcProjectionService implements ProjectionApi {
                         entries.add(new HistoryEntry("change",
                                 rs.getString(1), rs.getString(2), null,
                                 null, null, rs.getString(3),
-                                policy.filterChangedFields(parseStringList(
-                                        rs.getString(4))),
-                                policy.filterPayload(
-                                        parseMap(rs.getString(5))),
+                                maskChangedFields(policy,
+                                        parseStringList(rs.getString(4)),
+                                        readableFields),
+                                maskPayload(policy,
+                                        parseMap(rs.getString(5)),
+                                        readableFields),
                                 instant(rs, 6)));
                     }
                 }
@@ -599,9 +728,9 @@ public class JdbcProjectionService implements ProjectionApi {
             Map<UUID, HistoryEntry> movements = new LinkedHashMap<>();
             Map<String, BigDecimal> totals = new LinkedHashMap<>();
             collectMovements(conn, actor, typeKey, recordId, policy,
-                    movements, true);
+                    movements, true, readableFields);
             collectMovements(conn, actor, typeKey, recordId, policy,
-                    movements, false);
+                    movements, false, readableFields);
             for (HistoryEntry entry : movements.values()) {
                 totals.merge(entry.fieldKey(),
                         new BigDecimal(entry.delta()), BigDecimal::add);
@@ -615,7 +744,9 @@ public class JdbcProjectionService implements ProjectionApi {
             Map<String, String> totalText = new LinkedHashMap<>();
             totals.forEach((k, v) -> totalText.put(k,
                     v.stripTrailingZeros().toPlainString()));
-            Backlog backlog = backlog(conn, actor.tenantId());
+            Backlog backlog = ProjectionDefinitions.isAdmin(actor)
+                    ? backlog(conn, actor.tenantId())
+                    : backlog(conn, actor.tenantId(), List.of(typeKey));
             return new HistoryResult(entries, totalText, backlog.asOf(),
                     backlog.count());
         });
@@ -625,7 +756,9 @@ public class JdbcProjectionService implements ProjectionApi {
                                   String typeKey, UUID recordId,
                                   ProjectionPolicy policy,
                                   Map<UUID, HistoryEntry> into,
-                                  boolean hot) throws SQLException {
+                                  boolean hot,
+                                  Set<String> readableFields)
+            throws SQLException {
         String sql = hot
                 ? "SELECT id, field_key, delta, balance_after, kind,"
                         + " actor_id, created_at FROM record_movement"
@@ -643,7 +776,10 @@ public class JdbcProjectionService implements ProjectionApi {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     String fieldKey = rs.getString(2);
-                    if (!policy.isProjectable(fieldKey)) {
+                    if (!policy.isProjectable(fieldKey)
+                            || (readableFields != null
+                                    && !readableFields
+                                            .contains(fieldKey))) {
                         continue;
                     }
                     UUID movementId = rs.getObject(1, UUID.class);
@@ -777,6 +913,28 @@ public class JdbcProjectionService implements ProjectionApi {
                         desensitizeMovements(conn, actor, policies));
                 return out;
             });
+            // QA GĐ5 #24: khử nhạy cảm outbox (F10) trước đây
+            // không có caller — nối vào cùng endpoint admin này:
+            // mọi trường nhạy cảm/suy diễn theo chính sách hiện
+            // tại bị gỡ khỏi payload sự kiện đã phát, audit nằm
+            // trong event_outbox_redaction của maintenance.
+            Map<String, ProjectionPolicy> current = inTx(conn ->
+                    definitions.policies(conn, actor.tenantId()));
+            var maintenance = new com.example.spike.recordstore
+                    .infrastructure.EventOutboxMaintenance(dataSource);
+            long outboxScanned = 0;
+            long outboxRedacted = 0;
+            for (ProjectionPolicy policy : current.values()) {
+                for (String field : policy.hiddenFields()) {
+                    var result = maintenance.desensitizeField(actor,
+                            policy.definition().typeKey(), field,
+                            "desensitize theo chinh sach hien tai");
+                    outboxScanned += result.scanned();
+                    outboxRedacted += result.redacted();
+                }
+            }
+            counts.put("outboxEventsScanned", outboxScanned);
+            counts.put("outboxEventsRedacted", outboxRedacted);
             finishRun(runId, "done", counts);
             Backlog backlog = inTx(conn -> backlog(conn, actor.tenantId()));
             return new AdminResult("desensitize", counts, backlog.asOf(),
@@ -1137,6 +1295,17 @@ public class JdbcProjectionService implements ProjectionApi {
 
     private Backlog backlog(Connection conn, String tenantId)
             throws SQLException {
+        return backlog(conn, tenantId, null);
+    }
+
+    /**
+     * Tồn đọng trong phạm vi loại actor thấy được ({@code null} =
+     * toàn tenant, chỉ đường admin). {@code asOf} là mốc cursor
+     * tenant — thời điểm, không phải số lượng dữ liệu người khác.
+     */
+    private Backlog backlog(Connection conn, String tenantId,
+                            List<String> typeScope)
+            throws SQLException {
         long changeCursor = cursorSeq(conn, tenantId, "change");
         long movementCursor = cursorSeq(conn, tenantId, "movement");
         Instant changeAsOf = null;
@@ -1155,11 +1324,20 @@ public class JdbcProjectionService implements ProjectionApi {
         }
         long count = 0;
         Instant oldest = null;
+        String changeScope = typeScope == null ? ""
+                : " AND type_key = ANY(?)";
+        String movementScope = typeScope == null ? ""
+                : " AND target_type_key = ANY(?)";
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT count(*), min(at) FROM record_change_log"
-                        + " WHERE tenant_id = ? AND seq > ?")) {
+                        + " WHERE tenant_id = ? AND seq > ?"
+                        + changeScope)) {
             ps.setString(1, tenantId);
             ps.setLong(2, changeCursor);
+            if (typeScope != null) {
+                ps.setArray(3, conn.createArrayOf("text",
+                        typeScope.toArray(new String[0])));
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 count += rs.getLong(1);
@@ -1168,9 +1346,14 @@ public class JdbcProjectionService implements ProjectionApi {
         }
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT count(*), min(created_at) FROM record_movement"
-                        + " WHERE tenant_id = ? AND seq > ?")) {
+                        + " WHERE tenant_id = ? AND seq > ?"
+                        + movementScope)) {
             ps.setString(1, tenantId);
             ps.setLong(2, movementCursor);
+            if (typeScope != null) {
+                ps.setArray(3, conn.createArrayOf("text",
+                        typeScope.toArray(new String[0])));
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 count += rs.getLong(1);
@@ -1268,9 +1451,10 @@ public class JdbcProjectionService implements ProjectionApi {
         return out;
     }
 
-    private void validateFieldFilters(SearchQuery query,
-                                      List<String> allowedTypes,
-                                      Map<String, ProjectionPolicy> policies) {
+    private void validateFieldFilters(
+            SearchQuery query, List<String> allowedTypes,
+            Map<String, ProjectionPolicy> policies,
+            Map<String, CompiledAccess> access) {
         for (String field : query.fieldEquals().keySet()) {
             boolean projectableSomewhere = allowedTypes.stream()
                     .anyMatch(type -> policies.get(type)
@@ -1282,7 +1466,420 @@ public class JdbcProjectionService implements ProjectionApi {
                         ErrorCodes.QUERY_FIELD_NOT_ALLOWED,
                         "Trường lọc không được phép: " + field);
             }
+            if (access != null) {
+                // Lọc trên trường ẩn là oracle dò giá trị (thiết
+                // kế §0.3): loại nào có trường đó mà actor không
+                // đọc đồng nhất được thì lỗi nêu trường, không
+                // lặng lẽ bỏ điều kiện.
+                for (String type : allowedTypes) {
+                    ProjectionPolicy policy = policies.get(type);
+                    if (policy.definition().field(field) == null) {
+                        continue;
+                    }
+                    if (policy.isHidden(field)) {
+                        throw new RecordStoreException(
+                                ErrorCodes.QUERY_FIELD_NOT_ALLOWED,
+                                "Trường lọc không được phép: " + field);
+                    }
+                    gate.assertFieldQueryable(access.get(type), field);
+                }
+            }
         }
+    }
+
+    // ---- Cổng phân quyền GĐ5: search/history/export ----
+
+    /**
+     * Authorize từng loại cho một thao tác; loại bị cổng từ chối
+     * (ném lỗi hoặc không grant nào và không phải admin) vắng mặt
+     * khỏi kết quả — bề mặt đa loại không lộ loại nào tồn tại.
+     */
+    private Map<String, CompiledAccess> authorizeTypes(
+            ActorContext actor,
+            Map<String, ProjectionPolicy> policies,
+            List<String> requested, Operation operation) {
+        Map<String, CompiledAccess> out = new LinkedHashMap<>();
+        for (Map.Entry<String, ProjectionPolicy> entry
+                : policies.entrySet()) {
+            if (!requested.isEmpty()
+                    && !requested.contains(entry.getKey())) {
+                continue;
+            }
+            CompiledAccess access = authorizeOrNull(actor,
+                    entry.getValue().definition(), operation);
+            if (access != null) {
+                out.put(entry.getKey(), access);
+            }
+        }
+        return out;
+    }
+
+    /** Null khi cổng từ chối thao tác trên loại (fail-closed). */
+    private CompiledAccess authorizeOrNull(ActorContext actor,
+                                           RecordTypeDefinition def,
+                                           Operation operation) {
+        CompiledAccess access;
+        try {
+            access = gate.authorize(actor, def, operation);
+        } catch (RecordStoreException denied) {
+            return null;
+        }
+        if (access == null || (!access.admin()
+                && (access.grants() == null
+                        || access.grants().isEmpty()))) {
+            return null;
+        }
+        return access;
+    }
+
+    /** Hàng nóng tối thiểu để kiểm predicate + mặt nạ trường. */
+    record HotRow(UUID id, String typeKey, String status,
+                  Map<String, Object> data, String createdBy,
+                  String updatedBy, Instant deletedAt) {
+    }
+
+    /**
+     * Map hàng đưa cho cổng: dữ liệu trường + khoá hệ thống.
+     * Giá trị giữ nguyên dạng lưu (decimal là chuỗi) — cổng tự
+     * ép kiểu theo định nghĩa khi so predicate.
+     */
+    static Map<String, Object> rowMap(String typeKey, String status,
+                                      Map<String, Object> data,
+                                      String createdBy,
+                                      String updatedBy, UUID id,
+                                      String tenantId) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        if (data != null) {
+            row.putAll(data);
+        }
+        row.put("id", id == null ? null : id.toString());
+        row.put("typeKey", typeKey);
+        row.put("status", status);
+        row.put("tenantId", tenantId);
+        row.put("createdBy", createdBy);
+        row.put("updatedBy", updatedBy);
+        return row;
+    }
+
+    private Map<String, Object> rowMap(HotRow hot) {
+        return rowMap(hot.typeKey(), hot.status(), hot.data(),
+                hot.createdBy(), hot.updatedBy(), hot.id(), null);
+    }
+
+    /** Admin qua cổng, hoặc bất kỳ grant nào khớp hàng. */
+    private boolean rowInScope(ActorContext actor,
+                               CompiledAccess access, HotRow hot) {
+        if (access.admin()) {
+            return true;
+        }
+        Map<String, Object> row = rowMap(hot);
+        for (DataGrant grant : access.grants()) {
+            if (gate.rowMatches(actor, grant, row)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Map<UUID, HotRow> loadHotRows(Connection conn,
+                                          String tenantId,
+                                          List<UUID> ids)
+            throws SQLException {
+        Map<UUID, HotRow> out = new LinkedHashMap<>();
+        if (ids.isEmpty()) {
+            return out;
+        }
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT id, type_key, status, data::text, created_by,"
+                        + " updated_by, deleted_at"
+                        + " FROM record_instance"
+                        + " WHERE tenant_id = ? AND id = ANY(?)")) {
+            ps.setString(1, tenantId);
+            ps.setArray(2, conn.createArrayOf("uuid",
+                    ids.toArray(new UUID[0])));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    UUID id = rs.getObject(1, UUID.class);
+                    out.put(id, new HotRow(id, rs.getString(2),
+                            rs.getString(3),
+                            parseMap(rs.getString(4)),
+                            rs.getString(5), rs.getString(6),
+                            instant(rs, 7)));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Lọc ứng viên chiếu qua cổng trên bản ghi nóng: hàng ngoài
+     * predicate, hàng đã biến mất/xoá (khi không includeDeleted)
+     * vắng mặt; trường cắt theo quyền đọc trên chính hàng đó;
+     * khớp văn bản và fieldEquals kiểm lại trên dữ liệu đã cắt/
+     * nóng để trường ẩn không thành oracle qua tồn tại hay tổng.
+     */
+    private List<Hit> verifyHits(Connection conn, ActorContext actor,
+                                 SearchQuery query, List<Hit> candidates,
+                                 Map<String, ProjectionPolicy> policies,
+                                 Map<String, CompiledAccess> access,
+                                 String normalizedText)
+            throws SQLException {
+        Map<UUID, HotRow> hot = loadHotRows(conn, actor.tenantId(),
+                candidates.stream().map(Hit::recordId).toList());
+        List<Hit> out = new ArrayList<>();
+        for (Hit hit : candidates) {
+            HotRow row = hot.get(hit.recordId());
+            CompiledAccess typeAccess = access.get(hit.typeKey());
+            if (row == null || typeAccess == null
+                    || !hit.typeKey().equals(row.typeKey())) {
+                continue;
+            }
+            if (row.deletedAt() != null && !query.includeDeleted()) {
+                continue;
+            }
+            if (!rowInScope(actor, typeAccess, row)) {
+                continue;
+            }
+            ProjectionPolicy policy = policies.get(hit.typeKey());
+            Set<String> readable = gate.readableFieldsForRow(actor,
+                    typeAccess, rowMap(row));
+            Map<String, Object> masked = maskFields(hit.fields(),
+                    readable, typeAccess.hiddenFields());
+            if (!normalizedText.isBlank() && !matchesText(policy,
+                    masked, normalizedText)) {
+                continue;
+            }
+            boolean filterMatches = query.fieldEquals().entrySet()
+                    .stream().allMatch(e -> {
+                        Object value = row.data().get(e.getKey());
+                        return value != null && e.getValue().equals(
+                                String.valueOf(value));
+                    });
+            if (!filterMatches) {
+                continue;
+            }
+            out.add(new Hit(hit.recordId(), hit.typeKey(),
+                    hit.status(), masked, hit.updatedAt(),
+                    hit.deleted() || row.deletedAt() != null));
+        }
+        return out;
+    }
+
+    /** Giữ trường đọc được, bỏ trường ẩn của cổng; thứ tự giữ nguyên. */
+    static Map<String, Object> maskFields(Map<String, Object> fields,
+                                          Set<String> readable,
+                                          Set<String> hidden) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (fields == null) {
+            return out;
+        }
+        for (Map.Entry<String, Object> entry : fields.entrySet()) {
+            if (readable != null && !readable.contains(entry.getKey())) {
+                continue;
+            }
+            if (hidden != null && hidden.contains(entry.getKey())) {
+                continue;
+            }
+            out.put(entry.getKey(), entry.getValue());
+        }
+        return out;
+    }
+
+    private static List<String> maskChangedFields(
+            ProjectionPolicy policy, List<String> changed,
+            Set<String> readable) {
+        List<String> filtered = policy.filterChangedFields(changed);
+        if (readable == null) {
+            return filtered;
+        }
+        return filtered.stream().filter(readable::contains).toList();
+    }
+
+    private Map<String, Object> maskPayload(ProjectionPolicy policy,
+                                            Map<String, Object> payload,
+                                            Set<String> readable) {
+        Map<String, Object> filtered = policy.filterPayload(payload);
+        if (readable == null) {
+            return filtered;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        filtered.forEach((side, values) -> {
+            if (values instanceof Map<?, ?> map) {
+                Map<String, Object> flat = new LinkedHashMap<>();
+                map.forEach((k, v) -> flat.put(String.valueOf(k), v));
+                out.put(side, maskFields(flat, readable, Set.of()));
+            }
+        });
+        return out;
+    }
+
+    // ---- Xuất CSV qua cổng EXPORT ----
+
+    /** Kết quả xuất: nội dung CSV + số dòng + cờ bị cắt trần. */
+    public record ExportResult(String csv, int rows, boolean truncated,
+                               long policyVersion) {
+    }
+
+    /**
+     * Xuất CSV tối thiểu một loại qua cổng {@code EXPORT} (thiết
+     * kế §3: có read không tự có export). Cùng predicate hàng +
+     * mặt nạ trường theo hàng; trường sensitive/suy diễn vắng
+     * tuyệt đối kể cả admin; cột là trường không ẩn với actor,
+     * ô của hàng không đọc được trường đó để trống. Trần dòng
+     * {@link #EXPORT_MAX_ROWS}, trần quét
+     * {@link #EXPORT_SCAN_CAP} — chạm trần thì {@code truncated}
+     * để giao diện nói thật, không cắt lặng. Vắng cổng = đóng.
+     */
+    public ExportResult exportCsv(ActorContext actor, String typeKey,
+                                  int limit) {
+        if (gate == null) {
+            throw new RecordStoreException("RECORD_FORBIDDEN",
+                    "Xuất dữ liệu chưa được bật cho tenant này");
+        }
+        int cap = limit <= 0 ? EXPORT_DEFAULT_ROWS
+                : Math.min(limit, EXPORT_MAX_ROWS);
+        return inTx(conn -> {
+            ProjectionPolicy policy = definitions
+                    .policy(conn, actor.tenantId(), typeKey)
+                    .orElseThrow(() -> new RecordStoreException(
+                            ErrorCodes.NOT_FOUND,
+                            "Không tìm thấy loại bản ghi"));
+            RecordTypeDefinition definition = policy.definition();
+            CompiledAccess access = authorizeOrNull(actor, definition,
+                    Operation.EXPORT);
+            if (access == null) {
+                throw new RecordStoreException("RECORD_FORBIDDEN",
+                        "Không có quyền xuất loại bản ghi này");
+            }
+            List<String> columns = exportColumns(definition, policy,
+                    access);
+            List<List<String>> rows = new ArrayList<>();
+            boolean truncated = false;
+            int scanned = 0;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT id, status, data::text, created_by,"
+                            + " updated_by FROM record_instance"
+                            + " WHERE tenant_id = ? AND type_key = ?"
+                            + " AND deleted_at IS NULL"
+                            + " ORDER BY created_at, id LIMIT ?")) {
+                ps.setString(1, actor.tenantId());
+                ps.setString(2, typeKey);
+                ps.setInt(3, EXPORT_SCAN_CAP + 1);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        scanned++;
+                        if (scanned > EXPORT_SCAN_CAP) {
+                            truncated = true;
+                            break;
+                        }
+                        HotRow hot = new HotRow(
+                                rs.getObject(1, UUID.class), typeKey,
+                                rs.getString(2),
+                                parseMap(rs.getString(3)),
+                                rs.getString(4), rs.getString(5),
+                                null);
+                        if (!rowInScope(actor, access, hot)) {
+                            continue;
+                        }
+                        if (rows.size() >= cap) {
+                            truncated = true;
+                            break;
+                        }
+                        Set<String> readable = access.admin() ? null
+                                : gate.readableFieldsForRow(actor,
+                                        access, rowMap(hot));
+                        rows.add(exportRow(hot, columns, readable));
+                    }
+                }
+            }
+            LOG.info("audit export tenant={} actor={} type={}"
+                            + " rows={} truncated={} policyVersion={}",
+                    actor.tenantId(), actor.userId(), typeKey,
+                    rows.size(), truncated, access.policyVersion());
+            List<String> header = new ArrayList<>(
+                    List.of("id", "status"));
+            header.addAll(columns);
+            return new ExportResult(buildCsv(header, rows), rows.size(),
+                    truncated, access.policyVersion());
+        });
+    }
+
+    private static List<String> exportColumns(
+            RecordTypeDefinition definition, ProjectionPolicy policy,
+            CompiledAccess access) {
+        List<String> columns = new ArrayList<>();
+        for (FieldDef field : definition.safeFields()) {
+            if (field == null || field.name() == null
+                    || field.sensitive()
+                    || policy.isHidden(field.name())) {
+                continue;
+            }
+            if (!access.admin() && access.hiddenFields() != null
+                    && access.hiddenFields().contains(field.name())) {
+                continue;
+            }
+            columns.add(field.name());
+        }
+        return columns;
+    }
+
+    private List<String> exportRow(HotRow hot, List<String> columns,
+                                   Set<String> readable) {
+        List<String> row = new ArrayList<>();
+        row.add(hot.id().toString());
+        row.add(hot.status());
+        for (String column : columns) {
+            if (readable != null && !readable.contains(column)) {
+                row.add("");
+                continue;
+            }
+            row.add(cellText(hot.data().get(column)));
+        }
+        return row;
+    }
+
+    private String cellText(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof Map<?, ?> || value instanceof List<?>) {
+            return mapper.writeValueAsString(value);
+        }
+        return String.valueOf(value);
+    }
+
+    /** CSV RFC 4180 + chặn formula injection ở ô mở đầu =,+,-,@. */
+    static String buildCsv(List<String> header,
+                           List<List<String>> rows) {
+        StringBuilder out = new StringBuilder();
+        appendCsvRow(out, header);
+        for (List<String> row : rows) {
+            appendCsvRow(out, row);
+        }
+        return out.toString();
+    }
+
+    private static void appendCsvRow(StringBuilder out,
+                                     List<String> cells) {
+        for (int i = 0; i < cells.size(); i++) {
+            if (i > 0) {
+                out.append(',');
+            }
+            out.append(csvCell(cells.get(i)));
+        }
+        out.append("\r\n");
+    }
+
+    static String csvCell(String value) {
+        String cell = value == null ? "" : value;
+        if (!cell.isEmpty() && "=+-@\t\r".indexOf(cell.charAt(0)) >= 0) {
+            cell = "'" + cell;
+        }
+        if (cell.contains(",") || cell.contains("\"")
+                || cell.contains("\n") || cell.contains("\r")) {
+            return "\"" + cell.replace("\"", "\"\"") + "\"";
+        }
+        return cell;
     }
 
     private void requireAdmin(ActorContext actor) {
