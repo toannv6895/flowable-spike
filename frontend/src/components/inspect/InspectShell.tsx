@@ -735,7 +735,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
   };
 
   return (
-    <div data-region="inspect.shell" className="inspect-shell" style={{ alignItems: 'start' }}>
+    <div data-region="inspect.shell" className="inspect-shell">
       <aside className="inspect-side">
         <div className="inspect-side-head">
           <strong>{tr('inspect.instances')}</strong>
@@ -1106,8 +1106,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
               </div>
             </section>
 
-            <div className="inspect-detail-grid" style={{ alignItems: 'start' }}>
-              <section className="inspect-card inspect-diagram-card" style={{ height: 'auto' }}
+            <div className="inspect-detail-grid">
+              <section className="inspect-card inspect-diagram-card"
                 ref={diagramCardRef}
                 aria-label={tr('inspect.diagram')}>
                 <h3>{tr('inspect.diagram')}
@@ -1370,7 +1370,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                 </div>
               </section>
 
-              <section className="inspect-card inspect-context" style={{ height: 'auto' }}
+              <section className="inspect-card inspect-context"
                 aria-label={tr('inspect.context')}>
                 <TabScrollCue className="inspect-view-tabs" role="tablist"
                   label={tr('inspect.context')}>
@@ -1410,12 +1410,9 @@ export function InspectShell({ identity }: { identity: Identity }) {
                         aria-label={tr('inspect.varFilter')}
                         onChange={(e) => setVarFilter(e.target.value)} />
                     )}
-                    {variables.length === 0
-                      ? <p className="muted">{tr('inspect.noVariables')}</p>
-                      : (
-                        <table className="inspect-table" style={{
-                          width: '100%', tableLayout: 'fixed',
-                        }}>
+                    <table className="inspect-table inspect-var-grid" style={{
+                      width: '100%', tableLayout: 'fixed',
+                    }}>
                           <thead>
                             <tr>
                               <th style={{ width: narrow ? '34%' : undefined }}>
@@ -1426,6 +1423,17 @@ export function InspectShell({ identity }: { identity: Identity }) {
                             </tr>
                           </thead>
                           <tbody>
+                            {variables.length === 0 && (
+                              <tr>
+                                <td colSpan={3}
+                                  className="inspect-empty-cell">
+                                  <span className="empty-state"
+                                    role="status">
+                                    {tr('inspect.noVariables')}
+                                  </span>
+                                </td>
+                              </tr>
+                            )}
                             {variables.map((variable) => (
                               <tr key={variable.name}>
                                 <td className="inspect-var-name"
@@ -1526,8 +1534,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                               </tr>
                             ))}
                           </tbody>
-                        </table>
-                      )}
+                    </table>
                     {canWrite && !finished && !suspended && (
                     <div className="inspect-evaluate">
                       <TextField value={newVarName}
@@ -1682,7 +1689,8 @@ export function InspectShell({ identity }: { identity: Identity }) {
                   <div className="inspect-context-body">
                     {waiting.length === 0 && otherJobs.length === 0
                       && exceptions.length === 0 && (
-                      <p className="muted">{tr('inspect.noWaiting')}</p>
+                      <div className="empty-state inspect-empty-in-grid"
+                        role="status">{tr('inspect.noWaiting')}</div>
                     )}
                     <ul className="inspect-waiting">
                       {waiting.map((event, index) => (
