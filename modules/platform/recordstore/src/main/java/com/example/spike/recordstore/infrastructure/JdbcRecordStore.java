@@ -32,12 +32,17 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import com.example.spike.recordmodel.api.FieldDef;
 import com.example.spike.recordmodel.api.FieldKind;
+import com.example.spike.recordmodel.api.FieldSensitivity;
 import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordmodel.api.StateTransition;
 import com.example.spike.recordstore.api.ActorContext;
 import com.example.spike.recordstore.api.AggregateQuery;
 import com.example.spike.recordstore.api.ChangeLogEntry;
+import com.example.spike.recordstore.api.CompiledAccess;
+import com.example.spike.recordstore.api.DataAccessGate;
+import com.example.spike.recordstore.api.DataGrant;
 import com.example.spike.recordstore.api.ErrorCodes;
+import com.example.spike.recordstore.api.Operation;
 import com.example.spike.recordstore.api.RecordCommands;
 import com.example.spike.recordstore.api.MovementApi;
 import com.example.spike.recordstore.api.RecordPage;
@@ -64,6 +69,17 @@ import tools.jackson.databind.ObjectMapper;
  * định nghĩa không tồn tại và định nghĩa ngoài quyền
  * {@code allowedGroups} cùng trả NOT_FOUND thống nhất; aggregate/
  * children/reference không vượt quyền loại đích.
+ *
+ * <p>GĐ5 lát B: mọi bề mặt nóng đi qua {@link DataAccessGate} duy
+ * nhất. Store không tự dựng predicate: predicate hàng của cổng
+ * được nhúng nguyên văn vào WHERE (alias {@code r} cho
+ * {@code record_instance}, tham số bind theo thứ tự {@code ?}
+ * trong {@code sqlPredicate}), mặt nạ trường theo hàng lấy từ
+ * cổng, trường truy vấn qua {@code assertFieldQueryable}. Hàng
+ * ngoài phạm vi = NOT_FOUND/rỗng thống nhất như không tồn tại.
+ * Tương thích legacy {@code allowedGroups} nằm trong fallback
+ * của cổng; constructor cũ không cổng dùng
+ * {@link LegacyAllowedGroupsGate} nội bộ với đúng ngữ nghĩa cũ.
  */
 @Service
 @Profile("postgres")
@@ -84,24 +100,430 @@ public class JdbcRecordStore implements RecordStore {
     private final PromotionRegistry registry;
     private final ComputedFields computed;
     private final DefinitionRepository definitions;
+    private final DataAccessGate gate;
     private final int parallelWorkers;
     private final ObjectMapper mapper = new ObjectMapper();
     private final MovementEngine movementEngine = new MovementEngine(this);
     private final EventOutboxWriter outboxWriter = new EventOutboxWriter();
     private final RollupEngine rollupEngine = new RollupEngine(this);
 
+    @org.springframework.beans.factory.annotation.Autowired
     public JdbcRecordStore(DataSource dataSource,
                            PromotionRegistry registry,
                            ComputedFields computed,
+                           DataAccessGate gate,
                            @org.springframework.beans.factory.annotation.Value(
                                    "${spike.recordstore.parallel-workers:4}")
                            int parallelWorkers) {
         this.dataSource = dataSource;
         this.registry = registry;
         this.computed = computed;
+        this.gate = gate == null ? new LegacyAllowedGroupsGate() : gate;
         this.parallelWorkers = Math.max(0, Math.min(parallelWorkers, 8));
         this.definitions = new DefinitionRepository(mapper);
     }
+
+    /**
+     * Constructor tương thích test/caller cũ chưa có cổng GĐ5:
+     * fallback legacy {@code allowedGroups} (rỗng = chỉ admin),
+     * predicate {@code TRUE}, mọi trường đọc/ghi được như trước
+     * GĐ5. Sản phẩm phải tiêm cổng thật của lát A; fallback này
+     * chỉ giữ hành vi cũ khi chưa có chính sách grant.
+     */
+    public JdbcRecordStore(DataSource dataSource,
+                           PromotionRegistry registry,
+                           ComputedFields computed,
+                           int parallelWorkers) {
+        this(dataSource, registry, computed,
+                new LegacyAllowedGroupsGate(), parallelWorkers);
+    }
+
+    /**
+     * Fallback legacy trong cổng: admin tenant hoặc thuộc
+     * {@code allowedGroups} thì mọi thao tác, predicate TRUE,
+     * không trường ẩn; ngoài ra NOT_FOUND thống nhất. Không sinh
+     * {@link DataGrant} (hình dạng grant thuộc lát A) nên
+     * {@code grants} rỗng và {@code policyVersion = -1} đánh dấu
+     * "chưa có chính sách"; kiểm phạm vi hàng tạo/sau-sửa nhận
+     * predicate TRUE là trong phạm vi.
+     */
+    static final class LegacyAllowedGroupsGate implements DataAccessGate {
+
+        @Override
+        public CompiledAccess authorize(ActorContext actor,
+                                        RecordTypeDefinition definition,
+                                        Operation operation) {
+            boolean admin = actor.groups()
+                    .contains(DefinitionSnapshot.ADMIN_GROUP);
+            List<String> allowed = definition.safeAllowedGroups();
+            if (!admin && allowed.stream()
+                    .noneMatch(actor.groups()::contains)) {
+                throw notFound();
+            }
+            Set<String> fields = new HashSet<>();
+            for (FieldDef field : definition.safeFields()) {
+                if (field != null && field.name() != null) {
+                    fields.add(field.name());
+                }
+            }
+            Set<String> sensitive = new HashSet<>();
+            for (FieldDef field : definition.safeFields()) {
+                if (field != null && field.sensitive()) {
+                    sensitive.add(field.name());
+                }
+            }
+            return new CompiledAccess(true, operation, "TRUE", List.of(),
+                    fields, fields, Set.of(), Set.of(), sensitive,
+                    List.of(), Set.of(), admin, null, -1);
+        }
+
+        @Override
+        public CompiledAccess authorize(ActorContext actor,
+                                        RecordTypeDefinition definition,
+                                        Operation operation,
+                                        String tableAlias) {
+            return authorize(actor, definition, operation);
+        }
+
+        @Override
+        public boolean rowMatches(ActorContext actor,
+                                  RecordTypeDefinition definition,
+                                  DataGrant grant,
+                                  Map<String, Object> row) {
+            return true;
+        }
+
+        @Override
+        public boolean rowMatches(ActorContext actor, DataGrant grant,
+                                  Map<String, Object> row) {
+            // Legacy predicate là TRUE; grant không tồn tại ở
+            // fallback này nên đường này không được gọi thực tế.
+            return true;
+        }
+
+        @Override
+        public Set<String> readableFieldsForRow(ActorContext actor,
+                                                CompiledAccess access,
+                                                Map<String, Object> row) {
+            return access.readableFieldsUniform() == null ? Set.of()
+                    : access.readableFieldsUniform();
+        }
+
+        @Override
+        public Set<String> readableFieldsForRow(ActorContext actor,
+                RecordTypeDefinition definition, CompiledAccess access,
+                Map<String, Object> row) {
+            return readableFieldsForRow(actor, access, row);
+        }
+
+        @Override
+        public Set<String> writableFieldsForRow(ActorContext actor,
+                RecordTypeDefinition definition, CompiledAccess access,
+                Map<String, Object> row) {
+            return access.writableFieldsUniform() == null ? Set.of()
+                    : access.writableFieldsUniform();
+        }
+
+        @Override
+        public void assertFieldQueryable(CompiledAccess access,
+                                         String field) {
+            if (access.hiddenFields() != null
+                    && access.hiddenFields().contains(field)) {
+                throw new RecordStoreException(
+                        ErrorCodes.FIELD_NOT_QUERYABLE,
+                        "Trường " + field + " không được phép lọc");
+            }
+        }
+    }
+
+    // ---- Cổng phân quyền GĐ5: tiện ích dùng chung ----
+
+    /** Predicate của cổng; rỗng + không admin = fail-closed FALSE. */
+    static String predicateSql(CompiledAccess access) {
+        String sql = access.sqlPredicate();
+        if (sql == null || sql.isBlank()) {
+            return access.admin() ? "TRUE" : "FALSE";
+        }
+        return sql;
+    }
+
+    static List<Object> predicateParams(CompiledAccess access) {
+        return access.params() == null ? List.of() : access.params();
+    }
+
+    /**
+     * Xin quyền một thao tác trên định nghĩa mới nhất. Cổng ném
+     * NOT_FOUND (loại/hàng ngoài phạm vi) hoặc ACCESS_FORBIDDEN
+     * (thiếu thao tác trên loại thấy được); store không tự quyết
+     * thay cổng. Trả null từ cổng là lỗi cấu hình: fail-closed.
+     */
+    CompiledAccess authorize(ActorContext actor,
+                             DefinitionSnapshot def, Operation operation) {
+        CompiledAccess access = gate.authorize(actor, def.definition(),
+                operation);
+        if (access == null) {
+            throw new RecordStoreException(ErrorCodes.ACCESS_FORBIDDEN,
+                    "Không có quyền " + operation + " trên loại "
+                            + def.typeKey());
+        }
+        return access;
+    }
+
+    /** Như {@link #authorize} nhưng rỗng khi bị từ chối. */
+    Optional<CompiledAccess> tryAuthorize(ActorContext actor,
+                                          DefinitionSnapshot def,
+                                          Operation operation) {
+        try {
+            return Optional.of(authorize(actor, def, operation));
+        } catch (RecordStoreException e) {
+            if (ErrorCodes.NOT_FOUND.equals(e.errorCode())
+                    || ErrorCodes.ACCESS_FORBIDDEN.equals(e.errorCode())) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+    }
+
+    /** Định nghĩa published mới nhất hoặc NOT_FOUND thống nhất. */
+    DefinitionSnapshot latestDefinition(Connection conn,
+                                        ActorContext actor,
+                                        String typeKey)
+            throws SQLException {
+        return definitions.latestPublished(conn, actor.tenantId(), typeKey)
+                .orElseThrow(JdbcRecordStore::notFound);
+    }
+
+    /** Bản đồ hàng cho evaluator/mặt nạ của cổng: data + hệ thống. */
+    Map<String, Object> rowMap(Row row, Map<String, Object> data) {
+        Map<String, Object> map = new LinkedHashMap<>(data);
+        map.put("id", row.id().toString());
+        map.put("tenantId", row.tenantId());
+        map.put("typeKey", row.typeKey());
+        map.put("status", row.status());
+        map.put("parentId", row.parentId() == null ? null
+                : row.parentId().toString());
+        map.put("businessKey", row.businessKey());
+        map.put("externalId", row.externalId());
+        map.put("createdBy", row.createdBy());
+        map.put("updatedBy", row.updatedBy());
+        return map;
+    }
+
+    Map<String, Object> candidateMap(ActorContext actor,
+                                     DefinitionSnapshot def,
+                                     Map<String, Object> data,
+                                     String status, String createdBy) {
+        Map<String, Object> map = new LinkedHashMap<>(data);
+        map.put("tenantId", actor.tenantId());
+        map.put("typeKey", def.typeKey());
+        map.put("status", status);
+        map.put("createdBy", createdBy);
+        map.put("updatedBy", actor.userId());
+        return map;
+    }
+
+    /** Trường đọc được trên hàng này; null từ cổng = fail-closed. */
+    Set<String> readableFields(ActorContext actor, CompiledAccess access,
+                               Map<String, Object> rowMap) {
+        if (access.admin()) {
+            return null; // null = mọi trường (chỉ admin)
+        }
+        Set<String> readable = gate.readableFieldsForRow(actor, access,
+                rowMap);
+        if (readable == null) {
+            readable = access.readableFieldsUniform();
+        }
+        return readable == null ? Set.of() : readable;
+    }
+
+    /**
+     * Hàng ứng viên có trong phạm vi grant không (tạo mới/trạng
+     * thái sau sửa/chuyển): admin luôn trong; có grant thì bất kỳ
+     * grant nào khớp evaluator; không grant mà predicate TRUE
+     * (legacy) là trong; còn lại fail-closed ngoài phạm vi.
+     */
+    boolean rowInScope(ActorContext actor, CompiledAccess access,
+                       Map<String, Object> candidate) {
+        if (access.admin()) {
+            return true;
+        }
+        List<DataGrant> grants = access.grants() == null ? List.of()
+                : access.grants();
+        if (grants.isEmpty()) {
+            return "TRUE".equalsIgnoreCase(predicateSql(access).trim());
+        }
+        return grants.stream()
+                .anyMatch(grant -> gate.rowMatches(actor, grant, candidate));
+    }
+
+    void requireRowInScope(ActorContext actor, CompiledAccess access,
+                           Map<String, Object> candidate, String message) {
+        if (!rowInScope(actor, access, candidate)) {
+            throw new RecordStoreException(ErrorCodes.ROW_OUT_OF_SCOPE,
+                    message);
+        }
+    }
+
+    /**
+     * Nạp một hàng với predicate của cổng ngay trong WHERE (alias
+     * r): ngoài phạm vi vắng mặt như không tồn tại, không nạp rồi
+     * mới lọc trong bộ nhớ.
+     */
+    Row loadRowScoped(Connection conn, ActorContext actor,
+                      DefinitionSnapshot def, CompiledAccess access,
+                      UUID id, boolean forUpdate, boolean includeDeleted)
+            throws SQLException {
+        String sql = "SELECT " + prefixedColumns("r")
+                + " FROM record_instance r WHERE r.id = ?"
+                + " AND r.tenant_id = ? AND r.type_key = ?"
+                + (includeDeleted ? "" : " AND r.deleted_at IS NULL")
+                + " AND (" + predicateSql(access) + ")"
+                + (forUpdate ? " FOR UPDATE" : "");
+        List<Object> params = new ArrayList<>(
+                List.of(id, actor.tenantId(), def.typeKey()));
+        params.addAll(predicateParams(access));
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            bindAll(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? mapRow(rs) : null;
+            }
+        }
+    }
+
+    /** Tập id trong phạm vi predicate của một loại (một câu SQL). */
+    Set<UUID> scopedIds(Connection conn, ActorContext actor,
+                        DefinitionSnapshot def, CompiledAccess access,
+                        Collection<UUID> ids) throws SQLException {
+        if (ids == null || ids.isEmpty()) {
+            return Set.of();
+        }
+        String sql = "SELECT r.id FROM record_instance r"
+                + " WHERE r.tenant_id = ? AND r.type_key = ?"
+                + " AND r.deleted_at IS NULL AND r.id = ANY(?::uuid[])"
+                + " AND (" + predicateSql(access) + ")";
+        Set<UUID> out = new HashSet<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, actor.tenantId());
+            ps.setString(2, def.typeKey());
+            ps.setArray(3, conn.createArrayOf("uuid", ids.toArray()));
+            List<Object> params = predicateParams(access);
+            for (int i = 0; i < params.size(); i++) {
+                ps.setObject(4 + i, params.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getObject(1, UUID.class));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Quyền dùng để mặt nạ view trả về sau ghi: ưu tiên READ
+     * (view nhất quán với get/list), không có READ thì dùng quyền
+     * của chính thao tác ghi.
+     */
+    CompiledAccess maskAccess(ActorContext actor, DefinitionSnapshot def,
+                              CompiledAccess fallback) {
+        return tryAuthorize(actor, def, Operation.READ).orElse(fallback);
+    }
+
+    /**
+     * Kiểm payload ghi (T-ACC-04): trường ẩn đồng nhất có mặt =
+     * từ chối nêu trường; trường computed gửi giá trị khác giá
+     * trị server tính = từ chối nêu trường (gửi trùng giá trị
+     * hiện tại do form/executor sao chép view thì qua, server
+     * vẫn tính lại); trường không đọc được trên hàng mà payload
+     * đổi giá trị (tạo mới: có mặt) = từ chối nêu trường. Trường
+     * movement/rollup giữ mã readonly riêng ở
+     * {@link #systemFieldValues}. Không ghi một phần: kiểm trước
+     * mọi ghi, cùng giao dịch.
+     */
+    void assertPayloadFields(ActorContext actor, CompiledAccess access,
+                             DefinitionSnapshot def,
+                             Map<String, Object> payload,
+                             Map<String, Object> currentData,
+                             Map<String, Object> rowMapForAccess) {
+        if (access.admin() || payload == null || payload.isEmpty()) {
+            return;
+        }
+        Set<String> hidden = access.hiddenFields() == null ? Set.of()
+                : access.hiddenFields();
+        Set<String> readable = readableFields(actor, access,
+                rowMapForAccess);
+        for (Map.Entry<String, Object> entry : payload.entrySet()) {
+            String name = entry.getKey();
+            FieldDef field = def.field(name);
+            if (field == null
+                    || field.effectiveKind() == FieldKind.CHILD_COLLECTION
+                    || field.effectiveKind() == FieldKind.RELATION
+                    || field.isMovement() || field.isRollup()) {
+                continue; // normalize/systemFieldValues xử lý
+            }
+            if (hidden.contains(name)) {
+                throw new RecordStoreException(
+                        ErrorCodes.FIELD_ACCESS_DENIED,
+                        "Trường " + name
+                                + " không thuộc quyền ghi của bạn");
+            }
+            boolean sameAsCurrent = currentData != null
+                    && valuesEqual(currentData.get(name), entry.getValue());
+            if (field.computed()) {
+                if (!sameAsCurrent && entry.getValue() != null) {
+                    throw new RecordStoreException(
+                            ErrorCodes.FIELD_ACCESS_DENIED,
+                            "Trường " + name
+                                    + " do hệ thống tính, không ghi trực tiếp được");
+                }
+                continue;
+            }
+            if (readable != null && !readable.contains(name)
+                    && !sameAsCurrent) {
+                throw new RecordStoreException(
+                        ErrorCodes.FIELD_ACCESS_DENIED,
+                        "Trường " + name
+                                + " không thuộc quyền ghi của bạn");
+            }
+        }
+    }
+
+    /**
+     * Update là ảnh đầy đủ: trường actor không ghi được mà vắng
+     * trong payload phải giữ giá trị đang lưu, không bị xoá trắng
+     * vì mặt nạ view không chứa chúng.
+     */
+    Map<String, Object> preserveUnwritable(ActorContext actor,
+                                           CompiledAccess access,
+                                           DefinitionSnapshot def,
+                                           Map<String, Object> payload,
+                                           Map<String, Object> currentData,
+                                           Map<String, Object> rowMap) {
+        Map<String, Object> input = new LinkedHashMap<>(
+                payload == null ? Map.of() : payload);
+        if (access.admin() || currentData == null) {
+            return input;
+        }
+        Set<String> hidden = access.hiddenFields() == null ? Set.of()
+                : access.hiddenFields();
+        Set<String> readable = readableFields(actor, access, rowMap);
+        for (FieldDef field : def.fields()) {
+            if (input.containsKey(field.name())
+                    || !currentData.containsKey(field.name())
+                    || field.effectiveKind() == FieldKind.CHILD_COLLECTION
+                    || field.effectiveKind() == FieldKind.RELATION
+                    || field.systemMaintained()) {
+                continue;
+            }
+            if (hidden.contains(field.name())
+                    || (readable != null
+                            && !readable.contains(field.name()))) {
+                input.put(field.name(), currentData.get(field.name()));
+            }
+        }
+        return input;
+    }
+
 
     /**
      * Count/aggregate trên bảng chung 1M dòng cần song song hoá
@@ -281,27 +703,88 @@ public class JdbcRecordStore implements RecordStore {
     public Optional<RecordTypeDefinition> definition(ActorContext actor,
                                                      String typeKey) {
         return inTx(conn -> {
-            Optional<DefinitionSnapshot> def = definitions
+            Optional<DefinitionSnapshot> found = definitions
                     .latestPublished(conn, actor.tenantId(), typeKey);
-            if (def.isEmpty() || !def.get().actorAllowed(actor)) {
+            if (found.isEmpty()) {
                 return Optional.empty();
             }
-            return Optional.of(def.get().definition());
+            DefinitionSnapshot def = found.get();
+            // Schema cũng là dữ liệu: cần quyền trên loại (READ,
+            // hoặc CREATE cho mẫu nộp đơn chỉ-tạo), trường ẩn/
+            // sensitive không hiện cho actor không có quyền
+            // trường đó; admin thấy toàn bộ.
+            Optional<CompiledAccess> access = tryAuthorize(actor, def,
+                    Operation.READ);
+            if (access.isEmpty()) {
+                access = tryAuthorize(actor, def, Operation.CREATE);
+            }
+            if (access.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(filterSchema(def, access.get()));
         });
     }
 
-    /** Định nghĩa thi hành hoặc NOT_FOUND thống nhất (kể cả ngoài quyền). */
+    /**
+     * Lọc schema theo quyền trường: bỏ trường ẩn đồng nhất và
+     * trường sensitive/taint mà actor không đọc đồng nhất được.
+     * Trường quyền không đồng nhất (đọc được trên một số hàng)
+     * vẫn hiện vì actor có quyền trường đó trên các hàng đó.
+     */
+    private RecordTypeDefinition filterSchema(DefinitionSnapshot def,
+                                              CompiledAccess access) {
+        RecordTypeDefinition definition = def.definition();
+        if (access.admin()) {
+            return definition;
+        }
+        Set<String> hidden = access.hiddenFields() == null ? Set.of()
+                : access.hiddenFields();
+        Set<String> uniform = access.readableFieldsUniform() == null
+                ? Set.of() : access.readableFieldsUniform();
+        Set<String> tainted = FieldSensitivity
+                .taintedFieldNames(def.fields());
+        List<FieldDef> fields = def.fields().stream()
+                .filter(field -> !hidden.contains(field.name()))
+                .filter(field -> uniform.contains(field.name())
+                        || (!field.sensitive()
+                                && !tainted.contains(field.name())))
+                .toList();
+        if (fields.size() == def.fields().size()) {
+            return definition;
+        }
+        return new RecordTypeDefinition(definition.tenantId(),
+                definition.typeKey(), definition.version(),
+                definition.status(), definition.dictionaryKey(), fields,
+                definition.allowedGroups(), definition.initialStatus(),
+                definition.contentHash(), definition.labels(),
+                definition.transitions());
+    }
+
+    /**
+     * Định nghĩa thi hành hoặc NOT_FOUND thống nhất (kể cả ngoài
+     * quyền). GĐ5: quyền loại do cổng quyết (READ), thay
+     * {@code actorAllowed} trực tiếp; caller nội bộ
+     * (movement/rollup) thừa hưởng cùng cổng ở mức loại.
+     */
     DefinitionSnapshot requireDefinition(Connection conn,
                                                  ActorContext actor,
                                                  String typeKey)
             throws SQLException {
-        DefinitionSnapshot def = definitions
-                .latestPublished(conn, actor.tenantId(), typeKey)
-                .orElseThrow(JdbcRecordStore::notFound);
-        if (!def.actorAllowed(actor)) {
-            throw notFound();
-        }
+        DefinitionSnapshot def = latestDefinition(conn, actor, typeKey);
+        authorize(actor, def, Operation.READ);
         return def;
+    }
+
+    /** Định nghĩa mới nhất + quyền một thao tác, một lần tra. */
+    private record DefAccess(DefinitionSnapshot def,
+                             CompiledAccess access) {
+    }
+
+    private DefAccess requireAccess(Connection conn, ActorContext actor,
+                                    String typeKey, Operation operation)
+            throws SQLException {
+        DefinitionSnapshot def = latestDefinition(conn, actor, typeKey);
+        return new DefAccess(def, authorize(actor, def, operation));
     }
 
     DefinitionSnapshot shapeDefinition(Connection conn,
@@ -429,15 +912,18 @@ public class JdbcRecordStore implements RecordStore {
             ActorContext actor,
             RecordCommands.CreateRecordCommand command) {
         return inTx(conn -> {
-            DefinitionSnapshot def = requireDefinition(conn, actor,
-                    command.typeKey());
+            DefAccess da = requireAccess(conn, actor, command.typeKey(),
+                    Operation.CREATE);
+            DefinitionSnapshot def = da.def();
+            CompiledAccess access = da.access();
             computed.requireEngineIfNeeded(def);
             registry.ensureRegistry(conn, def);
             Map<String, PromotionRegistry.Slot> slots =
                     registry.slots(conn, actor.tenantId(), def.typeKey());
 
-            Map<String, Object> input = new LinkedHashMap<>(
-                    command.data() == null ? Map.of() : command.data());
+            Map<String, Object> rawPayload = command.data() == null
+                    ? Map.of() : command.data();
+            Map<String, Object> input = new LinkedHashMap<>(rawPayload);
             input.putAll(computed.defaults(def, input, actor));
             Map<String, Object> computedValues = new LinkedHashMap<>(
                     computed.compute(def, input, Map.of(), actor));
@@ -446,6 +932,12 @@ public class JdbcRecordStore implements RecordStore {
                     def, input, computedValues);
             computed.checkRequiredWhen(def, data, actor);
             String dataJson = serializeChecked(data);
+            // Payload trường ẩn/chỉ-đọc/computed: từ chối nêu
+            // trường, không bỏ qua im lặng, không ghi một phần.
+            Map<String, Object> candidate = candidateMap(actor, def,
+                    data, def.initialStatus(), actor.userId());
+            assertPayloadFields(actor, access, def, rawPayload,
+                    computedValues, candidate);
 
             UUID id = command.clientId() != null ? command.clientId()
                     : RecordIds.newUuidV7();
@@ -457,6 +949,11 @@ public class JdbcRecordStore implements RecordStore {
                                     command, data), true);
                 }
             }
+
+            // Hàng mới phải thoả predicate grant CREATE (trừ
+            // admin): không tạo hàng ngoài phạm vi của chính mình.
+            requireRowInScope(actor, access, candidate,
+                    "Bản ghi tạo ra nằm ngoài phạm vi quyền tạo của bạn");
 
             Integer lineNo = null;
             if (command.parentId() != null) {
@@ -494,7 +991,8 @@ public class JdbcRecordStore implements RecordStore {
                 recomputeParent(conn, actor, command.parentId(), 0);
             }
             Row row = loadRow(conn, id, false);
-            return new RecordCommands.CreateOutcome(toView(def, row),
+            return new RecordCommands.CreateOutcome(
+                    toView(actor, maskAccess(actor, def, access), def, row),
                     false);
         });
     }
@@ -505,9 +1003,18 @@ public class JdbcRecordStore implements RecordStore {
                                         Map<String, Object> data)
             throws SQLException {
         // Tenant/loại khác: NOT_FOUND thống nhất, không lộ tồn tại
-        // của id thuộc phạm vi khác (finding đội C F-03).
+        // của id thuộc phạm vi khác (finding đội C F-03). Hàng có
+        // sẵn ngoài phạm vi READ cũng NOT_FOUND: replay không
+        // thành oracle tồn tại/xung đột.
         if (!existing.tenantId().equals(actor.tenantId())
                 || !existing.typeKey().equals(def.typeKey())) {
+            throw notFound();
+        }
+        Optional<CompiledAccess> readAccess = tryAuthorize(actor, def,
+                Operation.READ);
+        if (readAccess.isEmpty()
+                || loadRowScoped(conn, actor, def, readAccess.get(),
+                        existing.id(), false, true) == null) {
             throw notFound();
         }
         boolean sameTenantType = existing.deletedAt() == null;
@@ -516,7 +1023,8 @@ public class JdbcRecordStore implements RecordStore {
                 && Objects.equals(existing.businessKey(), command.businessKey())
                 && Objects.equals(existing.externalId(), command.externalId())
                 && dataEquals(parseData(existing.dataJson()), data)) {
-            return toView(shapeDefinition(conn, actor, existing), existing);
+            return toView(actor, readAccess.get(),
+                    shapeDefinition(conn, actor, existing), existing);
         }
         throw new RecordStoreException(ErrorCodes.VERSION_CONFLICT,
                 "Mã bản ghi đã tồn tại với nội dung khác");
@@ -604,13 +1112,35 @@ public class JdbcRecordStore implements RecordStore {
             throw notFound();
         }
         DefinitionSnapshot parentDef = shapeDefinition(conn, actor, parent);
+        // Cha ngoài phạm vi READ = NOT_FOUND thống nhất, không
+        // thêm dòng con vào hàng mình không thấy.
+        DefinitionSnapshot parentLatest = definitions
+                .latestPublished(conn, actor.tenantId(), parent.typeKey())
+                .orElse(parentDef);
+        CompiledAccess parentAccess = tryAuthorize(actor, parentLatest,
+                Operation.READ).orElseThrow(JdbcRecordStore::notFound);
+        if (loadRowScoped(conn, actor, parentLatest, parentAccess,
+                parentId, false, false) == null) {
+            throw notFound();
+        }
         requireNotLocked(parentDef, parent);
-        boolean declared = parentDef.childCollections().stream().anyMatch(f ->
-                f.child() != null
-                        && childDef.typeKey().equals(f.child().childTypeKey()));
-        if (!declared) {
+        FieldDef childField = parentDef.childCollections().stream()
+                .filter(f -> f.child() != null
+                        && childDef.typeKey()
+                                .equals(f.child().childTypeKey()))
+                .findFirst().orElse(null);
+        if (childField == null) {
             throw DataNormalizer.validation("Loại " + childDef.typeKey()
                     + " không phải dòng con của loại " + parent.typeKey());
+        }
+        if (!parentAccess.admin()
+                && parentAccess.hiddenFields() != null
+                && parentAccess.hiddenFields()
+                        .contains(childField.name())) {
+            throw new RecordStoreException(
+                    ErrorCodes.FIELD_ACCESS_DENIED,
+                    "Trường " + childField.name()
+                            + " không thuộc quyền ghi của bạn");
         }
         String sql = "SELECT count(*), COALESCE(max(line_no), 0) "
                 + "FROM record_instance WHERE tenant_id = ? AND parent_id = ? "
@@ -636,9 +1166,11 @@ public class JdbcRecordStore implements RecordStore {
     public RecordView update(ActorContext actor,
                              RecordCommands.UpdateRecordCommand command) {
         return inTx(conn -> {
-            Row row = requireLiveRow(conn, actor, command.id(), true);
-            DefinitionSnapshot def = shapeDefinition(conn, actor, row);
-            requireAllowedLatest(conn, actor, row.typeKey(), def);
+            WriteTarget target = loadForWrite(conn, actor, command.id(),
+                    Operation.UPDATE, false);
+            Row row = target.row();
+            DefinitionSnapshot def = target.shapeDef();
+            CompiledAccess access = target.access();
             requireNotLocked(def, row);
             requireParentNotLocked(conn, actor, row.parentId());
             computed.requireEngineIfNeeded(def);
@@ -648,11 +1180,18 @@ public class JdbcRecordStore implements RecordStore {
             registry.ensureRegistry(conn, def);
             Map<String, PromotionRegistry.Slot> slots =
                     registry.slots(conn, actor.tenantId(), def.typeKey());
-            Map<String, Object> input = command.data() == null
+            Map<String, Object> payload = command.data() == null
                     ? Map.of() : command.data();
+            Map<String, Object> beforeData = parseData(row.dataJson());
+            Map<String, Object> beforeMap = rowMap(row, beforeData);
+            // Payload trường ẩn/chỉ-đọc/computed đổi giá trị: từ
+            // chối nêu trường trước mọi ghi.
+            assertPayloadFields(actor, access, def, payload, beforeData,
+                    beforeMap);
+            Map<String, Object> input = preserveUnwritable(actor, access,
+                    def, payload, beforeData, beforeMap);
             Map<String, List<Map<String, Object>>> children =
                     loadChildCollections(conn, actor, def, row.id());
-            Map<String, Object> beforeData = parseData(row.dataJson());
             Map<String, Object> computedValues = new LinkedHashMap<>(
                     computed.compute(def, input, children, actor));
             computedValues.putAll(
@@ -661,6 +1200,11 @@ public class JdbcRecordStore implements RecordStore {
                     def, input, computedValues);
             computed.checkRequiredWhen(def, data, actor);
             String dataJson = serializeChecked(data);
+            // Không đẩy hàng ra ngoài phạm vi của chính mình.
+            requireRowInScope(actor, access,
+                    candidateMap(actor, def, data, row.status(),
+                            row.createdBy()),
+                    "Bản ghi sau khi sửa nằm ngoài phạm vi quyền của bạn");
             checkReferences(conn, actor, def, data);
             checkUnique(conn, actor, def, slots, data, row.id());
 
@@ -675,7 +1219,8 @@ public class JdbcRecordStore implements RecordStore {
             if (row.parentId() != null) {
                 recomputeParent(conn, actor, row.parentId(), 0);
             }
-            return toView(def, loadRow(conn, row.id(), false));
+            return toView(actor, maskAccess(actor, target.latestDef(),
+                    access), def, loadRow(conn, row.id(), false));
         });
     }
 
@@ -725,20 +1270,23 @@ public class JdbcRecordStore implements RecordStore {
     public RecordView delete(ActorContext actor,
                              RecordCommands.DeleteRecordCommand command) {
         return inTx(conn -> {
-            Row row = requireLiveRow(conn, actor, command.id(), true);
-            DefinitionSnapshot def = shapeDefinition(conn, actor, row);
-            requireAllowedLatest(conn, actor, row.typeKey(), def);
+            WriteTarget target = loadForWrite(conn, actor, command.id(),
+                    Operation.DELETE, false);
+            Row row = target.row();
+            DefinitionSnapshot def = target.shapeDef();
             requireNotLocked(def, row);
             requireParentNotLocked(conn, actor, row.parentId());
             if (command.rowVersion() > 0
                     && command.rowVersion() != row.rowVersion()) {
                 throw versionConflict(row);
             }
-            deleteInternal(conn, actor, row, def, new HashSet<>(), 0);
+            deleteInternal(conn, actor, row, def, new HashSet<>(), 0,
+                    target.access());
             if (row.parentId() != null) {
                 recomputeParent(conn, actor, row.parentId(), 0);
             }
-            return toView(def, loadRow(conn, row.id(), false));
+            return toView(actor, maskAccess(actor, target.latestDef(),
+                    target.access()), def, loadRow(conn, row.id(), false));
         });
     }
 
@@ -748,9 +1296,10 @@ public class JdbcRecordStore implements RecordStore {
     public RecordView transition(ActorContext actor,
                                  RecordCommands.TransitionRecordCommand command) {
         return inTx(conn -> {
-            Row row = requireLiveRow(conn, actor, command.id(), true);
-            DefinitionSnapshot def = shapeDefinition(conn, actor, row);
-            requireAllowedLatest(conn, actor, row.typeKey(), def);
+            WriteTarget target = loadForWrite(conn, actor, command.id(),
+                    Operation.TRANSITION, false);
+            Row row = target.row();
+            DefinitionSnapshot def = target.shapeDef();
             if (command.rowVersion() != row.rowVersion()) {
                 throw versionConflict(row);
             }
@@ -762,11 +1311,11 @@ public class JdbcRecordStore implements RecordStore {
                                 + command.transitionName());
             }
             if (!def.callerAllowed(actor, t)) {
+                // Không liệt kê callerGroups trong lỗi (QA GĐ5 #33).
                 throw new RecordStoreException(
                         ErrorCodes.TRANSITION_FORBIDDEN,
                         "Transition " + t.name()
-                                + " chỉ dành cho nhóm "
-                                + t.safeCallerGroups());
+                                + " không thuộc quyền gọi của bạn");
             }
             if (!t.safeFromStatuses().contains(row.status())) {
                 throw new RecordStoreException(ErrorCodes.INVALID_TRANSITION,
@@ -779,6 +1328,12 @@ public class JdbcRecordStore implements RecordStore {
                     guardRecord(conn, actor, def, row, data),
                     loadChildCollections(conn, actor, def, row.id()),
                     actor);
+            // Trạng thái đích vẫn phải trong phạm vi grant
+            // TRANSITION (predicate có thể theo status).
+            requireRowInScope(actor, target.access(),
+                    candidateMap(actor, def, data, t.toStatus(),
+                            row.createdBy()),
+                    "Bản ghi sau chuyển trạng thái nằm ngoài phạm vi quyền của bạn");
             Instant now = Instant.now();
             // Chiếm trạng thái nguyên tử: điều kiện status + row_version
             // ngay trong UPDATE, hai luồng cùng duyệt chỉ một thắng.
@@ -818,7 +1373,8 @@ public class JdbcRecordStore implements RecordStore {
             rollupEngine.sourceChanged(conn, actor, snapshot(row, data),
                     new RollupEngine.SourceSnapshot(row.typeKey(), row.id(),
                             row.parentId(), t.toStatus(), data));
-            return toView(def, loadRow(conn, row.id(), false));
+            return toView(actor, maskAccess(actor, target.latestDef(),
+                    target.access()), def, loadRow(conn, row.id(), false));
         });
     }
 
@@ -866,12 +1422,27 @@ public class JdbcRecordStore implements RecordStore {
             }
             DefinitionSnapshot targetDef =
                     shapeDefinition(conn, actor, target);
-            if (!targetDef.actorAllowed(actor)) {
+            // Đích ngoài phạm vi READ: guard không thành oracle
+            // đọc dữ liệu loại/hàng khác (QA GĐ5 #9).
+            DefinitionSnapshot targetLatest = definitions
+                    .latestPublished(conn, actor.tenantId(),
+                            target.typeKey())
+                    .orElse(targetDef);
+            CompiledAccess targetAccess = tryAuthorize(actor,
+                    targetLatest, Operation.READ)
+                    .orElseThrow(JdbcRecordStore::notFound);
+            if (loadRowScoped(conn, actor, targetLatest, targetAccess,
+                    targetId, false, false) == null) {
                 throw notFound();
             }
+            Map<String, Object> targetData = parseData(target.dataJson());
+            Set<String> targetReadable = readableFields(actor,
+                    targetAccess, rowMap(target, targetData));
             Map<String, Object> ref = new LinkedHashMap<>(
-                    ComputedFields.typedValues(targetDef,
-                            parseData(target.dataJson())));
+                    ComputedFields.typedValues(targetDef, targetData));
+            if (targetReadable != null) {
+                ref.keySet().retainAll(targetReadable);
+            }
             ref.put("status", target.status());
             ref.put("createdBy", target.createdBy());
             ref.put("id", target.id().toString());
@@ -882,7 +1453,8 @@ public class JdbcRecordStore implements RecordStore {
 
     private void deleteInternal(Connection conn, ActorContext actor, Row row,
                                 DefinitionSnapshot def, Set<UUID> visited,
-                                int depth) throws SQLException {
+                                int depth, CompiledAccess access)
+            throws SQLException {
         requireNotLocked(def, row);
         if (!visited.add(row.id()) || depth > 10) {
             throw new RecordStoreException(ErrorCodes.REFERENCE_BLOCKED,
@@ -914,9 +1486,13 @@ public class JdbcRecordStore implements RecordStore {
     }
 
     /**
-     * Reference tới bản ghi sắp xoá, theo onDelete của loại nguồn:
-     * block nêu số lượng, detach gỡ liên kết, cascadeSoft xoá mềm
-     * bản ghi nguồn (đệ quy có trần). Tất cả cùng giao dịch.
+     * Reference tới bản ghi sắp xoá, theo onDelete của loại nguồn.
+     * GĐ5 (QA #11): không lộ số lượng/tên loại nguồn ẩn, không
+     * sửa/xoá hàng nguồn ngoài phạm vi ghi của actor. Hàng nguồn
+     * ngoài phạm vi (kể cả loại nguồn không có quyền) chặn xoá
+     * bằng thông điệp chung, không đếm, không nêu loại/trường;
+     * detach/cascade chỉ áp lên hàng trong phạm vi UPDATE/DELETE
+     * tương ứng. Tất cả cùng giao dịch.
      */
     private void handleIncomingReferences(Connection conn, ActorContext actor,
                                           Row target, Set<UUID> visited,
@@ -940,12 +1516,25 @@ public class JdbcRecordStore implements RecordStore {
                         field.reference().onDelete() == null
                                 ? FieldDef.OnDeleteBehavior.BLOCK
                                 : field.reference().onDelete();
+                if (behavior == FieldDef.OnDeleteBehavior.BLOCK) {
+                    throw referenceBlocked();
+                }
+                Operation writeOp = behavior
+                        == FieldDef.OnDeleteBehavior.DETACH
+                        ? Operation.UPDATE : Operation.DELETE;
+                Optional<CompiledAccess> sourceAccess = tryAuthorize(
+                        actor, sourceDef, writeOp);
+                Set<UUID> writable = sourceAccess.isEmpty() ? Set.of()
+                        : scopedIds(conn, actor, sourceDef,
+                                sourceAccess.get(),
+                                referencing.stream().map(Row::id).toList());
+                if (writable.size() != referencing.size()) {
+                    // Có hàng nguồn ngoài phạm vi ghi: không sửa
+                    // chúng, không để reference treo tới hàng đã
+                    // xoá, và không lộ chúng là ai/bao nhiêu.
+                    throw referenceBlocked();
+                }
                 switch (behavior) {
-                    case BLOCK -> throw new RecordStoreException(
-                            ErrorCodes.REFERENCE_BLOCKED,
-                            "Còn " + referencing.size() + " bản ghi loại "
-                                    + sourceDef.typeKey()
-                                    + " đang tham chiếu tới bản ghi này");
                     case DETACH -> {
                         for (Row source : referencing) {
                             detachReference(conn, actor, sourceDef, source,
@@ -958,13 +1547,21 @@ public class JdbcRecordStore implements RecordStore {
                             if (locked != null && locked.deletedAt() == null) {
                                 deleteInternal(conn, actor, locked,
                                         shapeDefinition(conn, actor, locked),
-                                        visited, depth + 1);
+                                        visited, depth + 1,
+                                        sourceAccess.get());
                             }
                         }
                     }
+                    case BLOCK -> throw referenceBlocked();
                 }
             }
         }
+    }
+
+    /** Chặn xoá vì reference: một mã, một thông điệp, không số liệu. */
+    private static RecordStoreException referenceBlocked() {
+        return new RecordStoreException(ErrorCodes.REFERENCE_BLOCKED,
+                "Bản ghi đang được bản ghi khác tham chiếu, không xoá được");
     }
 
     private List<Row> referencingRows(Connection conn, ActorContext actor,
@@ -1015,13 +1612,15 @@ public class JdbcRecordStore implements RecordStore {
     public RecordView restore(ActorContext actor,
                               RecordCommands.RestoreRecordCommand command) {
         return inTx(conn -> {
-            Row row = loadRow(conn, command.id(), true);
-            if (row == null || !row.tenantId().equals(actor.tenantId())
-                    || row.deletedAt() == null) {
+            // Khôi phục là ghi: quyền UPDATE + hàng trong phạm vi
+            // predicate (kể cả đang xoá mềm), ngoài phạm vi 404.
+            WriteTarget target = loadForWrite(conn, actor, command.id(),
+                    Operation.UPDATE, true);
+            Row row = target.row();
+            if (row.deletedAt() == null) {
                 throw notFound();
             }
-            DefinitionSnapshot def = shapeDefinition(conn, actor, row);
-            requireAllowedLatest(conn, actor, row.typeKey(), def);
+            DefinitionSnapshot def = target.shapeDef();
             Map<String, Object> data = parseData(row.dataJson());
             checkReferences(conn, actor, def, data);
             Map<String, PromotionRegistry.Slot> slots =
@@ -1047,7 +1646,8 @@ public class JdbcRecordStore implements RecordStore {
             rollupEngine.initState(conn, actor, def, row.id());
             rollupEngine.sourceChanged(conn, actor, null,
                     snapshot(row, data));
-            return toView(def, loadRow(conn, row.id(), false));
+            return toView(actor, maskAccess(actor, target.latestDef(),
+                    target.access()), def, loadRow(conn, row.id(), false));
         });
     }
 
@@ -1056,40 +1656,39 @@ public class JdbcRecordStore implements RecordStore {
     @Override
     public Optional<RecordView> get(ActorContext actor, String typeKey,
                                     UUID id) {
-        return inTx(conn -> {
-            Row row = loadRow(conn, id, false);
-            if (row == null || !row.tenantId().equals(actor.tenantId())
-                    || !row.typeKey().equals(typeKey)
-                    || row.deletedAt() != null) {
-                return Optional.empty();
-            }
-            DefinitionSnapshot def = shapeDefinition(conn, actor, row);
-            try {
-                requireAllowedLatest(conn, actor, typeKey, def);
-            } catch (RecordStoreException e) {
-                return Optional.empty();
-            }
-            return Optional.of(toView(def, row));
-        });
+        return getScoped(actor, typeKey, id, false);
     }
 
     @Override
     public Optional<RecordView> getForUpdate(ActorContext actor,
                                              String typeKey, UUID id) {
+        // Khoá để ghi nhưng phạm vi vẫn là READ: thao tác ghi sau
+        // đó tự kiểm quyền + phạm vi của chính nó dưới khoá.
+        return getScoped(actor, typeKey, id, true);
+    }
+
+    private Optional<RecordView> getScoped(ActorContext actor,
+                                           String typeKey, UUID id,
+                                           boolean forUpdate) {
         return inTx(conn -> {
-            Row row = loadRow(conn, id, true);
-            if (row == null || !row.tenantId().equals(actor.tenantId())
-                    || !row.typeKey().equals(typeKey)
-                    || row.deletedAt() != null) {
+            Optional<DefinitionSnapshot> found = definitions
+                    .latestPublished(conn, actor.tenantId(), typeKey);
+            if (found.isEmpty()) {
                 return Optional.empty();
             }
-            DefinitionSnapshot def = shapeDefinition(conn, actor, row);
-            try {
-                requireAllowedLatest(conn, actor, typeKey, def);
-            } catch (RecordStoreException e) {
+            DefinitionSnapshot def = found.get();
+            Optional<CompiledAccess> access = tryAuthorize(actor, def,
+                    Operation.READ);
+            if (access.isEmpty()) {
                 return Optional.empty();
             }
-            return Optional.of(toView(def, row));
+            Row row = loadRowScoped(conn, actor, def, access.get(), id,
+                    forUpdate, false);
+            if (row == null) {
+                return Optional.empty();
+            }
+            return Optional.of(toView(actor, access.get(),
+                    shapeDefinition(conn, actor, row), row));
         });
     }
 
@@ -1132,38 +1731,55 @@ public class JdbcRecordStore implements RecordStore {
                     }
                 }
             }
-            Map<String, Boolean> allowedByType = new LinkedHashMap<>();
-            List<UUID> lockable = new ArrayList<>();
-            for (UUID id : sorted) {
-                String typeKey = typeById.get(id);
-                if (typeKey == null) {
+            // Quyền READ từng loại qua cổng; loại ngoài quyền thì
+            // id của nó vắng mặt, không khoá.
+            Map<String, DefAccess> accessByType = new LinkedHashMap<>();
+            for (String typeKey : new HashSet<>(typeById.values())) {
+                Optional<DefinitionSnapshot> def = definitions
+                        .latestPublished(conn, actor.tenantId(), typeKey);
+                if (def.isEmpty()) {
                     continue;
                 }
-                Boolean allowed = allowedByType.get(typeKey);
-                if (allowed == null) {
-                    allowed = definitions.latestPublished(conn,
-                                    actor.tenantId(), typeKey)
-                            .map(def -> def.actorAllowed(actor))
-                            .orElse(false);
-                    allowedByType.put(typeKey, allowed);
-                }
-                if (allowed) {
-                    lockable.add(id);
-                }
+                tryAuthorize(actor, def.get(), Operation.READ)
+                        .ifPresent(access -> accessByType.put(typeKey,
+                                new DefAccess(def.get(), access)));
             }
+            List<UUID> lockable = sorted.stream()
+                    .filter(id -> accessByType.containsKey(typeById.get(id)))
+                    .toList();
             if (lockable.isEmpty()) {
                 return List.of();
             }
-            // Pha 2: khoá một lượt theo id tăng dần.
+            // Pha 2: khoá một lượt theo id tăng dần, predicate
+            // hàng từng loại ngay trong WHERE:
+            // (type_key = ? AND (predicate_i)) OR ... — hàng
+            // ngoài phạm vi không bị khoá rồi mới lọc.
+            StringBuilder branches = new StringBuilder();
+            List<Object> branchParams = new ArrayList<>();
+            for (DefAccess da : accessByType.values()) {
+                if (!branches.isEmpty()) {
+                    branches.append(" OR ");
+                }
+                branches.append("(r.type_key = ? AND (")
+                        .append(predicateSql(da.access())).append("))");
+                branchParams.add(da.def().typeKey());
+                branchParams.addAll(predicateParams(da.access()));
+            }
             List<Row> rows = new ArrayList<>();
             try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT " + COLUMNS + " FROM record_instance "
-                            + "WHERE tenant_id = ? AND deleted_at IS NULL "
-                            + "AND id = ANY(?::uuid[]) "
-                            + "ORDER BY id FOR UPDATE")) {
+                    "SELECT " + prefixedColumns("r")
+                            + " FROM record_instance r "
+                            + "WHERE r.tenant_id = ?"
+                            + " AND r.deleted_at IS NULL"
+                            + " AND r.id = ANY(?::uuid[])"
+                            + " AND (" + branches + ")"
+                            + " ORDER BY r.id FOR UPDATE")) {
                 ps.setString(1, actor.tenantId());
                 ps.setArray(2, conn.createArrayOf("uuid",
                         lockable.toArray()));
+                for (int i = 0; i < branchParams.size(); i++) {
+                    ps.setObject(3 + i, branchParams.get(i));
+                }
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         rows.add(mapRow(rs));
@@ -1172,13 +1788,12 @@ public class JdbcRecordStore implements RecordStore {
             }
             List<RecordView> views = new ArrayList<>();
             for (Row row : rows) {
-                DefinitionSnapshot def = shapeDefinition(conn, actor, row);
-                try {
-                    requireAllowedLatest(conn, actor, row.typeKey(), def);
-                } catch (RecordStoreException e) {
+                DefAccess da = accessByType.get(row.typeKey());
+                if (da == null) {
                     continue;
                 }
-                views.add(toView(def, row));
+                views.add(toView(actor, da.access(),
+                        shapeDefinition(conn, actor, row), row));
             }
             return List.copyOf(views);
         });
@@ -1188,8 +1803,10 @@ public class JdbcRecordStore implements RecordStore {
     public RecordPage query(ActorContext actor, String typeKey,
                             RecordQuery query) {
         return inTx(conn -> {
-            DefinitionSnapshot def = requireDefinition(conn, actor, typeKey);
-            return runQuery(conn, actor, def, query, null);
+            DefAccess da = requireAccess(conn, actor, typeKey,
+                    Operation.READ);
+            return runQuery(conn, actor, da.def(), da.access(), query,
+                    null);
         });
     }
 
@@ -1203,7 +1820,15 @@ public class JdbcRecordStore implements RecordStore {
                 throw notFound();
             }
             DefinitionSnapshot parentDef = shapeDefinition(conn, actor, parent);
-            requireAllowedLatest(conn, actor, parent.typeKey(), parentDef);
+            DefinitionSnapshot parentLatest = definitions
+                    .latestPublished(conn, actor.tenantId(), parent.typeKey())
+                    .orElse(parentDef);
+            CompiledAccess parentAccess = tryAuthorize(actor, parentLatest,
+                    Operation.READ).orElseThrow(JdbcRecordStore::notFound);
+            if (loadRowScoped(conn, actor, parentLatest, parentAccess,
+                    parentId, false, false) == null) {
+                throw notFound();
+            }
             FieldDef field = parentDef.field(childField);
             if (field == null
                     || field.effectiveKind() != FieldKind.CHILD_COLLECTION
@@ -1212,8 +1837,16 @@ public class JdbcRecordStore implements RecordStore {
                         + " không phải tập dòng con của loại "
                         + parent.typeKey());
             }
-            DefinitionSnapshot childDef = requireDefinition(conn, actor,
-                    field.child().childTypeKey());
+            if (!parentAccess.admin()
+                    && parentAccess.hiddenFields() != null
+                    && parentAccess.hiddenFields().contains(childField)) {
+                throw new RecordStoreException(
+                        ErrorCodes.FIELD_NOT_QUERYABLE,
+                        "Trường " + childField + " không được phép lọc");
+            }
+            DefAccess childDa = requireAccess(conn, actor,
+                    field.child().childTypeKey(), Operation.READ);
+            DefinitionSnapshot childDef = childDa.def();
             RecordQuery effective = query;
             String orderBy = field.child().orderBy();
             if (orderBy != null && !QueryCompiler.isSystemSortField(orderBy)) {
@@ -1234,12 +1867,14 @@ public class JdbcRecordStore implements RecordStore {
                         query == null ? 0 : query.limit(),
                         query == null ? null : query.offset());
             }
-            return runQuery(conn, actor, childDef, effective, parentId);
+            return runQuery(conn, actor, childDef, childDa.access(),
+                    effective, parentId);
         });
     }
 
     private RecordPage runQuery(Connection conn, ActorContext actor,
-                                DefinitionSnapshot def, RecordQuery query,
+                                DefinitionSnapshot def,
+                                CompiledAccess access, RecordQuery query,
                                 UUID parentId) throws SQLException {
         RecordQuery q = query == null
                 ? new RecordQuery(null, List.of(), null, 0, null) : query;
@@ -1263,15 +1898,22 @@ public class JdbcRecordStore implements RecordStore {
         Map<String, PromotionRegistry.Slot> slots =
                 registry.slots(conn, actor.tenantId(), def.typeKey());
         QueryCompiler compiler = new QueryCompiler(def, slots, actor,
-                typeKey -> childDefinition(conn, actor, typeKey));
+                typeKey -> childDefinition(conn, actor, typeKey),
+                gate, access,
+                typeKey -> childAccess(conn, actor, typeKey));
         QueryCompiler.CompiledFilter filter =
                 compiler.compileFilter(q.filter(), "r");
         QueryCompiler.CompiledSort sort = compiler.compileSort(q.sort(), "r");
 
+        // Predicate hàng của cổng trong WHERE dùng chung cho cả
+        // count (total) và trang: số tổng cũng là dữ liệu, tính
+        // sau predicate, không đường tắt đếm toàn loại.
         StringBuilder where = new StringBuilder(
-                "r.tenant_id = ? AND r.type_key = ? AND r.deleted_at IS NULL");
+                "r.tenant_id = ? AND r.type_key = ? AND r.deleted_at IS NULL"
+                        + " AND (" + predicateSql(access) + ")");
         List<Object> baseParams = new ArrayList<>(
                 List.of(actor.tenantId(), def.typeKey()));
+        baseParams.addAll(predicateParams(access));
         if (parentId != null) {
             where.append(" AND r.parent_id = ?");
             baseParams.add(parentId);
@@ -1303,7 +1945,7 @@ public class JdbcRecordStore implements RecordStore {
             bindAll(ps, pageParams);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    items.add(toView(def, mapRow(rs)));
+                    items.add(toView(actor, access, def, mapRow(rs)));
                 }
             }
         }
@@ -1355,6 +1997,16 @@ public class JdbcRecordStore implements RecordStore {
         }
     }
 
+    /** Quyền READ loại con cho ChildExists; null = ngoài quyền. */
+    private CompiledAccess childAccess(Connection conn, ActorContext actor,
+                                       String typeKey) {
+        DefinitionSnapshot childDef = childDefinition(conn, actor, typeKey);
+        if (childDef == null) {
+            return null;
+        }
+        return tryAuthorize(actor, childDef, Operation.READ).orElse(null);
+    }
+
     // ---- Aggregate ----
 
     @Override
@@ -1362,13 +2014,27 @@ public class JdbcRecordStore implements RecordStore {
                                                     String typeKey,
                                                     AggregateQuery query) {
         return inTx(conn -> {
-            DefinitionSnapshot def = requireDefinition(conn, actor, typeKey);
+            // Aggregate là thao tác riêng: có READ không tự có
+            // AGGREGATE; tổng tính sau predicate của cổng.
+            DefAccess da = requireAccess(conn, actor, typeKey,
+                    Operation.AGGREGATE);
+            DefinitionSnapshot def = da.def();
+            CompiledAccess access = da.access();
             setParallelWorkers(conn);
             registry.ensureRegistry(conn, def);
             Map<String, PromotionRegistry.Slot> slots =
                     registry.slots(conn, actor.tenantId(), def.typeKey());
             QueryCompiler compiler = new QueryCompiler(def, slots, actor,
-                    t -> childDefinition(conn, actor, t));
+                    t -> childDefinition(conn, actor, t),
+                    gate, access, t -> childAccess(conn, actor, t));
+            if (query.groupByField() != null
+                    && !QueryCompiler.isSystemSortField(
+                            query.groupByField())) {
+                // groupBy chỉ trường đọc đồng nhất (assert nêu
+                // trường; requireField trong compiler kiểm lại
+                // sensitive/taint cho mọi actor).
+                gate.assertFieldQueryable(access, query.groupByField());
+            }
             String groupExpr = aggregateGroupExpression(compiler, def,
                     query.groupByField());
             List<String> selectParts = new ArrayList<>();
@@ -1379,6 +2045,10 @@ public class JdbcRecordStore implements RecordStore {
                         "Aggregate cần ít nhất một measure");
             }
             for (AggregateQuery.Measure measure : query.measures()) {
+                if (measure.field() != null
+                        && !measure.field().equals("*")) {
+                    gate.assertFieldQueryable(access, measure.field());
+                }
                 String alias = measure.function().name().toLowerCase()
                         + (measure.field() == null ? "" : "_" + measure.field());
                 aliases.add(alias);
@@ -1390,10 +2060,12 @@ public class JdbcRecordStore implements RecordStore {
             String sql = "SELECT " + String.join(", ", selectParts)
                     + " FROM record_instance r WHERE r.tenant_id = ? "
                     + "AND r.type_key = ? AND r.deleted_at IS NULL AND ("
+                    + predicateSql(access) + ") AND ("
                     + filter.sql() + ") GROUP BY " + groupExpr
                     + " ORDER BY group_value NULLS LAST LIMIT 1000";
             List<Object> params = new ArrayList<>(
                     List.of(actor.tenantId(), def.typeKey()));
+            params.addAll(predicateParams(access));
             params.addAll(filter.params());
             List<Map<String, Object>> rows = new ArrayList<>();
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -1465,19 +2137,32 @@ public class JdbcRecordStore implements RecordStore {
     public List<UUID> relations(ActorContext actor, UUID fromId,
                                 String relationKey) {
         return inTx(conn -> {
-            Row from = requireLiveRow(conn, actor, fromId, false);
-            DefinitionSnapshot def = shapeDefinition(conn, actor, from);
-            requireAllowedLatest(conn, actor, from.typeKey(), def);
+            WriteTarget target = loadForWrite(conn, actor, fromId,
+                    Operation.READ, false, false);
+            Row from = target.row();
+            DefinitionSnapshot def = target.shapeDef();
             FieldDef field = requireRelationField(def, relationKey);
-            requireTargetTypeAllowed(conn, actor, field);
+            assertRelationFieldVisible(target.access(), relationKey);
+            DefAccess targetDa = requireTargetAccess(conn, actor, field);
+            // Chỉ trả id đích trong phạm vi READ của loại đích
+            // (join + predicate trong WHERE): id đích ngoài phạm
+            // vi/đã xoá vắng mặt, không lộ tồn tại.
             List<UUID> out = new ArrayList<>();
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT to_id FROM record_relation WHERE tenant_id = ? "
-                            + "AND from_id = ? AND relation_key = ? "
-                            + "ORDER BY to_id")) {
-                ps.setString(1, actor.tenantId());
-                ps.setObject(2, fromId);
-                ps.setString(3, relationKey);
+            String sql = "SELECT rel.to_id FROM record_relation rel"
+                    + " JOIN record_instance r ON r.id = rel.to_id"
+                    + " AND r.tenant_id = rel.tenant_id"
+                    + " AND r.type_key = ? AND r.deleted_at IS NULL"
+                    + " AND (" + predicateSql(targetDa.access()) + ")"
+                    + " WHERE rel.tenant_id = ? AND rel.from_id = ?"
+                    + " AND rel.relation_key = ? ORDER BY rel.to_id";
+            List<Object> params = new ArrayList<>(
+                    List.of(targetDa.def().typeKey()));
+            params.addAll(predicateParams(targetDa.access()));
+            params.add(actor.tenantId());
+            params.add(fromId);
+            params.add(relationKey);
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                bindAll(ps, params);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         out.add(rs.getObject(1, UUID.class));
@@ -1492,30 +2177,27 @@ public class JdbcRecordStore implements RecordStore {
     public void replaceRelations(ActorContext actor, UUID fromId,
                                  String relationKey, List<UUID> toIds) {
         inTx(conn -> {
-            Row from = requireLiveRow(conn, actor, fromId, true);
-            DefinitionSnapshot def = shapeDefinition(conn, actor, from);
-            requireAllowedLatest(conn, actor, from.typeKey(), def);
+            WriteTarget target = loadForWrite(conn, actor, fromId,
+                    Operation.UPDATE, false);
+            Row from = target.row();
+            DefinitionSnapshot def = target.shapeDef();
             requireNotLocked(def, from);
             FieldDef field = requireRelationField(def, relationKey);
-            requireTargetTypeAllowed(conn, actor, field);
+            assertRelationFieldVisible(target.access(), relationKey);
+            DefAccess targetDa = requireTargetAccess(conn, actor, field);
             List<UUID> targets = toIds == null ? List.of()
                     : List.copyOf(new java.util.LinkedHashSet<>(toIds));
             if (targets.size() > MAX_RELATIONS) {
                 throw DataNormalizer.validation(
                         "Số quan hệ vượt trần " + MAX_RELATIONS);
             }
-            for (UUID targetId : targets) {
-                Row target = loadRow(conn, targetId, false);
-                if (target == null
-                        || !target.tenantId().equals(actor.tenantId())
-                        || target.deletedAt() != null
-                        || (field.reference() != null
-                        && field.reference().targetTypeKey() != null
-                        && !field.reference().targetTypeKey()
-                                .equals(target.typeKey()))) {
-                    throw DataNormalizer.validation(
-                            "Bản ghi đích của quan hệ không tồn tại");
-                }
+            // Đích ngoài phạm vi READ = lỗi thống nhất như id
+            // không tồn tại, không phân biệt được.
+            Set<UUID> visibleTargets = scopedIds(conn, actor,
+                    targetDa.def(), targetDa.access(), targets);
+            if (visibleTargets.size() != targets.size()) {
+                throw DataNormalizer.validation(
+                        "Bản ghi đích của quan hệ không tồn tại");
             }
             List<UUID> oldTargets = new ArrayList<>();
             try (PreparedStatement ps = conn.prepareStatement(
@@ -1569,11 +2251,31 @@ public class JdbcRecordStore implements RecordStore {
         return field;
     }
 
-    private void requireTargetTypeAllowed(Connection conn, ActorContext actor,
-                                          FieldDef field) throws SQLException {
-        if (field.reference() != null
-                && field.reference().targetTypeKey() != null) {
-            requireDefinition(conn, actor, field.reference().targetTypeKey());
+    /**
+     * Quyền READ loại đích của quan hệ/reference. Loại đích
+     * không khai thì dùng chính loại nguồn làm phạm vi kiểm id
+     * (fail-closed thay vì bỏ kiểm).
+     */
+    private DefAccess requireTargetAccess(Connection conn,
+                                          ActorContext actor,
+                                          FieldDef field)
+            throws SQLException {
+        String targetType = field.reference() == null ? null
+                : field.reference().targetTypeKey();
+        if (targetType == null) {
+            throw DataNormalizer.validation(
+                    "Trường " + field.name() + " chưa khai loại đích");
+        }
+        return requireAccess(conn, actor, targetType, Operation.READ);
+    }
+
+    private void assertRelationFieldVisible(CompiledAccess access,
+                                            String relationKey) {
+        if (!access.admin() && access.hiddenFields() != null
+                && access.hiddenFields().contains(relationKey)) {
+            throw new RecordStoreException(
+                    ErrorCodes.FIELD_NOT_QUERYABLE,
+                    "Trường " + relationKey + " không được phép lọc");
         }
     }
 
@@ -1588,7 +2290,23 @@ public class JdbcRecordStore implements RecordStore {
                 throw notFound();
             }
             DefinitionSnapshot def = shapeDefinition(conn, actor, row);
-            requireAllowedLatest(conn, actor, row.typeKey(), def);
+            DefinitionSnapshot latest = definitions
+                    .latestPublished(conn, actor.tenantId(), row.typeKey())
+                    .orElse(def);
+            CompiledAccess access = tryAuthorize(actor, latest,
+                    Operation.READ).orElseThrow(JdbcRecordStore::notFound);
+            // Hàng ngoài phạm vi predicate (kể cả đã xoá mềm):
+            // NOT_FOUND thống nhất, lịch sử không thành đường vòng.
+            if (loadRowScoped(conn, actor, latest, access, recordId,
+                    false, true) == null) {
+                throw notFound();
+            }
+            // Tên trường ẩn/sensitive/taint lọc khỏi changedFields
+            // (QA GĐ5 #13); admin giữ tên trường cho audit.
+            Set<String> readable = readableFields(actor, access,
+                    rowMap(row, parseData(row.dataJson())));
+            Set<String> tainted = FieldSensitivity
+                    .taintedFieldNames(def.fields());
             int capped = limit <= 0 ? 50 : Math.min(limit, 200);
             List<ChangeLogEntry> out = new ArrayList<>();
             try (PreparedStatement ps = conn.prepareStatement(
@@ -1601,11 +2319,19 @@ public class JdbcRecordStore implements RecordStore {
                 ps.setInt(3, capped);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
+                        List<String> changed = parseStringArray(
+                                rs.getString(4)).stream()
+                                .filter(name -> access.admin()
+                                        || "status".equals(name)
+                                        || (readable != null
+                                                && readable.contains(name)
+                                                && !tainted.contains(name)))
+                                .toList();
                         out.add(new ChangeLogEntry(rs.getLong(1), recordId,
                                 row.typeKey(), rs.getInt(2),
                                 ChangeLogEntry.Op.valueOf(
                                         rs.getString(3).toUpperCase()),
-                                parseStringArray(rs.getString(4)),
+                                changed,
                                 rs.getString(5),
                                 ActorContext.Source.valueOf(
                                         rs.getString(6).toUpperCase()),
@@ -1620,26 +2346,61 @@ public class JdbcRecordStore implements RecordStore {
 
     // ---- Kiểm tra dùng chung ----
 
+    /**
+     * Sàn loại cho caller nội bộ (movement/rollup): GĐ5 đi qua
+     * cổng READ thay {@code actorAllowed}; predicate hàng của
+     * các bề mặt đó do wrapper/engine kiểm riêng.
+     */
     void requireAllowedLatest(Connection conn, ActorContext actor,
                                       String typeKey,
                                       DefinitionSnapshot shapeDef)
             throws SQLException {
         Optional<DefinitionSnapshot> latest = definitions
                 .latestPublished(conn, actor.tenantId(), typeKey);
-        DefinitionSnapshot accessDef = latest.orElse(shapeDef);
-        if (!accessDef.actorAllowed(actor)) {
-            throw notFound();
-        }
+        authorize(actor, latest.orElse(shapeDef), Operation.READ);
     }
 
-    Row requireLiveRow(Connection conn, ActorContext actor, UUID id,
-                               boolean forUpdate) throws SQLException {
-        Row row = loadRow(conn, id, forUpdate);
-        if (row == null || !row.tenantId().equals(actor.tenantId())
-                || row.deletedAt() != null) {
+    /** Hàng đích đã khoá trong phạm vi một thao tác. */
+    record WriteTarget(Row row, DefinitionSnapshot shapeDef,
+                       DefinitionSnapshot latestDef,
+                       CompiledAccess access) {
+    }
+
+    /**
+     * Nạp + khoá hàng cho một thao tác ghi/đọc-quan-hệ: tra loại
+     * từ id (nội bộ, không lộ), xin quyền thao tác trên định
+     * nghĩa mới nhất, rồi nạp lại với predicate trong WHERE +
+     * FOR UPDATE. Ngoài phạm vi/không tồn tại/tenant khác đều
+     * NOT_FOUND một mã một thông điệp.
+     */
+    WriteTarget loadForWrite(Connection conn, ActorContext actor,
+                             UUID id, Operation operation,
+                             boolean includeDeleted) throws SQLException {
+        return loadForWrite(conn, actor, id, operation, includeDeleted,
+                true);
+    }
+
+    WriteTarget loadForWrite(Connection conn, ActorContext actor,
+                             UUID id, Operation operation,
+                             boolean includeDeleted, boolean lock)
+            throws SQLException {
+        Row probe = loadRow(conn, id, false);
+        if (probe == null || !probe.tenantId().equals(actor.tenantId())
+                || (!includeDeleted && probe.deletedAt() != null)) {
             throw notFound();
         }
-        return row;
+        DefinitionSnapshot shapeDef = shapeDefinition(conn, actor, probe);
+        DefinitionSnapshot latestDef = definitions
+                .latestPublished(conn, actor.tenantId(), probe.typeKey())
+                .orElse(shapeDef);
+        CompiledAccess access = tryAuthorize(actor, latestDef, operation)
+                .orElseThrow(JdbcRecordStore::notFound);
+        Row row = loadRowScoped(conn, actor, latestDef, access, id, lock,
+                includeDeleted);
+        if (row == null) {
+            throw notFound();
+        }
+        return new WriteTarget(row, shapeDef, latestDef, access);
     }
 
     private void checkReferences(Connection conn, ActorContext actor,
@@ -1655,21 +2416,29 @@ public class JdbcRecordStore implements RecordStore {
                 continue;
             }
             UUID targetId = UUID.fromString(value.toString());
-            Row target = loadRow(conn, targetId, false);
-            boolean ok = target != null
-                    && target.tenantId().equals(actor.tenantId())
-                    && target.deletedAt() == null
-                    && (field.reference() == null
-                    || field.reference().targetTypeKey() == null
-                    || field.reference().targetTypeKey()
-                            .equals(target.typeKey()));
-            if (ok && field.reference() != null
+            // Đích phải trong phạm vi READ của loại đích (predicate
+            // trong WHERE), không chỉ qua sàn loại: gán reference
+            // tới hàng ngoài phạm vi = lỗi thống nhất như id
+            // không tồn tại.
+            boolean ok = false;
+            if (field.reference() != null
                     && field.reference().targetTypeKey() != null) {
                 Optional<DefinitionSnapshot> targetDef = definitions
                         .latestPublished(conn, actor.tenantId(),
                                 field.reference().targetTypeKey());
-                ok = targetDef.isPresent()
-                        && targetDef.get().actorAllowed(actor);
+                if (targetDef.isPresent()) {
+                    Optional<CompiledAccess> targetAccess = tryAuthorize(
+                            actor, targetDef.get(), Operation.READ);
+                    ok = targetAccess.isPresent()
+                            && loadRowScoped(conn, actor, targetDef.get(),
+                                    targetAccess.get(), targetId, false,
+                                    false) != null;
+                }
+            } else {
+                Row target = loadRow(conn, targetId, false);
+                ok = target != null
+                        && target.tenantId().equals(actor.tenantId())
+                        && target.deletedAt() == null;
             }
             if (!ok) {
                 throw DataNormalizer.validation("Trường " + field.name()
@@ -1781,6 +2550,15 @@ public class JdbcRecordStore implements RecordStore {
         }
     }
 
+    /**
+     * Dòng con cho computed/guard (QA GĐ5 #6): kiểm quyền loại
+     * con + predicate hàng trong WHERE + mặt nạ trường theo
+     * hàng. Loại con ngoài quyền READ = tập rỗng (fail-closed),
+     * computed/guard không thành oracle trên dòng con actor
+     * không đọc được. Hệ quả tuyên bố: computed vật chất hoá
+     * tính trên tập con actor thấy được; duy trì computed toàn
+     * phần dưới phạm vi hệ thống là carry-over thiết kế.
+     */
     Map<String, List<Map<String, Object>>> loadChildCollections(
             Connection conn, ActorContext actor, DefinitionSnapshot def,
             UUID parentId) throws SQLException {
@@ -1793,22 +2571,43 @@ public class JdbcRecordStore implements RecordStore {
             DefinitionSnapshot childDef = definitions
                     .latestPublished(conn, actor.tenantId(), childType)
                     .orElse(null);
+            Optional<CompiledAccess> childAccess = childDef == null
+                    ? Optional.empty()
+                    : tryAuthorize(actor, childDef, Operation.READ);
             List<Map<String, Object>> rows = new ArrayList<>();
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT data::text FROM record_instance "
-                            + "WHERE tenant_id = ? AND parent_id = ? "
-                            + "AND type_key = ? AND deleted_at IS NULL "
-                            + "ORDER BY line_no NULLS LAST, id LIMIT 10000")) {
-                ps.setString(1, actor.tenantId());
-                ps.setObject(2, parentId);
-                ps.setString(3, childType);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        Map<String, Object> childData =
-                                parseData(rs.getString(1));
-                        rows.add(childDef == null ? childData
-                                : ComputedFields.typedValues(childDef,
-                                        childData));
+            if (childDef != null && childAccess.isPresent()) {
+                String sql = "SELECT r.data::text, r.status, r.id,"
+                        + " r.created_by, r.updated_by"
+                        + " FROM record_instance r"
+                        + " WHERE r.tenant_id = ? AND r.parent_id = ?"
+                        + " AND r.type_key = ? AND r.deleted_at IS NULL"
+                        + " AND (" + predicateSql(childAccess.get()) + ")"
+                        + " ORDER BY r.line_no NULLS LAST, r.id LIMIT 10000";
+                List<Object> params = new ArrayList<>(List.of(
+                        actor.tenantId(), parentId, childType));
+                params.addAll(predicateParams(childAccess.get()));
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    bindAll(ps, params);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            Map<String, Object> childData =
+                                    parseData(rs.getString(1));
+                            Map<String, Object> typed = ComputedFields
+                                    .typedValues(childDef, childData);
+                            Map<String, Object> childMap =
+                                    new LinkedHashMap<>(childData);
+                            childMap.put("status", rs.getString(2));
+                            childMap.put("id",
+                                    rs.getObject(3, UUID.class).toString());
+                            childMap.put("createdBy", rs.getString(4));
+                            childMap.put("updatedBy", rs.getString(5));
+                            Set<String> readable = readableFields(actor,
+                                    childAccess.get(), childMap);
+                            if (readable != null) {
+                                typed.keySet().retainAll(readable);
+                            }
+                            rows.add(typed);
+                        }
                     }
                 }
             }
@@ -1991,6 +2790,40 @@ public class JdbcRecordStore implements RecordStore {
         return out.toString();
     }
 
+    /**
+     * View trả cho actor: mặt nạ trường theo hàng từ cổng —
+     * trường không đọc được vắng mặt trong {@code data} (không
+     * null hoá, vắng mặt). Admin thấy mọi trường.
+     */
+    RecordView toView(ActorContext actor, CompiledAccess access,
+                      DefinitionSnapshot def, Row row) {
+        RecordView full = toView(def, row);
+        if (access.admin()) {
+            return full;
+        }
+        Set<String> readable = readableFields(actor, access,
+                rowMap(row, parseData(row.dataJson())));
+        if (readable == null) {
+            return full;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        full.data().forEach((name, value) -> {
+            if (readable.contains(name)) {
+                data.put(name, value);
+            }
+        });
+        return new RecordView(full.id(), full.tenantId(), full.typeKey(),
+                full.typeVersion(), full.parentId(), full.lineNo(),
+                full.businessKey(), full.externalId(), full.status(), data,
+                full.rowVersion(), full.createdAt(), full.createdBy(),
+                full.updatedAt(), full.updatedBy(), full.deletedAt());
+    }
+
+    /**
+     * View nội bộ không mặt nạ: chỉ cho engine/caller hệ thống
+     * trong cùng giao dịch, không trả thẳng cho actor qua bề mặt
+     * nóng (mọi bề mặt nóng dùng bản có {@link CompiledAccess}).
+     */
     RecordView toView(DefinitionSnapshot def, Row row) {
         Map<String, Object> stored = parseData(row.dataJson());
         if (def.fields().isEmpty()) {
@@ -2100,40 +2933,217 @@ public class JdbcRecordStore implements RecordStore {
 
     // ---- GĐ3 API: biến động / đảo ngược / đối soát / rollup ----
 
+    /**
+     * Đích biến động phải trong phạm vi UPDATE (khoá theo id tăng
+     * dần như engine, cùng giao dịch): ngoài phạm vi =
+     * MOVEMENT_TARGET_NOT_FOUND thống nhất. Kiểm ở wrapper vì
+     * MovementEngine ngoài phạm vi file lát B; engine vẫn kiểm
+     * sàn loại đích như cũ.
+     */
+    private void requireMovementTargetsInScope(Connection conn,
+                                               ActorContext actor,
+                                               Map<UUID, String> targets)
+            throws SQLException {
+        List<UUID> sorted = targets.keySet().stream().sorted().toList();
+        for (UUID targetId : sorted) {
+            WriteTarget target;
+            try {
+                // includeDeleted: chứng từ nguồn có thể đã xoá
+                // mềm sau khi ghi biến động; đích đã xoá mềm vẫn
+                // bị engine từ chối ở bước áp dụng như cũ.
+                target = loadForWrite(conn, actor, targetId,
+                        Operation.UPDATE, true);
+            } catch (RecordStoreException e) {
+                throw movementTargetNotFound();
+            }
+            String expectedType = targets.get(targetId);
+            if (expectedType != null
+                    && !expectedType.equals(target.row().typeKey())) {
+                throw movementTargetNotFound();
+            }
+        }
+    }
+
+    private static RecordStoreException movementTargetNotFound() {
+        return new RecordStoreException(
+                ErrorCodes.MOVEMENT_TARGET_NOT_FOUND,
+                "Không tìm thấy bản ghi đích của biến động");
+    }
+
     @Override
     public List<MovementApi.MovementResult> appendMovements(
             ActorContext actor,
             List<MovementApi.AppendCommand> commands) {
-        return inTx(conn -> movementEngine.append(conn, actor, commands));
+        return inTx(conn -> {
+            Map<UUID, String> targets = new LinkedHashMap<>();
+            if (commands != null) {
+                for (MovementApi.AppendCommand command : commands) {
+                    if (command != null && command.targetId() != null) {
+                        targets.put(command.targetId(),
+                                command.targetTypeKey());
+                    }
+                }
+            }
+            requireMovementTargetsInScope(conn, actor, targets);
+            return movementEngine.append(conn, actor, commands);
+        });
     }
 
     @Override
     public List<MovementApi.MovementResult> reverseMovementsOf(
             ActorContext actor, MovementApi.ReverseCommand command) {
-        return inTx(conn -> movementEngine.reverseOf(conn, actor, command));
+        return inTx(conn -> {
+            // QA GĐ5 #15: chứng từ nguồn + mọi đích phải trong
+            // phạm vi UPDATE trước khi engine chạm tới; ngoài
+            // phạm vi = NOT_FOUND thống nhất, lỗi
+            // ALREADY_REVERSED/NOTHING_TO_REVERSE không thành
+            // oracle trạng thái nguồn ẩn.
+            Map<UUID, String> targets = new LinkedHashMap<>();
+            // Nguồn khoá cùng lượt theo id tăng dần với đích
+            // (thứ tự khoá toàn cục của engine, chống deadlock).
+            targets.put(command.sourceRecordId(), null);
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT DISTINCT target_record_id, target_type_key"
+                            + " FROM record_movement WHERE tenant_id = ?"
+                            + " AND source_record_id = ?"
+                            + " AND kind = 'NORMAL'")) {
+                ps.setString(1, actor.tenantId());
+                ps.setObject(2, command.sourceRecordId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        targets.put(rs.getObject(1, UUID.class),
+                                rs.getString(2));
+                    }
+                }
+            }
+            requireMovementTargetsInScope(conn, actor, targets);
+            return movementEngine.reverseOf(conn, actor, command);
+        });
     }
 
     @Override
     public MovementApi.MovementResult reverseMovement(
             ActorContext actor, UUID movementId, String reason,
             boolean guardOverride) {
-        return inTx(conn -> movementEngine.reverseOne(conn, actor,
-                movementId, reason, guardOverride));
+        return inTx(conn -> {
+            UUID sourceId = null;
+            Map<UUID, String> targets = new LinkedHashMap<>();
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT source_record_id, target_record_id,"
+                            + " target_type_key FROM record_movement"
+                            + " WHERE tenant_id = ? AND id = ?")) {
+                ps.setString(1, actor.tenantId());
+                ps.setObject(2, movementId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        sourceId = rs.getObject(1, UUID.class);
+                        targets.put(rs.getObject(2, UUID.class),
+                                rs.getString(3));
+                    }
+                }
+            }
+            if (!targets.isEmpty()) {
+                if (sourceId != null) {
+                    targets.put(sourceId, null);
+                }
+                requireMovementTargetsInScope(conn, actor, targets);
+            }
+            return movementEngine.reverseOne(conn, actor, movementId,
+                    reason, guardOverride);
+        });
     }
 
     @Override
     public List<MovementApi.MovementEntry> movements(
             ActorContext actor, String typeKey, UUID targetId,
             String fieldKey, Long beforeSeq, int limit) {
-        return inTx(conn -> movementEngine.history(conn, actor, typeKey,
-                targetId, fieldKey, beforeSeq, limit));
+        return inTx(conn -> {
+            // Đích ngoài phạm vi READ = NOT_FOUND; trường biến
+            // động ẩn trên hàng = từ chối nêu trường; dòng có
+            // nguồn ngoài phạm vi READ bị loại khỏi lịch sử.
+            WriteTarget target = loadForWrite(conn, actor, targetId,
+                    Operation.READ, false, false);
+            if (!typeKey.equals(target.row().typeKey())) {
+                throw notFound();
+            }
+            assertMovementFieldReadable(actor, target, fieldKey);
+            List<MovementApi.MovementEntry> entries = movementEngine
+                    .history(conn, actor, typeKey, targetId, fieldKey,
+                            beforeSeq, limit);
+            Map<String, Set<UUID>> sourceIdsByType = new LinkedHashMap<>();
+            for (MovementApi.MovementEntry entry : entries) {
+                if (entry.sourceRecordId() != null
+                        && entry.sourceTypeKey() != null) {
+                    sourceIdsByType
+                            .computeIfAbsent(entry.sourceTypeKey(),
+                                    k -> new HashSet<>())
+                            .add(entry.sourceRecordId());
+                }
+            }
+            Set<UUID> visibleSources = new HashSet<>();
+            for (Map.Entry<String, Set<UUID>> e
+                    : sourceIdsByType.entrySet()) {
+                Optional<DefinitionSnapshot> sourceDef = definitions
+                        .latestPublished(conn, actor.tenantId(), e.getKey());
+                if (sourceDef.isEmpty()) {
+                    continue;
+                }
+                Optional<CompiledAccess> sourceAccess = tryAuthorize(
+                        actor, sourceDef.get(), Operation.READ);
+                if (sourceAccess.isPresent()) {
+                    visibleSources.addAll(scopedIds(conn, actor,
+                            sourceDef.get(), sourceAccess.get(),
+                            e.getValue()));
+                }
+            }
+            return entries.stream()
+                    .filter(entry -> entry.sourceRecordId() == null
+                            || visibleSources
+                                    .contains(entry.sourceRecordId()))
+                    .toList();
+        });
+    }
+
+    private void assertMovementFieldReadable(ActorContext actor,
+                                             WriteTarget target,
+                                             String fieldKey) {
+        if (fieldKey == null || target.access().admin()) {
+            return;
+        }
+        Set<String> readable = readableFields(actor, target.access(),
+                rowMap(target.row(), parseData(target.row().dataJson())));
+        if (readable != null && !readable.contains(fieldKey)) {
+            throw new RecordStoreException(
+                    ErrorCodes.FIELD_ACCESS_DENIED,
+                    "Trường " + fieldKey
+                            + " không thuộc quyền đọc của bạn");
+        }
     }
 
     @Override
     public List<MovementApi.BalanceView> balances(
             ActorContext actor, String typeKey, UUID targetId) {
-        return inTx(conn -> movementEngine.balances(conn, actor, typeKey,
-                targetId));
+        return inTx(conn -> {
+            WriteTarget target = loadForWrite(conn, actor, targetId,
+                    Operation.READ, false, false);
+            if (!typeKey.equals(target.row().typeKey())) {
+                throw notFound();
+            }
+            List<MovementApi.BalanceView> views = movementEngine
+                    .balances(conn, actor, typeKey, targetId);
+            if (target.access().admin()) {
+                return views;
+            }
+            Set<String> readable = readableFields(actor, target.access(),
+                    rowMap(target.row(),
+                            parseData(target.row().dataJson())));
+            if (readable == null) {
+                return views;
+            }
+            return views.stream()
+                    .filter(view -> readable.contains(view.fieldKey()))
+                    .toList();
+        });
     }
 
     @Override
@@ -2159,15 +3169,102 @@ public class JdbcRecordStore implements RecordStore {
     public MovementApi.RollupExplanation rollupSources(
             ActorContext actor, String typeKey, UUID targetId,
             String fieldKey, int limit) {
-        return inTx(conn -> rollupEngine.explain(conn, actor, typeKey,
-                targetId, fieldKey, limit));
+        return inTx(conn -> {
+            // QA GĐ5 #16/thiết kế §3: không trả sourcesHidden
+            // (số đếm nguồn ẩn tự nó là rò). API tương thích:
+            // trường giữ nguyên kiểu nhưng luôn 0 từ GĐ5; cắt
+            // theo limit không còn báo số bị cắt. Nguồn liệt kê
+            // lọc theo predicate READ loại nguồn; auxSum/auxCount
+            // bị triệt khi có nguồn ẩn/bị cắt để không lộ tổng/
+            // số nguồn ẩn. Giá trị rollup gồm nguồn ẩn là tuyên
+            // bố sản phẩm §3, giữ nguyên khi trường đọc được.
+            WriteTarget target = loadForWrite(conn, actor, targetId,
+                    Operation.READ, false, false);
+            if (!typeKey.equals(target.row().typeKey())) {
+                throw notFound();
+            }
+            assertMovementFieldReadable(actor, target, fieldKey);
+            MovementApi.RollupExplanation explanation = rollupEngine
+                    .explain(conn, actor, typeKey, targetId, fieldKey,
+                            limit);
+            FieldDef field = target.shapeDef().field(fieldKey);
+            String sourceType = field == null || field.rollup() == null
+                    ? null : field.rollup().sourceTypeKey();
+            List<MovementApi.RollupSource> sources = explanation.sources();
+            boolean suppressed = explanation.sourcesHidden() > 0;
+            if (sourceType != null && !sources.isEmpty()) {
+                Optional<DefinitionSnapshot> sourceDef = definitions
+                        .latestPublished(conn, actor.tenantId(), sourceType);
+                Optional<CompiledAccess> sourceAccess = sourceDef.isEmpty()
+                        ? Optional.empty()
+                        : tryAuthorize(actor, sourceDef.get(),
+                                Operation.READ);
+                if (sourceAccess.isEmpty()) {
+                    sources = List.of();
+                    suppressed = true;
+                } else {
+                    Set<UUID> visible = scopedIds(conn, actor,
+                            sourceDef.get(), sourceAccess.get(),
+                            sources.stream()
+                                    .map(MovementApi.RollupSource
+                                            ::sourceRecordId)
+                                    .toList());
+                    List<MovementApi.RollupSource> filtered = sources
+                            .stream()
+                            .filter(source -> visible
+                                    .contains(source.sourceRecordId()))
+                            .toList();
+                    suppressed = suppressed
+                            || filtered.size() != sources.size();
+                    sources = filtered;
+                }
+            }
+            return new MovementApi.RollupExplanation(
+                    explanation.fieldKey(), explanation.value(),
+                    suppressed ? null : explanation.auxSum(),
+                    suppressed ? 0 : explanation.auxCount(),
+                    sources, 0L);
+        });
     }
 
     @Override
     public Optional<RecordView> findByBusinessKey(
             ActorContext actor, String typeKey, String businessKey) {
-        return inTx(conn -> movementEngine.findByBusinessKey(conn, actor,
-                typeKey, businessKey));
+        // Predicate hàng ngay trong WHERE cùng business_key:
+        // khoá ngoài phạm vi = rỗng như không tồn tại, không dò
+        // được bằng businessKey (QA GĐ5 #18).
+        return inTx(conn -> {
+            Optional<DefinitionSnapshot> found = definitions
+                    .latestPublished(conn, actor.tenantId(), typeKey);
+            if (found.isEmpty()) {
+                return Optional.empty();
+            }
+            DefinitionSnapshot def = found.get();
+            Optional<CompiledAccess> access = tryAuthorize(actor, def,
+                    Operation.READ);
+            if (access.isEmpty()) {
+                return Optional.empty();
+            }
+            String sql = "SELECT " + prefixedColumns("r")
+                    + " FROM record_instance r WHERE r.tenant_id = ?"
+                    + " AND r.type_key = ? AND r.business_key = ?"
+                    + " AND r.deleted_at IS NULL AND ("
+                    + predicateSql(access.get()) + ")";
+            List<Object> params = new ArrayList<>(List.of(actor.tenantId(),
+                    typeKey, businessKey));
+            params.addAll(predicateParams(access.get()));
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                bindAll(ps, params);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return Optional.empty();
+                    }
+                    Row row = mapRow(rs);
+                    return Optional.of(toView(actor, access.get(),
+                            shapeDefinition(conn, actor, row), row));
+                }
+            }
+        });
     }
 
     @Override

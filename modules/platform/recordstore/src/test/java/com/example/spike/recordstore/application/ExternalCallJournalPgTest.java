@@ -75,12 +75,13 @@ class ExternalCallJournalPgTest {
              Statement st = conn.createStatement()) {
             st.execute("DROP SCHEMA IF EXISTS gd4d_test CASCADE");
             st.execute("CREATE SCHEMA gd4d_test");
+            st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA gd4d_test");
         }
         ds = new PGSimpleDataSource();
         ds.setUrl(url);
         ds.setUser(admin.getUser());
         ds.setPassword(admin.getPassword());
-        ds.setCurrentSchema("gd4d_test");
+        ds.setCurrentSchema("gd4d_test,public");
         Path migration = Path.of("../../../app/src/main/resources"
                 + "/db/migration/V42__external_call_journal.sql");
         try (Connection conn = ds.getConnection();

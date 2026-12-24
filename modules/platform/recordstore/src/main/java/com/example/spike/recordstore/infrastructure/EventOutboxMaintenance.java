@@ -37,31 +37,35 @@ import tools.jackson.databind.ObjectMapper;
  * {@code event_outbox_redaction} cùng giao dịch. Không xoá
  * hàng sự kiện: phong bì giữ để đối soát số lượng/thứ tự.
  *
+ * <p>GĐ5 lát C: nối vào endpoint admin khử nhạy cảm của lớp
+ * chiếu ({@code JdbcProjectionService.desensitize}) — trước đó
+ * không có caller nào (QA GĐ5 #24).
+ *
  * <p>Phạm vi lát này là outbox; tài liệu chiếu/search và kho
  * bằng chứng journal phải chạy khử tương ứng ở lát của chúng
  * trước khi tuyên bố đóng F10 toàn hệ.
  */
-final class EventOutboxMaintenance {
+public final class EventOutboxMaintenance {
 
     private final DataSource dataSource;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    EventOutboxMaintenance(DataSource dataSource) {
+    public EventOutboxMaintenance(DataSource dataSource) {
         this.dataSource = dataSource;
     }
 
-    record RedactionResult(long scanned, long redacted) {
+    public record RedactionResult(long scanned, long redacted) {
     }
 
     /** Gỡ một trường khỏi mọi payload sự kiện của loại trong tenant. */
-    RedactionResult desensitizeField(ActorContext actor, String typeKey,
+    public RedactionResult desensitizeField(ActorContext actor, String typeKey,
                                      String fieldKey, String reason) {
         return run(actor, reason, "field", typeKey, fieldKey, null,
                 payload -> redactField(payload, fieldKey));
     }
 
     /** Khử mọi giá trị trường của một bản ghi, giữ phong bì. */
-    RedactionResult desensitizeRecord(ActorContext actor,
+    public RedactionResult desensitizeRecord(ActorContext actor,
                                       UUID aggregateId, String reason) {
         return run(actor, reason, "record", null, null, aggregateId,
                 EventOutboxMaintenance::redactRecord);

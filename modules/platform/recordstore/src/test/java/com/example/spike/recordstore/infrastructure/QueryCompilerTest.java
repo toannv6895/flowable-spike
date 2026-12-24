@@ -10,9 +10,18 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import com.example.spike.expression.api.ExpressionSource;
 import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.FieldKind;
+import com.example.spike.recordmodel.api.RecordTypeDefinition;
 import com.example.spike.recordstore.api.ActorContext;
+import com.example.spike.recordstore.api.CompiledAccess;
+import com.example.spike.recordstore.api.DataAccessGate;
+import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.ErrorCodes;
+import com.example.spike.recordstore.api.Operation;
 import com.example.spike.recordstore.api.RecordQuery;
+import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.domain.DefinitionSnapshot;
 import com.example.spike.recordstore.domain.RecordStoreDomainTest;
 
@@ -95,6 +104,149 @@ class QueryCompilerTest {
                 new RecordQuery.FilterNode.Comparison("salary",
                         RecordQuery.FilterOp.GT, "1000"), "r"))
                 .hasMessageContaining("không được phép lọc");
+    }
+
+    /** Cổng giả lập lát A: assert nêu trường khi ẩn/không đồng nhất. */
+    private static final DataAccessGate GATE = new DataAccessGate() {
+        @Override
+        public CompiledAccess authorize(ActorContext actor,
+                                        RecordTypeDefinition definition,
+                                        Operation operation) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean rowMatches(ActorContext actor, DataGrant grant,
+                                  Map<String, Object> row) {
+            return true;
+        }
+
+        @Override
+        public Set<String> readableFieldsForRow(ActorContext actor,
+                                                CompiledAccess access,
+                                                Map<String, Object> row) {
+            return access.readableFieldsUniform();
+        }
+
+        @Override
+        public void assertFieldQueryable(CompiledAccess access,
+                                         String field) {
+            if (access.hiddenFields().contains(field)
+                    || !access.readableFieldsUniform().contains(field)) {
+                throw new RecordStoreException(
+                        ErrorCodes.FIELD_NOT_QUERYABLE,
+                        "Trường " + field + " không được phép lọc");
+            }
+        }
+    };
+
+    private static CompiledAccess access(Set<String> uniform,
+                                         Set<String> hidden) {
+        return new CompiledAccess("TRUE", List.of(), uniform, hidden,
+                List.of(), 1L, false);
+    }
+
+    @Test
+    void sensitiveAndTaintBannedForAdminToo() {
+        // QA GĐ5 #3: admin lọc/sắp sensitive là oracle, cấm mọi actor.
+        QueryCompiler compiler = new QueryCompiler(def(), Map.of(), actor,
+                t -> null);
+        assertThatThrownBy(() -> compiler.compileFilter(
+                new RecordQuery.FilterNode.Comparison("salary",
+                        RecordQuery.FilterOp.GT, "1000"), "r"))
+                .hasMessageContaining("salary");
+        assertThatThrownBy(() -> compiler.compileSort(
+                List.of(new RecordQuery.SortKey("salary", true)), "r"))
+                .hasMessageContaining("salary");
+        DefinitionSnapshot tainted = RecordStoreDomainTest.definition(
+                List.of(
+                        RecordStoreDomainTest.field("name", "string", true,
+                                false, true, true, false),
+                        new FieldDef("salary", "decimal", FieldKind.SCALAR,
+                                false, false, true, false, true, null, null,
+                                null, null, null, null, null, null, Map.of(),
+                                null, false, true),
+                        new FieldDef("salaryBand", "decimal",
+                                FieldKind.SCALAR, false, false, true, false,
+                                true, null,
+                                ExpressionSource.of("salary / 1000", 2),
+                                null, null, null, null, null, null, Map.of(),
+                                null, false, false)),
+                List.of());
+        QueryCompiler taintCompiler = new QueryCompiler(tainted, Map.of(),
+                actor, t -> null);
+        assertThatThrownBy(() -> taintCompiler.compileFilter(
+                new RecordQuery.FilterNode.Comparison("salaryBand",
+                        RecordQuery.FilterOp.GT, "1"), "r"))
+                .hasMessageContaining("salaryBand");
+    }
+
+    @Test
+    void hiddenFieldFilterAndSortRejectedNamingField() {
+        // T-ACC-02 mức compiler: trường ẩn cấm filter/sort, nêu trường.
+        QueryCompiler compiler = new QueryCompiler(def(), Map.of(), actor,
+                t -> null, GATE,
+                access(Set.of("name", "note"), Set.of("amount", "salary")),
+                t -> null);
+        assertThatThrownBy(() -> compiler.compileFilter(
+                new RecordQuery.FilterNode.Comparison("amount",
+                        RecordQuery.FilterOp.GT, "100"), "r"))
+                .isInstanceOf(RecordStoreException.class)
+                .extracting(e -> ((RecordStoreException) e).errorCode())
+                .isEqualTo(ErrorCodes.FIELD_NOT_QUERYABLE);
+        assertThatThrownBy(() -> compiler.compileSort(
+                List.of(new RecordQuery.SortKey("amount", true)), "r"))
+                .hasMessageContaining("amount");
+        assertThat(compiler.compileFilter(
+                new RecordQuery.FilterNode.Comparison("name",
+                        RecordQuery.FilterOp.EQ, "x"), "r").sql())
+                .contains("name");
+    }
+
+    @Test
+    void childExistsEmbedsChildPredicateAndFieldGate() {
+        DefinitionSnapshot parent = RecordStoreDomainTest.definition(
+                List.of(
+                        RecordStoreDomainTest.field("name", "string", true,
+                                false, true, true, false),
+                        new FieldDef("lines", "child",
+                                FieldKind.CHILD_COLLECTION, false, false,
+                                false, false, false, null, null, null, null,
+                                null, null, null,
+                                new FieldDef.ChildDef("line", null),
+                                Map.of(), null, true, false)),
+                List.of());
+        DefinitionSnapshot child = new DefinitionSnapshot(
+                new RecordTypeDefinition("tenant-a", "line", 1,
+                        RecordTypeDefinition.DefinitionStatus.PUBLISHED,
+                        "dict",
+                        List.of(
+                                RecordStoreDomainTest.field("amount",
+                                        "decimal", false, false, false,
+                                        false, true),
+                                RecordStoreDomainTest.field("secret",
+                                        "decimal", false, false, false,
+                                        false, true)),
+                        List.of(), "draft", null, Map.of()));
+        CompiledAccess childAccess = new CompiledAccess(
+                "r.data->>'region' = ?", List.of("HN"), Set.of("amount"),
+                Set.of("secret"), List.of(), 1L, false);
+        QueryCompiler compiler = new QueryCompiler(parent, Map.of(), actor,
+                t -> child, GATE, access(Set.of("name", "lines"), Set.of()),
+                t -> childAccess);
+        var compiled = compiler.compileFilter(
+                new RecordQuery.FilterNode.ChildExists("lines",
+                        new RecordQuery.FilterNode.Comparison("amount",
+                                RecordQuery.FilterOp.GT, "5")), "r");
+        assertThat(compiled.sql()).contains("EXISTS")
+                .contains("r.data->>'region' = ?");
+        assertThat(compiled.params()).containsExactly(
+                new BigDecimal("5"), "line", "HN");
+        assertThatThrownBy(() -> compiler.compileFilter(
+                new RecordQuery.FilterNode.ChildExists("lines",
+                        new RecordQuery.FilterNode.Comparison("secret",
+                                RecordQuery.FilterOp.GT, "5")), "r"))
+                .hasMessageContaining("secret");
     }
 
     @Test

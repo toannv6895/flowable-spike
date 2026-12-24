@@ -258,6 +258,12 @@ class ComputedFields {
     static Map<String, Object> typedValues(DefinitionSnapshot def,
                                            Map<String, Object> data) {
         Map<String, Object> out = new LinkedHashMap<>();
+        // Trường khai báo vắng mặt = null tường minh (GĐ5: trường
+        // ẩn/không gửi không làm computed suy diễn nổ lỗi; ngữ
+        // nghĩa null fail-closed của biểu thức quyết định kết quả).
+        for (FieldDef field : def.fields()) {
+            out.put(field.name(), null);
+        }
         if (data == null) {
             return out;
         }

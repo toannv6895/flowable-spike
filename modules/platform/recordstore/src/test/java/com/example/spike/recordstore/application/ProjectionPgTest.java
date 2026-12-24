@@ -78,12 +78,13 @@ class ProjectionPgTest {
                 Statement st = conn.createStatement()) {
             st.execute("DROP SCHEMA IF EXISTS gd4p_test CASCADE");
             st.execute("CREATE SCHEMA gd4p_test");
+            st.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA gd4p_test");
         }
         ds = new PGSimpleDataSource();
         ds.setUrl(url);
         ds.setUser(adminDs.getUser());
         ds.setPassword(adminDs.getPassword());
-        ds.setCurrentSchema("gd4p_test");
+        ds.setCurrentSchema("gd4p_test,public");
         Path migrations = Path.of("../../../app/src/main/resources/db/"
                 + "migration");
         try (Connection conn = ds.getConnection();

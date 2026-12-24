@@ -1,3 +1,5 @@
+create extension if not exists pg_trgm;
+
 -- Core generic GĐ4 (Dev C), integrator đánh số V41: lớp chiếu tìm kiếm/lịch sử rebuildable.
 -- Nguồn sự thật là PostgreSQL (record_instance/record_change_log/
 -- record_movement); các bảng dưới đây là chiếu suy ra, xoá và dựng

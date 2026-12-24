@@ -18,7 +18,11 @@ class P0EventGateTest {
 
     @Test
     void emptyIdentityGetsSameForbiddenAsDeclaredWithoutPermission() {
-        var empty = gate.identity(null, null, null);
+        // GĐ5 F-G5-01: danh tính rỗng bị từ chối ngay khi dựng,
+        // không tenant mặc định, không system-bypass.
+        assertThatThrownBy(() -> gate.identity(null, null, null))
+                .isInstanceOf(EventRegistryException.class);
+        var empty = gate.identity("nobody", "tenant-a", null);
         assertThat(empty.isSystem()).isFalse();
         assertThatThrownBy(() -> gate.requireAccessEvents(empty))
                 .isInstanceOfSatisfying(EventRegistryException.class, e -> {
