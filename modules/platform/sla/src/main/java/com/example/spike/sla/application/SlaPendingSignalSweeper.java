@@ -10,9 +10,11 @@ import com.example.spike.sla.domain.AuditEventTypes;
 import com.example.spike.sla.infrastructure.persistence.SlaAuditEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaPendingSignalEntity;
 import com.example.spike.sla.infrastructure.persistence.SlaPendingSignalRepository;
+import com.example.spike.sla.infrastructure.persistence.SlaSignalEffectRepository;
 import com.example.spike.sla.multilevel.application.MlEscalationActionListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -27,13 +29,17 @@ import org.springframework.stereotype.Component;
  * reclaimable so a dead node cannot wedge a signal), and replays
  * through the same handlers the fast path uses.
  *
- * <p>Semantics are at-least-once, stated plainly: a crash after the
- * handler's external effect (email sent, assignment published,
- * completion step executed) but before mark-done replays the
- * handler. Completion is idempotent per half (classic and
- * multilevel close independently); escalation consumers dedupe on
- * the signal's dedupe key. The alternative — at-most-once with
- * silent loss — is the bug this net replaces.
+ * <p>Semantics are at-least-once delivery, stated plainly: a crash
+ * after the handler's effect committed but before mark-done
+ * replays the handler. The duplicate effect is suppressed, not
+ * merely tolerated: the fast path takes this same claim lease
+ * before executing (no concurrent fast-path/sweeper execution),
+ * and escalation consumers record an effect-ledger row in the
+ * same transaction as the database effect (email-queue enqueue,
+ * task reassign/complete), so a crash-window replay finds the
+ * ledger row and stands down. Completion is idempotent per half
+ * (classic and multilevel close independently). The alternative —
+ * at-most-once with silent loss — is the bug this net replaces.
  *
  * <p>A replay failure reschedules with exponential backoff (base
  * doubling per attempt, capped); exhausting the attempt budget
@@ -58,6 +64,7 @@ public class SlaPendingSignalSweeper {
     private static final int MAX_ERROR_LENGTH = 1000;
 
     private final SlaPendingSignalRepository signals;
+    private final SlaSignalEffectRepository effects;
     private final SlaRuntimeService runtimeService;
     private final MlEscalationActionListener escalationActions;
     private final SlaAuditWriter auditWriter;
@@ -73,8 +80,10 @@ public class SlaPendingSignalSweeper {
     /** FAILED count at the last backlog log; -1 = never logged. */
     private volatile long lastLoggedFailed = -1;
 
+    @Autowired
     public SlaPendingSignalSweeper(
             SlaPendingSignalRepository signals,
+            SlaSignalEffectRepository effects,
             SlaRuntimeService runtimeService,
             MlEscalationActionListener escalationActions,
             SlaAuditWriter auditWriter,
@@ -93,6 +102,7 @@ public class SlaPendingSignalSweeper {
             @Value("${sla.pending-signal.failed-retention-days:90}")
             long failedRetentionDays) {
         this.signals = signals;
+        this.effects = effects;
         this.runtimeService = runtimeService;
         this.escalationActions = escalationActions;
         this.auditWriter = auditWriter;
@@ -107,6 +117,21 @@ public class SlaPendingSignalSweeper {
         this.doneRetention = Duration.ofDays(Math.max(0, doneRetentionDays));
         this.failedRetention = Duration.ofDays(
                 Math.max(0, failedRetentionDays));
+    }
+
+    /** Test/legacy constructor without effect-ledger retention. */
+    public SlaPendingSignalSweeper(
+            SlaPendingSignalRepository signals,
+            SlaRuntimeService runtimeService,
+            MlEscalationActionListener escalationActions,
+            SlaAuditWriter auditWriter, Clock wallClock, boolean enabled,
+            int batchSize, int maxAttempts, long claimLeaseSeconds,
+            long backoffBaseSeconds, long backoffCapSeconds,
+            long doneRetentionDays, long failedRetentionDays) {
+        this(signals, null, runtimeService, escalationActions,
+                auditWriter, wallClock, enabled, batchSize, maxAttempts,
+                claimLeaseSeconds, backoffBaseSeconds, backoffCapSeconds,
+                doneRetentionDays, failedRetentionDays);
     }
 
     @Scheduled(initialDelayString = "${sla.pending-signal.initial-delay-ms:60000}",
@@ -166,7 +191,8 @@ public class SlaPendingSignalSweeper {
                 wallClock.instant());
         if (updated != 1) {
             // Lease expired mid-replay and another outcome won; the
-            // handler already ran idempotently, nothing to repair.
+            // effect ledger suppressed any duplicate effect, and
+            // the winning outcome stands — nothing to repair.
             LOG.warn("Pending signal {} replayed but mark-done lost "
                     + "the claim race kind={} dedupeKey={}",
                     signal.getId(), signal.getKind(), signal.getDedupeKey());
@@ -283,6 +309,23 @@ public class SlaPendingSignalSweeper {
                 }
             } catch (RuntimeException e) {
                 LOG.warn("Pending signal DONE cleanup failed: {}",
+                        e.getMessage());
+            }
+        }
+        if (effects != null && !failedRetention.isZero()) {
+            // Effect-ledger rows live at least as long as a FAILED
+            // signal can be requeued; deleting one earlier would
+            // re-open the duplicate-effect window on requeue.
+            try {
+                int deleted = effects.deleteAppliedBefore(
+                        now.minus(failedRetention));
+                if (deleted > 0) {
+                    LOG.info("Pending signal retention deleted {} "
+                            + "effect-ledger rows older than {}",
+                            deleted, failedRetention);
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("Pending signal effect-ledger cleanup failed: {}",
                         e.getMessage());
             }
         }

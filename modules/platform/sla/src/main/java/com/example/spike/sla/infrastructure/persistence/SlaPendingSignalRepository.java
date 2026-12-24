@@ -65,17 +65,80 @@ public interface SlaPendingSignalRepository
               @Param("leaseUntil") Instant leaseUntil);
 
     /**
-     * Fast-path completion of a signal (afterCommit handler
-     * succeeded): PENDING → DONE regardless of any sweeper claim —
-     * the work is done, a racing sweeper replay is idempotent and
-     * its own finalise update will see 0 rows. Already DONE/FAILED
-     * rows are untouched, so a duplicate fast path is a no-op.
+     * Fast-path claim, taken before the afterCommit handler runs
+     * its effect: the same lease the sweeper claims with, so a
+     * slow fast path (past the stale threshold) and a sweeper
+     * replay can never execute one signal concurrently — exactly
+     * one of them wins this conditional update. Unlike the
+     * sweeper claim it ignores {@code nextAttemptAt}: the fast
+     * path is due immediately, the stale threshold only gates the
+     * sweeper. An expired lease is reclaimable (dead holder).
+     */
+    @Modifying
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Query("update SlaPendingSignalEntity s set s.claimedUntil = :leaseUntil, "
+            + "s.updatedAt = :now "
+            + "where s.dedupeKey = :dedupeKey and s.state = :pending "
+            + "and (s.claimedUntil is null or s.claimedUntil <= :now)")
+    int claimByDedupeKey(@Param("dedupeKey") String dedupeKey,
+                         @Param("pending") String pending,
+                         @Param("now") Instant now,
+                         @Param("leaseUntil") Instant leaseUntil);
+
+    /** State lookup to tell DONE apart from claimed-by-other/absent
+     *  after a lost fast-path claim. */
+    @Query("select s.state from SlaPendingSignalEntity s "
+            + "where s.dedupeKey = :dedupeKey")
+    java.util.Optional<String> findStateByDedupeKey(
+            @Param("dedupeKey") String dedupeKey);
+
+    /**
+     * Fast-path completion under its claim lease: PENDING → DONE
+     * only while this holder's lease is still the recorded one.
+     * A holder whose lease expired and was taken over sees 0 rows
+     * and must not steal the new holder's outcome.
      */
     @Modifying
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Query("update SlaPendingSignalEntity s set s.state = :done, "
             + "s.claimedUntil = null, s.updatedAt = :now "
-            + "where s.dedupeKey = :dedupeKey and s.state = :pending")
+            + "where s.dedupeKey = :dedupeKey and s.state = :pending "
+            + "and s.claimedUntil = :leaseUntil")
+    int markDoneClaimedByDedupeKey(@Param("dedupeKey") String dedupeKey,
+                                   @Param("pending") String pending,
+                                   @Param("done") String done,
+                                   @Param("leaseUntil") Instant leaseUntil,
+                                   @Param("now") Instant now);
+
+    /**
+     * Fast-path failure: release only this holder's lease, leaving
+     * the row PENDING with its stale/backoff threshold unchanged
+     * for the sweeper. Guarded by the lease so a stale holder
+     * cannot release a takeover holder's claim.
+     */
+    @Modifying
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Query("update SlaPendingSignalEntity s set s.claimedUntil = null, "
+            + "s.updatedAt = :now "
+            + "where s.dedupeKey = :dedupeKey and s.state = :pending "
+            + "and s.claimedUntil = :leaseUntil")
+    int releaseClaimByDedupeKey(@Param("dedupeKey") String dedupeKey,
+                                @Param("pending") String pending,
+                                @Param("leaseUntil") Instant leaseUntil,
+                                @Param("now") Instant now);
+
+    /**
+     * Unclaimed fast-path completion (legacy callers without a
+     * claim): PENDING → DONE only when no claim lease is held, so
+     * it can no longer clear a sweeper's live claim mid-replay.
+     * Already DONE/FAILED rows are untouched.
+     */
+    @Modifying
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Query("update SlaPendingSignalEntity s set s.state = :done, "
+            + "s.claimedUntil = null, s.updatedAt = :now "
+            + "where s.dedupeKey = :dedupeKey and s.state = :pending "
+            + "and s.claimedUntil is null")
     int markDoneByDedupeKey(@Param("dedupeKey") String dedupeKey,
                             @Param("pending") String pending,
                             @Param("done") String done,

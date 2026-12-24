@@ -10,8 +10,10 @@ import com.example.spike.sla.application.SlaNotificationSender;
 import com.example.spike.sla.application.SlaPendingSignalService;
 import com.example.spike.sla.api.MlConstants;
 import com.example.spike.sla.api.MlEscalationEvents;
+import com.example.spike.sla.api.SlaSignalEffectLedger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -41,12 +43,17 @@ import com.example.spike.audit.api.AuditTrail;
  *
  * <p>Reliability (S6/F-5-4): the evaluate transaction records a
  * pending-signal intent for every action; this listener is the
- * fast path and marks it DONE on success. A failure (or a crash
- * before this listener runs) leaves the signal PENDING for
+ * fast path, claims the signal's lease before executing (so a
+ * slow fast path and a sweeper replay never execute concurrently)
+ * and marks it DONE under that lease on success. A failure (or a
+ * crash before this listener runs) leaves the signal PENDING for
  * {@code SlaPendingSignalSweeper} to replay through
- * {@link #execute} — at-least-once, so a crash after sending but
- * before mark-done can duplicate a notification; that rare
- * duplicate is chosen over silent loss inside the dedupe window.
+ * {@link #execute}. Delivery is at-least-once, but the duplicate
+ * database effect is suppressed by the consumer effect ledger
+ * (NOTIFY enqueue here, REASSIGN/RESOLVE in the Work consumer):
+ * a crash after the effect committed and before mark-done
+ * replays into a ledger hit, audited as duplicate-suppressed,
+ * instead of a second email / assignment.
  * An undeliverable recipient is a terminal outcome (audited
  * FAILURE, marked DONE): replaying cannot invent an email address.
  * Only not-found / inactive recipients are terminal (F-QA-3); an
@@ -65,26 +72,55 @@ public class MlEscalationActionListener {
     private final OrgDirectory orgDirectory;
     private final ApplicationEventPublisher eventPublisher;
     private final SlaPendingSignalService pendingSignals;
+    private final SlaSignalEffectLedger effectLedger;
 
+    @Autowired
     public MlEscalationActionListener(SlaNotificationSender notificationSender,
                                       AuditTrail unifiedAudit,
                                       OrgDirectory orgDirectory,
                                       ApplicationEventPublisher eventPublisher,
-                                      SlaPendingSignalService pendingSignals) {
+                                      SlaPendingSignalService pendingSignals,
+                                      SlaSignalEffectLedger effectLedger) {
         this.notificationSender = notificationSender;
         this.unifiedAudit = unifiedAudit;
         this.orgDirectory = orgDirectory;
         this.eventPublisher = eventPublisher;
         this.pendingSignals = pendingSignals;
+        this.effectLedger = effectLedger;
+    }
+
+    /** Test/legacy constructor: effects run without a ledger. */
+    public MlEscalationActionListener(SlaNotificationSender notificationSender,
+                                      AuditTrail unifiedAudit,
+                                      OrgDirectory orgDirectory,
+                                      ApplicationEventPublisher eventPublisher,
+                                      SlaPendingSignalService pendingSignals) {
+        this(notificationSender, unifiedAudit, orgDirectory,
+                eventPublisher, pendingSignals,
+                (tenantId, dedupeKey, action, effect) -> {
+                    effect.run();
+                    return true;
+                });
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onEscalationAction(
             MlEscalationEvents.EscalationActionRequested event) {
+        SlaPendingSignalService.Claim claim = null;
         try {
+            // Claim before the effect: a fast path slower than the
+            // stale threshold must not execute next to a sweeper
+            // replay of the same signal.
+            claim = pendingSignals.claimFastPath(event.dedupeKey());
+            if (!claim.mayExecute()) {
+                audit(event, AuditDefaults.SUCCESS,
+                        "duplicateSuppressed claimStatus=" + claim.status());
+                return;
+            }
             execute(event);
-            pendingSignals.markDone(event.dedupeKey());
+            pendingSignals.markDoneClaimed(claim);
         } catch (RuntimeException e) {
+            pendingSignals.releaseClaim(claim);
             // Post-commit: the dedupe ledger already committed. The
             // pending signal stays PENDING for sweeper replay
             // (at-least-once); audit this failed attempt so the
@@ -105,7 +141,15 @@ public class MlEscalationActionListener {
      */
     public void execute(MlEscalationEvents.EscalationActionRequested event) {
         if (MlConstants.ACTION_NOTIFY.equals(event.action())) {
-            notifyRecipient(event);
+            // Ledger row + email-queue enqueue commit atomically;
+            // a crash-window replay suppresses the second enqueue.
+            boolean applied = effectLedger.executeOnce(event.tenantId(),
+                    event.dedupeKey(), event.action(),
+                    () -> notifyRecipient(event));
+            if (!applied) {
+                audit(event, AuditDefaults.SUCCESS,
+                        "duplicateSuppressed effectAlreadyApplied");
+            }
         } else {
             eventPublisher.publishEvent(
                     new MlEscalationEvents.AssignmentActionRequested(
@@ -116,7 +160,8 @@ public class MlEscalationActionListener {
                             event.recipient(), event.occurredAt(),
                             event.dedupeKey()));
             audit(event, AuditDefaults.SUCCESS,
-                    "assignmentActionRequested=" + event.action());
+                    "assignmentActionRequested=" + event.action()
+                            + " dedupeKey=" + event.dedupeKey());
         }
     }
 
@@ -171,7 +216,9 @@ public class MlEscalationActionListener {
                 "slaMlClock", String.valueOf(event.clockId()), outcome,
                 "subject=" + event.subjectId() + " level=" + event.level()
                         + " scope=" + event.scopeKey()
-                        + " milestone=" + event.milestone() + " " + detail)
+                        + " milestone=" + event.milestone()
+                        + " dedupeKey=" + event.dedupeKey()
+                        + " " + detail)
                 .withCorrelationId("case:" + event.subjectId()));
     }
 }

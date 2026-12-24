@@ -1,3 +1,22 @@
+# SLA 4-slice integrator merge (2026-12-24, hardening c18c036 +
+# shadow 51f0230 + requeue-ui 592d2a2 + alo 1a54838 onto main
+# 6d48088): baseline re-measured exact on the merged tree (ratchet
+# with baseline zeroed, every entry compared; only two numbers
+# move). kernelImports 110 -> 111: ShadowController imports
+# kernel ApiHeaders, same admission pattern as every other
+# controller. apiSurfaceSlaPublicMembers 18 -> 17: measured
+# decrease locked down. crossModuleImports 953, work->sla 9,
+# apiSurfaceSlaClasses 14 (alo checkpoint below) re-measured
+# exact, no new module/edge/pair, bidirectionalPairs stays 0.
+# SLA at-least-once duplicate-effect slice (2026-12-24, branch
+# sla-alo-duplicate-effect-20261224, merged onto main 6d48088):
+# fast-path claim/lease + consumer effect ledger
+# (SlaSignalEffectLedger in sla.api). No new module, no new edge,
+# bidirectionalPairs stays 0; existing edge only: work->sla
+# 8 -> 9 (ledger port import in SlaAssignmentActionListener),
+# crossModuleImports 952 -> 953, apiSurfaceSlaClasses 13 -> 14
+# (SlaSignalEffectLedger port). Measured exact, no buffer;
+# integrator reviews at merge.
 # Core generic GD3 merge checkpoint (2026-12-24, integrator,
 # branch core-gd3b-rollup-reverse-reconcile 617ff59 on main
 # 2962998): rollup + movement reversal + reconciliation +
@@ -320,7 +339,7 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 metric.modules=41
-metric.crossModuleImports=952
+metric.crossModuleImports=953
 metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -329,7 +348,7 @@ metric.tierViolationPairs=0
 metric.tierViolationEdges=0
 metric.domainFrameworkImports=8
 metric.apiOwnInfrastructureImports=0
-metric.kernelImports=110
+metric.kernelImports=111
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=11
@@ -392,8 +411,8 @@ metric.frameworkApiNotification=2
 metric.apiSurfaceEventregistryClasses=5
 metric.apiSurfaceEventregistryPublicMembers=1
 metric.frameworkApiEventregistry=3
-metric.apiSurfaceSlaClasses=13
-metric.apiSurfaceSlaPublicMembers=18
+metric.apiSurfaceSlaClasses=14
+metric.apiSurfaceSlaPublicMembers=17
 metric.frameworkApiSla=5
 metric.apiSurfaceAssignmentClasses=3
 metric.apiSurfaceAssignmentPublicMembers=10
@@ -611,7 +630,7 @@ edge.work->identity=4
 edge.work->page=1
 edge.work->search=2
 edge.work->security=5
-edge.work->sla=8
+edge.work->sla=9
 edge.work->web=1
 edge.workspaceapp->design=6
 edge.workspaceapp->engineshared=2
