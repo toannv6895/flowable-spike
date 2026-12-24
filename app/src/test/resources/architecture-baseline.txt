@@ -1,3 +1,13 @@
+# Production integrate checkpoint (2026-12-24, integrator,
+# merge observability 7a35856 + dir-multitenant db31b1a +
+# ci-release eca2c6e onto main 6d48088): no new module, no new
+# edge, bidirectionalPairs stays 0. Growth only from
+# TenantDirectoryResolver (per-tenant directory, fail-closed):
+# identity->secrets 17 -> 18 (SecretResolver, tenant-bound
+# directory secret), identity->web 26 -> 28 (EgressGuard +
+# HttpTransport, guarded directory HTTP), crossModuleImports
+# 952 -> 955. Observability (app module) and ci/ add no arch
+# delta. Measured exact by ratchet on merged tree, no buffer.
 # Core generic GD3 merge checkpoint (2026-12-24, integrator,
 # branch core-gd3b-rollup-reverse-reconcile 617ff59 on main
 # 2962998): rollup + movement reversal + reconciliation +
@@ -320,7 +330,7 @@
 # interface). Hub/Search/Migration clusters add no new edge.
 # Numbers below are the merged-tree measurement, locked once.
 metric.modules=41
-metric.crossModuleImports=952
+metric.crossModuleImports=955
 metric.moduleEdges=189
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -539,8 +549,8 @@ edge.hub->sla=1
 edge.hub->web=14
 edge.identity->audit=8
 edge.identity->org=9
-edge.identity->secrets=17
-edge.identity->web=26
+edge.identity->secrets=18
+edge.identity->web=28
 edge.inspect->audit=5
 edge.inspect->bpmn=1
 edge.inspect->cmmn=2
