@@ -283,10 +283,13 @@ public class IdentityController {
             LOG.info("OIDC BFF login: user={} tenant={} groups={}",
                     identity.user(), identity.tenant(),
                     identity.groups().size());
-            audit.record(identity.tenant(), AuditDefaults.LOGIN,
-                    "oidc.login", identity.user(), "session", null,
-                    AuditDefaults.SUCCESS,
-                    "groups=" + identity.groups().size());
+            audit.record(AuditTrail.AuditEvent.user(identity.tenant(),
+                    AuditDefaults.LOGIN, "oidc.login", identity.user(),
+                    "session", null, AuditDefaults.SUCCESS,
+                    "groups=" + identity.groups().size())
+                    .withContext(new AuditTrail.Context("identity",
+                            "identity/login", created.sessionId(), null,
+                            null, true)));
             return ResponseEntity.status(HttpStatus.FOUND)
                     .location(URI.create(login.returnTo()))
                     .header(HttpHeaders.SET_COOKIE,
@@ -295,9 +298,12 @@ public class IdentityController {
         } catch (IdentityException e) {
             LOG.warn("OIDC BFF callback failed: {} {}",
                     e.getErrorCode(), e.getMessage());
-            audit.record(null, AuditDefaults.DENIED, "oidc.login", null,
-                    "session", null, AuditDefaults.DENY,
-                    "errorCode=" + e.getErrorCode());
+            audit.record(AuditTrail.AuditEvent.system(null,
+                    AuditDefaults.DENIED, "oidc.login", "session", null,
+                    AuditDefaults.DENY,
+                    "errorCode=" + e.getErrorCode())
+                    .withContext(AuditTrail.Context.of("identity",
+                            "identity/login").withSensitive(true)));
             return ResponseEntity.status(HttpStatus.FOUND)
                     .location(URI.create("/?identity_error="
                             + e.getErrorCode()))
@@ -482,9 +488,13 @@ public class IdentityController {
         sessions.destroy(session.getId());
         LOG.info("BFF logout: user={} authMethod={}", session.getUser(),
                 session.getAuthMethod());
-        audit.record(session.getTenant(), AuditDefaults.LOGOUT, "logout",
-                session.getUser(), "session", null, AuditDefaults.SUCCESS,
-                "authMethod=" + session.getAuthMethod());
+        audit.record(AuditTrail.AuditEvent.user(session.getTenant(),
+                AuditDefaults.LOGOUT, "logout", session.getUser(),
+                "session", null, AuditDefaults.SUCCESS,
+                "authMethod=" + session.getAuthMethod())
+                .withContext(new AuditTrail.Context("identity",
+                        "identity/logout", session.getId(), null, null,
+                        true)));
         if (!IdentityProperties.AUTH_METHOD_OIDC
                 .equals(session.getAuthMethod())) {
             return null;

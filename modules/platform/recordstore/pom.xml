@@ -20,6 +20,10 @@
     <dependencies>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>spike-audit</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>spike-expression</artifactId>
         </dependency>
         <dependency>

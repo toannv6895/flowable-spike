@@ -27,6 +27,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.audit.api.AuditTrailReader;
 import com.example.spike.audit.api.AuditMirror;
+import com.example.spike.audit.api.AuditRequestContext;
+import com.example.spike.audit.domain.AuditChainHash;
+import com.example.spike.audit.infrastructure.AuditChainProperties;
+import jakarta.persistence.EntityManager;
 import com.example.spike.audit.infrastructure.UnifiedAuditEntity;
 import com.example.spike.audit.infrastructure.UnifiedAuditRepository;
 
@@ -60,6 +64,22 @@ import com.example.spike.audit.infrastructure.UnifiedAuditRepository;
  * creationType system|user, creatorId, structured payload) via
  * {@link #recordScoped(ScopedAudit)} / {@link #scopedBuilder()}.
  * Entries are immutable: there is no update/delete path.
+ *
+ * <p>Hash chain (V56, đợt audit thống nhất 2026-12-24): every row
+ * written while {@code spike.audit.chain.enabled} carries a
+ * per-tenant gapless {@code seq} plus {@code prev_hash}/
+ * {@code entry_hash} (sha256-v1 over the canonical row content).
+ * Seq allocation locks the tenant's {@code audit_chain_head} row
+ * inside the same transaction/connection as the insert — joined
+ * success writes therefore serialise per tenant for the caller
+ * transaction's duration (the price of a gapless chain without a
+ * second connection; failure writes lock only briefly in their
+ * own transaction). Module/screen/session/IP/correlation fall
+ * back to {@link AuditRequestContext}; session and IP are stored
+ * only as truncated hash/prefix. PostgreSQL enforces append-only
+ * with a trigger (update always denied, delete only inside the
+ * retention-purge setting); H2 dev has no trigger, like the
+ * V38/V39/V42 append-only tables.
  */
 @Service
 public class UnifiedAuditService
@@ -103,6 +123,9 @@ public class UnifiedAuditService
     private final QuickwitProperties quickwitProperties;
     private final AuditEventDocument auditEventDocument;
     private final ObjectProvider<UnifiedAuditService> self;
+    private final EntityManager entityManager;
+    private final AuditChainProperties chainProperties;
+    private final AuditMasking masking;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Autowired
@@ -110,12 +133,29 @@ public class UnifiedAuditService
                                AuditOutboxRepository outboxRepository,
                                QuickwitProperties quickwitProperties,
                                AuditEventDocument auditEventDocument,
-                               ObjectProvider<UnifiedAuditService> self) {
+                               ObjectProvider<UnifiedAuditService> self,
+                               EntityManager entityManager,
+                               AuditChainProperties chainProperties) {
         this.repository = repository;
         this.outboxRepository = outboxRepository;
         this.quickwitProperties = quickwitProperties;
         this.auditEventDocument = auditEventDocument;
         this.self = self;
+        this.entityManager = entityManager;
+        this.chainProperties = chainProperties == null
+                ? new AuditChainProperties() : chainProperties;
+        this.masking = new AuditMasking(
+                this.chainProperties.getChain().getDiffHmacKey());
+    }
+
+    /** Pre-chain constructor: no EntityManager, rows unchained. */
+    public UnifiedAuditService(UnifiedAuditRepository repository,
+                               AuditOutboxRepository outboxRepository,
+                               QuickwitProperties quickwitProperties,
+                               AuditEventDocument auditEventDocument,
+                               ObjectProvider<UnifiedAuditService> self) {
+        this(repository, outboxRepository, quickwitProperties,
+                auditEventDocument, self, null, null);
     }
 
     /** Unit-test constructor: no proxy, writes run inline. */
@@ -182,8 +222,11 @@ public class UnifiedAuditService
             row.setResourceId(truncate(event.resourceId(), 255));
             row.setOutcome(normalizeOutcome(event.outcome()));
             row.setDetail(truncate(redact(event.detail()), MAX_CONTENT));
-            row.setCorrelationId(truncate(blankToNull(event.correlationId()),
-                    255));
+            row.setCorrelationId(truncate(blankToNull(
+                    event.correlationId() != null
+                            ? event.correlationId()
+                            : requestCorrelation()), 255));
+            applyContext(row, event.context());
             if (event.scope() != null) {
                 row.setScopeType(truncate(
                         lower(event.scope().scopeType()), 255));
@@ -375,14 +418,160 @@ public class UnifiedAuditService
         row.setAuditType(truncate(type, 255));
         row.setSubType(truncate(blankToNull(audit.subType()), 255));
         row.setPayloadJson(payloadJson(audit.payload()));
-        row.setCorrelationId(truncate(blankToNull(audit.correlationId()),
-                255));
+        row.setCorrelationId(truncate(blankToNull(
+                audit.correlationId() != null ? audit.correlationId()
+                        : requestCorrelation()), 255));
+        applyContext(row, audit.context());
         return row;
+    }
+
+    private static String requestCorrelation() {
+        AuditRequestContext.Current current =
+                AuditRequestContext.current();
+        return current == null ? null : current.correlationId();
+    }
+
+    /**
+     * Merge event context over the per-request context. Raw
+     * session/IP never reach the row: session becomes a truncated
+     * hash, IP a truncated prefix. Diff values are masked+hashed
+     * by {@link AuditMasking}. Sensitive defaults on for
+     * view/export/secret/role/policy categories.
+     */
+    private void applyContext(UnifiedAuditEntity row,
+                              AuditTrail.Context context) {
+        AuditRequestContext.Current request =
+                AuditRequestContext.current();
+        String module = context != null && context.module() != null
+                ? context.module()
+                : request == null ? null : request.module();
+        String screen = context != null && context.screen() != null
+                ? context.screen()
+                : request == null ? null : request.screen();
+        String sessionId = context != null
+                && context.sessionId() != null ? context.sessionId()
+                : request == null ? null : request.sessionId();
+        String ip = context != null && context.ip() != null
+                ? context.ip() : request == null ? null : request.ip();
+        row.setSourceModule(truncate(blankToNull(module), 64));
+        row.setScreen(truncate(blankToNull(screen), 255));
+        row.setSessionRef(AuditChainHash.sessionRef(sessionId));
+        row.setIpPrefix(AuditChainHash.ipPrefix(ip));
+        if (context != null && context.diff() != null) {
+            AuditMasking.MaskedDiff masked =
+                    masking.mask(context.diff());
+            if (masked != null) {
+                row.setDiffJson(masked.json());
+                row.setDiffHash(masked.hash());
+            }
+        }
+        boolean sensitive = context != null
+                && context.sensitive() != null ? context.sensitive()
+                : AuditDefaults.VIEW.equals(row.getCategory())
+                        || AuditDefaults.EXPORT.equals(row.getCategory())
+                        || AuditDefaults.SECRET.equals(row.getCategory())
+                        || AuditDefaults.AUTHORITY
+                                .equals(row.getCategory())
+                        || AuditDefaults.ABAC.equals(row.getCategory());
+        row.setSensitive(sensitive);
+    }
+
+    /**
+     * Allocate seq + hashes under the tenant chain-head row lock,
+     * in the caller's transaction/connection. Native SQL because
+     * the lock must cover head-read + row-insert + head-update as
+     * one unit; the upsert spelling differs PostgreSQL vs H2.
+     */
+    private void chain(UnifiedAuditEntity row) {
+        if (entityManager == null
+                || !chainProperties.getChain().isEnabled()) {
+            return;
+        }
+        String tenant = row.getTenantId();
+        Instant now = Instant.now();
+        if (isPostgres()) {
+            entityManager.createNativeQuery(
+                    "insert into audit_chain_head"
+                            + " (tenant_id, last_seq, last_hash,"
+                            + " updated_at) values (?1, 0, null, ?2)"
+                            + " on conflict (tenant_id) do nothing")
+                    .setParameter(1, tenant)
+                    .setParameter(2, java.sql.Timestamp.from(now))
+                    .executeUpdate();
+        } else {
+            // H2 dev spelling (no ON CONFLICT): insert-if-absent.
+            // First-write race can still hit the PK on H2; dev
+            // only, PostgreSQL above is the production path.
+            entityManager.createNativeQuery(
+                    "insert into audit_chain_head"
+                            + " (tenant_id, last_seq, last_hash,"
+                            + " updated_at)"
+                            + " select ?1, 0, null, ?2"
+                            + " where not exists (select 1 from"
+                            + " audit_chain_head where tenant_id = ?1)")
+                    .setParameter(1, tenant)
+                    .setParameter(2, java.sql.Timestamp.from(now))
+                    .executeUpdate();
+        }
+        Object[] head = (Object[]) entityManager.createNativeQuery(
+                "select last_seq, last_hash from audit_chain_head"
+                        + " where tenant_id = ?1 for update")
+                .setParameter(1, tenant).getSingleResult();
+        long seq = ((Number) head[0]).longValue() + 1;
+        String prevHash = head[1] == null
+                ? AuditChainHash.genesis(tenant) : (String) head[1];
+        row.setSeq(seq);
+        row.setPrevHash(prevHash);
+        row.setHashAlg(AuditDefaults.HASH_ALG);
+        row.setCreatedAt(now.truncatedTo(
+                java.time.temporal.ChronoUnit.MICROS));
+        row.setEntryHash(AuditChainHash.entryHash(chainRow(row)));
+    }
+
+    /** Advance the head after the row insert, same transaction. */
+    private void advanceHead(UnifiedAuditEntity row) {
+        if (row.getSeq() == null || entityManager == null) {
+            return;
+        }
+        entityManager.createNativeQuery(
+                "update audit_chain_head set last_seq = ?2,"
+                        + " last_hash = ?3, updated_at = ?4"
+                        + " where tenant_id = ?1")
+                .setParameter(1, row.getTenantId())
+                .setParameter(2, row.getSeq())
+                .setParameter(3, row.getEntryHash())
+                .setParameter(4, java.sql.Timestamp.from(
+                        row.getCreatedAt()))
+                .executeUpdate();
+    }
+
+    static AuditChainHash.Row chainRow(UnifiedAuditEntity row) {
+        return new AuditChainHash.Row(row.getTenantId(), row.getSeq(),
+                row.getPrevHash(), row.getCreatedAt(), row.getCategory(),
+                row.getAction(), row.getActorType(), row.getActor(),
+                row.getResourceType(), row.getResourceId(),
+                row.getOutcome(), row.getDetail(), row.getScopeType(),
+                row.getScopeId(), row.getSubScopeId(),
+                row.getScopeDefinitionId(), row.getAuditType(),
+                row.getSubType(), row.getPayloadJson(),
+                row.getCorrelationId(), row.getSourceModule(),
+                row.getScreen(), row.getSessionRef(), row.getIpPrefix(),
+                row.getDiffHash(), row.isSensitive());
+    }
+
+    private boolean isPostgres() {
+        return entityManager.unwrap(org.hibernate.Session.class)
+                .doReturningWork(connection -> connection.getMetaData()
+                        .getDatabaseProductName()
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .contains("postgres"));
     }
 
     /** Save + transactional outbox row (Quickwit projection). */
     private Long persist(UnifiedAuditEntity row) {
+        chain(row);
         UnifiedAuditEntity saved = repository.save(row);
+        advanceHead(saved);
         // Transactional outbox for the Quickwit projection: same
         // REQUIRES_NEW transaction, payload built from the saved
         // (already redacted) row. Capture is independent of
@@ -544,6 +733,26 @@ public class UnifiedAuditService
                         query.resourceId());
                 eq(cb, predicates, root.get("outcome"),
                         upper(query.outcome()));
+                eq(cb, predicates, root.get("sourceModule"),
+                        lower(query.module()));
+                eq(cb, predicates, root.get("screen"),
+                        query.screen());
+                eq(cb, predicates, root.get("sessionRef"),
+                        query.sessionRef());
+                eq(cb, predicates, root.get("correlationId"),
+                        query.correlationId());
+                if (query.sensitive() != null) {
+                    predicates.add(cb.equal(root.get("sensitive"),
+                            query.sensitive()));
+                }
+                if (query.seqFrom() != null) {
+                    predicates.add(cb.greaterThanOrEqualTo(
+                            root.get("seq"), query.seqFrom()));
+                }
+                if (query.seqTo() != null) {
+                    predicates.add(cb.lessThanOrEqualTo(
+                            root.get("seq"), query.seqTo()));
+                }
                 if (query.from() != null) {
                     predicates.add(cb.greaterThanOrEqualTo(
                             root.get("createdAt"), query.from()));
@@ -587,7 +796,12 @@ public class UnifiedAuditService
                 row.getScopeDefinitionId(), row.getAuditType(),
                 row.getSubType(), row.getCorrelationId(),
                 row.getCreatedAt() == null ? null
-                        : row.getCreatedAt().toString());
+                        : row.getCreatedAt().toString(),
+                row.getSeq(), row.getPrevHash(), row.getEntryHash(),
+                row.getSourceModule(), row.getScreen(),
+                row.getSessionRef(), row.getIpPrefix(),
+                row.getDiffJson(), row.getDiffHash(),
+                row.isSensitive());
     }
 
     public static String redact(String detail) {

@@ -250,8 +250,8 @@ class HubOperatorRegressionTest {
         var controller = auditController(reader);
 
         var response = controller.export("json", null, null, null, null,
-                null, null, null, null, null, "operator", "default",
-                "admin");
+                null, null, null, null, null, null, null, null, null,
+                null, "operator", "default", "admin");
 
         assertThat(response.getHeaders()
                 .getFirst("X-Audit-Truncated")).isEqualTo("true");
@@ -261,12 +261,14 @@ class HubOperatorRegressionTest {
                 .contains("\"truncated\":true")
                 .contains("\"hasMore\":true")
                 .contains("\"rows\":" + AuditDefaults.MAX_EXPORT);
-        var detail = ArgumentCaptor.forClass(String.class);
-        verify(audit).record(eq("default"), anyString(),
-                eq("audit.export"), eq("operator"), eq("audit"),
-                eq(null), eq(AuditDefaults.SUCCESS), detail.capture());
-        assertThat(detail.getValue()).contains("truncated=true")
-                .contains("hasMore=true");
+        var event = ArgumentCaptor.forClass(
+                com.example.spike.audit.api.AuditTrail.AuditEvent.class);
+        verify(audit).record(event.capture());
+        assertThat(event.getValue().category())
+                .isEqualTo(AuditDefaults.EXPORT);
+        assertThat(event.getValue().action()).isEqualTo("audit.export");
+        assertThat(event.getValue().detail())
+                .contains("truncated=true").contains("hasMore=true");
     }
 
     @Test
@@ -277,8 +279,8 @@ class HubOperatorRegressionTest {
         var controller = auditController(reader);
 
         var response = controller.export("csv", null, null, null, null,
-                null, null, null, null, null, "operator", "default",
-                "admin");
+                null, null, null, null, null, null, null, null, null,
+                null, "operator", "default", "admin");
 
         assertThat(response.getHeaders()
                 .getFirst("X-Audit-Truncated")).isEqualTo("false");
@@ -293,8 +295,8 @@ class HubOperatorRegressionTest {
         var controller = auditController(reader);
 
         var body = controller.query(null, null, null, null, null, null,
-                null, null, null, 5, null, 0, "operator", "default",
-                "admin");
+                null, null, null, null, null, null, null, null, null,
+                null, 5, null, 0, "operator", "default", "admin");
 
         assertThat(body).containsEntry("hasMore", true);
         assertThat((List<?>) body.get("items")).hasSize(5);

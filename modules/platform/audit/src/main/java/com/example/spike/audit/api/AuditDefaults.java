@@ -25,9 +25,34 @@ public final class AuditDefaults {
     public static final String GOVERNANCE = "GOVERNANCE";
     /** Scoped business audit entries (audit-trail theo scope). */
     public static final String BUSINESS = "BUSINESS";
+    /** Sensitive read (secret metadata, identity, audit trail itself). */
+    public static final String VIEW = "VIEW";
+    /** Data leaving the system (CSV/JSON/package export, download). */
+    public static final String EXPORT = "EXPORT";
     public static final Set<String> CATEGORIES = Set.of(LOGIN, LOGOUT,
             DENIED, CONFIG, SYNC, DEPROVISION, RESOLVE, AUTHORITY, ABAC,
-            SESSION, SECRET, CONTENT, HUB, INSPECT, GOVERNANCE, BUSINESS);
+            SESSION, SECRET, CONTENT, HUB, INSPECT, GOVERNANCE, BUSINESS,
+            VIEW, EXPORT);
+    // Canonical action verbs (docs/audit-hash-chain-status.md taxonomy):
+    // category names the domain, the action verb names what happened.
+    // Existing dotted actions (oidc.login, secret.put, ...) stay valid;
+    // new writers use "<resource>.<verb>" with one of these verbs.
+    public static final String VERB_CREATE = "create";
+    public static final String VERB_UPDATE = "update";
+    public static final String VERB_DELETE = "delete";
+    public static final String VERB_APPROVE = "approve";
+    public static final String VERB_REJECT = "reject";
+    public static final String VERB_VIEW = "view";
+    public static final String VERB_EXPORT = "export";
+    public static final String VERB_ROLE_CHANGE = "role-change";
+    public static final String VERB_SECRET_CHANGE = "secret-change";
+    public static final String VERB_POLICY_CHANGE = "policy-change";
+    public static final String VERB_STEP_UP = "step-up";
+    /** Hash-chain algorithm/version stamped on every chained row. */
+    public static final String HASH_ALG = "sha256-v1";
+    /** Retention bounds: 0 = keep forever; otherwise 30..3650 days. */
+    public static final int RETENTION_MIN_DAYS = 30;
+    public static final int RETENTION_MAX_DAYS = 3650;
     // Scoped audit-trail vocabulary (Enterprise audit instance):
     // scopeType is free-form; these are the known built-in scopes,
     // anything else is a custom scope.

@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.example.spike.audit.api.AuditChainAdmin;
 import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.audit.api.AuditTrailReader;
 import com.example.spike.audit.api.AuditDefaults;
@@ -25,7 +26,11 @@ import com.example.spike.web.api.HeaderAccessService;
 /**
  * Unified audit query/export for Hub/Identity panels.
  * GET /api/audit?category=&actor=&action=&resourceType=&resourceId=
- *   &outcome=&from=&to=&limit=&offset= -> {items:[...]}
+ *   &outcome=&module=&screen=&sessionRef=&correlationId=&sensitive=
+ *   &seqFrom=&seqTo=&from=&to=&limit=&offset= -> {items:[...]}
+ * GET /api/audit/chain/head, GET /api/audit/chain/verify,
+ * GET/PUT /api/audit/retention, POST /api/audit/retention/purge
+ *   (hash chain + retention, đợt audit thống nhất 2026-12-24)
  * ({@code size} is an alias of {@code limit}, GF-5)
  * GET /api/audit/export?format=csv|json (same filters, cap 10000;
  * a capped export says so via {@code X-Audit-Truncated} /
@@ -47,14 +52,25 @@ public class UnifiedAuditController {
 
     private final AuditTrail audit;
     private final AuditTrailReader auditReader;
+    private final AuditChainAdmin chainAdmin;
     private final HeaderAccessService accessControl;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public UnifiedAuditController(AuditTrail audit,
                                    AuditTrailReader auditReader,
+                                   AuditChainAdmin chainAdmin,
                                   HeaderAccessService accessControl) {
         this.audit = audit;
         this.auditReader = auditReader;
+        this.chainAdmin = chainAdmin;
         this.accessControl = accessControl;
+    }
+
+    /** Pre-chain constructor (tests); chain endpoints unavailable. */
+    public UnifiedAuditController(AuditTrail audit,
+                                   AuditTrailReader auditReader,
+                                  HeaderAccessService accessControl) {
+        this(audit, auditReader, null, accessControl);
     }
 
     @GetMapping
@@ -66,6 +82,13 @@ public class UnifiedAuditController {
             @RequestParam(required = false) String resourceId,
             @RequestParam(required = false) String outcome,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String module,
+            @RequestParam(required = false) String screen,
+            @RequestParam(required = false) String sessionRef,
+            @RequestParam(required = false) String correlationId,
+            @RequestParam(required = false) Boolean sensitive,
+            @RequestParam(required = false) Long seqFrom,
+            @RequestParam(required = false) Long seqTo,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestParam(required = false) Integer limit,
@@ -87,7 +110,9 @@ public class UnifiedAuditController {
                 new AuditTrailReader.Query(categoryFilter(category), actor,
                         action, resourceType, resourceId,
                         outcomeFilter(outcome), parse(from),
-                        parse(to), capped + 1, offset, q));
+                        parse(to), capped + 1, offset, q, module,
+                        screen, sessionRef, correlationId, sensitive,
+                        seqFrom, seqTo));
         boolean hasMore = probed.size() > capped;
         List<AuditTrailReader.AuditView> items = hasMore
                 ? probed.subList(0, capped) : probed;
@@ -112,6 +137,11 @@ public class UnifiedAuditController {
             @RequestParam(required = false) String resourceId,
             @RequestParam(required = false) String outcome,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String module,
+            @RequestParam(required = false) String screen,
+            @RequestParam(required = false) String sessionRef,
+            @RequestParam(required = false) String correlationId,
+            @RequestParam(required = false) Boolean sensitive,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
             @RequestHeader(value = ApiHeaders.USER, required = false)
@@ -134,17 +164,22 @@ public class UnifiedAuditController {
                 new AuditTrailReader.Query(categoryFilter(category), actor,
                         action, resourceType, resourceId,
                         outcomeFilter(outcome), parse(from),
-                        parse(to), AuditDefaults.MAX_EXPORT + 1, 0, q));
+                        parse(to), AuditDefaults.MAX_EXPORT + 1, 0, q,
+                        module, screen, sessionRef, correlationId,
+                        sensitive, null, null));
         boolean truncated = probed.size() > AuditDefaults.MAX_EXPORT;
         List<AuditTrailReader.AuditView> items = truncated
                 ? probed.subList(0, AuditDefaults.MAX_EXPORT) : probed;
-        audit.record(identity.effectiveTenant(), AuditDefaults.CONFIG,
+        audit.record(AuditTrail.AuditEvent.user(
+                identity.effectiveTenant(), AuditDefaults.EXPORT,
                 "audit.export", identity.userId(), "audit", null,
                 AuditDefaults.SUCCESS,
                 "format=" + format + " rows=" + items.size()
                         + " limit=" + AuditDefaults.MAX_EXPORT
                         + " truncated=" + truncated
-                        + " hasMore=" + truncated);
+                        + " hasMore=" + truncated)
+                .withContext(AuditTrail.Context.of("hub",
+                        "hub/audit/export").withSensitive(true)));
         if ("json".equalsIgnoreCase(format)) {
             return ResponseEntity.ok()
                     .header(HttpHeaders.CONTENT_DISPOSITION,
@@ -167,6 +202,102 @@ public class UnifiedAuditController {
                         String.valueOf(AuditDefaults.MAX_EXPORT))
                 .contentType(MediaType.parseMediaType("text/csv"))
                 .body(toCsv(items));
+    }
+
+    /** Hash-chain head of the caller's tenant. */
+    @GetMapping("/chain/head")
+    public AuditChainAdmin.Head chainHead(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = require(user, tenant, groups);
+        return chainAdmin.head(identity.effectiveTenant());
+    }
+
+    /** Verify the caller's tenant chain (tamper check). Audited as
+     * a sensitive view: verification itself reads the whole trail. */
+    @GetMapping("/chain/verify")
+    public AuditChainAdmin.VerifyResult chainVerify(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = require(user, tenant, groups);
+        AuditChainAdmin.VerifyResult result =
+                chainAdmin.verify(identity.effectiveTenant());
+        audit.record(AuditTrail.AuditEvent.user(
+                identity.effectiveTenant(), AuditDefaults.VIEW,
+                "audit.chain.verify", identity.userId(), "audit",
+                null, result.ok() ? AuditDefaults.SUCCESS
+                        : AuditDefaults.FAILURE,
+                "checked=" + result.checked() + " ok=" + result.ok()
+                        + (result.reason() == null ? ""
+                                : " reason=" + result.reason()
+                                        + " firstBadSeq="
+                                        + result.firstBadSeq()))
+                .withContext(AuditTrail.Context.of("hub",
+                        "hub/audit/chain").withSensitive(true)));
+        return result;
+    }
+
+    @GetMapping("/retention")
+    public AuditChainAdmin.Retention retention(
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = require(user, tenant, groups);
+        return chainAdmin.retention(identity.effectiveTenant());
+    }
+
+    /** Body: {@code {"retentionDays": 365}} (0 = keep forever). */
+    @org.springframework.web.bind.annotation.PutMapping("/retention")
+    public AuditChainAdmin.Retention updateRetention(
+            @org.springframework.web.bind.annotation.RequestBody
+            Map<String, Object> body,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = require(user, tenant, groups);
+        Object days = body == null ? null : body.get("retentionDays");
+        if (!(days instanceof Number)) {
+            throw new AuditBadRequestException(
+                    "retentionDays is required");
+        }
+        try {
+            return chainAdmin.updateRetention(
+                    identity.effectiveTenant(),
+                    ((Number) days).intValue(), identity.userId());
+        } catch (IllegalArgumentException e) {
+            throw new AuditBadRequestException(e.getMessage());
+        }
+    }
+
+    /** Purge rows past retention (checkpoint-anchored). */
+    @org.springframework.web.bind.annotation.PostMapping(
+            "/retention/purge")
+    public AuditChainAdmin.PurgeResult purgeRetention(
+            @RequestParam(required = false, defaultValue = "false")
+            boolean dryRun,
+            @RequestHeader(value = ApiHeaders.USER, required = false)
+            String user,
+            @RequestHeader(value = ApiHeaders.TENANT, required = false)
+            String tenant,
+            @RequestHeader(value = ApiHeaders.GROUPS, required = false)
+            String groups) {
+        var identity = require(user, tenant, groups);
+        return chainAdmin.purge(identity.effectiveTenant(),
+                identity.userId(), dryRun);
     }
 
     /** Unknown category/outcome filter is 400, not an empty list
@@ -242,10 +373,14 @@ public class UnifiedAuditController {
 
     static String toCsv(List<AuditTrailReader.AuditView> items) {
         StringBuilder csv = new StringBuilder(
-                "id,createdAt,tenantId,category,action,actorType,actor,"
-                        + "resourceType,resourceId,outcome,detail\n");
+                "id,seq,createdAt,tenantId,category,action,actorType,"
+                        + "actor,resourceType,resourceId,outcome,module,"
+                        + "screen,sessionRef,ipPrefix,sensitive,"
+                        + "correlationId,entryHash,detail\n");
         for (var item : items) {
             csv.append(item.id()).append(',')
+                    .append(item.seq() == null ? "" : item.seq())
+                    .append(',')
                     .append(csv(item.createdAt())).append(',')
                     .append(csv(item.tenantId())).append(',')
                     .append(csv(item.category())).append(',')
@@ -255,6 +390,13 @@ public class UnifiedAuditController {
                     .append(csv(item.resourceType())).append(',')
                     .append(csv(item.resourceId())).append(',')
                     .append(csv(item.outcome())).append(',')
+                    .append(csv(item.sourceModule())).append(',')
+                    .append(csv(item.screen())).append(',')
+                    .append(csv(item.sessionRef())).append(',')
+                    .append(csv(item.ipPrefix())).append(',')
+                    .append(item.sensitive()).append(',')
+                    .append(csv(item.correlationId())).append(',')
+                    .append(csv(item.entryHash())).append(',')
                     .append(csv(item.detail())).append('\n');
         }
         return csv.toString();

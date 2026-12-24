@@ -148,9 +148,18 @@ public class SamlController {
         }
         LOG.info("SAML login: user={} tenant={} groups={}",
                 identity.userId(), identity.tenantId(), identity.groups());
-        if (audit != null) audit.record(identity.tenantId(), AuditDefaults.LOGIN, "saml.login",
-                identity.userId(), "session", null, AuditDefaults.SUCCESS,
-                "groups=" + identity.groups().size());
+        if (audit != null) audit.record(
+                com.example.spike.audit.api.AuditTrail.AuditEvent.user(
+                        identity.tenantId(), AuditDefaults.LOGIN,
+                        "saml.login", identity.userId(), "session", null,
+                        AuditDefaults.SUCCESS,
+                        "groups=" + identity.groups().size())
+                        .withContext(
+                                new com.example.spike.audit.api
+                                        .AuditTrail.Context("identity",
+                                                "identity/login",
+                                                created.sessionId(), null,
+                                                null, true)));
         String target = safeLocalPath(relayState, properties.getPostLoginUrl());
         return redirect(target, bffSessions.sessionCookieHeader(created));
     }

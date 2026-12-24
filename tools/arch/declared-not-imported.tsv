@@ -73,3 +73,5 @@ sla	ch.qos.logback:logback-core	test	SlaPendingSignalTest uses ListAppender via 
 sla	ch.qos.logback:logback-classic	test	SlaPendingSignalTest casts Logger via inline FQCN, no import for the scanner
 recordstore	org.postgresql:postgresql	test	PG integration test (DataActionExecutorPgTest) imports driver in test sources only; main sources use javax.sql.DataSource
 eventregistry	org.postgresql:postgresql	test	PG integration tests (EventOutboxRelayPgTest, EventConsumerRegistryPgTest) import driver in test sources only; main sources use JdbcTemplate/DataSource
+audit	org.postgresql:postgresql	test	PG integration test (AuditHashChainPgTest) imports driver in test sources only; main sources use JPA/native SQL
+audit	com.h2database:h2	test	H2 JPA chain test (AuditHashChainH2Test) imports driver in test sources only

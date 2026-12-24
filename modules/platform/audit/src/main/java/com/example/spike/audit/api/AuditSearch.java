@@ -22,7 +22,10 @@ public interface AuditSearch {
                           Instant from, Instant to,
                           int limit, int offset,
                           String scopeType, String scopeId,
-                          String auditType, String subType) {
+                          String auditType, String subType,
+                          String module, String screen,
+                          String sessionRef, String correlationId,
+                          Boolean sensitive) {
         /** Pre-scoped-audit constructor; existing callers unchanged. */
         public Filters(String category, String action, String actor,
                        String resourceType, String resourceId,
@@ -31,6 +34,26 @@ public interface AuditSearch {
             this(category, action, actor, resourceType, resourceId,
                     outcome, q, from, to, limit, offset,
                     null, null, null, null);
+        }
+
+        /** Pre-scope-filter constructor; existing callers unchanged. */
+        public Filters(String category, String action, String actor,
+                       String resourceType, String resourceId,
+                       String outcome, String q, Instant from, Instant to,
+                       int limit, int offset, String scopeType,
+                       String scopeId, String auditType, String subType) {
+            this(category, action, actor, resourceType, resourceId,
+                    outcome, q, from, to, limit, offset, scopeType,
+                    scopeId, auditType, subType, null, null, null, null,
+                    null);
+        }
+
+        /** True when a filter only PostgreSQL can answer is set
+         * (the Quickwit projection has no module/screen/session/
+         * sensitive fields yet — index v3 carry-over). */
+        public boolean postgresOnly() {
+            return module != null || screen != null
+                    || sessionRef != null || sensitive != null;
         }
         public int cappedLimit() {
             return limit <= 0 ? 100
