@@ -909,9 +909,6 @@ export function InspectShell({ identity }: { identity: Identity }) {
             {!query && linkError && instances.length > 0 && (
               <span className="muted">{tr('inspect.linkGoneHint')}</span>
             )}
-            {!query && !linkError && (
-              <span className="muted">{tr('inspect.emptyHint')}</span>
-            )}
             {query ? (
               <Btn variant="secondary" type="button"
                 onClick={() => { setQuery(''); setPage(0); }}>
