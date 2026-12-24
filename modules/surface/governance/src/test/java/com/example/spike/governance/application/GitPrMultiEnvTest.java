@@ -77,7 +77,7 @@ class GitPrMultiEnvTest {
     private GitTargetResolver targets;
     private GitOperationClaim claim;
     private FakeTransport transport;
-    private GitHubPullRequestClient pullRequests;
+    private GitPullRequestService pullRequests;
     private GovernanceEnvironmentService environments;
     private Path gitDir;
 
@@ -103,7 +103,7 @@ class GitPrMultiEnvTest {
                 new GitCredentialInjector(secrets), claim,
                 targets, gitDir.toString(), "git", 60);
         transport = new FakeTransport();
-        pullRequests = new GitHubPullRequestClient(governance,
+        pullRequests = new GitPullRequestService(governance,
                 targets, new GitCredentialInjector(secrets),
                 claim, git, audit, egressGuard(), transport);
         environments = new GovernanceEnvironmentService(
@@ -470,8 +470,16 @@ class GitPrMultiEnvTest {
                 .isEqualTo("secret://tenant/git.token");
         assertThatThrownBy(() -> governance.savePolicy(ALICE,
                 "ws", "appOne", mapper.readTree(
-                        "{\"gitProvider\":\"GITLAB\"}")))
+                        "{\"gitProvider\":\"BITBUCKET\"}")))
                 .isInstanceOf(DesignException.class);
+        Map<String, Object> gitlab = governance.savePolicy(
+                ALICE, "ws", "appOne", mapper.readTree(
+                        "{\"gitProvider\":\"gitlab\"}"));
+        assertThat(gitlab.get("gitProvider"))
+                .isEqualTo("GITLAB");
+        governance.savePolicy(ALICE, "ws", "appOne",
+                mapper.readTree(
+                        "{\"gitProvider\":\"NONE\"}"));
     }
 
     @Test
@@ -612,8 +620,8 @@ class GitPrMultiEnvTest {
         GovernanceService narrow = makeGovernance("github.com");
         GitTargetResolver narrowTargets =
                 new GitTargetResolver(narrow, envRepo());
-        GitHubPullRequestClient client =
-                new GitHubPullRequestClient(narrow,
+        GitPullRequestService client =
+                new GitPullRequestService(narrow,
                         narrowTargets,
                         new GitCredentialInjector(secrets),
                         claim, git, audit, egressGuard(),
@@ -626,6 +634,247 @@ class GitPrMultiEnvTest {
                 .hasMessageContaining("allowlist");
         assertThat(secrets.calls).isZero();
         assertThat(transport.requests).isEmpty();
+    }
+
+// --- GitLab MR (provider abstraction slice) ---
+
+    private GitPullRequestService gitlabService(String allowlist)
+            throws Exception {
+        GovernanceService gov = makeGovernance(allowlist);
+        return new GitPullRequestService(gov,
+                new GitTargetResolver(gov, envRepo()),
+                new GitCredentialInjector(secrets), claim, git,
+                audit, egressGuard(), transport);
+    }
+
+    private void gitlabPolicy(String remote) {
+        policy.setGitRemoteUrl(remote);
+        policy.setGitBranch("feature");
+        policy.setGitBaseBranch("main");
+        policy.setGitProvider("GITLAB");
+        policy.setGitSecretRef("secret://tenant/git-token");
+    }
+
+    private static String mrJson(int iid, String state) {
+        return "{\"iid\":" + iid + ",\"title\":\"T\",\"state\":\""
+                + state + "\",\"draft\":false,"
+                + "\"source_branch\":\"feature\","
+                + "\"target_branch\":\"main\",\"sha\":\"abc\","
+                + "\"web_url\":\"https://gitlab.com/group/sub"
+                + "/project/-/merge_requests/" + iid + "\","
+                + "\"created_at\":\"2026-12-24T00:00:00Z\","
+                + "\"updated_at\":\"2026-12-24T00:00:00Z\"}";
+    }
+
+    @Test
+    void gitlabCreateExistedListGetNestedGroupDraft()
+            throws Exception {
+        gitlabPolicy(
+                "https://gitlab.com/group/sub/project.git");
+        GitPullRequestService service =
+                gitlabService("gitlab.com");
+        transport.script.add(new HttpTransport.Response(200,
+                "[]"));
+        transport.script.add(new HttpTransport.Response(201,
+                mrJson(9, "opened")));
+        Map<String, Object> created = service.create(ALICE,
+                "ws", "appOne", mapper.readTree(
+                        "{\"title\":\"T\",\"body\":\"B\","
+                                + "\"draft\":true}"));
+        assertThat(created.get("provider")).isEqualTo("GITLAB");
+        assertThat(created.get("number")).isEqualTo(9);
+        assertThat(created.get("state")).isEqualTo("open");
+        assertThat(created.get("existed")).isEqualTo(false);
+        assertThat(transport.requests.get(0).url()).isEqualTo(
+                "https://gitlab.com/api/v4/projects/"
+                        + "group%2Fsub%2Fproject/merge_requests"
+                        + "?state=opened&source_branch=feature"
+                        + "&target_branch=main&per_page=50");
+        var post = transport.requests.get(1);
+        assertThat(post.method()).isEqualTo("POST");
+        assertThat(post.headers().get("Authorization"))
+                .isEqualTo("Bearer " + TOKEN);
+        assertThat(post.body()).contains(
+                "\"source_branch\":\"feature\"",
+                "\"target_branch\":\"main\"",
+                "\"title\":\"Draft: T\"",
+                "\"description\":\"B\"");
+        // Secret binding: exact tenant/purpose/destination.
+        SecretContext bound = secrets.contexts.get(
+                secrets.contexts.size() - 1);
+        assertThat(bound.tenantId()).isEqualTo("tenant-a");
+        assertThat(bound.purpose()).isEqualTo(
+                SecretContext.Purpose.GOVERNANCE_GIT);
+        assertThat(bound.destination().toString())
+                .isEqualTo("https://gitlab.com:443");
+        assertThat(audit.details.toString())
+                .doesNotContain(TOKEN)
+                .contains("provider=GITLAB");
+
+        transport.script.add(new HttpTransport.Response(200,
+                "[" + mrJson(9, "opened") + "]"));
+        Map<String, Object> existed = service.create(ALICE,
+                "ws", "appOne", mapper.readTree(
+                        "{\"title\":\"T\"}"));
+        assertThat(existed.get("existed")).isEqualTo(true);
+        assertThat(transport.requests).hasSize(3);
+
+        transport.script.add(new HttpTransport.Response(200,
+                "[" + mrJson(9, "opened") + ","
+                        + mrJson(8, "merged") + "]"));
+        Map<String, Object> list = service.list(ALICE, "ws",
+                "appOne", null, "closed");
+        assertThat(list.get("provider")).isEqualTo("GITLAB");
+        List<?> items = (List<?>) list.get("items");
+        assertThat(items).hasSize(1);
+        Map<?, ?> merged = (Map<?, ?>) items.get(0);
+        assertThat(merged.get("state")).isEqualTo("closed");
+        assertThat(merged.get("merged")).isEqualTo(true);
+        assertThat(transport.requests.get(3).url())
+                .contains("state=all");
+
+        transport.script.add(new HttpTransport.Response(200,
+                mrJson(9, "opened")));
+        Map<String, Object> got = service.get(ALICE, "ws",
+                "appOne", null, 9);
+        assertThat(got.get("number")).isEqualTo(9);
+        assertThat(transport.requests.get(4).url())
+                .endsWith("/merge_requests/9");
+
+        transport.script.add(new HttpTransport.Response(404,
+                "{\"message\":\"404 Not found\"}"));
+        assertThatThrownBy(() -> service.get(ALICE, "ws",
+                "appOne", null, 404))
+                .isInstanceOf(DesignException.class)
+                .hasMessageContaining("Merge request not found");
+    }
+
+    @Test
+    void gitlabConflictRaceReturnsExistedAndErrorNoTokenLeak()
+            throws Exception {
+        gitlabPolicy("https://gitlab.com/group/project.git");
+        GitPullRequestService service =
+                gitlabService("gitlab.com");
+        transport.script.add(new HttpTransport.Response(200,
+                "[]"));
+        transport.script.add(new HttpTransport.Response(409,
+                "{\"message\":\"already exists\"}"));
+        transport.script.add(new HttpTransport.Response(200,
+                "[" + mrJson(5, "opened") + "]"));
+        Map<String, Object> raced = service.create(ALICE, "ws",
+                "appOne", mapper.readTree("{\"title\":\"T\"}"));
+        assertThat(raced.get("existed")).isEqualTo(true);
+        assertThat(raced.get("number")).isEqualTo(5);
+
+        // Provider reflecting the token in its error body must
+        // not leak it into the exception or the audit row.
+        transport.script.add(new HttpTransport.Response(200,
+                "[]"));
+        transport.script.add(new HttpTransport.Response(500,
+                "{\"message\":\"bad token " + TOKEN + "\"}"));
+        assertThatThrownBy(() -> service.create(ALICE, "ws",
+                "appOne", mapper.readTree("{\"title\":\"T\"}")))
+                .isInstanceOf(DesignException.class)
+                .hasMessageContaining("provider status 500")
+                .matches(e -> !e.getMessage().contains(TOKEN));
+        assertThat(audit.details.toString())
+                .doesNotContain(TOKEN);
+    }
+
+    @Test
+    void gitlabHostAllowlistCrossTenantAndBindingDestination()
+            throws Exception {
+        gitlabPolicy("https://gitlab.com/group/project.git");
+        // Default governance allowlist is github-only: the
+        // GitLab host is blocked before any secret resolves.
+        assertThatThrownBy(() -> pullRequests.list(ALICE, "ws",
+                "appOne", null, "open"))
+                .isInstanceOf(DesignException.class)
+                .hasMessageContaining("allowlist");
+        assertThat(secrets.calls).isZero();
+        assertThat(transport.requests).isEmpty();
+
+        GitPullRequestService service =
+                gitlabService("gitlab.com,gitlab.example.com");
+        // Cross-tenant identity: forbidden, nothing resolves,
+        // nothing is sent.
+        var otherTenant = new EngineAccess.Identity("mallory",
+                "tenant-b", Set.of("access-modeling-write"));
+        assertThatThrownBy(() -> service.list(otherTenant,
+                "ws", "appOne", null, "open"))
+                .isInstanceOf(DesignException.class);
+        assertThat(secrets.calls).isZero();
+        assertThat(transport.requests).isEmpty();
+
+        // Binding destination mismatch: the operator binding
+        // exists only for gitlab.com; aiming the same secret
+        // reference at another allowlisted host fails closed
+        // and the token never reaches the transport.
+        BoundSecretPort boundOnly = (context, ref) -> {
+            if ("tenant-a".equals(context.tenantId())
+                    && context.purpose() == SecretContext
+                            .Purpose.GOVERNANCE_GIT
+                    && "https://gitlab.com:443".equals(
+                            context.destination().toString())
+                    && "secret://tenant/git-token".equals(ref)) {
+                return new BoundSecretPort.ResolvedSecret(
+                        TOKEN, "tenant:1");
+            }
+            throw new BoundSecretPort.SecretNotFoundException();
+        };
+        GovernanceService gov = makeGovernance(
+                "gitlab.com,gitlab.example.com");
+        GitPullRequestService boundService =
+                new GitPullRequestService(gov,
+                        new GitTargetResolver(gov, envRepo()),
+                        new GitCredentialInjector(boundOnly),
+                        claim, git, audit, egressGuard(),
+                        transport);
+        gitlabPolicy(
+                "https://gitlab.example.com/group/project.git");
+        assertThatThrownBy(() -> boundService.list(ALICE, "ws",
+                "appOne", null, "open"))
+                .isInstanceOf(DesignException.class)
+                .matches(e -> !e.getMessage().contains(TOKEN));
+        assertThat(transport.requests).isEmpty();
+        assertThat(audit.details.toString())
+                .doesNotContain(TOKEN);
+    }
+
+    @Test
+    void gitlabSelfManagedPortAndInvalidCoordinate()
+            throws Exception {
+        gitlabPolicy("https://gitlab.example.com:8443/group"
+                + "/project.git");
+        GitPullRequestService service =
+                gitlabService("gitlab.example.com:8443");
+        transport.script.add(new HttpTransport.Response(200,
+                "[]"));
+        Map<String, Object> list = service.list(ALICE, "ws",
+                "appOne", null, "open");
+        assertThat(list.get("status")).isEqualTo("OK");
+        assertThat(transport.requests.get(0).url()).isEqualTo(
+                "https://gitlab.example.com:8443/api/v4"
+                        + "/projects/group%2Fproject"
+                        + "/merge_requests?state=opened"
+                        + "&per_page=50&order_by=created_at"
+                        + "&sort=desc");
+        SecretContext bound = secrets.contexts.get(
+                secrets.contexts.size() - 1);
+        assertThat(bound.destination().toString()).isEqualTo(
+                "https://gitlab.example.com:8443");
+
+        int callsBefore = secrets.calls;
+        gitlabPolicy("https://gitlab.example.com:8443/onlyone");
+        assertThatThrownBy(() -> service.list(ALICE, "ws",
+                "appOne", null, "open"))
+                .isInstanceOf(DesignException.class);
+        gitlabPolicy("https://gitlab.example.com:8443/group"
+                + "/%2e%2e/project.git");
+        assertThatThrownBy(() -> service.list(ALICE, "ws",
+                "appOne", null, "open"))
+                .isInstanceOf(DesignException.class);
+        assertThat(secrets.calls).isEqualTo(callsBefore);
     }
 
     @Test

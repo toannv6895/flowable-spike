@@ -92,6 +92,8 @@ export interface GovPolicy {
   gitRemoteUrl?: string | null;
   gitBranch: string;
   gitSecretRef?: string | null;
+  gitProvider?: string | null;
+  gitBaseBranch?: string | null;
   approverUsers?: string[];
   approverGroups?: string[];
   updatedBy?: string | null;
@@ -108,6 +110,19 @@ export interface GovRoles {
   assignments: { roleKey: string; subjectType: string; subjectKey: string }[];
   myPermissions: string[];
   allPermissions: string[];
+}
+
+export interface GovPullRequest {
+  provider: string;
+  number: number;
+  title?: string | null;
+  state?: string | null;
+  merged?: boolean;
+  draft?: boolean;
+  headBranch?: string | null;
+  baseBranch?: string | null;
+  url?: string | null;
+  existed?: boolean;
 }
 
 export interface GovCommit {
@@ -214,6 +229,17 @@ export const governanceApi = {
     requestJson<{ current: string; branches: GovBranch[] }>(identity,
       appPath(appKey, '/git/branches', workspaceKey), {
         method: 'POST', body: JSON.stringify({ name, create }),
+      }),
+  gitPullRequests: (identity: Identity, appKey: string,
+    workspaceKey: string) =>
+    requestJson<{ status: string; provider?: string;
+      items: GovPullRequest[] }>(identity,
+      appPath(appKey, '/git/pull-requests', workspaceKey)),
+  gitPullRequestCreate: (identity: Identity, appKey: string,
+    workspaceKey: string, title: string) =>
+    requestJson<GovPullRequest>(identity,
+      appPath(appKey, '/git/pull-requests', workspaceKey), {
+        method: 'POST', body: JSON.stringify({ title }),
       }),
   gitPull: (identity: Identity, appKey: string, workspaceKey: string) =>
     requestJson<{ status: string; detail?: string; commit?: string;

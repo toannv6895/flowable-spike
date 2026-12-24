@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.example.spike.governance.application.GitAppService;
-import com.example.spike.governance.application.GitHubPullRequestClient;
+import com.example.spike.governance.application.GitPullRequestService;
 import com.example.spike.governance.application.GovernanceEnvironmentService;
 import com.example.spike.governance.application.GovernanceService;
 import com.example.spike.engineshared.api.EngineAccess;
@@ -35,13 +35,13 @@ public class GovernanceController {
 
     private final GovernanceService governance;
     private final GitAppService git;
-    private final GitHubPullRequestClient pullRequests;
+    private final GitPullRequestService pullRequests;
     private final GovernanceEnvironmentService environments;
     private final EngineAccess accessControl;
 
     public GovernanceController(
             GovernanceService governance, GitAppService git,
-            GitHubPullRequestClient pullRequests,
+            GitPullRequestService pullRequests,
             GovernanceEnvironmentService environments,
             EngineAccess accessControl) {
         this.governance = governance;
@@ -359,7 +359,7 @@ public class GovernanceController {
                 workspaceKey, appKey, env);
     }
 
-    // --- git pull requests (GitHub minimal, design §5.4) ---
+    // --- git pull/merge requests (GitHub/GitLab, design §5.4) ---
 
     @PostMapping("/apps/{appKey}/git/pull-requests")
     public ResponseEntity<Map<String, Object>>

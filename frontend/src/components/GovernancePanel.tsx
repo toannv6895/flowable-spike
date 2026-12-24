@@ -14,7 +14,7 @@ import { MODEL_TYPES } from '../api/design';
 import type { DesignModel } from '../api/design';
 import {
   governanceApi, GovApproval, GovBranch, GovChange, GovCommit, GovDiff,
-  GovPolicy, GovRevision, GovRoles,
+  GovPolicy, GovPullRequest, GovRevision, GovRoles,
 } from '../api/governance';
 import {
   canDecide, changeMark, diffSummary, humanizeSegment, isInternalChange,
@@ -178,6 +178,9 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
   const [scope, setScope] = useState('all');
   const [commentText, setCommentText] = useState('');
   const [branches, setBranches] = useState<GovBranch[]>([]);
+  const [pullRequests, setPullRequests] =
+    useState<GovPullRequest[]>([]);
+  const [prTitle, setPrTitle] = useState('');
   const [newBranch, setNewBranch] = useState('');
   const [approverUsersText, setApproverUsersText] = useState('');
   const [approverGroupsText, setApproverGroupsText] = useState('');
@@ -233,6 +236,13 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
     setCommits(history);
     setRoles(roleData);
     setBranches(branchData.branches);
+    try {
+      const prs = await governanceApi.gitPullRequests(
+        identity, appKey, workspaceKey);
+      setPullRequests(prs.items ?? []);
+    } catch {
+      setPullRequests([]);
+    }
     if (apps[0]) {
       setSelectedApproval(await governanceApi.approval(identity,
         apps[0].id));
@@ -582,6 +592,25 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                   value={policy?.gitBranch ?? 'main'}
                   onChange={(e) => setPolicy(policy
                     ? { ...policy, gitBranch: e.target.value } : policy)} />
+                <Select aria-label={tr('gov.provider')}
+                  style={{ maxWidth: 150 }}
+                  value={policy?.gitProvider ?? 'NONE'}
+                  disabled={!can('admin')}
+                  onChange={(value) => setPolicy(policy
+                    ? { ...policy, gitProvider: value } : policy)}
+                  options={[
+                    { value: 'NONE',
+                      label: tr('gov.providerNone') },
+                    { value: 'GITHUB', label: 'GitHub' },
+                    { value: 'GITLAB', label: 'GitLab' },
+                  ]} />
+                <Input aria-label={tr('gov.baseBranch')}
+                  placeholder={tr('gov.baseBranch')}
+                  style={{ maxWidth: 120 }}
+                  value={policy?.gitBaseBranch ?? 'main'}
+                  onChange={(e) => setPolicy(policy
+                    ? { ...policy, gitBaseBranch: e.target.value }
+                    : policy)} />
                 <Input aria-label={tr('gov.secretRef')}
                   placeholder={tr('gov.secretRef')} style={{ maxWidth: 220 }}
                   value={policy?.gitSecretRef ?? ''}
@@ -594,6 +623,9 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                         gitRemoteUrl: policy.gitRemoteUrl || null,
                         gitBranch: policy.gitBranch,
                         gitSecretRef: policy.gitSecretRef || null,
+                        gitProvider: policy.gitProvider ?? 'NONE',
+                        gitBaseBranch:
+                          policy.gitBaseBranch || 'main',
                       }));
                     toastSuccess(tr('gov.saved'));
                   })}>
@@ -686,6 +718,56 @@ export function GovernancePanel({ identity, workspaceKey, appKey, appName,
                   {tr('gov.pull')}
                 </Button>
               </div>
+              <div className="row" aria-label={tr('gov.pullRequests')}>
+                <span className="muted">
+                  <BranchesOutlined aria-hidden />{' '}
+                  {tr('gov.pullRequests')}
+                </span>
+                <Input aria-label={tr('gov.prTitle')}
+                  placeholder={tr('gov.prTitle')}
+                  style={{ maxWidth: 260 }} value={prTitle}
+                  onChange={(e) => setPrTitle(e.target.value)} />
+                <Button loading={busy}
+                  disabled={!can('deploy') || !prTitle.trim()}
+                  onClick={() => void run(async () => {
+                    const created = await governanceApi
+                      .gitPullRequestCreate(identity, appKey,
+                        workspaceKey, prTitle.trim());
+                    toastSuccess(tr(created.existed
+                      ? 'gov.prExisted' : 'gov.prCreated',
+                      [created.number]));
+                    setPrTitle('');
+                    await loadAll();
+                  })}>
+                  {tr('gov.createPr')}
+                </Button>
+                <IconBtn label={tr('common.refresh')}
+                  disabled={busy}
+                  onClick={() => void run(loadAll)}>
+                  <ReloadOutlined />
+                </IconBtn>
+              </div>
+              {pullRequests.length === 0 ? (
+                <p className="muted">{tr('gov.noPr')}</p>
+              ) : pullRequests.map((pr) => (
+                <div key={`${pr.provider}-${pr.number}`}
+                  className="gov-commit-row">
+                  <Tag>{pr.provider === 'GITLAB'
+                    ? 'GitLab' : 'GitHub'} #{pr.number}</Tag>
+                  {pr.url ? (
+                    <a href={pr.url} target="_blank"
+                      rel="noreferrer">{pr.title}</a>
+                  ) : <span>{pr.title}</span>}
+                  <span className="muted">
+                    {pr.headBranch} → {pr.baseBranch}
+                  </span>
+                  <Tag>{pr.merged ? tr('gov.prMerged')
+                    : pr.state === 'open' ? tr('gov.prOpen')
+                      : tr('gov.prClosed')}</Tag>
+                  {pr.draft ? <Tag>{tr('gov.prDraft')}</Tag>
+                    : null}
+                </div>
+              ))}
               {commits.map((commit) => (
                 <div key={commit.commit} className="gov-commit-row">
                   <code>{commit.commit}</code>
