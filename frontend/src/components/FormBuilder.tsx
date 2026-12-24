@@ -4216,10 +4216,24 @@ function CanvasMock({ component, locale, currentUser }: {
       );
     case 'select': case 'multiSelect': case 'userPicker': case 'person':
     case 'groupOfPeople': case 'dataObjectSelect': case 'serviceModelSelect':
-      return <span data-mock className="builder-mock mock-input">{placeholder} ▾</span>;
+      // Suffix là flex item riêng neo cuối phải như Select thật; gộp
+      // placeholder + glyph một text node làm space-between vô hiệu,
+      // mũi tên dính trái khi placeholder trống (không config trái).
+      return (
+        <span data-mock className="builder-mock mock-input mock-select">
+          <span className="mock-input-text">{placeholder}</span>
+          <CanonicalIcon action="chevronDown" className="mock-input-suffix" />
+        </span>
+      );
     case 'textarea': case 'richText':
       return <span data-mock className="builder-mock mock-textarea">{placeholder}</span>;
-    case 'date': return <span data-mock className="builder-mock mock-input">{placeholder} ▦</span>;
+    case 'date':
+      return (
+        <span data-mock className="builder-mock mock-input mock-select">
+          <span className="mock-input-text">{placeholder}</span>
+          <CanonicalIcon action="calendar" className="mock-input-suffix" />
+        </span>
+      );
     case 'number': case 'slider':
       return <span data-mock className="builder-mock mock-input">{component.type === 'slider' ? '●──────' : placeholder}</span>;
     case 'password': return <span data-mock className="builder-mock mock-input">••••••••</span>;

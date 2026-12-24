@@ -156,7 +156,7 @@ export function HubShell({ identity }: { identity: Identity }) {
           flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'thin',
           paddingBottom: 4,
           boxShadow: 'inset -16px 0 12px -12px rgba(36,49,58,.35)',
-        } : { alignSelf: 'start' }}>
+        } : undefined}>
         <GlobalCommandSearch identity={identity} />
         {sections.map((value) => {
           const count = badge(value);
@@ -180,9 +180,9 @@ export function HubShell({ identity }: { identity: Identity }) {
           );
         })}
       </nav>
-      {/* Ít mục: khung chính ôm nội dung, không kéo viền tới đáy
-          màn hình để lại khoảng trống chết trong khung (S9-H1). */}
-      <main className="hub-main" style={{ alignSelf: 'start', width: '100%' }}>
+      {/* Panel/menu/listview kéo hết chiều cao viewport, cuộn nội
+          bộ, không trắng đáy lệch một bên (UI Gate panel-fill). */}
+      <main className="hub-main">
         {section === 'health' && sections.includes('health') && <HealthPanel identity={identity} />}
         {section === 'incidents' && sections.includes('incidents') && (
           <IncidentsPanel identity={identity} />

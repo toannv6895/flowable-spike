@@ -6277,3 +6277,96 @@ body .ant-segmented .ant-segmented-item{
   display:inline-flex;align-items:center;margin-bottom:0}
 body .ant-segmented .ant-segmented-item-label{
   display:inline-flex;align-items:center}
+
+/* Panel/listview fill viewport 2026-12-24 (desktop): menu panel
+   trái + listview kéo gần hết chiều cao page, nền/biên không dừng
+   giữa màn, cuộn nội bộ đúng vùng. Rule deterministic
+   panel-fill-viewport/panel-bottom-asymmetry ở
+   tools/ui-gate/panel-fill-rule.js + uiGatePanelFill.ts. */
+@media (min-width:901px){
+  .hub-shell{min-height:calc(100dvh - 56px);align-items:stretch;
+    grid-template-rows:minmax(0,1fr)}
+  .hub-sidebar{position:sticky;top:72px;height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 88px);overflow-y:auto;overflow-x:hidden;
+    overscroll-behavior:contain;scrollbar-gutter:stable;
+    background:var(--surface,var(--ds-surface));box-sizing:border-box}
+  .hub-main{align-self:stretch;min-height:calc(100dvh - 88px);
+    display:flex;flex-direction:column;box-sizing:border-box}
+  .hub-panel{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
+  .hub-rbac-grid{align-items:stretch}
+  .hub-rbac-list{height:calc(100dvh - 96px);max-height:calc(100dvh - 96px);
+    position:sticky;top:72px;overflow-y:auto;overscroll-behavior:contain;
+    background:var(--surface,var(--ds-surface));box-sizing:border-box}
+  .hub-panel:has(.hub-rbac-pending) .hub-rbac-list{height:calc(100dvh - 96px);
+    max-height:calc(100dvh - 96px);min-height:220px}
+  .hub-split,.hub-oauth-split{align-items:stretch;flex:1 1 auto;min-height:0}
+  .hub-split>div{height:auto;display:flex;flex-direction:column;min-height:0}
+  .hub-split .hub-list,.hub-oauth-split>.hub-list{flex:1 1 auto;
+    min-height:min(520px,calc(100dvh - 220px));max-height:none;
+    overflow-y:auto;overscroll-behavior:contain;
+    background:var(--surface,var(--ds-surface));box-sizing:border-box}
+  .audit-body{align-items:stretch;flex:1 1 auto;min-height:0}
+  .audit-list-col{height:auto;display:flex;flex-direction:column;min-height:0}
+  .audit-list{flex:1 1 auto;min-height:min(520px,calc(100dvh - 220px));
+    max-height:none;overflow-y:auto;overscroll-behavior:contain;
+    background:var(--surface,var(--ds-surface));box-sizing:border-box}
+  .audit-search .audit-list-col>.scroll-cue-wrap{flex:1 1 auto;min-height:0}
+  .audit-search .audit-list-col .audit-list{flex:1 1 auto;min-height:0}
+  .work-shell{align-items:stretch}
+  .work-sidebar-wrap{position:sticky;top:72px;height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 88px);box-sizing:border-box}
+  .work-columns{align-items:stretch}
+  .work-listcol{position:sticky;top:72px;height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 88px);overflow-y:auto;
+    overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box}
+  .work-columns:has(.work-listcol .work-empty-state) .work-listcol{
+    height:calc(100dvh - 88px);max-height:calc(100dvh - 88px)}
+  .inspect-shell{align-items:stretch;min-height:calc(100dvh - 56px);
+    box-sizing:border-box}
+  .inspect-side{position:sticky;top:72px;height:calc(100dvh - 88px);
+    max-height:calc(100dvh - 88px);overflow-y:auto;
+    overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box}
+  .inspect-list-main{flex:1 1 auto;min-height:160px;max-height:none;
+    overflow-y:auto;overscroll-behavior:contain}
+  .design-home-lower{align-items:stretch}
+  .design-home-panel{display:flex;flex-direction:column;min-height:0}
+  .design-model-scroll{height:calc(100dvh - 220px);
+    max-height:calc(100dvh - 220px);overflow:auto;
+    overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box}
+}
+/* ===== Dropdown arrow right 2026-12-24 =====
+   Mũi tên/suffix dropdown luôn neo cuối phải, không có config trái:
+   mock canvas tách text/suffix hai flex item; runtime Select/
+   AutoComplete/TreeSelect/Cascader dùng chung .ant-select, DatePicker
+   .ant-picker. Clear nằm trái suffix để hover không chồng mũi tên. */
+.builder-mock.mock-select{gap:8px}
+.builder-mock .mock-input-text{
+  flex:1 1 auto;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.builder-mock .mock-input-suffix{
+  margin-inline-start:auto;flex:0 0 auto}
+body .ant-select .ant-select-arrow,
+body .ant-picker .ant-picker-suffix{
+  margin-inline-start:auto;flex:0 0 auto}
+body .ant-select .ant-select-clear,
+body .ant-picker .ant-picker-clear{
+  inset-inline-end:30px}
+/* ===== List item overlap 2026-12-24 =====
+   List cột flex (Inspect phiên chạy, Hub, Audit, Reports, SLA,
+   Data builder): con mặc định flex-shrink:1 nên khi list bị giới
+   hạn chiều cao, hàng nhiều dòng bị ép thấp hơn nội dung (min-height
+   nút 32px ghi đè min-height:auto) — chữ tràn chồng hàng kế.
+   Hàng list không co: giữ chiều cao nội dung, list cuộn nội bộ. */
+.inspect-list>*,.hub-list>*,.audit-list>*,.reports-items>*,
+.sla-instance-list>*,.db-instance-list>*{
+  flex:0 0 auto;min-width:0}
+.ds-btn.def-item,.ds-btn.inspect-row,.ds-btn.hub-row-main,
+.ds-btn.reports-item,.ds-btn.audit-trail-row,.ds-btn.workspace-app-item{
+  height:auto;flex:0 0 auto}
+.inspect-list>.inspect-row{
+  height:auto;min-height:56px;align-items:start;overflow:hidden;
+  box-sizing:border-box}
+.inspect-list>.inspect-row.static{min-height:0}
+.inspect-row-name{overflow:hidden;min-width:0;overflow-wrap:anywhere}
+.inspect-row-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.inspect-chip{align-self:start}
