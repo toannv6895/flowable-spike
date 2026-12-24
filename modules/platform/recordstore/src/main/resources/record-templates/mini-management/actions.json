@@ -1,0 +1,87 @@
+[
+  {
+    "actionKey": "approve_document",
+    "labels": {
+      "vi": "Duyệt chứng từ",
+      "en": "Approve document"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "document",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "forEach",
+        "stepId": "issue",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "issue",
+          "targetKind": "itemReference",
+          "typeKey": "catalog_item",
+          "referenceField": "item",
+          "deltas": {
+            "onHand": {
+              "kind": "expression",
+              "expression": "-$item.qty"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Xuất theo chứng từ đã duyệt"
+          },
+          "guardOverride": false
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  },
+  {
+    "actionKey": "receive_stock",
+    "labels": {
+      "vi": "Nhập tồn",
+      "en": "Receive stock"
+    },
+    "callerGroups": [
+      "manager",
+      "accountant"
+    ],
+    "targetTypeKey": "catalog_item",
+    "inputs": [
+      {
+        "name": "qty",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "receive",
+        "targetKind": "self",
+        "deltas": {
+          "onHand": {
+            "kind": "expression",
+            "expression": "$input.qty"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Nhập tồn"
+        },
+        "guardOverride": false
+      }
+    ]
+  }
+]

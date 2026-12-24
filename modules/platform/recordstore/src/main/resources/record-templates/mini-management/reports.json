@@ -1,0 +1,23 @@
+[
+  {
+    "key": "document_total_by_region",
+    "labels": {
+      "vi": "Tổng chứng từ theo vùng",
+      "en": "Document total by region"
+    },
+    "definition": {
+      "sourceTypeKey": "document",
+      "groupByField": "region",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "totalAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": null
+    }
+  }
+]

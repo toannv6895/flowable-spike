@@ -1,0 +1,168 @@
+[
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "partner",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"region\", \"cmp\": \"eq\", \"subjectAttr\": \"region\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "catalog_item",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"region\", \"cmp\": \"eq\", \"subjectAttr\": \"region\"}",
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "costPrice": "HIDDEN"
+    },
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "document",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": "{\"op\": \"cmp\", \"field\": \"region\", \"cmp\": \"eq\", \"subjectAttr\": \"region\"}",
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "sales",
+    "typeKey": "document_line",
+    "operations": [
+      "READ",
+      "CREATE",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "partner",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "catalog_item",
+    "operations": [
+      "READ",
+      "UPDATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "WRITE",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "document",
+    "operations": [
+      "READ",
+      "TRANSITION"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": [
+      "approve_document"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "manager",
+    "typeKey": "document_line",
+    "operations": [
+      "READ"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "document",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "catalog_item",
+    "operations": [
+      "READ",
+      "EXPORT",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {
+      "costPrice": "HIDDEN"
+    },
+    "actions": [
+      "receive_stock"
+    ]
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "partner",
+    "operations": [
+      "READ",
+      "EXPORT"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  },
+  {
+    "subjectKind": "GROUP",
+    "subjectKey": "accountant",
+    "typeKey": "document_line",
+    "operations": [
+      "READ",
+      "AGGREGATE"
+    ],
+    "rowPredicate": null,
+    "fieldDefault": "READ",
+    "fieldOverrides": {},
+    "actions": []
+  }
+]

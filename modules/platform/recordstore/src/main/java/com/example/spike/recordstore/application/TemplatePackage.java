@@ -1,0 +1,78 @@
+package com.example.spike.recordstore.application;
+
+import java.util.List;
+import java.util.Map;
+
+import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordstore.api.DataActionDefinition;
+import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.RecordTemplateSummary;
+
+/**
+ * Một gói template đã nạp từ resources (GĐ6 đội D): thuần dữ liệu
+ * khai báo — loại/trường/quan hệ, hành động, grant chính sách, định
+ * nghĩa báo cáo/mẫu in (dữ liệu chờ bề mặt đội B), dữ liệu mẫu.
+ * Không class miền nào trong core; mọi khái niệm nghiệp vụ nằm
+ * trong JSON của gói.
+ */
+public record TemplatePackage(String templateKey, int version,
+                              Map<String, String> labels,
+                              Map<String, String> descriptions,
+                              Map<String, String> domainLabels,
+                              List<RecordTypeDefinition> types,
+                              List<DataActionDefinition> actions,
+                              List<DataGrant> grants,
+                              List<NamedDefinition> reports,
+                              List<NamedDefinition> printTemplates,
+                              List<SampleRow> sampleRows) {
+
+    /** Định nghĩa báo cáo/mẫu in đóng gói: khoá + nhãn + thân JSON. */
+    public record NamedDefinition(String key,
+                                  Map<String, String> labels,
+                                  Map<String, Object> definition) {
+    }
+
+    /**
+     * Một dòng dữ liệu mẫu. {@code sampleKey} là khoá ổn định trong
+     * gói để tham chiếu chéo ({@code $sample:<sampleKey>} trong
+     * data) và sinh clientId idempotent khi cài; dữ liệu mẫu đi qua
+     * cổng ghi như bản ghi thường, không seed thẳng bảng.
+     */
+    public record SampleRow(String sampleKey, String typeKey,
+                            String parentSampleKey, String businessKey,
+                            Map<String, Object> data,
+                            Map<String, List<String>> relations) {
+        public Map<String, Object> safeData() {
+            return data == null ? Map.of() : data;
+        }
+
+        public Map<String, List<String>> safeRelations() {
+            return relations == null ? Map.of() : relations;
+        }
+    }
+
+    public TemplatePackage {
+        labels = labels == null ? Map.of() : Map.copyOf(labels);
+        descriptions = descriptions == null ? Map.of()
+                : Map.copyOf(descriptions);
+        domainLabels = domainLabels == null ? Map.of()
+                : Map.copyOf(domainLabels);
+        types = types == null ? List.of() : List.copyOf(types);
+        actions = actions == null ? List.of() : List.copyOf(actions);
+        grants = grants == null ? List.of() : List.copyOf(grants);
+        reports = reports == null ? List.of() : List.copyOf(reports);
+        printTemplates = printTemplates == null ? List.of()
+                : List.copyOf(printTemplates);
+        sampleRows = sampleRows == null ? List.of()
+                : List.copyOf(sampleRows);
+    }
+
+    public RecordTemplateSummary summary() {
+        return new RecordTemplateSummary(templateKey, version, labels,
+                descriptions, domainLabels, types.size(),
+                actions.size(), grants.size(), reports.size(),
+                printTemplates.size(), sampleRows.size(),
+                types.stream().map(RecordTypeDefinition::typeKey)
+                        .toList());
+    }
+}

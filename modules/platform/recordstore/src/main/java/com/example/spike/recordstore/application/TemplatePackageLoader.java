@@ -1,0 +1,365 @@
+package com.example.spike.recordstore.application;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.stereotype.Component;
+
+import com.example.spike.recordmodel.api.FieldDef;
+import com.example.spike.recordmodel.api.RecordTypeDefinition;
+import com.example.spike.recordstore.api.DataActionDefinition;
+import com.example.spike.recordstore.api.DataGrant;
+import com.example.spike.recordstore.api.RecordStoreException;
+import com.example.spike.recordstore.api.TemplateErrorCodes;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Nạp + kiểm tĩnh một gói template từ các file JSON của gói
+ * (manifest/types/actions/grants/reports/print-templates/sample).
+ * Kiểm ở đây là kiểm hình dạng gói (khoá duy nhất, tham chiếu nội
+ * gói, trần governor); kiểm nghiệp vụ định nghĩa vẫn thuộc
+ * validator + publish của GĐ1/GĐ2/GĐ5 khi cài — loader không cấp
+ * đường tắt nào.
+ *
+ * <p>Trường trong {@code types.json} được phép lược thuộc tính mặc
+ * định (required/unique/… = false, projectable = true) và biểu
+ * thức viết dạng chuỗi; loader điền đủ hình dạng
+ * {@link FieldDef} trước khi chuyển đổi.
+ */
+@Component
+public class TemplatePackageLoader {
+
+    public static final String MANIFEST = "template.json";
+    public static final String TYPES = "types.json";
+    public static final String ACTIONS = "actions.json";
+    public static final String GRANTS = "grants.json";
+    public static final String REPORTS = "reports.json";
+    public static final String PRINT_TEMPLATES = "print-templates.json";
+    public static final String SAMPLE = "sample.json";
+
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    public TemplatePackage load(Map<String, String> files) {
+        JsonNode manifest = read(files, MANIFEST, true);
+        String key = text(manifest, "templateKey");
+        int version = manifest.path("version").asInt(0);
+        if (key == null || key.isBlank() || version < 1) {
+            throw invalid("Manifest gói thiếu templateKey/version");
+        }
+        List<RecordTypeDefinition> types = types(files);
+        List<DataActionDefinition> actions = convertList(files, ACTIONS,
+                new TypeReference<List<DataActionDefinition>>() {
+                });
+        List<DataGrant> grants = convertList(files, GRANTS,
+                new TypeReference<List<DataGrant>>() {
+                });
+        List<TemplatePackage.NamedDefinition> reports =
+                convertList(files, REPORTS,
+                        new TypeReference<
+                                List<TemplatePackage.NamedDefinition>>() {
+                        });
+        List<TemplatePackage.NamedDefinition> prints =
+                convertList(files, PRINT_TEMPLATES,
+                        new TypeReference<
+                                List<TemplatePackage.NamedDefinition>>() {
+                        });
+        List<TemplatePackage.SampleRow> sample = convertList(files,
+                SAMPLE, new TypeReference<
+                        List<TemplatePackage.SampleRow>>() {
+                });
+        TemplatePackage pkg = new TemplatePackage(key, version,
+                stringMap(manifest.get("labels")),
+                stringMap(manifest.get("descriptions")),
+                stringMap(manifest.get("domainLabels")),
+                topoSort(types), actions, grants, reports, prints,
+                sample);
+        validate(pkg);
+        return pkg;
+    }
+
+    // ---- Đọc + chuẩn hoá ----
+
+    private List<RecordTypeDefinition> types(Map<String, String> files) {
+        JsonNode root = read(files, TYPES, true);
+        if (!root.isArray()) {
+            throw invalid(TYPES + " phải là mảng định nghĩa loại");
+        }
+        ArrayNode normalized = mapper.createArrayNode();
+        for (JsonNode type : root) {
+            ObjectNode copy = ((ObjectNode) type).deepCopy();
+            copy.putIfAbsent("version",
+                    mapper.getNodeFactory().numberNode(0));
+            copy.putIfAbsent("status", mapper.getNodeFactory()
+                    .textNode("DRAFT"));
+            JsonNode fields = copy.get("fields");
+            if (fields != null && fields.isArray()) {
+                for (JsonNode field : fields) {
+                    normalizeField((ObjectNode) field);
+                }
+            }
+            normalized.add(copy);
+        }
+        List<RecordTypeDefinition> converted = mapper.convertValue(
+                normalized,
+                new TypeReference<List<RecordTypeDefinition>>() {
+                });
+        // Jackson chọn constructor tương thích cũ của FieldDef và
+        // đánh rơi movement/rollup (finding ngoài cụm D, báo
+        // integrator): gắn lại thủ công từ cây JSON gốc như
+        // DefinitionRepository của recordstore đã làm.
+        List<RecordTypeDefinition> out = new ArrayList<>();
+        for (int i = 0; i < converted.size(); i++) {
+            RecordTypeDefinition type = converted.get(i);
+            JsonNode rawFields = normalized.get(i).get("fields");
+            List<FieldDef> fields = new ArrayList<>();
+            for (int j = 0; j < type.safeFields().size(); j++) {
+                FieldDef field = type.safeFields().get(j);
+                JsonNode raw = rawFields == null ? null
+                        : rawFields.get(j);
+                fields.add(reattach(field, raw));
+            }
+            out.add(new RecordTypeDefinition(type.tenantId(),
+                    type.typeKey(), type.version(), type.status(),
+                    type.dictionaryKey(), fields,
+                    type.safeAllowedGroups(), type.initialStatus(),
+                    type.contentHash(), type.safeLabels(),
+                    type.safeTransitions()));
+        }
+        return out;
+    }
+
+    private FieldDef reattach(FieldDef field, JsonNode raw) {
+        if (raw == null) {
+            return field;
+        }
+        FieldDef.MovementDef movement = field.movement();
+        if (movement == null && raw.hasNonNull("movement")) {
+            movement = mapper.convertValue(raw.get("movement"),
+                    FieldDef.MovementDef.class);
+        }
+        FieldDef.RollupDef rollup = field.rollup();
+        if (rollup == null && raw.hasNonNull("rollup")) {
+            rollup = mapper.convertValue(raw.get("rollup"),
+                    FieldDef.RollupDef.class);
+        }
+        if (movement == field.movement() && rollup == field.rollup()) {
+            return field;
+        }
+        return new FieldDef(field.name(), field.typeRef(),
+                field.effectiveKind(), field.required(), field.unique(),
+                field.indexed(), field.searchable(),
+                field.aggregatable(), field.defaultExpression(),
+                field.computedExpression(), field.pattern(),
+                field.minValue(), field.maxValue(),
+                field.requiredWhen(), field.reference(), field.child(),
+                field.safeLabels(), field.order(), field.projectable(),
+                field.sensitive(), movement, rollup);
+    }
+
+    private void normalizeField(ObjectNode field) {
+        field.putIfAbsent("kind", mapper.getNodeFactory()
+                .textNode("SCALAR"));
+        for (String flag : List.of("required", "unique", "indexed",
+                "searchable", "aggregatable", "sensitive")) {
+            field.putIfAbsent(flag,
+                    mapper.getNodeFactory().booleanNode(false));
+        }
+        field.putIfAbsent("projectable",
+                mapper.getNodeFactory().booleanNode(true));
+        // Điền đủ mọi thuộc tính FieldDef: thiếu thuộc tính khiến
+        // Jackson chọn constructor tương thích cũ và đánh rơi
+        // movement/rollup (kiểm chứng HTTP GĐ6-D).
+        for (String nullable : List.of("typeRef", "pattern",
+                "minValue", "maxValue", "reference", "child",
+                "movement", "rollup")) {
+            if (!field.has(nullable)) {
+                field.putNull(nullable);
+            }
+        }
+        field.putIfAbsent("order",
+                mapper.getNodeFactory().numberNode(0));
+        if (!"SCALAR".equals(field.path("kind").asText())) {
+            // Reference/child/relation không khai typeRef vô hướng
+            // (validator GĐ1).
+            field.putNull("typeRef");
+        }
+        for (String expr : List.of("defaultExpression",
+                "computedExpression", "requiredWhen")) {
+            JsonNode value = field.get(expr);
+            if (value != null && value.isTextual()) {
+                ObjectNode node = mapper.createObjectNode();
+                node.put("source", value.asText());
+                node.putNull("astHash");
+                node.put("semanticsVersion", 2);
+                node.put("legacy", false);
+                field.set(expr, node);
+            }
+        }
+    }
+
+    private <T> List<T> convertList(Map<String, String> files,
+                                    String name,
+                                    TypeReference<List<T>> type) {
+        JsonNode root = read(files, name, false);
+        if (root == null) {
+            return List.of();
+        }
+        if (!root.isArray()) {
+            throw invalid(name + " phải là mảng");
+        }
+        return mapper.convertValue(root, type);
+    }
+
+    private JsonNode read(Map<String, String> files, String name,
+                          boolean required) {
+        String content = files.get(name);
+        if (content == null || content.isBlank()) {
+            if (required) {
+                throw invalid("Gói thiếu file " + name);
+            }
+            return null;
+        }
+        try {
+            return mapper.readTree(content);
+        } catch (RuntimeException e) {
+            throw invalid("File " + name + " không phải JSON hợp lệ");
+        }
+    }
+
+    private Map<String, String> stringMap(JsonNode node) {
+        if (node == null || !node.isObject()) {
+            return Map.of();
+        }
+        return mapper.convertValue(node,
+                new TypeReference<Map<String, String>>() {
+                });
+    }
+
+    private static String text(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value == null || !value.isTextual() ? null
+                : value.asText();
+    }
+
+    // ---- Kiểm tĩnh gói ----
+
+    /** Loại đích tham chiếu/dòng con phải publish trước loại trỏ tới. */
+    static List<RecordTypeDefinition> topoSort(
+            List<RecordTypeDefinition> types) {
+        Map<String, RecordTypeDefinition> byKey = new LinkedHashMap<>();
+        for (RecordTypeDefinition type : types) {
+            if (byKey.put(type.typeKey(), type) != null) {
+                throw invalid("Trùng mã loại trong gói: "
+                        + type.typeKey());
+            }
+        }
+        List<RecordTypeDefinition> out = new ArrayList<>();
+        Set<String> done = new HashSet<>();
+        Set<String> visiting = new HashSet<>();
+        for (RecordTypeDefinition type : types) {
+            visit(type, byKey, done, visiting, out);
+        }
+        return out;
+    }
+
+    private static void visit(RecordTypeDefinition type,
+                              Map<String, RecordTypeDefinition> byKey,
+                              Set<String> done, Set<String> visiting,
+                              List<RecordTypeDefinition> out) {
+        if (done.contains(type.typeKey())) {
+            return;
+        }
+        if (!visiting.add(type.typeKey())) {
+            throw invalid("Tham chiếu vòng giữa các loại trong gói tại "
+                    + type.typeKey());
+        }
+        for (FieldDef field : type.safeFields()) {
+            String target = null;
+            if (field.reference() != null) {
+                target = field.reference().targetTypeKey();
+            } else if (field.child() != null) {
+                target = field.child().childTypeKey();
+            }
+            RecordTypeDefinition dep = target == null ? null
+                    : byKey.get(target);
+            if (dep != null && !dep.typeKey().equals(type.typeKey())) {
+                visit(dep, byKey, done, visiting, out);
+            }
+        }
+        visiting.remove(type.typeKey());
+        done.add(type.typeKey());
+        out.add(type);
+    }
+
+    private void validate(TemplatePackage pkg) {
+        if (pkg.types().isEmpty()
+                || pkg.types().size()
+                        > TemplateLimits.MAX_TYPES_PER_PACKAGE) {
+            throw invalid("Gói phải có 1.."
+                    + TemplateLimits.MAX_TYPES_PER_PACKAGE + " loại");
+        }
+        if (pkg.actions().size()
+                > TemplateLimits.MAX_ACTIONS_PER_PACKAGE
+                || pkg.grants().size()
+                        > TemplateLimits.MAX_GRANTS_PER_PACKAGE
+                || pkg.sampleRows().size()
+                        > TemplateLimits.MAX_SAMPLE_ROWS_PER_PACKAGE) {
+            throw invalid("Gói vượt trần thành phần cho phép");
+        }
+        Set<String> typeKeys = new HashSet<>();
+        pkg.types().forEach(t -> typeKeys.add(t.typeKey()));
+        Set<String> actionKeys = new HashSet<>();
+        for (DataActionDefinition action : pkg.actions()) {
+            if (!actionKeys.add(action.actionKey())) {
+                throw invalid("Trùng mã hành động trong gói: "
+                        + action.actionKey());
+            }
+            if (action.targetTypeKey() != null
+                    && !typeKeys.contains(action.targetTypeKey())) {
+                throw invalid("Hành động " + action.actionKey()
+                        + " trỏ loại ngoài gói");
+            }
+        }
+        for (DataGrant grant : pkg.grants()) {
+            if (!typeKeys.contains(grant.typeKey())) {
+                throw invalid("Grant trỏ loại ngoài gói: "
+                        + grant.typeKey());
+            }
+        }
+        Set<String> sampleKeys = new HashSet<>();
+        Map<String, TemplatePackage.SampleRow> bySample =
+                new HashMap<>();
+        for (TemplatePackage.SampleRow row : pkg.sampleRows()) {
+            if (!sampleKeys.add(row.sampleKey())) {
+                throw invalid("Trùng khoá dữ liệu mẫu: "
+                        + row.sampleKey());
+            }
+            if (!typeKeys.contains(row.typeKey())) {
+                throw invalid("Dữ liệu mẫu trỏ loại ngoài gói: "
+                        + row.typeKey());
+            }
+            bySample.put(row.sampleKey(), row);
+        }
+        for (TemplatePackage.SampleRow row : pkg.sampleRows()) {
+            if (row.parentSampleKey() != null
+                    && !bySample.containsKey(row.parentSampleKey())) {
+                throw invalid("Dữ liệu mẫu " + row.sampleKey()
+                        + " trỏ cha không tồn tại trong gói");
+            }
+        }
+    }
+
+    private static RecordStoreException invalid(String message) {
+        return new RecordStoreException(TemplateErrorCodes.INVALID,
+                message);
+    }
+}

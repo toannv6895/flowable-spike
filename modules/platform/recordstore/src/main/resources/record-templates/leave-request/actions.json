@@ -1,0 +1,78 @@
+[
+  {
+    "actionKey": "approve_leave",
+    "labels": {
+      "vi": "Duyệt đơn phép",
+      "en": "Approve leave"
+    },
+    "callerGroups": [
+      "manager"
+    ],
+    "targetTypeKey": "leave_request",
+    "inputs": [],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    },
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "deduct",
+        "targetKind": "reference",
+        "typeKey": "employee",
+        "referenceField": "employee",
+        "deltas": {
+          "leaveBalance": {
+            "kind": "expression",
+            "expression": "-$record.days"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Trừ phép theo đơn đã duyệt"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "approve",
+        "transitionName": "approve"
+      }
+    ]
+  },
+  {
+    "actionKey": "grant_leave_balance",
+    "labels": {
+      "vi": "Cấp phép",
+      "en": "Grant leave balance"
+    },
+    "callerGroups": [
+      "hr"
+    ],
+    "targetTypeKey": "employee",
+    "inputs": [
+      {
+        "name": "days",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "grant",
+        "targetKind": "self",
+        "deltas": {
+          "leaveBalance": {
+            "kind": "expression",
+            "expression": "$input.days"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Cấp phép"
+        },
+        "guardOverride": false
+      }
+    ]
+  }
+]

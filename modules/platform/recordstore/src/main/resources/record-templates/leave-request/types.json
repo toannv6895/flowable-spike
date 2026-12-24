@@ -1,0 +1,210 @@
+[
+  {
+    "typeKey": "employee",
+    "labels": {
+      "vi": "Nhân viên",
+      "en": "Employee"
+    },
+    "initialStatus": "ACTIVE",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "name",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Họ tên",
+          "en": "Full name"
+        },
+        "required": true,
+        "searchable": true
+      },
+      {
+        "name": "orgUnit",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "indexed": true,
+        "required": true
+      },
+      {
+        "name": "leaveBalance",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số dư phép",
+          "en": "Leave balance"
+        },
+        "movement": {
+          "scale": 1,
+          "minBalance": "0",
+          "guard": "$balanceAfter >= 0",
+          "guardMessage": "Số dư phép không đủ",
+          "reversalGuard": "enforce"
+        }
+      }
+    ],
+    "transitions": []
+  },
+  {
+    "typeKey": "leave_request",
+    "labels": {
+      "vi": "Đơn phép",
+      "en": "Leave request"
+    },
+    "initialStatus": "PENDING",
+    "allowedGroups": [
+      "staff",
+      "manager",
+      "hr"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số đơn",
+          "en": "Request number"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "employee",
+        "typeRef": "reference",
+        "labels": {
+          "vi": "Nhân viên",
+          "en": "Employee"
+        },
+        "kind": "REFERENCE",
+        "reference": {
+          "targetTypeKey": "employee",
+          "onDelete": "BLOCK"
+        },
+        "required": true
+      },
+      {
+        "name": "employeeCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã nhân viên",
+          "en": "Employee code"
+        },
+        "indexed": true,
+        "required": true
+      },
+      {
+        "name": "orgUnit",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Đơn vị",
+          "en": "Org unit"
+        },
+        "indexed": true,
+        "required": true
+      },
+      {
+        "name": "days",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số ngày",
+          "en": "Days"
+        },
+        "required": true,
+        "aggregatable": true
+      },
+      {
+        "name": "fromDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Từ ngày",
+          "en": "From"
+        },
+        "required": true
+      },
+      {
+        "name": "toDate",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Đến ngày",
+          "en": "To"
+        },
+        "required": true
+      },
+      {
+        "name": "reason",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Lý do",
+          "en": "Reason"
+        },
+        "sensitive": true,
+        "projectable": false
+      }
+    ],
+    "transitions": [
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "APPROVED",
+        "guardExpression": "days > 0",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "REJECTED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Từ chối",
+          "en": "Reject"
+        },
+        "callerGroups": [
+          "manager"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "APPROVED"
+        ],
+        "toStatus": "CANCELLED",
+        "guardExpression": null,
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "manager",
+          "hr"
+        ]
+      }
+    ]
+  }
+]

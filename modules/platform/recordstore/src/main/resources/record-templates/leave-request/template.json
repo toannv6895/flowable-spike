@@ -1,0 +1,16 @@
+{
+  "templateKey": "leave-request",
+  "version": 1,
+  "labels": {
+    "vi": "Ngày phép",
+    "en": "Leave request"
+  },
+  "descriptions": {
+    "vi": "Đơn phép, số dư phép biến động, duyệt trưởng đơn vị, phạm vi theo đơn vị tổ chức",
+    "en": "Leave requests, movement-based balance, unit-manager approval, org-unit scope"
+  },
+  "domainLabels": {
+    "vi": "Nhân sự",
+    "en": "People"
+  }
+}
