@@ -94,6 +94,15 @@ public final class ProblemIds {
      *  validation and deploy both reject it, so validate does too. */
     public static final String BPMN_SERVICE_IMPLEMENTATION_MISSING =
             "BPMN_SERVICE_IMPLEMENTATION_MISSING";
+    /** Lát B2 field-first: sr:recordAction field cấu hình sai
+     *  (actionKey/biến/mẫu idempotency) hoặc tranh chấp
+     *  implementation khác; deploy compiler chặn cùng lý do. */
+    public static final String RECORD_ACTION_INVALID =
+            "RECORD_ACTION_INVALID";
+    /** Lát B2 field-first: DMN input sr:recordField binding
+     *  thiếu/sai field; evaluate fail-closed cùng lý do. */
+    public static final String DMN_RECORD_BINDING_INVALID =
+            "DMN_RECORD_BINDING_INVALID";
     /** Expression field (assignee, delegate, due date, completion
      *  condition...) whose ${...} body does not parse. */
     public static final String BPMN_EXPRESSION_INVALID = "BPMN_EXPRESSION_INVALID";

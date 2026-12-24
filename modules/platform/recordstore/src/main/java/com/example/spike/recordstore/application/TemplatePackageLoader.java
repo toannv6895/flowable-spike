@@ -45,6 +45,7 @@ public class TemplatePackageLoader {
     public static final String REPORTS = "reports.json";
     public static final String PRINT_TEMPLATES = "print-templates.json";
     public static final String SAMPLE = "sample.json";
+    public static final String DEFINITIONS = "definitions.json";
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -76,12 +77,14 @@ public class TemplatePackageLoader {
                 SAMPLE, new TypeReference<
                         List<TemplatePackage.SampleRow>>() {
                 });
+        List<TemplatePackage.ScreenDefinition> screens =
+                screens(files);
         TemplatePackage pkg = new TemplatePackage(key, version,
                 stringMap(manifest.get("labels")),
                 stringMap(manifest.get("descriptions")),
                 stringMap(manifest.get("domainLabels")),
                 topoSort(types), actions, grants, reports, prints,
-                sample);
+                sample, screens);
         validate(pkg);
         return pkg;
     }
@@ -204,6 +207,20 @@ public class TemplatePackageLoader {
                 field.set(expr, node);
             }
         }
+    }
+
+    /**
+     * Biểu mẫu/Trang mẫu của gói: file tuỳ chọn (gói cũ không có
+     * thì không màn hình), hợp đồng giàu chuyển sang schema hiện
+     * có ngay tại loader để executor chỉ publish.
+     */
+    private List<TemplatePackage.ScreenDefinition> screens(
+            Map<String, String> files) {
+        JsonNode root = read(files, DEFINITIONS, false);
+        if (root == null) {
+            return List.of();
+        }
+        return new TemplateScreenConverter().convert(root);
     }
 
     private <T> List<T> convertList(Map<String, String> files,
@@ -355,6 +372,57 @@ public class TemplatePackageLoader {
                 throw invalid("Dữ liệu mẫu " + row.sampleKey()
                         + " trỏ cha không tồn tại trong gói");
             }
+        }
+        validateScreens(pkg, typeKeys, actionKeys);
+    }
+
+    /**
+     * Màn hình của gói chỉ tham chiếu định nghĩa trong gói (loại/
+     * hành động/báo cáo/mẫu in): publish màn hình trỏ ra ngoài gói
+     * là cấu hình chết, chặn ngay tại loader.
+     */
+    private void validateScreens(TemplatePackage pkg,
+                                 Set<String> typeKeys,
+                                 Set<String> actionKeys) {
+        Set<String> screenKeys = new HashSet<>();
+        Set<String> reportKeys = new HashSet<>();
+        pkg.reports().forEach(r -> reportKeys.add(r.key()));
+        Set<String> printKeys = new HashSet<>();
+        pkg.printTemplates().forEach(p -> printKeys.add(p.key()));
+        for (TemplatePackage.ScreenDefinition screen : pkg.screens()) {
+            if (!screenKeys.add(screen.key())) {
+                throw invalid("Trùng mã màn hình trong gói: "
+                        + screen.key());
+            }
+            JsonNode schema = mapper.valueToTree(screen.schema());
+            for (JsonNode component : schema.path("components")) {
+                JsonNode binding = component.get("recordBinding");
+                if (binding != null && binding.isObject()) {
+                    checkScreenRef(screen, "loại bản ghi",
+                            text(binding, "typeKey"), typeKeys);
+                    checkScreenRef(screen, "hành động",
+                            text(binding, "actionKey"), actionKeys);
+                    checkScreenRef(screen, "báo cáo",
+                            text(binding, "reportKey"), reportKeys);
+                    checkScreenRef(screen, "mẫu in",
+                            text(binding, "printTemplateKey"),
+                            printKeys);
+                }
+                JsonNode source = component.get("valueSource");
+                if (source != null && source.isObject()) {
+                    checkScreenRef(screen, "loại bản ghi",
+                            text(source, "typeKey"), typeKeys);
+                }
+            }
+        }
+    }
+
+    private void checkScreenRef(
+            TemplatePackage.ScreenDefinition screen, String kind,
+            String key, Set<String> known) {
+        if (key != null && !key.isBlank() && !known.contains(key)) {
+            throw invalid("Màn hình " + screen.key() + " trỏ " + kind
+                    + " ngoài gói: " + key);
         }
     }
 

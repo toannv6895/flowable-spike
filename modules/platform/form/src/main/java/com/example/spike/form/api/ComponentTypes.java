@@ -173,6 +173,13 @@ public final class ComponentTypes {
      * send/response payload mapping fields; never in the payload.
      */
     public static final String WORK_ACTION = "work-action";
+    /**
+     * Display-only minimal record element (field-first): carries only a
+     * {@code recordBinding} field referencing Design models (record type /
+     * record action / report / print template); the runtime renders the
+     * existing record components. Never in the payload.
+     */
+    public static final String RECORD = "record";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,
             RADIO, CHECKBOX, SWITCH, FILE, USER_PICKER, SUBFORM, RICH_TEXT, SIGNATURE,
@@ -185,7 +192,8 @@ public final class ComponentTypes {
             BUTTON, LINK, LIST, PERSON, CREATE_INSTANCE_BUTTON,
             USER_EVENT_LISTENER_BUTTON, EXPRESSION_BUTTON, SERVICE_BUTTON,
             DATA_OBJECT_SELECT, DATA_OBJECT_TABLE, SERVICE_MODEL_SELECT,
-            SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION);
+            SERVICE_MODEL_TABLE, ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION,
+            RECORD);
 
     public static final Set<String> DISPLAY_VALUES = Set.of(HEADING, LABEL, DIVIDER,
             IMAGE, BADGE, PROGRESS, ALERT, ACTION_BUTTON, CHART, VALIDATION_PANEL,
@@ -193,7 +201,7 @@ public final class ComponentTypes {
             QUERY_TABLE, BLANK_SPACE, TEXT_DISPLAY, TEXT_LIST, IFRAME, MASTER_DETAIL,
             BUTTON, LINK, LIST, CREATE_INSTANCE_BUTTON, USER_EVENT_LISTENER_BUTTON,
             EXPRESSION_BUTTON, SERVICE_BUTTON, DATA_OBJECT_TABLE, SERVICE_MODEL_TABLE,
-            ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION);
+            ATTACHMENT_LIST, IMAGE_GALLERY, WORK_ACTION, RECORD);
 
     /** List/viewer display components that may carry {@code columns[]}. */
     public static final Set<String> COLUMN_VALUES = Set.of(TASK_LIST, PROCESS_LIST,

@@ -424,8 +424,11 @@ export async function bpmnGraphToXml(
       case 'serviceTask':
         el = m.create('bpmn:ServiceTask', {
           id: node.id, name: node.label,
-          delegateExpression: p.documentTemplateKey
-            ? '${lifecycleAutomationTask}' : '${serviceRegistryTask}',
+          delegateExpression: p.recordActionKey
+            ? '${recordActionTask}'
+            : p.documentTemplateKey
+              ? '${lifecycleAutomationTask}'
+              : '${serviceRegistryTask}',
         });
         break;
       case 'auditTask':
@@ -867,8 +870,17 @@ export async function bpmnGraphToXml(
     if (p.slaKey) {
       extensionValues.push(m.create('sla:Reference', { key: p.slaKey }));
     }
+    if (node.type === 'serviceTask' && p.recordActionKey) {
+      extensionValues.push(m.create('sr:RecordAction', {
+        actionKey: p.recordActionKey,
+        targetVariable: p.recordTargetVariable || undefined,
+        resultVariable: p.recordResultVariable || undefined,
+        inputVariables: p.recordInputVariables || undefined,
+        idempotency: p.recordIdempotency || undefined,
+      }));
+    }
     if (node.type === 'serviceTask' && p.serviceKey
-      && !p.documentTemplateKey) {
+      && !p.documentTemplateKey && !p.recordActionKey) {
       extensionValues.push(m.create('sr:Service', {
         key: p.serviceKey, operation: p.operationKey || undefined,
       }));
@@ -1644,6 +1656,19 @@ export async function bpmnXmlToGraph(xml: string): Promise<BpmnGraph> {
           reference.documentOutputVariable || undefined;
         props.documentName = reference.documentName || undefined;
       }
+      const recordActionEl = el.extensionElements?.values
+        ?.find((value: El) => value.$type === 'sr:RecordAction');
+      if (recordActionEl) {
+        props.recordActionKey = recordActionEl.actionKey || undefined;
+        props.recordTargetVariable =
+          recordActionEl.targetVariable || undefined;
+        props.recordResultVariable =
+          recordActionEl.resultVariable || undefined;
+        props.recordInputVariables =
+          recordActionEl.inputVariables || undefined;
+        props.recordIdempotency =
+          recordActionEl.idempotency || undefined;
+      }
       const formRef = el.extensionElements?.values
         ?.find((value: El) => value.$type === 'form:Reference');
       if (formRef?.key) props.formKey = formRef.key;
@@ -2070,9 +2095,16 @@ export function bpmnLocalProblems(graph: BpmnGraph): string[] {
     }
   }
   for (const node of graph.nodes) {
+    if (node.type === 'serviceTask' && node.props.recordActionKey
+      && (node.props.serviceKey || node.props.notificationKey
+        || node.props.decisionServiceKey
+        || node.props.documentTemplateKey)) {
+      problems.push(tr('bpmn.recordActionConflict', [node.label]));
+    }
     if (node.type === 'serviceTask' && !node.props.serviceKey
       && !node.props.operationKey && !node.props.notificationKey
       && !node.props.customEventKey
+      && !node.props.recordActionKey
       && !node.props.documentTemplateKey) {
       problems.push(tr('bpmn.serviceNoImplementation', [node.label]));
     }

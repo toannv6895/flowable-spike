@@ -7,6 +7,7 @@ import com.example.spike.engineshared.api.ProblemIds;
 import com.example.spike.engineshared.api.ValidationProblem;
 import com.example.spike.engineshared.api.ExpressionSyntaxChecker;
 import com.example.spike.engineshared.api.SrReferenceKeySyntax;
+import com.example.spike.engineshared.api.RecordActionExtension;
 import static com.example.spike.cmmn.application.CmmnValidationContext.STAGE;
 import static com.example.spike.cmmn.application.CmmnValidationContext.HUMAN_TASK;
 import static com.example.spike.cmmn.application.CmmnValidationContext.PROCESS_TASK;
@@ -28,6 +29,10 @@ import static com.example.spike.cmmn.application.CmmnValidationContext.flag;
 final class CmmnNodeReferenceRules {
 
     private CmmnNodeReferenceRules() {
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     /**
@@ -116,8 +121,58 @@ final class CmmnNodeReferenceRules {
                     }
                 }
                 case "servicetask" -> {
+                    // Lát B2 field-first: field record action là
+                    // implementation hợp lệ; cú pháp sai/tranh chấp
+                    // là error (compiler deploy chặn cùng lý do).
+                    String recordActionKey = propsText(node,
+                            "recordActionKey");
+                    if (recordActionKey != null) {
+                        var config = RecordActionExtension
+                                .fromAttributes(Map.of(
+                                        "actionKey",
+                                        recordActionKey,
+                                        "targetVariable",
+                                        nullToEmpty(propsText(node,
+                                                "recordTargetVariable")),
+                                        "resultVariable",
+                                        nullToEmpty(propsText(node,
+                                                "recordResultVariable")),
+                                        "inputVariables",
+                                        nullToEmpty(propsText(node,
+                                                "recordInputVariables")),
+                                        "idempotency",
+                                        nullToEmpty(propsText(node,
+                                                "recordIdempotency"))));
+                        for (String problem
+                                : RecordActionExtension
+                                        .problems(config)) {
+                            problems.add(ValidationProblem.error(
+                                    ProblemIds.RECORD_ACTION_INVALID,
+                                    "Service task '" + id
+                                            + "' record action "
+                                            + "field is invalid: "
+                                            + problem));
+                        }
+                        if (propsText(node, "serviceKey",
+                                "notificationKey",
+                                "decisionServiceKey",
+                                "documentTemplateKey",
+                                "className", "expression")
+                                != null) {
+                            problems.add(ValidationProblem.error(
+                                    ProblemIds.RECORD_ACTION_INVALID,
+                                    "Record action field on '"
+                                            + id + "' must be the "
+                                            + "only implementation "
+                                            + "of a service task; "
+                                            + "deploy is blocked "
+                                            + "until the conflict "
+                                            + "is removed"));
+                        }
+                    }
                     if (propsText(node, "serviceKey", "delegateExpression",
-                            "className", "class", "expression") == null) {
+                            "className", "class", "expression",
+                            "recordActionKey") == null) {
                         problems.add(ValidationProblem.warning(
                                 ProblemIds.CMMN_SERVICE_TASK_CONFIG_MISSING,
                                 "Service task '" + id + "' has no service key, "

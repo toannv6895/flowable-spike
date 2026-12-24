@@ -17,6 +17,7 @@ public record RecordTemplateSummary(String templateKey, int version,
                                     int grantCount, int reportCount,
                                     int printTemplateCount,
                                     int sampleRowCount,
+                                    int screenCount,
                                     List<String> typeKeys) {
 
     public RecordTemplateSummary {

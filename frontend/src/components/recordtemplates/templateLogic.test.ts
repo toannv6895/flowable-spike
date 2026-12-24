@@ -23,6 +23,7 @@ const summary: RecordTemplateSummary = {
   reportCount: 1,
   printTemplateCount: 1,
   sampleRowCount: 2,
+  screenCount: 4,
   typeKeys: ['alpha', 'beta'],
 };
 
@@ -44,6 +45,7 @@ describe('templateLogic', () => {
 
   it('dòng tóm tắt ít chữ hai ngôn ngữ', () => {
     expect(summaryLine(summary, 'vi')).toContain('2 loại');
+    expect(summaryLine(summary, 'vi')).toContain('4 màn hình');
     expect(summaryLine(summary, 'en')).toContain('2 types');
   });
 

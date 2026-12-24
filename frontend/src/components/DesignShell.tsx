@@ -79,7 +79,9 @@ import { CanonicalIcon } from '../icons';
 import { ModelExplorer } from './ModelExplorer';
 import { GovernancePanel } from './GovernancePanel';
 import { breadcrumbSegments, showBreadcrumb } from './breadcrumb';
-import { designModelHash, parseDesignHash } from './designHash';
+import {
+  RECORD_TYPE_LINK_TYPE, designModelHash, parseDesignHash,
+} from './designHash';
 
 const TYPE_ICON: Record<string, React.ReactNode> = {
   form: <FormOutlined />, page: <LayoutOutlined />, service: <ApiOutlined />,
@@ -344,6 +346,8 @@ export function DesignShell({ identity, utility, onUtilityChange,
   const [selected, setSelected] = useState<DesignModel | null>(null);
   // Hướng A: mỗi màn hình một việc, không panel trái luôn hiện.
   const [screen, setScreen] = useState<Screen>('home');
+  // Lối mở nhanh loại bản ghi từ element form/page (#/design/recordType/<key>).
+  const [recordTypeKey, setRecordTypeKey] = useState<string | null>(null);
   // Bogus/cross-tenant deep-link: neutral empty state under the
   // wrong URL, never the previous model still editable.
   const [linkNotFound, setLinkNotFound] = useState<string | null>(null);
@@ -482,6 +486,11 @@ export function DesignShell({ identity, utility, onUtilityChange,
     const onHashChange = () => {
       const link = parseDesignHash(window.location.hash);
       if (!link) return;
+      if (link.type === RECORD_TYPE_LINK_TYPE) {
+        setRecordTypeKey(link.key);
+        onUtilityChange('records');
+        return;
+      }
       if (screen === 'editor' && selected
         && selected.type === link.type && selected.key === link.key) return;
       const known = openTabs.find((m) => m.type === link.type
@@ -558,7 +567,13 @@ export function DesignShell({ identity, utility, onUtilityChange,
         : null);
       // Cold open / reload on #/design/<type>/<key>: reopen that model,
       // even when it lives outside the first workspace/app scope.
-      const deep = parseDesignHash(window.location.hash);
+      const deepRaw = parseDesignHash(window.location.hash);
+      const deep = deepRaw?.type === RECORD_TYPE_LINK_TYPE
+        ? null : deepRaw;
+      if (deepRaw?.type === RECORD_TYPE_LINK_TYPE) {
+        setRecordTypeKey(deepRaw.key);
+        onUtilityChange('records');
+      }
       if (deep) {
         const target = list.find((m) => m.type === deep.type
           && m.key === deep.key)
@@ -868,7 +883,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
       )}
       {utility === 'records' && (
         <Suspense fallback={<EditorLoading centered />}>
-          <RecordHomePanel identity={identity} />
+          <RecordHomePanel identity={identity}
+            key={recordTypeKey ?? 'records'}
+            initialTypeKey={recordTypeKey ?? undefined} />
         </Suspense>
       )}
       {utility === 'logs' && <LogsPanel identity={identity} />}

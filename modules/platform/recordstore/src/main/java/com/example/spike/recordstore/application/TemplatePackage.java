@@ -24,7 +24,8 @@ public record TemplatePackage(String templateKey, int version,
                               List<DataGrant> grants,
                               List<NamedDefinition> reports,
                               List<NamedDefinition> printTemplates,
-                              List<SampleRow> sampleRows) {
+                              List<SampleRow> sampleRows,
+                              List<ScreenDefinition> screens) {
 
     /** Định nghĩa báo cáo/mẫu in đóng gói: khoá + nhãn + thân JSON. */
     public record NamedDefinition(String key,
@@ -38,6 +39,21 @@ public record TemplatePackage(String templateKey, int version,
      * data) và sinh clientId idempotent khi cài; dữ liệu mẫu đi qua
      * cổng ghi như bản ghi thường, không seed thẳng bảng.
      */
+    /**
+     * Một Biểu mẫu/Trang mẫu đóng gói (definitions.json của gói, đã
+     * chuyển sang schema element hiện có + field recordBinding bởi
+     * {@link TemplateScreenConverter}): publish khi cài gói qua
+     * cổng {@code TemplateScreenPublisher} của bề mặt Design.
+     */
+    public record ScreenDefinition(String key, String modelType,
+                                   Map<String, String> labels,
+                                   Map<String, Object> schema) {
+        public ScreenDefinition {
+            labels = labels == null ? Map.of() : Map.copyOf(labels);
+            schema = schema == null ? Map.of() : Map.copyOf(schema);
+        }
+    }
+
     public record SampleRow(String sampleKey, String typeKey,
                             String parentSampleKey, String businessKey,
                             Map<String, Object> data,
@@ -65,6 +81,7 @@ public record TemplatePackage(String templateKey, int version,
                 : List.copyOf(printTemplates);
         sampleRows = sampleRows == null ? List.of()
                 : List.copyOf(sampleRows);
+        screens = screens == null ? List.of() : List.copyOf(screens);
     }
 
     public RecordTemplateSummary summary() {
@@ -72,6 +89,7 @@ public record TemplatePackage(String templateKey, int version,
                 descriptions, domainLabels, types.size(),
                 actions.size(), grants.size(), reports.size(),
                 printTemplates.size(), sampleRows.size(),
+                screens.size(),
                 types.stream().map(RecordTypeDefinition::typeKey)
                         .toList());
     }

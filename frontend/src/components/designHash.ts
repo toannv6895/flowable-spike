@@ -25,3 +25,12 @@ export function parseDesignHash(hash: string): DesignModelLink | null {
 export function designModelHash(type: string, key: string): string {
   return `#/design/${type}/${encodeURIComponent(key)}`;
 }
+
+/** Loại bản ghi là model Design nhưng chưa nằm trong danh sách
+ *  model theo workspace/app: deep-link riêng mở thẳng định nghĩa
+ *  của nó trong màn Bản ghi (lối mở nhanh từ element form/page). */
+export const RECORD_TYPE_LINK_TYPE = 'recordType';
+
+export function recordTypeHash(typeKey: string): string {
+  return designModelHash(RECORD_TYPE_LINK_TYPE, typeKey);
+}

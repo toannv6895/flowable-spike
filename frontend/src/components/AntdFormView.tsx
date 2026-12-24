@@ -73,6 +73,13 @@ import {
 import {
   KEY_TARGET_TYPES, parseAssignmentTarget,
 } from './assignment/assignmentTarget';
+import {
+  isValueSourceReadOnly, resolveRecordId, supportsRecordBinding,
+} from '../formspike/recordBinding';
+import { recordBuilderApi } from '../api/recordBuilder';
+import {
+  RecordBindingTrigger, RecordBindingView,
+} from './RecordBindingView';
 
 export { AntdPageView } from './AntdDisplay';
 
@@ -1000,6 +1007,46 @@ function renderComponent(
     </Row>
   );
 
+  // Event field-first: onBlur/onFocus/onClick chạy cùng chuỗi
+  // FormAction như onChange/actions; wrapper ngoài Form.Item để
+  // không phá injection value/onChange của antd.
+  const withEvents = (node: React.ReactNode): React.ReactNode => {
+    if (!c.onBlur?.length && !c.onFocus?.length && !c.onClick?.length) {
+      return node;
+    }
+    const run = (actions: FormAction[] | undefined) => {
+      if (!actions?.length || disabledHere) return;
+      void ctx.runActions(c, actions).then((result) => {
+        if (!result.ok && result.error) {
+          ctx.handlers?.onApiError?.(result.error);
+        }
+      });
+    };
+    return (
+      <div onBlur={() => run(c.onBlur)} onFocus={() => run(c.onFocus)}
+        onClick={() => run(c.onClick)}>
+        {node}
+      </div>
+    );
+  };
+  // Binding bản ghi trên element bảng/chi tiết hiện có thay mặt
+  // hiển thị của element đó; nút/link mở drawer; element record
+  // luôn render mặt bản ghi (chưa gắn thì trạng thái trống).
+  if (c.type === 'record'
+    || (c.recordBinding && supportsRecordBinding(c.type))) {
+    if (c.type === 'button' || c.type === 'link') {
+      return withEvents(
+        <RecordBindingTrigger identity={ctx.identity} component={c}
+          values={scope} locale={ctx.locale} disabled={disabledHere} />);
+    }
+    return withEvents(
+      <div className={componentClassName(c, 'flw-styled')}
+        style={componentCssStyle(c.style)}>
+        <RecordBindingView identity={ctx.identity} component={c}
+          values={scope} locale={ctx.locale} />
+      </div>);
+  }
+
   switch (c.type) {
     case 'heading':
       return (
@@ -1458,7 +1505,7 @@ function renderComponent(
     default: {
       if (!c.variable) return null;
       const required = !inheritedDisabled && isRequired(c, scope, ctx.exprOptions);
-      const disabled = disabledHere || Boolean(c.computed);
+      const disabled = disabledHere || isValueSourceReadOnly(c);
       const rules = !inheritedDisabled
         && (required || c.validations?.length || c.type === 'file') ? [{
         validator: async (_rule: unknown, value: unknown) => {
@@ -1480,7 +1527,7 @@ function renderComponent(
       );
       const dependencies = validationDependencies(c, ctx.exprOptions).flatMap((dep) => (
         namePath ? [[...namePath, dep], dep] : [dep]));
-      return (
+      return withEvents((
         <Form.Item
           name={namePath ? [...namePath, c.variable] : c.variable}
           dependencies={dependencies.length > 0 ? dependencies : undefined}
@@ -1499,7 +1546,7 @@ function renderComponent(
         >
           {control}
         </Form.Item>
-      );
+      ));
     }
   }
 }
@@ -1594,6 +1641,57 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     $route: pageContext.route,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [props.pageContext, props.identity]);
+
+  // Nguồn giá trị từ bản ghi/trường bản ghi: nạp qua API thật khi
+  // id bản ghi đổi, ghi vào biến (chỉ đọc ở UI). Khoá theo cấu hình
+  // + id đã resolve nên gõ phím ở field khác không nạp lại; lỗi hiện
+  // thông điệp trung tính qua handler như action.
+  const recordSourceRef = useRef('');
+  useEffect(() => {
+    const targets = flatFormComponents(props.schema.components).filter(
+      (component) => component.variable
+        && (component.valueSource?.kind === 'record'
+          || component.valueSource?.kind === 'recordField')
+        && component.valueSource.typeKey?.trim());
+    const key = JSON.stringify(targets.map((component) => [
+      component.id, component.variable, component.valueSource,
+      resolveRecordId(
+        { view: 'detail', typeKey: component.valueSource?.typeKey,
+          recordIdVariable: component.valueSource?.recordIdVariable,
+          recordId: component.valueSource?.recordId },
+        values),
+    ]));
+    if (key === recordSourceRef.current) return;
+    recordSourceRef.current = key;
+    for (const component of targets) {
+      const source = component.valueSource;
+      if (!source?.typeKey || !component.variable) continue;
+      const recordId = resolveRecordId(
+        { view: 'detail', typeKey: source.typeKey,
+          recordIdVariable: source.recordIdVariable,
+          recordId: source.recordId },
+        values);
+      if (!recordId) continue;
+      const variable = component.variable;
+      void recordBuilderApi.getRecord(
+        props.identity, source.typeKey, recordId)
+        .then((record) => {
+          const next = source.kind === 'recordField'
+            ? (source.field ? record.data[source.field] ?? null : null)
+            : { ...record.data, status: record.status };
+          if (JSON.stringify(valuesRef.current[variable])
+            === JSON.stringify(next)) return;
+          form.setFieldsValue({ [variable]: next });
+          setValues({ ...valuesRef.current, [variable]: next });
+        })
+        .catch(() => {
+          handlersRef.current?.onApiError?.(
+            tr('formBuilder.recordLoadFailed'));
+        });
+    }
+    // values chỉ để resolve recordId; khoá ở trên chặn nạp thừa.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values, props.schema, props.identity, form, setValues]);
 
   const componentRefOf = useCallback((component: FormComponent) => ({
     definitionKey: props.schema.key,

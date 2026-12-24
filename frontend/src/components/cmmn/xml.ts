@@ -261,6 +261,8 @@ export async function cmmnGraphToXml(
     if (flowableType) attrs.type = flowableType;
     if (node.type === 'serviceTask') {
       attrs.delegateExpression = p.delegateExpression
+        || (!p.className && !p.expression && p.recordActionKey
+          ? '${recordActionTask}' : undefined)
         || (!p.className && !p.expression && p.automationKind
           ? '${lifecycleAutomationTask}' : undefined)
         || (!p.className && !p.expression && p.serviceKey
@@ -337,8 +339,17 @@ export async function cmmnGraphToXml(
     if (p.slaKey) {
       extensionValues.push(create('sla:Reference', { key: p.slaKey }));
     }
+    if (node.type === 'serviceTask' && p.recordActionKey) {
+      extensionValues.push(create('sr:RecordAction', {
+        actionKey: p.recordActionKey,
+        targetVariable: p.recordTargetVariable || undefined,
+        resultVariable: p.recordResultVariable || undefined,
+        inputVariables: p.recordInputVariables || undefined,
+        idempotency: p.recordIdempotency || undefined,
+      }));
+    }
     if (node.type === 'serviceTask' && p.serviceKey
-      && !p.className && !p.expression) {
+      && !p.className && !p.expression && !p.recordActionKey) {
       extensionValues.push(create('sr:Service', {
         key: p.serviceKey, operation: p.operationKey || undefined,
       }));
@@ -872,6 +883,19 @@ function propsFromDefinition(def: El, type: CmmnNodeType): CmmnNodeProps {
     if (reference.segregationOfDuties != null) {
       props.segregationOfDuties = reference.segregationOfDuties === 'true';
     }
+  }
+  const recordActionEl = values
+    .find((value) => value.$type === 'sr:RecordAction');
+  if (recordActionEl) {
+    props.recordActionKey = recordActionEl.actionKey || undefined;
+    props.recordTargetVariable =
+      recordActionEl.targetVariable || undefined;
+    props.recordResultVariable =
+      recordActionEl.resultVariable || undefined;
+    props.recordInputVariables =
+      recordActionEl.inputVariables || undefined;
+    props.recordIdempotency =
+      recordActionEl.idempotency || undefined;
   }
   const formRef = values.find((value) => value.$type === 'form:Reference');
   if (formRef?.key) props.formKey = formRef.key;

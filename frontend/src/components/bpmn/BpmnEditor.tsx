@@ -1530,6 +1530,42 @@ export function BpmnEditor({ identity, model, onDirtyChange, active = true }: {
                     selectedNode.props.customEventKey,
                     (customEventKey) => patchNode({ customEventKey }),
                     'loanReminder')}
+                  {propField(tr('bpmn.propRecordAction'),
+                    tr('bpmn.recordActionHint'),
+                    selectedNode.props.recordActionKey,
+                    (recordActionKey) => patchNode({
+                      recordActionKey: recordActionKey || undefined,
+                    }), 'vd: stock.issue')}
+                  {selectedNode.props.recordActionKey && (<>
+                    {propField(tr('bpmn.propRecordTargetVariable'),
+                      tr('bpmn.recordTargetVariableHint'),
+                      selectedNode.props.recordTargetVariable,
+                      (recordTargetVariable) => patchNode({
+                        recordTargetVariable:
+                          recordTargetVariable || undefined,
+                      }), 'orderId')}
+                    {propField(tr('bpmn.propRecordInputVariables'),
+                      tr('bpmn.recordInputVariablesHint'),
+                      selectedNode.props.recordInputVariables,
+                      (recordInputVariables) => patchNode({
+                        recordInputVariables:
+                          recordInputVariables || undefined,
+                      }), 'quantity, reason')}
+                    {propField(tr('bpmn.propRecordResultVariable'),
+                      tr('bpmn.recordResultVariableHint'),
+                      selectedNode.props.recordResultVariable,
+                      (recordResultVariable) => patchNode({
+                        recordResultVariable:
+                          recordResultVariable || undefined,
+                      }), 'actionResult')}
+                    {propField(tr('bpmn.propRecordIdempotency'),
+                      tr('bpmn.recordIdempotencyHint'),
+                      selectedNode.props.recordIdempotency,
+                      (recordIdempotency) => patchNode({
+                        recordIdempotency:
+                          recordIdempotency || undefined,
+                      }), '{processInstanceId}:{activityId}')}
+                  </>)}
                   <GenerateDocumentFields identity={identity}
                     value={selectedNode.props}
                     onChange={(patch) => patchNode({

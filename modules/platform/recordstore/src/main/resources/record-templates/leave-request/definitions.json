@@ -1,0 +1,666 @@
+{
+  "contractVersion": 1,
+  "definitions": [
+    {
+      "key": "leaveRequestPage",
+      "modelType": "page",
+      "name": {
+        "en": "Leave requests",
+        "vi": "Đơn phép"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "leaveHeading",
+            "label": {
+              "en": "Leave requests",
+              "vi": "Đơn phép"
+            },
+            "type": "heading"
+          },
+          {
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "leaveDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "leaveHistory"
+                }
+              ]
+            },
+            "excelMode": "export",
+            "id": "leaveTable",
+            "label": {
+              "en": "Leave request list",
+              "vi": "Danh sách đơn phép"
+            },
+            "recordBinding": {
+              "columns": [
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Request number",
+                    "vi": "Số đơn"
+                  },
+                  "name": "code",
+                  "sortable": true
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Employee code",
+                    "vi": "Mã nhân viên"
+                  },
+                  "name": "employeeCode"
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Org unit",
+                    "vi": "Đơn vị"
+                  },
+                  "name": "orgUnit",
+                  "sortable": true
+                },
+                {
+                  "cellType": "number",
+                  "label": {
+                    "en": "Days",
+                    "vi": "Số ngày"
+                  },
+                  "name": "days",
+                  "sortable": true
+                },
+                {
+                  "cellType": "localDate",
+                  "label": {
+                    "en": "From",
+                    "vi": "Từ ngày"
+                  },
+                  "name": "fromDate",
+                  "sortable": true
+                },
+                {
+                  "cellType": "localDate",
+                  "label": {
+                    "en": "To",
+                    "vi": "Đến ngày"
+                  },
+                  "name": "toDate"
+                },
+                {
+                  "cellType": "badge",
+                  "label": {
+                    "en": "Status",
+                    "vi": "Trạng thái"
+                  },
+                  "name": "status"
+                }
+              ],
+              "pageSize": 20,
+              "searchFields": [
+                "code",
+                "employeeCode",
+                "orgUnit"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedLeaveId",
+              "showTotal": true,
+              "typeKey": "leave_request"
+            },
+            "type": "datatable"
+          },
+          {
+            "id": "leaveDetail",
+            "label": {
+              "en": "Leave request detail",
+              "vi": "Chi tiết đơn phép"
+            },
+            "recordBinding": {
+              "fields": [
+                {
+                  "name": "code",
+                  "readOnly": true
+                },
+                {
+                  "name": "employee"
+                },
+                {
+                  "name": "orgUnit"
+                },
+                {
+                  "name": "days"
+                },
+                {
+                  "name": "fromDate"
+                },
+                {
+                  "name": "toDate"
+                }
+              ],
+              "mode": "view",
+              "recordIdVariable": "selectedLeaveId",
+              "typeKey": "leave_request"
+            },
+            "span": 8,
+            "type": "scopeDetail"
+          },
+          {
+            "actionKey": "approve_leave",
+            "confirm": {
+              "message": {
+                "en": "Approval deducts the employee leave balance.",
+                "vi": "Duyệt sẽ trừ số dư phép của nhân viên."
+              },
+              "title": {
+                "en": "Approve leave",
+                "vi": "Duyệt đơn phép"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "leaveTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "leaveDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "leaveHistory"
+                }
+              ]
+            },
+            "id": "leaveApprove",
+            "label": {
+              "en": "Approve leave",
+              "vi": "Duyệt đơn phép"
+            },
+            "recordBinding": {
+              "recordIdVariable": "selectedLeaveId",
+              "typeKey": "leave_request"
+            },
+            "span": 4,
+            "type": "actionButton",
+            "variant": "primary"
+          },
+          {
+            "id": "leavePrint",
+            "label": {
+              "en": "Print leave request",
+              "vi": "In đơn phép"
+            },
+            "printTemplateKey": "leave_request_print",
+            "recordBinding": {
+              "recordIdVariable": "selectedLeaveId",
+              "typeKey": "leave_request"
+            },
+            "span": 4,
+            "type": "button"
+          },
+          {
+            "id": "leaveHistory",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "selectedLeaveId",
+              "typeKey": "leave_request"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "leaveRequestPage",
+        "modelType": "page",
+        "name": {
+          "en": "Leave requests",
+          "vi": "Đơn phép"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "leaveEmployeePage",
+      "modelType": "page",
+      "name": {
+        "en": "Employees",
+        "vi": "Nhân viên"
+      },
+      "schema": {
+        "components": [
+          {
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "employeeBalance"
+                }
+              ]
+            },
+            "excelMode": "export",
+            "id": "employeeTable",
+            "label": {
+              "en": "Employee list",
+              "vi": "Danh sách nhân viên"
+            },
+            "recordBinding": {
+              "columns": [
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Employee code",
+                    "vi": "Mã nhân viên"
+                  },
+                  "name": "code",
+                  "sortable": true
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Full name",
+                    "vi": "Họ tên"
+                  },
+                  "name": "name",
+                  "sortable": true
+                },
+                {
+                  "filterable": true,
+                  "label": {
+                    "en": "Org unit",
+                    "vi": "Đơn vị"
+                  },
+                  "name": "orgUnit"
+                },
+                {
+                  "cellType": "number",
+                  "label": {
+                    "en": "Leave balance",
+                    "vi": "Số dư phép"
+                  },
+                  "name": "leaveBalance",
+                  "sortable": true
+                }
+              ],
+              "pageSize": 20,
+              "searchFields": [
+                "code",
+                "name",
+                "orgUnit"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedEmployeeId",
+              "showTotal": true,
+              "typeKey": "employee"
+            },
+            "type": "datatable"
+          },
+          {
+            "id": "employeeBalance",
+            "label": {
+              "en": "Leave balance",
+              "vi": "Số dư phép"
+            },
+            "recordBinding": {
+              "field": "leaveBalance",
+              "recordIdVariable": "selectedEmployeeId",
+              "typeKey": "employee"
+            },
+            "span": 6,
+            "type": "kpi",
+            "valueSource": {
+              "field": "leaveBalance",
+              "kind": "recordField",
+              "recordIdVariable": "selectedEmployeeId",
+              "refreshOn": [
+                "rowSelect",
+                "actionDone"
+              ],
+              "typeKey": "employee"
+            }
+          },
+          {
+            "chartType": "bar",
+            "id": "unitReport",
+            "label": {
+              "en": "Leave days by unit",
+              "vi": "Ngày phép theo đơn vị"
+            },
+            "recordBinding": {
+              "typeKey": "leave_request"
+            },
+            "reportKey": "leave_days_by_unit",
+            "span": 6,
+            "type": "chart"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "leaveEmployeePage",
+        "modelType": "page",
+        "name": {
+          "en": "Employees",
+          "vi": "Nhân viên"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "leaveRequestForm",
+      "modelType": "form",
+      "name": {
+        "en": "Leave request",
+        "vi": "Đơn phép"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recordId",
+            "label": "",
+            "type": "hidden",
+            "variable": "recordId"
+          },
+          {
+            "id": "leaveCode",
+            "label": {
+              "en": "Request number",
+              "vi": "Số đơn"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "validations": [
+              {
+                "message": {
+                  "en": "Request number like NP-001",
+                  "vi": "Số đơn dạng NP-001"
+                },
+                "pattern": "^NP-[0-9]+$",
+                "type": "pattern"
+              }
+            ],
+            "valueSource": {
+              "field": "code",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "leave_request"
+            },
+            "variable": "code"
+          },
+          {
+            "id": "leaveDays",
+            "label": {
+              "en": "Days",
+              "vi": "Số ngày"
+            },
+            "required": true,
+            "span": 6,
+            "type": "number",
+            "validations": [
+              {
+                "message": {
+                  "en": "Days must not be negative",
+                  "vi": "Số ngày không được âm"
+                },
+                "type": "min",
+                "value": 0
+              }
+            ],
+            "valueSource": {
+              "field": "days",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "leave_request"
+            },
+            "variable": "days"
+          },
+          {
+            "id": "leaveFrom",
+            "label": {
+              "en": "From",
+              "vi": "Từ ngày"
+            },
+            "required": true,
+            "span": 6,
+            "type": "date",
+            "valueSource": {
+              "field": "fromDate",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "leave_request"
+            },
+            "variable": "fromDate"
+          },
+          {
+            "id": "leaveTo",
+            "label": {
+              "en": "To",
+              "vi": "Đến ngày"
+            },
+            "required": true,
+            "span": 6,
+            "type": "date",
+            "valueSource": {
+              "field": "toDate",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "leave_request"
+            },
+            "variable": "toDate"
+          },
+          {
+            "id": "leaveReason",
+            "label": {
+              "en": "Reason",
+              "vi": "Lý do"
+            },
+            "type": "textarea",
+            "valueSource": {
+              "field": "reason",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "leave_request"
+            },
+            "variable": "reason"
+          },
+          {
+            "actionKey": "approve_leave",
+            "id": "leaveApproveForm",
+            "label": {
+              "en": "Approve leave",
+              "vi": "Duyệt đơn phép"
+            },
+            "recordBinding": {
+              "recordIdVariable": "recordId",
+              "typeKey": "leave_request"
+            },
+            "type": "work-action",
+            "variant": "primary"
+          },
+          {
+            "id": "leaveHistoryForm",
+            "label": {
+              "en": "History",
+              "vi": "Lịch sử"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "recordId",
+              "typeKey": "leave_request"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "leaveRequestForm",
+        "modelType": "form",
+        "name": {
+          "en": "Leave request",
+          "vi": "Đơn phép"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    },
+    {
+      "key": "leaveEmployeeForm",
+      "modelType": "form",
+      "name": {
+        "en": "Employee",
+        "vi": "Nhân viên"
+      },
+      "schema": {
+        "components": [
+          {
+            "id": "recordId",
+            "label": "",
+            "type": "hidden",
+            "variable": "recordId"
+          },
+          {
+            "id": "employeeCode",
+            "label": {
+              "en": "Employee code",
+              "vi": "Mã nhân viên"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "validations": [
+              {
+                "message": {
+                  "en": "Employee code like NV-001",
+                  "vi": "Mã nhân viên dạng NV-001"
+                },
+                "pattern": "^NV-[0-9]+$",
+                "type": "pattern"
+              }
+            ],
+            "valueSource": {
+              "field": "code",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "employee"
+            },
+            "variable": "code"
+          },
+          {
+            "id": "employeeName",
+            "label": {
+              "en": "Full name",
+              "vi": "Họ tên"
+            },
+            "required": true,
+            "span": 6,
+            "type": "text",
+            "valueSource": {
+              "field": "name",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "typeKey": "employee"
+            },
+            "variable": "name"
+          },
+          {
+            "disabled": true,
+            "id": "employeeBalanceForm",
+            "label": {
+              "en": "Leave balance",
+              "vi": "Số dư phép"
+            },
+            "span": 6,
+            "type": "number",
+            "valueSource": {
+              "field": "leaveBalance",
+              "kind": "recordField",
+              "recordIdVariable": "recordId",
+              "refreshOn": [
+                "actionDone"
+              ],
+              "typeKey": "employee"
+            },
+            "variable": "leaveBalance"
+          },
+          {
+            "actionKey": "grant_leave_balance",
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "employeeBalanceForm"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "employeeHistory"
+                }
+              ]
+            },
+            "id": "employeeGrant",
+            "label": {
+              "en": "Grant leave balance",
+              "vi": "Cấp phép"
+            },
+            "recordBinding": {
+              "inputs": [
+                {
+                  "label": {
+                    "en": "Days granted",
+                    "vi": "Số ngày cấp"
+                  },
+                  "name": "days",
+                  "required": true,
+                  "validations": [
+                    {
+                      "message": {
+                        "en": "Days must not be negative",
+                        "vi": "Số ngày không được âm"
+                      },
+                      "type": "min",
+                      "value": 0
+                    }
+                  ]
+                }
+              ],
+              "recordIdVariable": "recordId",
+              "typeKey": "employee"
+            },
+            "type": "actionButton",
+            "variant": "primary"
+          },
+          {
+            "id": "employeeHistory",
+            "label": {
+              "en": "Movement history",
+              "vi": "Lịch sử biến động"
+            },
+            "recordBinding": {
+              "limit": 50,
+              "recordIdVariable": "recordId",
+              "typeKey": "employee"
+            },
+            "type": "list"
+          }
+        ],
+        "expressionSemanticsVersion": 2,
+        "key": "leaveEmployeeForm",
+        "modelType": "form",
+        "name": {
+          "en": "Employee",
+          "vi": "Nhân viên"
+        },
+        "outcomes": [],
+        "schemaVersion": 2
+      }
+    }
+  ],
+  "note": "Biểu mẫu/Trang mẫu mẫu dựng bằng element hiện có + field binding bản ghi theo docs/core-generic/define-integration-plan.md §3. Loader template chuyển hợp đồng này sang schema element hiện có + recordBinding/valueSource của lát A và publish qua Design khi cài gói (core-define integrator 2026-12-24); field giàu chưa có tương ứng (columns/fields/events/excelMode trên bảng/selectionVariable/refreshOn) không mang sang bản publish — PARTIAL ghi ở §7 kế hoạch. Nhân bản đổi key màn hình + typeKey/actionKey theo hậu tố.",
+  "status": "runtime"
+}

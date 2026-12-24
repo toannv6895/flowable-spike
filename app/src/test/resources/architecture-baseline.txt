@@ -1,3 +1,23 @@
+# Integrator merge main 5a18b9f4 2026-12-24: hop nhat baseline
+# core-define + RBAC/CP-narrow, so exact do lai bang
+# ArchitectureRatchetTest tren cay hop nhat (cross 1118,
+# moduleEdges 198), khong buffer.
+# Core-define integrator 2026-12-24: merge C 9fec7005 + A 741aaf3b
+# + B b6b09304 len main 8e2c3c93, noi template definitions: cong
+# TemplateScreenPublisher o recordstore.api (+1 lop, +1 public
+# member do ratchet), impl duy nhat surface/design theo ke hoach
+# define §4.1 (tranh vong form/page <-> recordstore). Canh moi
+# design->recordstore=1 (surface->platform dung tang),
+# design->form 5->7, design->page 3->4, moduleEdges 194->195,
+# cross 1102->1106. So exact do bang ArchitectureRatchetTest
+# 2026-12-24, khong buffer.
+# Lát B2 field-first 2026-12-24 (ADR-0009): record action trên
+# serviceTask BPMN/CMMN + DMN input record field binding qua driven
+# port engineshared.api, impl platform/recordstore. Cạnh mới duy
+# nhất recordstore->engineshared=3 (platform->core đúng tầng),
+# moduleEdges 193->194, cross 1088->1102, engineshared api
+# 42->47 lớp, public members 343->362, recordstore->recordmodel
+# 83->84. Số exact đo bằng ArchitectureRatchetTest 2026-12-24.
 # Hub RBAC lat 2 enforce (2026-12-24, branch hub-rbac2-a):
 # interceptor RBAC la authority 4 be mat + F-01 direct API.
 # Baseline additive exact measured by ratchet: cross
@@ -514,8 +534,8 @@
 # port). PORT_CONSUMERS locks its consumer to
 # serviceregistry. Measured exact by ArchitectureRatchetTest.
 metric.modules=41
-metric.crossModuleImports=1100
-metric.moduleEdges=196
+metric.crossModuleImports=1118
+metric.moduleEdges=198
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -530,7 +550,7 @@ metric.apiSurfaceContentClasses=12
 metric.apiSurfaceContentPublicMembers=4
 metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
-metric.apiSurfaceFormPublicMembers=231
+metric.apiSurfaceFormPublicMembers=232
 metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
@@ -610,8 +630,8 @@ metric.frameworkApiCmmn=1
 metric.apiSurfaceDmnClasses=4
 metric.apiSurfaceDmnPublicMembers=0
 metric.frameworkApiDmn=1
-metric.apiSurfaceEnginesharedClasses=42
-metric.apiSurfaceEnginesharedPublicMembers=343
+metric.apiSurfaceEnginesharedClasses=47
+metric.apiSurfaceEnginesharedPublicMembers=362
 metric.frameworkApiEngineshared=26
 metric.apiSurfaceExpressionClasses=9
 metric.apiSurfaceExpressionPublicMembers=4
@@ -619,8 +639,8 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=13
 metric.apiSurfaceRecordmodelPublicMembers=54
 metric.frameworkApiRecordmodel=7
-metric.apiSurfaceRecordstoreClasses=47
-metric.apiSurfaceRecordstorePublicMembers=151
+metric.apiSurfaceRecordstoreClasses=48
+metric.apiSurfaceRecordstorePublicMembers=152
 metric.frameworkApiRecordstore=6
 edge.action->cmmn=2
 edge.action->engineshared=2
@@ -633,13 +653,13 @@ edge.assignment->org=2
 edge.assignment->web=1
 edge.audit->engineshared=3
 edge.bpmn->dmn=1
-edge.bpmn->engineshared=99
+edge.bpmn->engineshared=100
 edge.businessapimodel->action=1
 edge.businessapimodel->bpmn=1
 edge.businessapimodel->cmmn=1
 edge.businessapimodel->design=13
 edge.cmmn->dmn=1
-edge.cmmn->engineshared=86
+edge.cmmn->engineshared=87
 edge.comments->audit=2
 edge.comments->identity=1
 edge.comments->notification=1
@@ -681,18 +701,19 @@ edge.design->decisionservice=3
 edge.design->dmn=5
 edge.design->engineshared=43
 edge.design->eventregistry=2
-edge.design->form=5
+edge.design->form=7
 edge.design->history=2
 edge.design->identity=1
 edge.design->masterdata=3
 edge.design->notification=3
-edge.design->page=3
+edge.design->page=4
 edge.design->query=2
+edge.design->recordstore=1
 edge.design->security=6
 edge.design->serviceregistry=3
 edge.design->sla=2
 edge.design->web=2
-edge.dmn->engineshared=37
+edge.dmn->engineshared=45
 edge.eventregistry->audit=3
 edge.eventregistry->cmmn=1
 edge.eventregistry->form=1
@@ -770,7 +791,8 @@ edge.recordmodel->expression=12
 edge.recordstore->expression=14
 edge.recordstore->audit=2
 edge.recordstore->org=3
-edge.recordstore->recordmodel=83
+edge.recordstore->recordmodel=84
+edge.recordstore->engineshared=3
 edge.search->assignment=1
 edge.search->content=2
 edge.search->engineshared=3
