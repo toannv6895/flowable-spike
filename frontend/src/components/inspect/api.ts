@@ -107,7 +107,8 @@ export interface InspectDetail extends InspectInstance {
   exceptions?: InspectExceptionRow[];
   details?: InspectDetails;
   timeline: Record<string, unknown>[];
-  breakpoints: { activityId: string; hit: boolean }[];
+  breakpoints: { activityId: string; hit: boolean;
+    position?: 'before' | 'after' }[];
   variablesTotal?: number;
   variablesTruncated?: boolean;
   canPause: boolean;
@@ -216,10 +217,10 @@ export const inspectApi = {
       { action, jobId: jobId || undefined });
   },
   addBreakpoint(identity: Identity, type: InspectType, id: string,
-    activityId: string) {
+    activityId: string, position: 'before' | 'after' = 'before') {
     return post<InspectDetail>(identity,
       `${BASE}/instances/${type}/${encodeURIComponent(id)}/breakpoints`,
-      { activityId });
+      { activityId, position });
   },
   removeBreakpoint(identity: Identity, type: InspectType, id: string,
     activityId: string) {
