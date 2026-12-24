@@ -147,7 +147,9 @@ describe('lát 2: lịch sử diff + duyệt hai người/step-up', () => {
     expect(menus.visible.map((s) => s.section))
       .toEqual(['audit', 'logs']);
     expect(menus.hidden.map((s) => s.section)).toContain('security');
-    expect(menuVisibility(['identity:role:admin']).hidden).toEqual([]);
+    // role:admin chỉ mở Bảo mật, không mở mọi section Hub.
+    expect(menuVisibility(['identity:role:admin'])
+      .visible.map((s) => s.section)).toEqual(['security']);
   });
 });
 

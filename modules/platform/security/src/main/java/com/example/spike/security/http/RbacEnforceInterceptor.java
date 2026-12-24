@@ -116,8 +116,10 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                     AuditDefaults.AUTHORITY, "rbac.deny", user,
                     "permission", route.permission(),
                     AuditDefaults.DENIED,
-                    method + " " + path + " surface="
-                            + route.surface())
+                    method + " " + sanitizedPath(path)
+                            + " surface=" + route.surface()
+                            + " permission=" + route.permission()
+                            + " outcome=denied")
                     .withContext(AuditTrail.Context.of("security",
                             route.surface().name().toLowerCase())
                             .withSensitive(true)));
@@ -126,15 +128,32 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         }
     }
 
-    /** Ánh xạ đường API → bề mặt + permission + gate cũ + group bổ sung. */
+    /**
+     * Ánh xạ tập trung đường API → bề mặt + permission + gate cũ
+     * + group bổ sung (lát ẩn-theo-quyền 2026-12-24). Ngoài các
+     * tiền tố bề mặt Hub/Design/Work/Inspect/SLA, mọi API lộ
+     * count/search/facet/export/deep-link/admin/secret/audit
+     * đều qua cổng này trước controller: không quyền xem là 403
+     * tại đây (không lộ count/search), readonly chỉ có permission
+     * đọc nên ghi/xuất bị chặn, POST truy vấn thuần
+     * (search/query/aggregate/audit-trail) tính là đọc.
+     * Đối tượng nhạy cảm không được xem trả 404 ở tầng sở hữu
+     * (ví dụ Workspace App deep-link), không phải ở đây.
+     *
+     * <p>Giữ cổng riêng, không xét tại đây:
+     * {@code /api/rbac/**} (quản trị vai trò),
+     * {@code /api/design/governance/**} (app-role),
+     * {@code /api/identity} đăng nhập/me/config,
+     * webhook kênh + approval-link theo token (token là
+     * credential), và API ACL theo đối tượng
+     * (comments/table-preferences/business-api).
+     */
     static Route route(String path, String method, String user,
                        Set<String> groups) {
         if (path == null) {
             return null;
         }
-        boolean write = !("GET".equals(method)
-                || "HEAD".equals(method)
-                || "OPTIONS".equals(method));
+        boolean write = isWrite(path, method);
         if (under(path, "/api/hub")) {
             return surface(RbacSurface.HUB, path, method, user,
                     groups, "access-hub");
@@ -144,6 +163,17 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                     || groups.contains("access-hub")
                     || groups.contains("access-hub-readonly")
                     || groups.contains("access-identity-admin");
+            // Xuất audit là permission riêng: readonly xem được
+            // nhưng không xuất được.
+            if (path.endsWith("/export")) {
+                return new Route(RbacSurface.HUB,
+                        "audit:log:export",
+                        groups.contains("admin")
+                                || groups.contains("access-hub")
+                                || groups.contains(
+                                        "access-identity-admin"),
+                        "access-hub");
+            }
             return new Route(RbacSurface.HUB,
                     "hub:permission:audit:read", legacy,
                     "access-hub");
@@ -161,12 +191,22 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                 || under(path, "/api/data-objects")
                 || under(path, "/api/data-dictionary")
                 || under(path, "/api/master-data")) {
-            // Owning-module quản trị (F-01): gate cũ cùng một
-            // tập group cho đọc/ghi, permission cổng là view.
+            // Owning-module quản trị (F-01): đọc theo view, ghi
+            // theo update — reader Design không ghi được nữa dù
+            // gate cũ của module cho access-design cả đọc/ghi.
             return new Route(RbacSurface.DESIGN,
-                    "design:model:view",
-                    RbacSurfaceGate.legacyOwningAllowed(groups),
-                    "access-design");
+                    write ? "design:model:update"
+                            : "design:model:view",
+                    write ? RbacSurfaceGate.legacyAllowed(
+                            RbacSurface.DESIGN, true, user, groups)
+                            : RbacSurfaceGate
+                                    .legacyOwningAllowed(groups),
+                    write ? "access-modeling-write"
+                            : "access-design");
+        }
+        Route extra = extraRoute(path, method, write, user, groups);
+        if (extra != null) {
+            return extra;
         }
         if (under(path, "/api/work") || under(path, "/api/forms")
                 || under(path, "/api/pages")) {
@@ -193,16 +233,278 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         return null;
     }
 
+    /** API ngoài tiền tố bề mặt nhưng lộ dữ liệu/count/admin. */
+    private static Route extraRoute(String path, String method,
+                                    boolean write, String user,
+                                    Set<String> groups) {
+        boolean named = user != null && !user.isBlank();
+        boolean workLegacy = named
+                && (groups.contains("access-forms")
+                        || groups.contains("admin"));
+        boolean designRead = RbacSurfaceGate.legacyAllowed(
+                RbacSurface.DESIGN, false, user, groups);
+        boolean designWrite = RbacSurfaceGate.legacyAllowed(
+                RbacSurface.DESIGN, true, user, groups);
+        boolean identityAdmin = groups.contains("admin")
+                || groups.contains("access-identity-admin");
+
+        // Workspace App runtime là bề mặt Work: list lộ appKey/
+        // tên app/trang mẫu nên cần quyền xem việc; ACL từng app/
+        // trang vẫn áp sau cổng này (deep-link không thấy = 404).
+        // Favorite/homepage là tuỳ chọn cá nhân, cùng quyền xem.
+        if (under(path, "/api/workspace-apps")) {
+            return new Route(RbacSurface.WORK, "work:task:view",
+                    workLegacy, null);
+        }
+        // Search + Reports (count/facet/heat-map): đọc Work,
+        // POST là truy vấn. Index rebuild/purge + extractor là
+        // ghi Design; trạng thái index lộ count toàn tenant nên
+        // là quyền vận hành Hub, không phải quyền xem việc.
+        if (under(path, "/api/search") || under(path, "/api/reports")) {
+            if (path.contains("/index/status")
+                    || path.contains("/index/stats")) {
+                return new Route(RbacSurface.HUB, "hub:index:read",
+                        RbacSurfaceGate.legacyAllowed(
+                                RbacSurface.HUB, false, user, groups),
+                        "access-hub");
+            }
+            if (path.contains("/index/rebuild")
+                    && !"GET".equals(method)
+                    || path.contains("/index/purge")) {
+                return new Route(RbacSurface.DESIGN,
+                        "design:model:update", designWrite,
+                        "access-modeling-write");
+            }
+            if (path.contains("/variable-extractors")) {
+                return designModel(path, method, write, designRead,
+                        designWrite);
+            }
+            return new Route(RbacSurface.WORK, "work:task:view",
+                    workLegacy, "access-forms");
+        }
+        // Dashboard: count/widget data; readonly chỉ view.
+        if (under(path, "/api/dashboards")) {
+            String permission = !write
+                    ? "dashboard:dashboard:view"
+                    : "DELETE".equals(method)
+                            ? "dashboard:dashboard:delete"
+                            : path.endsWith("/duplicate")
+                                    || "/api/dashboards".equals(path)
+                                            ? "dashboard:dashboard:create"
+                                            : "dashboard:dashboard:update";
+            return new Route(RbacSurface.WORK, permission,
+                    named && anyRealGroup(groups), null);
+        }
+        // Model authoring ngoài /api/design (platform-api) và
+        // tài liệu (content-api/platform-api content-items).
+        if (under(path, "/api/platform-api")
+                || under(path, "/api/content-api")) {
+            if (path.contains("content-items")
+                    || path.contains("folder-items")) {
+                String permission = !write
+                        ? "work:document:view"
+                        : "DELETE".equals(method)
+                                ? "work:document:delete"
+                                : "work:document:create";
+                return new Route(RbacSurface.WORK, permission,
+                        named && anyRealGroup(groups), null);
+            }
+            return designModel(path, method, write, designRead,
+                    designWrite);
+        }
+        // Event/Channel: channel chứa cấu hình kết nối nhạy cảm;
+        // webhook theo kênh giữ xác thực riêng của kênh.
+        if (under(path, "/api/event-registry")) {
+            if (path.contains("/webhooks/")) {
+                return null;
+            }
+            boolean channel = path.contains("/channels");
+            String base = channel ? "design:channel:"
+                    : "design:event:";
+            String permission = base + (!write ? "view"
+                    : "DELETE".equals(method) ? "delete" : "update");
+            return new Route(RbacSurface.DESIGN, permission,
+                    groups.contains(channel ? "access-channels"
+                            : "access-events"),
+                    channel ? "access-channels" : "access-events");
+        }
+        // Identity admin/directory + org: admin/secret-adjacent.
+        if (under(path, "/api/identity/admin")
+                || under(path, "/api/identity/access")) {
+            return new Route(RbacSurface.HUB,
+                    "identity:provider:admin", identityAdmin,
+                    "access-identity-admin");
+        }
+        if ("/api/identity/users".equals(path)) {
+            return new Route(RbacSurface.WORK,
+                    "identity:user:view", workLegacy,
+                    "access-forms");
+        }
+        if ("/api/identity/groups".equals(path)) {
+            return new Route(RbacSurface.WORK,
+                    "identity:group:view", workLegacy,
+                    "access-forms");
+        }
+        if (under(path, "/api/org")) {
+            return write
+                    ? new Route(RbacSurface.HUB,
+                            "identity:provider:admin", identityAdmin,
+                            "access-identity-admin")
+                    : new Route(RbacSurface.WORK,
+                            "identity:org:view",
+                            anyRealGroup(groups), "org-reader");
+        }
+        // Hàng đợi email/test-send/retry là vận hành; tạo
+        // approval-link là ghi Work; link theo token giữ riêng.
+        if (under(path, "/api/notifications/emails")) {
+            return new Route(RbacSurface.HUB,
+                    write ? "hub:access:write" : "hub:log:read",
+                    named, null);
+        }
+        if ("/api/notifications/approval-links".equals(path)) {
+            return new Route(RbacSurface.WORK, "work:task:update",
+                    named, "access-forms");
+        }
+        return recordRoute(path, method, write, named, designRead,
+                designWrite, groups);
+    }
+
+    /** Bản ghi/định nghĩa/xuất: ABAC dữ liệu vẫn áp sau cổng này. */
+    private static Route recordRoute(String path, String method,
+                                     boolean write, boolean named,
+                                     boolean designRead,
+                                     boolean designWrite,
+                                     Set<String> groups) {
+        if (under(path, "/api/records/data-access-policies")) {
+            return new Route(RbacSurface.HUB, "identity:role:admin",
+                    groups.contains("admin"), "admin");
+        }
+        if (under(path, "/api/records/projection")) {
+            if (path.contains("/admin/rebuild")) {
+                return new Route(RbacSurface.HUB,
+                        "hub:index:rebuild",
+                        groups.contains("admin"), "access-hub");
+            }
+            if (path.contains("/admin/")) {
+                return new Route(RbacSurface.HUB, "hub:index:read",
+                        groups.contains("admin"), "access-hub");
+            }
+            return dataRecord("data:record:view", named);
+        }
+        if (under(path, "/api/records/reconciliation")) {
+            return new Route(RbacSurface.HUB, "identity:role:admin",
+                    groups.contains("admin"), "admin");
+        }
+        // Định nghĩa là authoring Design, không phải dữ liệu Work.
+        if (under(path, "/api/records/definitions")
+                || under(path, "/api/record-actions/definitions")
+                || under(path, "/api/record-reports/definitions")
+                || under(path, "/api/record-print-templates")
+                || under(path, "/api/record-templates")) {
+            boolean queryPost = path.endsWith("/preview")
+                    || path.endsWith("/validate");
+            return designModel(path, method, write && !queryPost,
+                    designRead, designWrite);
+        }
+        if (under(path, "/api/record-actions")) {
+            return dataRecord(path.endsWith("/execute")
+                    ? "data:record:update" : "data:record:view",
+                    named);
+        }
+        if (under(path, "/api/record-reports")) {
+            return dataRecord(path.endsWith("/export")
+                    ? "data:record:export" : "data:record:view",
+                    named);
+        }
+        if (under(path, "/api/records")) {
+            if (path.endsWith("/export")
+                    || path.contains("/excel/export")
+                    || path.endsWith("/download")) {
+                return dataRecord("data:record:export", named);
+            }
+            if (path.contains("/excel/import")) {
+                return dataRecord("data:record:create", named);
+            }
+            String permission = !write ? "data:record:view"
+                    : "DELETE".equals(method) ? "data:record:delete"
+                    : "POST".equals(method)
+                            && path.endsWith("/instances")
+                                    ? "data:record:create"
+                                    : "data:record:update";
+            return dataRecord(permission, named);
+        }
+        return null;
+    }
+
+    private static Route dataRecord(String permission,
+                                    boolean named) {
+        // Không bổ sung group: ABAC theo group thật của caller
+        // quyết định từng loại bản ghi sau cổng permission này.
+        return new Route(RbacSurface.WORK, permission, named, null);
+    }
+
+    private static Route designModel(String path, String method,
+                                     boolean write,
+                                     boolean designRead,
+                                     boolean designWrite) {
+        String permission = path.contains("/publish")
+                ? "design:model:publish"
+                : !write ? "design:model:view"
+                : "DELETE".equals(method) ? "design:model:delete"
+                : "design:model:update";
+        return new Route(RbacSurface.DESIGN, permission,
+                write || path.contains("/publish") ? designWrite
+                        : designRead,
+                write ? "access-modeling-write" : "access-design");
+    }
+
+    private static boolean anyRealGroup(Set<String> groups) {
+        return groups.stream().anyMatch(g -> g != null
+                && !g.isBlank()
+                && !"__oidc_no_groups__".equals(g));
+    }
+
+    /** POST truy vấn thuần tính là đọc; còn lại theo method. */
+    static boolean isWrite(String path, String method) {
+        if ("GET".equals(method) || "HEAD".equals(method)
+                || "OPTIONS".equals(method)) {
+            return false;
+        }
+        return !("POST".equals(method) && path != null
+                && (path.endsWith("/search")
+                        || path.endsWith("/query")
+                        || path.endsWith("/aggregate")
+                        || path.endsWith("/audit-trail")));
+    }
+
+    /**
+     * Đường dẫn cho audit deny: bỏ segment định danh sau các
+     * tiền tố nhạy cảm (secret/oauth/token/biến tenant) để audit
+     * không chứa secret; không ghi query string.
+     */
+    static String sanitizedPath(String path) {
+        if (path == null) {
+            return "";
+        }
+        String[] parts = path.split("/");
+        for (int i = 0; i < parts.length - 1; i++) {
+            if (Set.of("secrets", "oauth-clients",
+                    "approval-links", "tenant-variables",
+                    "variables", "tokens").contains(parts[i])) {
+                parts[i + 1] = "{redacted}";
+            }
+        }
+        return String.join("/", parts);
+    }
+
     private static Route surface(RbacSurface surface, String path,
                                  String method, String user,
                                  Set<String> groups,
                                  String augmentedGroup) {
-        boolean write = !("GET".equals(method)
-                || "HEAD".equals(method)
-                || "OPTIONS".equals(method));
+        boolean write = isWrite(path, method);
         return new Route(surface,
                 RbacSurfaceGate.permissionForPath(surface, path,
-                        method),
+                        write ? method : "GET"),
                 RbacSurfaceGate.legacyAllowed(surface, write, user,
                         groups),
                 augmentedGroup);

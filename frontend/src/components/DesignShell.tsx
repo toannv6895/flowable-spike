@@ -24,7 +24,10 @@ import { LogsPanel } from './LogsPanel';
 import { MasterDataPanel } from './MasterDataPanel';
 import { OpenApiImport } from './OpenApiImport';
 import { SlaPanel } from './SlaPanel';
-import { useSlaAllowed } from '../api/rbacPermissions';
+import {
+  can, usePermissions, useSlaAllowed, visibleDesignViews,
+  visibleWorkSections, type DesignView,
+} from '../api/rbacPermissions';
 import { EventRegistryPanel } from './eventregistry/EventRegistryPanel';
 import { DocumentModelEditor } from './documents/DocumentModelEditor';
 import { TemplateModelEditor } from './documents/TemplateModelEditor';
@@ -259,6 +262,21 @@ export function DesignShell({ identity, utility, onUtilityChange,
   onOpenDocument?: (item: DocumentItem) => void;
 }) {
   const slaAllowed = useSlaAllowed(identity);
+  const { permissions } = usePermissions(identity);
+  const designViews = visibleDesignViews(permissions);
+  const canDesignWrite = can(permissions, 'designWrite');
+  const canPublish = can(permissions, 'designPublish');
+  const canGovernance = can(permissions, 'governanceView');
+  const canDocuments = visibleWorkSections(permissions)
+    .includes('documents');
+  // Deep-link/utility không có quyền Xem: chuyển về view được
+  // phép đầu tiên, không render panel bị cấm.
+  useEffect(() => {
+    if (designViews.length > 0 && !designViews.includes(utility)) {
+      onUtilityChange(designViews[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [designViews.join(','), utility]);
   const [workspaces, setWorkspaces] = useState<DesignWorkspace[]>([]);
   const [apps, setApps] = useState<DesignApp[]>([]);
   const [models, setModels] = useState<DesignModel[]>([]);
@@ -871,25 +889,25 @@ export function DesignShell({ identity, utility, onUtilityChange,
           </span>
         </div>
       )}
-      {utility === 'org' && (
+      {utility === 'org' && designViews.includes('org') && (
         <Suspense fallback={<EditorLoading centered />}>
           <OrgPanel identity={identity} />
         </Suspense>
       )}
-      {utility === 'identity' && (
+      {utility === 'identity' && designViews.includes('identity') && (
         <Suspense fallback={<EditorLoading centered />}>
           <IdentityAdminPanel identity={identity} />
         </Suspense>
       )}
-      {utility === 'records' && (
+      {utility === 'records' && designViews.includes('records') && (
         <Suspense fallback={<EditorLoading centered />}>
           <RecordHomePanel identity={identity}
             key={recordTypeKey ?? 'records'}
             initialTypeKey={recordTypeKey ?? undefined} />
         </Suspense>
       )}
-      {utility === 'logs' && <LogsPanel identity={identity} />}
-      {utility === 'import' && (
+      {utility === 'logs' && designViews.includes('logs') && <LogsPanel identity={identity} />}
+      {utility === 'import' && designViews.includes('import') && (
         <OpenApiImport
           identity={identity}
           onImported={(definition) => {
@@ -900,7 +918,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
         />
       )}
 
-      {utility === 'models' && (
+      {utility === 'models' && designViews.includes('models') && (
         <>
         <WorkspaceAppSettings
           identity={identity}
@@ -958,12 +976,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
         )}
 
         {screen === 'home' && (() => {
-          const groupSet = new Set((identity.groups ?? '')
-            .split(',').map((g) => g.trim()).filter(Boolean));
-          const canDesign = !loadError && (groupSet.size === 0
-            ? false
-            : ['access-design', 'access-modeling-write', 'admin',
-              'managers'].some((g) => groupSet.has(g)));
+          const canDesign = !loadError && canDesignWrite;
           return (
           <section className="design-home" data-region="design.home"
             aria-label={tr('design.designHome')}>
@@ -983,6 +996,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
               )}
             </div>
             <div className="design-home-grid">
+              {designViews.includes('models') && (
               <Btn variant="ghost" className="design-home-tile"
                 onClick={() => setScreen('scope')}>
                 <AppstoreOutlined aria-hidden />
@@ -994,11 +1008,15 @@ export function DesignShell({ identity, utility, onUtilityChange,
                     : `${workspaces.length} ${tr('design.workspaceec4f')} ${apps.length} ${tr('design.application').toLowerCase()}`}
                 </small>
               </Btn>
+              )}
+              {designViews.includes('org') && (
               <Btn variant="ghost" className="design-home-tile"
                 onClick={() => setUtility('org')}>
                 <ApartmentOutlined aria-hidden /><span>{tr('common.organization')}</span>
                 <small>{tr('design.tileOrgSub')}</small>
               </Btn>
+              )}
+              {designViews.includes('identity') && (<>
               <Btn variant="ghost" className="design-home-tile"
                 aria-label={tr('gov.title')}
                 disabled={apps.length === 0}
@@ -1023,11 +1041,15 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <SafetyCertificateOutlined aria-hidden /><span>{tr('common.identity')}</span>
                 <small>{tr('design.tileIdentitySub')}</small>
               </Btn>
+              </>)}
+              {designViews.includes('logs') && (
               <Btn variant="ghost" className="design-home-tile"
                 onClick={() => setUtility('logs')}>
                 <UnorderedListOutlined aria-hidden /><span>{tr('common.logs')}</span>
                 <small>{tr('design.tileLogsSub')}</small>
               </Btn>
+              )}
+              {designViews.includes('import') && (
               <Btn variant="ghost" className="design-home-tile"
                 title={tr('common.createServiceFromOpenAPI')}
                 onClick={() => setUtility('import')}>
@@ -1036,6 +1058,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <CanonicalIcon action="upload" /><span>{tr('design.importOpenAPI')}</span>
                 <small>{tr('design.tileImportSub')}</small>
               </Btn>
+              )}
               <Btn variant="ghost" className="design-home-tile"
                 onClick={() => setQuickOpen(true)}>
                 <SearchOutlined aria-hidden /><span>{tr('design.quickSearch')}</span>
@@ -1184,10 +1207,12 @@ export function DesignShell({ identity, utility, onUtilityChange,
             aria-label={tr('design.workspacesAndApplications')}>
             <div className="design-scope-head">
               <h2>{tr('design.workspace')}</h2>
+              {canDesignWrite && (
               <Btn variant="secondary"
                 onClick={() => { setCreatingScope('workspace'); setScopeKey(''); setScopeName(''); }}>
                 <PlusOutlined aria-hidden /> {tr('design.workspace')}
               </Btn>
+              )}
             </div>
             <div className="design-home-grid">
               {workspaces.map((w) => (
@@ -1205,10 +1230,12 @@ export function DesignShell({ identity, utility, onUtilityChange,
             </div>
             <div className="design-scope-head">
               <h2>{tr('design.application')}</h2>
+              {canDesignWrite && (
               <Btn variant="primary" disabled={!workspaceKey}
                 onClick={() => { setCreatingScope('app'); setScopeKey(''); setScopeName(''); }}>
                 <PlusOutlined aria-hidden /> {tr('design.application')}
               </Btn>
+              )}
             </div>
             <div className="design-home-grid">
               {visibleApps.map((a) => (
@@ -1225,7 +1252,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 <p className="muted">{tr('design.noApplicationsYet')}</p>
               )}
             </div>
-            {creatingScope && (
+            {creatingScope && canDesignWrite && (
               <div className="field design-scope-create">
                 <TextField aria-label={creatingScope === 'workspace'
                   ? tr('design.newWorkspaceKey') : tr('design.newApplicationKey')}
@@ -1252,14 +1279,14 @@ export function DesignShell({ identity, utility, onUtilityChange,
           <section className="card design-models" data-region="design.models">
             <div className="design-models-head">
               <strong>{tr('design.models')}</strong>
-              {!creating && (
+              {!creating && canDesignWrite && (
                 <Btn variant="primary" className="design-add-model"
                   onClick={() => { setKeyTouched(false); setKeyEdited(false); setCreating(true); }}>
                   <PlusOutlined aria-hidden /> {tr('design.model')}
                 </Btn>
               )}
             </div>
-            {creating && (
+            {creating && canDesignWrite && (
               <div style={{ marginTop: 8 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
@@ -1327,6 +1354,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
               </div>
             )}
             
+            {(canDesignWrite || canPublish || canGovernance) && (
             <div className="field design-package-actions"
               role="group" aria-label={tr('design.appPackageVersion')}>
               <span className="design-package-label">
@@ -1373,6 +1401,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 onClick={() => void undeployPackage()}>
                 <StopOutlined aria-hidden />
                 {tr('design.packageUndeployShort')}</Btn>
+              {canGovernance && (
               <Btn variant="secondary" size="sm"
                 title={tr('gov.title')} aria-label={tr('gov.title')}
                 disabled={!appKey}
@@ -1382,12 +1411,15 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 }}>
                 <SafetyCertificateOutlined aria-hidden />
                 {tr('design.packageGovernanceShort')}</Btn>
+              )}
+              {canDesignWrite && (
               <Btn variant="secondary" size="sm"
                 title={tr('common.workspaceApp')}
                 disabled={!appKey}
                 onClick={() => setWorkspaceAppOpen(true)}>
                 <LayoutOutlined aria-hidden />
                 {tr('design.packageWorkspaceAppShort')}</Btn>
+              )}
               <span className="muted" role="status">
                 {packageInfo == null
                   ? tr('common.loading01fc')
@@ -1399,6 +1431,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
               </span>
               <Hint text={tr('design.deployAllAppModelsAsOnePackage')} />
             </div>
+            )}
             <TextField id="design-search" type="search"
               className="design-model-search"
               aria-label={tr('design.searchModels')} value={query}
@@ -1410,7 +1443,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}>
                 <option value="all">{tr('design.allTypes')}</option>
-              {MODEL_TYPES.map(({ type, label }) => (
+              {MODEL_TYPES
+                .filter(({ type }) => slaAllowed || type !== 'sla')
+                .map(({ type, label }) => (
                 <option key={type} value={type}>
                   {label} ({models.filter((m) => m.type === type).length})
                 </option>
@@ -1527,11 +1562,14 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 appName={apps.find((a) => a.key === appKey)?.name ?? appKey}
                 onOpen={openModel} />
             )}
+            {canDesignWrite && (
             <DsIconBtn
               label={`${tr('design.saveAllDirty', [registeredDirty.length])}${unregisteredDirty.length ? tr('design.unsupportedTabs', [unregisteredDirty.length]) : ''}`}
               icon={<SaveOutlined aria-hidden />} dataIcon="save"
               disabled={savingAll || registeredDirty.length === 0}
               onClick={() => void onSaveAll()} />
+            )}
+            {canGovernance && (
             <DsIconBtn label={tr('gov.diff')} disabled={!selected}
               icon={<HistoryOutlined aria-hidden />}
               dataIcon="domain:history"
@@ -1539,6 +1577,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
                 setGovernanceModel(selected);
                 setGovernanceOpen(true);
               }} />
+            )}
             <DsIconBtn label={tr('design.quickSearchCtrlK')}
               icon={<SearchOutlined aria-hidden />} dataIcon="search"
               onClick={() => setQuickOpen(true)} />
@@ -1628,6 +1667,8 @@ export function DesignShell({ identity, utility, onUtilityChange,
       )}
       {quickOpen && (
         <QuickSearch identity={identity} models={models}
+          designViews={designViews} canDesignWrite={canDesignWrite}
+          canDocuments={canDocuments}
           workspaces={workspaces} apps={apps} activeType={selected?.type}
           onClose={() => setQuickOpen(false)}
           onOpenDocument={(item) => {
@@ -2265,8 +2306,12 @@ const PROPERTY_ITEMS = [
  *  document (DOC-10 query theo tên file), cộng component palette /
  *  property khi đang sửa form/page. */
 function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
-  onOpenModel, onOpenWorkspace, onOpenApp, onOpenSection, onOpenDocument }: {
+  onOpenModel, onOpenWorkspace, onOpenApp, onOpenSection, onOpenDocument,
+  designViews, canDesignWrite, canDocuments }: {
   identity: Identity;
+  designViews: DesignView[];
+  canDesignWrite: boolean;
+  canDocuments: boolean;
   models: DesignModel[];
   workspaces: DesignWorkspace[];
   apps: DesignApp[];
@@ -2307,6 +2352,7 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
   }, [identity]);
   // DOC-10: document theo tên file, debounce, từ 2 ký tự.
   useEffect(() => {
+    if (!canDocuments) { setDocuments([]); return undefined; }
     const nameLike = query.trim();
     if (nameLike.length < 2) {
       setDocuments([]);
@@ -2323,7 +2369,7 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
         .catch(() => { if (!cancelled) setDocuments([]); });
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [identity, query]);
+  }, [identity, query, canDocuments]);
   const needle = query.trim().toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const match = (text: string) => !needle || text.toLowerCase()
@@ -2336,32 +2382,40 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
     { view: 'logs', get label() { return tr('common.logs'); } },
     { view: 'import', get label() { return tr('design.importOpenAPI'); } },
   ];
+  const canModels = designViews.includes('models');
   const items: Item[] = [
-    ...sections.filter((sec) => match(sec.label)).map((sec) => ({
+    ...sections
+      .filter((sec) => sec.view === 'home'
+        ? canModels : designViews.includes(sec.view))
+      .filter((sec) => match(sec.label)).map((sec) => ({
       kind: tr('design.section'), label: sec.label, hint: tr('common.design'),
       run: () => onOpenSection(sec.view),
     })),
-    ...workspaces.filter((w) => match(`${w.name} ${w.key}`)).map((w) => ({
+    ...(canModels ? workspaces : [])
+      .filter((w) => match(`${w.name} ${w.key}`)).map((w) => ({
       kind: tr('design.workspace'), label: w.name, hint: '',
       run: () => onOpenWorkspace(w.key),
     })),
-    ...apps.filter((a) => match(`${a.name} ${a.key}`)).map((a) => ({
+    ...(canModels ? apps : [])
+      .filter((a) => match(`${a.name} ${a.key}`)).map((a) => ({
       kind: tr('design.application'), label: a.name,
       hint: workspaces.find((w) => w.key === a.workspaceKey)?.name ?? '',
       run: () => onOpenApp(a),
     })),
-    ...allModels.filter((m) => match(`${m.name} ${m.key} ${m.type}`)).map((m) => ({
+    ...(canModels ? allModels : [])
+      .filter((m) => match(`${m.name} ${m.key} ${m.type}`)).map((m) => ({
       kind: tr('design.model'), label: m.name,
       hint: TYPE_LABEL.get(m.type) ?? '',
       run: () => onOpenModel(m),
     })),
-    ...documents.map((doc) => ({
+    ...(canDocuments ? documents : []).map((doc) => ({
       kind: tr('common.documents'), label: doc.name,
       hint: [scopeLabel(doc.scopeType), doc.definitionName,
         formatDocDate(doc.lastModified)].filter(Boolean).join(' · '),
       run: () => onOpenDocument(doc),
     })),
-    ...((activeType === 'form' || activeType === 'page')
+    ...((canDesignWrite
+      && (activeType === 'form' || activeType === 'page'))
       ? paletteFor(activeType)
       .filter((item) => match(`${resolveLabel(item.label, 'vi')} ${item.type}`))
       .map((item) => ({
@@ -2373,7 +2427,8 @@ function QuickSearch({ identity, models, workspaces, apps, activeType, onClose,
           onClose();
         },
       })) : []),
-    ...(activeType === 'form' ? PROPERTY_ITEMS.filter(match).map((label) => ({
+    ...(canDesignWrite && activeType === 'form'
+      ? PROPERTY_ITEMS.filter(match).map((label) => ({
       kind: tr('design.quickProperty'), label,
       hint: label === 'Outcomes' || label === 'Form Settings'
         ? tr('design.quickSettings') : tr('design.quickProperty'),

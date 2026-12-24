@@ -11,6 +11,7 @@ import {
   SearchOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
+import { can, usePermissions } from '../../api/rbacPermissions';
 import { CommentsPanel } from '../comments/CommentsPanel';
 import { describeError } from '../../formspike/api';
 import { IconBtn, toastError, toastSuccess, toastWarning, RefreshBtn } from '../ui';
@@ -20,7 +21,7 @@ import {
 import {
   INSTANCE_STATUS_OPTIONS, INSTANCE_TYPE_FILTERS, VariableType,
   activityLabel, bulkToastKind, formatBytes, formatDateTime,
-  hasHubPermission, instanceActions,
+  instanceActions,
   instanceSubtitle, instanceTitle, isHubReadOnly, shortTechId,
   isSecretVariableName, parseVariableInput, statusLabel, typeLabel,
   variableText, variableTypeOf,
@@ -34,6 +35,8 @@ import { MigrationPanel } from './MigrationPanel';
 const PER_PAGE = 20;
 
 export function InstancesPanel({ identity }: { identity: Identity }) {
+  const { permissions } = usePermissions(identity);
+  const canMigrate = can(permissions, 'hubInstanceMigrate');
   // Tất cả mặc định (ui-9): process không bị giấu sau tab Case.
   const [type, setType] = useState('all');
   const [status, setStatus] = useState('');
@@ -524,8 +527,7 @@ export function InstancesPanel({ identity }: { identity: Identity }) {
               </Button>
             </div>
             )}
-            {hasHubPermission(identity.groups,
-              'hub:instance:work:migrate') && detail.type !== 'task'
+            {canMigrate && detail.type !== 'task'
               && !['completed', 'terminated', 'deleted']
                 .includes(detail.status ?? '') && (
               <MigrationPanel identity={identity} detail={detail}

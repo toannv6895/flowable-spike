@@ -8,14 +8,13 @@ import {
   ZoomOutOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
-import { canWriteInspectGroups } from '../../api/rbacPermissions';
 import {
   InspectDefinition, InspectDetail, InspectEvaluateResult,
   InspectInstance, InspectTestModel, InspectTestResult,
   InspectWaitingEvent, inspectApi,
 } from './api';
 import {
-  activityNames, canAccessInspect, clampZoom, diagramViewBox,
+  activityNames, clampZoom, diagramViewBox,
   DiagramView, FIT_VIEW, formatLocalTime,
   formatLocalTimeWithSeconds, formatValue, identityLinkLabel,
   inspectHash, inspectRouteFromHash, InspectRoute,
@@ -32,6 +31,9 @@ import {
   InstanceToolsPanel, RecordingPanel, TestModelTools,
 } from './ParityPanels';
 import { GlobalCommandSearch } from '../hub/ParityPanels';
+import {
+  can, hasPermission, usePermissions,
+} from '../../api/rbacPermissions';
 // Inspect: list + chạy thử/bộ kiểm thử bên trái; chi tiết phiên là
 // lưới diagram (căn giữa, fit-to-view, zoom/pan/fullscreen/minimap)
 // + panel ngữ cảnh phải dùng hết không gian (tab Biến / Cây thực
@@ -221,8 +223,11 @@ interface NodeMenu {
 }
 
 export function InspectShell({ identity }: { identity: Identity }) {
-  const allowed = canAccessInspect(identity.groups);
-  const canWrite = canWriteInspectGroups(identity.groups);
+  const { permissions } = usePermissions(identity);
+  const allowed = hasPermission(
+    permissions, 'inspect:instance:view');
+  const canWrite = can(permissions, 'inspectWrite');
+  const canDelete = can(permissions, 'inspectDelete');
   const [instances, setInstances] = useState<InspectInstance[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -1062,7 +1067,7 @@ export function InspectShell({ identity }: { identity: Identity }) {
                     </Btn>
                   );
                 })()}
-                {canWrite && detail.isTestRun && (
+                {canDelete && detail.isTestRun && (
                   <Btn variant="danger" type="button" className="inspect-danger-btn"
                     title={tr('inspect.deleteTest')}
                     onClick={() => setConfirmAction({

@@ -54,7 +54,7 @@ describe('UI9B cụm D Inspect/Hub/Governance/Org', () => {
     const shell = read('./components/inspect/InspectShell.tsx');
     expect(shell.indexOf('inspect-diagram-card'))
       .toBeLessThan(shell.indexOf('<InstanceToolsPanel'));
-    expect(shell).toContain('canWriteInspectGroups(identity.groups)');
+    expect(shell).toContain("can(permissions, 'inspectWrite')");
     expect(shell).toContain('{canWrite && detail.canPause');
     expect(read('./components/org/OrgPanel.tsx'))
       .toContain('canWriteDesignGroups(identity.groups)');

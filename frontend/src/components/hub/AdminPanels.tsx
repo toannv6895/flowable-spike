@@ -5,6 +5,7 @@ import {
   ClearOutlined, SearchOutlined, SyncOutlined,
 } from '@ant-design/icons';
 import { Identity } from '../../api/types';
+import { can, usePermissions } from '../../api/rbacPermissions';
 import { describeError } from '../../formspike/api';
 import {
   Pager, toastError, toastSuccess, toastWarning, RefreshBtn,
@@ -13,7 +14,7 @@ import { PAGE_SIZE, clampPage, pageSlice } from '../pagination';
 import { HubIdentity, HubIndexStatus, hubApi } from './api';
 import { AuditSearchPanel } from '../audit/AuditSearchPanel';
 import {
-  formatDateTime, groupLabel, hasHubPermission, statusLabel, typeLabel,
+  formatDateTime, groupLabel, statusLabel, typeLabel,
 } from './logic';
 import { HubEmpty, HubError, MetaRow, confirmWithReason } from './shared';
 
@@ -24,8 +25,8 @@ export function IndexesPanel({ identity }: { identity: Identity }) {
   const [error, setError] = useState<string | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
   const [purging, setPurging] = useState(false);
-  const canRebuild = hasHubPermission(
-    identity.groups, 'hub:index:rebuild');
+  const { permissions } = usePermissions(identity);
+  const canRebuild = can(permissions, 'hubIndexRebuild');
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
