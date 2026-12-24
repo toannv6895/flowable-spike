@@ -104,14 +104,16 @@ public class JdbcRecordStore implements RecordStore {
      * sau 5 lần chạy khi plan cache chuyển generic, đo gate2).
      */
     private void setParallelWorkers(Connection conn) throws SQLException {
-        if (parallelWorkers <= 0) {
-            return;
-        }
+        // force_custom_plan luôn bật ở đường query/aggregate kể cả khi
+        // parallel-workers=0: chỉ mục registry partial theo
+        // (tenant, loại) chỉ được planner chọn khi giá trị tham số
+        // tenant/type đã biết lúc lập kế hoạch; generic plan sẽ bỏ
+        // qua chúng và quét toàn bảng chung.
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT set_config('max_parallel_workers_per_gather', ?, true),"
                         + " set_config('plan_cache_mode',"
                         + " 'force_custom_plan', true)")) {
-            ps.setString(1, Integer.toString(parallelWorkers));
+            ps.setString(1, Integer.toString(Math.max(parallelWorkers, 0)));
             ps.execute();
         }
     }
@@ -131,6 +133,18 @@ public class JdbcRecordStore implements RecordStore {
     <T> T inTx(TxWork<T> work) {
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
+            // Chỉ mục registry partial theo (tenant, loại) chỉ được
+            // planner chọn khi giá trị tham số đã biết lúc lập kế
+            // hoạch. Generic plan (sau 5 lần chạy prepared statement)
+            // bỏ qua chúng: kiểm unique đường ghi quét toàn bảng
+            // chung, write p95 baseline 4,88 -> 15,62 ms đo
+            // promotion50 2026-12-24. SET LOCAL trong mọi giao dịch
+            // recordstore, không đụng pool dùng chung của engine.
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT set_config('plan_cache_mode',"
+                            + " 'force_custom_plan', true)")) {
+                ps.execute();
+            }
             try {
                 T result = work.run(conn);
                 conn.commit();
