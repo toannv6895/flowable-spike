@@ -1,3 +1,4 @@
+# Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
 # form; da gop FormGridController vao FormQueryTableController de
 # go form->web +1/kernel +1. Con lai exact: form->audit 4->6
@@ -603,7 +604,7 @@ metric.frameworkApiContent=4
 metric.apiSurfaceFormClasses=16
 # P0 elements giai đoạn 1 A+B+C: 259; giai đoạn 2 lát D kanban/calendar +2, lát E richText/queryBuilder/wizard +4 = 265 exact, ratchet xác nhận.
 # Toolbar/navigation 2026-12-25: main sach 285 (P1 supplement +4 chua cap baseline), +2 hang commandBar/sidePanel = 287 exact, khong canh/module moi.
-metric.apiSurfaceFormPublicMembers=287
+metric.apiSurfaceFormPublicMembers=289
 metric.frameworkApiForm=11
 metric.apiSurfacePageClasses=7
 metric.apiSurfacePagePublicMembers=10
