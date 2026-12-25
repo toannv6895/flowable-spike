@@ -63,6 +63,10 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>spike-datagraph</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>spike-dataobject</artifactId>
         </dependency>
         <dependency>

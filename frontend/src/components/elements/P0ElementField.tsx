@@ -7,6 +7,8 @@ import {
   normalizeDateRange, normalizeDecimal, normalizeTags, staticTreeNodes,
 } from '../../formspike/p0Elements';
 import { t as tr } from '../../i18n';
+import type { Identity } from '../../api/types';
+import DataGraphTreeField from './DataGraphTreeField';
 
 // Adapter antd cho element P0 lát A — lazy-load từ AntdFormView
 // (React.lazy) để TreeSelect/RangePicker không vào bundle chính khi
@@ -32,6 +34,8 @@ export interface P0ElementFieldProps {
   onSearch: (query: string) => void;
   /** Giá trị biến anh em (mã tiền / hai đầu khoảng ngày). */
   siblingValues: Record<string, unknown>;
+  /** Identity cho element bind API thật (treeSelect dataGraph). */
+  identity?: Identity;
   onSiblingChange: (values: Record<string, unknown>) => void;
 }
 
@@ -87,6 +91,24 @@ export default function P0ElementField(props: P0ElementFieldProps) {
     }
     case 'treeSelect': {
       const config = c.treeSelect;
+      if (config?.dataGraph?.graphKey
+        && config.dataGraph.rootNodeKey) {
+        return (
+          <DataGraphTreeField
+            identity={props.identity}
+            config={config.dataGraph}
+            multiple={config.multiple === true
+              || config.checkable === true}
+            checkable={config.checkable === true}
+            onlyLeaf={config.onlyLeaf}
+            disabled={props.disabled}
+            placeholder={props.placeholder}
+            ariaLabel={common['aria-label']}
+            value={props.value}
+            onChange={props.onChange}
+          />
+        );
+      }
       const treeData = config?.treeOptions?.length
         ? staticTreeNodes(config.treeOptions, locale)
         : buildTreeFromRows(props.options, config);

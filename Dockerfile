@@ -19,6 +19,7 @@ COPY modules/platform/comments/pom.xml modules/platform/comments/pom.xml
 COPY modules/platform/content/pom.xml modules/platform/content/pom.xml
 COPY modules/platform/dashboard/pom.xml modules/platform/dashboard/pom.xml
 COPY modules/platform/datadictionary/pom.xml modules/platform/datadictionary/pom.xml
+COPY modules/platform/datagraph/pom.xml modules/platform/datagraph/pom.xml
 COPY modules/platform/dataobject/pom.xml modules/platform/dataobject/pom.xml
 COPY modules/platform/datasource/pom.xml modules/platform/datasource/pom.xml
 COPY modules/platform/decisionservice/pom.xml modules/platform/decisionservice/pom.xml

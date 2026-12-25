@@ -1741,6 +1741,86 @@ function P0ElementPropertyEditor({ component, onPatch }: {
             treeSelect: { ...component.treeSelect, onlyLeaf },
           }))}
         <div className="field">
+          <label htmlFor="prop-tree-graph-key">
+            {tr('dataGraph.graphKey')}</label>
+          <TextField id="prop-tree-graph-key"
+            value={component.treeSelect?.dataGraph?.graphKey ?? ''}
+            placeholder="structure"
+            onChange={(event) => onPatch({
+              treeSelect: {
+                ...component.treeSelect,
+                dataGraph: {
+                  rootNodeKey: component.treeSelect?.dataGraph
+                    ?.rootNodeKey ?? '',
+                  ...component.treeSelect?.dataGraph,
+                  graphKey: event.target.value,
+                },
+              },
+            })} />
+        </div>
+        <div className="field">
+          <label htmlFor="prop-tree-graph-root">
+            {tr('dataGraph.rootNode')}</label>
+          <TextField id="prop-tree-graph-root"
+            value={component.treeSelect?.dataGraph?.rootNodeKey ?? ''}
+            placeholder="root"
+            onChange={(event) => onPatch({
+              treeSelect: {
+                ...component.treeSelect,
+                dataGraph: {
+                  graphKey: component.treeSelect?.dataGraph
+                    ?.graphKey ?? '',
+                  ...component.treeSelect?.dataGraph,
+                  rootNodeKey: event.target.value,
+                },
+              },
+            })} />
+        </div>
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="prop-tree-graph-relation">
+              {tr('dataGraph.relationType')}</label>
+            <TextField id="prop-tree-graph-relation"
+              value={component.treeSelect?.dataGraph?.relationType
+                ?? ''}
+              placeholder="contains"
+              onChange={(event) => onPatch({
+                treeSelect: {
+                  ...component.treeSelect,
+                  dataGraph: {
+                    graphKey: component.treeSelect?.dataGraph
+                      ?.graphKey ?? '',
+                    rootNodeKey: component.treeSelect?.dataGraph
+                      ?.rootNodeKey ?? '',
+                    ...component.treeSelect?.dataGraph,
+                    relationType: event.target.value || undefined,
+                  },
+                },
+              })} />
+          </div>
+          <div className="field">
+            <label htmlFor="prop-tree-graph-asof">
+              {tr('dataGraph.asOf')}</label>
+            <TextField id="prop-tree-graph-asof" type="date"
+              value={component.treeSelect?.dataGraph?.asOf ?? ''}
+              onChange={(event) => onPatch({
+                treeSelect: {
+                  ...component.treeSelect,
+                  dataGraph: {
+                    graphKey: component.treeSelect?.dataGraph
+                      ?.graphKey ?? '',
+                    rootNodeKey: component.treeSelect?.dataGraph
+                      ?.rootNodeKey ?? '',
+                    ...component.treeSelect?.dataGraph,
+                    asOfMode: event.target.value
+                      ? 'fixed' : 'today',
+                    asOf: event.target.value || undefined,
+                  },
+                },
+              })} />
+          </div>
+        </div>
+        <div className="field">
           <label htmlFor="prop-tree-parent">
             {tr('formBuilder.elementTreeParentField')}</label>
           <TextField id="prop-tree-parent"

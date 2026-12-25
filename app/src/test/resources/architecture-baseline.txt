@@ -22,6 +22,7 @@
 # Allocation P0 2026-12-25 (ADR-0014): module platform allocation, canh allocation->audit=1/recordstore=4/security=4, cross +12, kernel +3, apiSurfaceAllocation tripwire tu dau. Exact, no buffer.
 # P0 ledger element 2026-12-25: apiSurfaceFormPublicMembers 289->290 exact do 1 hang ComponentTypes LEDGER_HISTORY (element ledgerHistory), khong canh/module moi, khong buffer.
 # P0 ledger 2026-12-25 (ADR-0013): module platform/ledger born api-only; edge ledger->audit=1, ledger->security=4, cross 1198->1203, modules 42->43, moduleEdges 210->212, kernelImports 136->139. Exact do ArchitectureRatchetTest, khong buffer.
+# P0 graph 2026-12-25 (ADR-0013): module datagraph platform thu 43, edge datagraph->audit/security qua api, kernel +1. Exact do ratchet, khong buffer.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
@@ -615,6 +616,7 @@ metric.crossModuleImports=1343
 metric.moduleEdges=227
 metric.modules=43
 metric.crossModuleImports=1203
+metric.crossModuleImports=1205
 metric.moduleEdges=212
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
@@ -625,6 +627,7 @@ metric.domainFrameworkImports=11
 metric.apiOwnInfrastructureImports=0
 metric.kernelImports=146
 metric.kernelImports=139
+metric.kernelImports=137
 metric.kernelClasses=7
 metric.kernelPublicMembers=43
 metric.apiSurfaceContentClasses=12
@@ -729,6 +732,12 @@ metric.frameworkApiRecordstore=8
 metric.apiSurfaceDatasourceClasses=18
 metric.apiSurfaceDatasourcePublicMembers=28
 metric.frameworkApiDatasource=0
+metric.apiSurfaceRecordstoreClasses=52
+metric.apiSurfaceRecordstorePublicMembers=160
+metric.frameworkApiRecordstore=7
+metric.apiSurfaceDatagraphClasses=2
+metric.apiSurfaceDatagraphPublicMembers=21
+metric.frameworkApiDatagraph=0
 metric.apiSurfaceReportClasses=2
 metric.apiSurfaceReportPublicMembers=6
 metric.frameworkApiReport=0
@@ -897,6 +906,9 @@ edge.recordstore->recordmodel=95
 edge.recordstore->engineshared=3
 edge.recordstore->security=1
 edge.report->audit=3
+edge.datagraph->audit=2
+edge.datagraph->security=4
+edge.report->audit=1
 edge.report->recordmodel=4
 edge.report->recordstore=13
 edge.report->web=2

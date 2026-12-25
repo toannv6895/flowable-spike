@@ -122,7 +122,7 @@ describe('readonly khi có Xem không sửa', () => {
   it('design reader: thấy Models, ẩn Import, không ghi/phát hành', () => {
     const perms = set('design:workspace:view', 'design:app:view',
       'design:model:view', 'inspect:instance:view');
-    expect(visibleDesignViews(perms)).toEqual(['models', 'logs']);
+    expect(visibleDesignViews(perms)).toEqual(['models', 'graphs', 'logs']);
     expect(can(perms, 'designWrite')).toBe(false);
     expect(can(perms, 'designPublish')).toBe(false);
     expect(can(perms, 'governanceView')).toBe(false);

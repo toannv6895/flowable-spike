@@ -95,6 +95,7 @@ GROUPS = {
     "datasource": "Dữ liệu, nội dung & truy vấn",
     "allocation": "Vận hành nghiệp vụ",
     "ledger": "Dữ liệu, nội dung & truy vấn",
+    "datagraph": "Dữ liệu, nội dung & truy vấn",
 }
 
 

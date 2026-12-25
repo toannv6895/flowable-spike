@@ -422,6 +422,7 @@ export default function App() {
                 {([
                   ['models', tr('design.models'), <AppstoreOutlined key="m" aria-hidden />, undefined],
                   ['records', tr('design.records'), <DatabaseOutlined key="r" aria-hidden />, undefined],
+                  ['graphs', tr('dataGraph.title'), <PartitionOutlined key="g" aria-hidden />, undefined],
                   ['org', tr('common.organization'), <ApartmentOutlined key="o" aria-hidden />, undefined],
                   ['identity', tr('common.identity'), <SafetyCertificateOutlined key="i" aria-hidden />, undefined],
                   ['ledger', tr('ledger.title'), <BookOutlined key="g" aria-hidden />, undefined],

@@ -1267,6 +1267,7 @@ function FieldControl(props: {
             loaded={loaded}
             onSearch={onSearch}
             siblingValues={ctx.values}
+            identity={ctx.identity}
             onSiblingChange={(filled) => {
               ctx.form.setFieldsValue(filled);
               ctx.setValues((prev) => ({ ...prev, ...filled }));

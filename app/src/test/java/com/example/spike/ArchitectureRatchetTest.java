@@ -342,6 +342,8 @@ class ArchitectureRatchetTest {
                     "allocation");
                     // P0 ledger 2026-12-25 (ADR-0013).
                     "ledger");
+                    // P0 graph 2026-12-25 (ADR-0013).
+                    "datagraph");
     // Edges cut in steps 4-5 stay absent absolutely, baseline cannot
     // reopen. Step 7d adds the core boundary: every core module to
     // every platform/surface module (tier rule made hard), bpmn and
@@ -384,7 +386,8 @@ class ArchitectureRatchetTest {
                     "masterdata", "notification", "org", "page",
                     "query", "search", "secrets", "security",
                     "serviceregistry", "sla", "web",
-                    "expression", "recordmodel", "recordstore")) {
+                    "expression", "recordmodel", "recordstore", "report",
+                    "datagraph")) {
                 edges.add(core + "->" + platform);
             }
             for (String surface : List.of("design", "work", "hub",
@@ -643,6 +646,7 @@ class ArchitectureRatchetTest {
                             "security", "sla", "work",
                             // P0 ledger 2026-12-25 (ADR-0013).
                             "ledger")),
+                            "security", "sla", "work", "datagraph")),
             Map.entry("com.example.spike.audit.api.AuditTrailReader",
                     Set.of("audit", "hub", "inspect")),
             Map.entry("com.example.spike.audit.api.AuditSearch",
@@ -901,6 +905,8 @@ class ArchitectureRatchetTest {
                 "allocation")) {
                 // P0 ledger 2026-12-25 (ADR-0013): platform module 43.
                 "ledger")) {
+                // P0 graph 2026-12-25 (ADR-0013): platform module 43.
+                "datagraph")) {
             tier.put(module, 2);
         }
         for (String module : List.of("design", "work", "hub", "inspect",

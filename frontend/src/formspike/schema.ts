@@ -679,6 +679,21 @@ export interface TreeSelectConfig {
   onlyLeaf?: boolean;
   parentField?: string;
   treeOptions?: TreeNodeOption[];
+  /** Bind graph dữ liệu generic (ADR-0013): cây nạp thật từ
+   *  /api/data-graphs picker, resolve version hiệu lực theo asOf. */
+  dataGraph?: TreeSelectDataGraphConfig;
+}
+
+/** Binding treeSelect -> graph dữ liệu versioned. */
+export interface TreeSelectDataGraphConfig {
+  graphKey: string;
+  rootNodeKey: string;
+  /** Loại quan hệ kỳ vọng (kiểm chứng hiển thị, server là nguồn thật). */
+  relationType?: string;
+  /** today = version hiệu lực hôm nay; fixed = pin ngày asOf. */
+  asOfMode?: 'today' | 'fixed';
+  asOf?: string;
+  maxDepth?: number;
 }
 
 /** masked: mẫu nhập 0=số, A=chữ, *=chữ/số, còn lại literal.

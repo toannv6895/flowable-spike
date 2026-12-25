@@ -251,6 +251,34 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                     List.of("design:report:view",
                             "design:model:view"));
         }
+        if (under(path, "/api/data-graphs")) {
+            // Graph du lieu generic (ADR-0013): doc theo view, ghi
+            // theo create/update, publish la permission rieng
+            // (nhay cam). Gate legacy Design giu nguyen hieu luc;
+            // RBAC allow thi bo sung group de gate module nhan dien.
+            boolean designRead = RbacSurfaceGate.legacyAllowed(
+                    RbacSurface.DESIGN, false, user, groups);
+            boolean designWrite = RbacSurfaceGate.legacyAllowed(
+                    RbacSurface.DESIGN, true, user, groups);
+            if (path.endsWith("/publish")) {
+                return new Route(RbacSurface.DESIGN,
+                        "datagraph:graph:publish", designWrite,
+                        "access-modeling-write");
+            }
+            if (!write) {
+                return new Route(RbacSurface.DESIGN,
+                        "datagraph:graph:view", designRead,
+                        "access-design",
+                        List.of("design:model:view"));
+            }
+            boolean create = "/api/data-graphs".equals(path)
+                    || path.endsWith("/snapshots");
+            return new Route(RbacSurface.DESIGN,
+                    create ? "datagraph:graph:create"
+                            : "datagraph:graph:update",
+                    designWrite, "access-modeling-write",
+                    List.of("design:model:update"));
+        }
         if (under(path, "/api/design")
                 || under(path, "/api/modeling")) {
             return surface(RbacSurface.DESIGN, path, method, user,

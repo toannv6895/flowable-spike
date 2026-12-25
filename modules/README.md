@@ -79,6 +79,7 @@ tools/arch/check-index --check
 | `recordstore` | platform | Dữ liệu, nội dung & truy vấn | Lưu trữ bản ghi JSONB + promotion slot + chỉ mục khai báo, CRUD có version/xoá mềm, truy vấn đẩy xuống DB, change log, executor hành động khai báo GĐ2 (một giao dịch, execution record, idempotency, ADR-0003). | Định nghĩa hành động publish/builder (cụm A/GĐ6), phân quyền hàng/trường đầy đủ (GĐ5; sàn giao nhau fail-closed), sự kiện/outbox relay (GĐ4). | `com.example.spike.recordstore` | [`modules/platform/recordstore/`](platform/recordstore/) |
 | `datasource` | platform | Dữ liệu, nội dung & truy vấn | Registry nguồn dữ liệu và query contract dùng chung Grid/Page/Report/Form: descriptor trường/capability, filter/sort/page/aggregate, permission/masking phía server. | Lưu trữ/truy vấn từng nguồn do module sở hữu (recordstore, work, identity, org, content, audit, dataobject, datadictionary, serviceregistry); query definition đã lưu (query); renderer báo cáo (report). | `com.example.spike.datasource` | [`modules/platform/datasource/`](platform/datasource/) |
 | `ledger` | platform | Dữ liệu, nội dung & truy vấn | Sổ cái generic: journal nhiều chân cân bằng debit=credit theo currency, kỳ open/closed/locked, dimension generic, append-only/reversal, số dư as-of và đối soát. | Biến động/rollup bản ghi (recordstore); định nghĩa loại bản ghi (recordmodel); biểu mẫu/trang mẫu (form/page). | `com.example.spike.ledger` | [`modules/platform/ledger/`](platform/ledger/) |
+| `datagraph` | platform | Dữ liệu, nội dung & truy vấn | Graph du lieu generic co kieu: node/edge versioned theo node cha, effective-date, explosion nhieu cap co quantity/factor, where-used, snapshot va impact. | Graph BPMN/CMMN (bpmn/cmmn), ban ghi nghiep vu (recordstore), master data lookup (masterdata). | `com.example.spike.datagraph` | [`modules/platform/datagraph/`](platform/datagraph/) |
 
 ## Platform — Tích hợp & kênh (4)
 
@@ -213,6 +214,7 @@ flowchart LR
     content
     dashboard
     datadictionary
+    datagraph
     dataobject
     datasource
     decisionservice
@@ -293,6 +295,9 @@ flowchart LR
   datadictionary --> datasource
   datadictionary --> kernel
   datadictionary --> security
+  datagraph --> audit
+  datagraph --> kernel
+  datagraph --> security
   dataobject --> audit
   dataobject --> datadictionary
   dataobject --> datasource
@@ -536,6 +541,9 @@ flowchart LR
 | `datadictionary` | `datasource`, `kernel`, `security` |
 | `dataobject` | `audit`, `datadictionary`, `datasource`, `kernel`, `recordmodel`, `recordstore`, `security`, `serviceregistry` |
 | `datasource` | `kernel`, `web` |
+| `datadictionary` | `kernel`, `security` |
+| `datagraph` | `audit`, `kernel`, `security` |
+| `dataobject` | `audit`, `datadictionary`, `kernel`, `recordmodel`, `recordstore`, `security`, `serviceregistry` |
 | `decisionservice` | `dmn`, `engineshared`, `form`, `history`, `kernel`, `page`, `security`, `web` |
 | `eventregistry` | `audit`, `cmmn`, `form`, `kernel`, `secrets`, `web` |
 | `expression` | — |
@@ -571,4 +579,6 @@ flowchart LR
 | `app` (assembly, ngoài 44) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `allocation`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `datasource`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 | `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
 | `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `ledger`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page`, `recordstore`, `security` |
+| `app` (assembly, ngoài 43) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `datagraph`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->

@@ -13,6 +13,7 @@ comments	business-operations
 content	data-content-query
 dashboard	presentation-form
 datadictionary	data-content-query
+datagraph	data-content-query
 dataobject	data-content-query
 datasource	data-content-query
 decisionservice	business-operations

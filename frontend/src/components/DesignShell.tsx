@@ -23,6 +23,7 @@ import { DefinitionEditor, newDefinition } from './DefinitionEditor';
 import { LogsPanel } from './LogsPanel';
 import { LedgerClosePanel } from './ledger/LedgerClosePanel';
 import { MasterDataPanel } from './MasterDataPanel';
+import { DataGraphPanel } from './DataGraphPanel';
 import { OpenApiImport } from './OpenApiImport';
 import { SlaPanel } from './SlaPanel';
 import {
@@ -145,6 +146,7 @@ const RecordHomePanel = lazy(() =>
 // Logs & OpenAPI import stay reachable as utility views inside Design.
 
 export type UtilityView = 'models' | 'records' | 'org' | 'identity' | 'ledger' | 'logs' | 'import';
+export type UtilityView = 'models' | 'records' | 'graphs' | 'org' | 'identity' | 'logs' | 'import';
 
 // Đọc label mỗi lần gọi để đổi VI/EN không bị đóng băng lúc load module.
 /** Key tự sinh từ tên (docs: key automatically filled from name):
@@ -886,6 +888,7 @@ export function DesignShell({ identity, utility, onUtilityChange,
           <span aria-hidden>/</span>
           <Btn variant="ghost" size="sm" className="current">
             {{ records: tr('design.records'),
+              graphs: tr('dataGraph.title'),
               org: tr('common.organization'), identity: tr('common.identity'),
               ledger: tr('ledger.title'),
               logs: tr('common.logs'), import: tr('design.importOpenAPI') }[utility]}
@@ -915,6 +918,9 @@ export function DesignShell({ identity, utility, onUtilityChange,
         </Suspense>
       )}
       {utility === 'ledger' && designViews.includes('ledger') && <LedgerClosePanel identity={identity} />}
+      {utility === 'graphs' && designViews.includes('graphs') && (
+        <DataGraphPanel identity={identity} />
+      )}
       {utility === 'logs' && designViews.includes('logs') && <LogsPanel identity={identity} />}
       {utility === 'import' && designViews.includes('import') && (
         <OpenApiImport
