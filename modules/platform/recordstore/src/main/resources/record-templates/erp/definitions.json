@@ -1,7 +1,7 @@
 {
   "contractVersion": 1,
   "status": "runtime",
-  "note": "Trang mẫu/Biểu mẫu ERP: bảng + chi tiết master-detail + nút hành động + in + biểu đồ báo cáo. Chuyển chứng từ tạo chứng từ đích ở trạng thái nháp với header/tham chiếu; dòng chứng từ nhập trên lưới master-detail (primitive forEach-create gắn cha là dòng nguồn nên không sao chép dòng tự động). Tab/lookup/dateRange chưa có ánh xạ trong hợp đồng template (converter chặn key lạ) nên không khai cấu hình chết; trường tham chiếu trong chi tiết/lưới dùng bộ chọn tham chiếu của runtime, tiền dùng element currency và cột currency. Bản ghi tồn theo kho (hàng@kho) phải tạo trước khi lập dòng chứng từ kho; dòng tham chiếu trực tiếp bản ghi tồn. In ấn qua API hiện cần quyền design:model:view (phân loại route của nền tảng), template không cấp được quyền này.",
+  "note": "Trang mẫu/Biểu mẫu ERP: bảng + chi tiết master-detail + nút hành động + in + biểu đồ báo cáo. Chuyển chứng từ sao chép dòng (forEach-create parentStepId) và tính hạn thanh toán từ điều khoản của đối tác. Tab/lookup/dateRange chưa có ánh xạ trong hợp đồng template (converter chặn key lạ) nên không khai cấu hình chết.",
   "definitions": [
     {
       "key": "erpPartnerPage",
@@ -2325,6 +2325,35 @@
                   "filterable": true,
                   "sortable": true,
                   "cellType": "badge"
+                },
+                {
+                  "name": "outstandingAmount",
+                  "label": {
+                    "vi": "Còn lại",
+                    "en": "Outstanding"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "agingBucket",
+                  "label": {
+                    "vi": "Tuổi nợ",
+                    "en": "Aging"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
                 }
               ],
               "searchFields": [
@@ -3558,6 +3587,35 @@
                   "filterable": true,
                   "sortable": true,
                   "cellType": "badge"
+                },
+                {
+                  "name": "outstandingAmount",
+                  "label": {
+                    "vi": "Còn lại",
+                    "en": "Outstanding"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "agingBucket",
+                  "label": {
+                    "vi": "Tuổi nợ",
+                    "en": "Aging"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
                 }
               ],
               "searchFields": [

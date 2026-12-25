@@ -317,6 +317,16 @@
         "sensitive": true,
         "projectable": false,
         "order": 13
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
       }
     ],
     "constraints": [
@@ -1513,6 +1523,16 @@
         },
         "projectable": false,
         "order": 11
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
       }
     ],
     "constraints": [
@@ -1599,7 +1619,6 @@
           "targetTypeKey": "erp_stock_balance",
           "onDelete": "BLOCK"
         },
-        "required": true,
         "indexed": true,
         "order": 4
       },
@@ -1962,6 +1981,39 @@
         },
         "projectable": false,
         "order": 11
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
+      },
+      {
+        "name": "paymentTerm",
+        "kind": "REFERENCE",
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment term"
+        },
+        "reference": {
+          "targetTypeKey": "erp_payment_term",
+          "onDelete": "BLOCK"
+        },
+        "order": 90
+      },
+      {
+        "name": "paymentDueDays",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Số ngày thanh toán",
+          "en": "Payment due days"
+        },
+        "defaultValue": "0",
+        "order": 91
       }
     ],
     "lockedStatuses": [
@@ -2261,7 +2313,6 @@
           "vi": "Tham chiếu hoá đơn điện tử",
           "en": "E-invoice reference"
         },
-        "indexed": true,
         "projectable": false,
         "order": 6
       },
@@ -2323,16 +2374,8 @@
           "vi": "Tổng chưa VAT",
           "en": "Subtotal excl. VAT"
         },
-        "aggregatable": true,
-        "rollup": {
-          "sourceKind": "childCollection",
-          "sourceTypeKey": "erp_purchase_invoice_line",
-          "childField": "lines",
-          "function": "sum",
-          "sourceField": "amount",
-          "scale": 2
-        },
-        "order": 11
+        "order": 11,
+        "computedExpression": "totalAmount - vatTotal"
       },
       {
         "name": "vatTotal",
@@ -2395,6 +2438,58 @@
         },
         "projectable": false,
         "order": 15
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
+      },
+      {
+        "name": "outstandingAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Còn phải thu/trả",
+          "en": "Outstanding"
+        },
+        "computedExpression": "totalAmount - paidAmount",
+        "order": 91,
+        "aggregatable": true
+      },
+      {
+        "name": "agingBucket",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nhóm tuổi nợ",
+          "en": "Aging bucket"
+        },
+        "computedExpression": "totalAmount - paidAmount <= 0 ? 'PAID' : daysBetween(dueDate, dateOf($now, 'Asia/Ho_Chi_Minh')) <= 0 ? 'CURRENT' : daysBetween(dueDate, dateOf($now, 'Asia/Ho_Chi_Minh')) <= 30 ? 'D1_30' : daysBetween(dueDate, dateOf($now, 'Asia/Ho_Chi_Minh')) <= 60 ? 'D31_60' : daysBetween(dueDate, dateOf($now, 'Asia/Ho_Chi_Minh')) <= 90 ? 'D61_90' : 'OVER_90'",
+        "order": 92,
+        "indexed": true
+      },
+      {
+        "name": "paymentDueDays",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Số ngày thanh toán",
+          "en": "Payment due days"
+        },
+        "defaultValue": "0",
+        "order": 91
+      },
+      {
+        "name": "partnerCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã đối tác",
+          "en": "Partner code"
+        },
+        "indexed": true,
+        "order": 92
       }
     ],
     "constraints": [
@@ -2815,6 +2910,16 @@
         },
         "projectable": false,
         "order": 11
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
       }
     ],
     "constraints": [
@@ -3224,6 +3329,16 @@
         },
         "projectable": false,
         "order": 12
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
       }
     ],
     "constraints": [
@@ -3310,7 +3425,6 @@
           "targetTypeKey": "erp_stock_balance",
           "onDelete": "BLOCK"
         },
-        "required": true,
         "indexed": true,
         "order": 4
       },
@@ -3664,6 +3778,39 @@
         },
         "projectable": false,
         "order": 11
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
+      },
+      {
+        "name": "paymentTerm",
+        "kind": "REFERENCE",
+        "labels": {
+          "vi": "Điều khoản thanh toán",
+          "en": "Payment term"
+        },
+        "reference": {
+          "targetTypeKey": "erp_payment_term",
+          "onDelete": "BLOCK"
+        },
+        "order": 90
+      },
+      {
+        "name": "paymentDueDays",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Số ngày thanh toán",
+          "en": "Payment due days"
+        },
+        "defaultValue": "0",
+        "order": 91
       }
     ],
     "lockedStatuses": [
@@ -4024,16 +4171,8 @@
           "vi": "Tổng chưa VAT",
           "en": "Subtotal excl. VAT"
         },
-        "aggregatable": true,
-        "rollup": {
-          "sourceKind": "childCollection",
-          "sourceTypeKey": "erp_sales_invoice_line",
-          "childField": "lines",
-          "function": "sum",
-          "sourceField": "amount",
-          "scale": 2
-        },
-        "order": 11
+        "order": 11,
+        "computedExpression": "totalAmount - vatTotal"
       },
       {
         "name": "vatTotal",
@@ -4096,6 +4235,58 @@
         },
         "projectable": false,
         "order": 15
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
+      },
+      {
+        "name": "outstandingAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Còn phải thu/trả",
+          "en": "Outstanding"
+        },
+        "computedExpression": "totalAmount - paidAmount",
+        "order": 91,
+        "aggregatable": true
+      },
+      {
+        "name": "agingBucket",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Nhóm tuổi nợ",
+          "en": "Aging bucket"
+        },
+        "computedExpression": "totalAmount - paidAmount <= 0 ? 'PAID' : daysBetween(dueDate, dateOf($now, 'Asia/Ho_Chi_Minh')) <= 0 ? 'CURRENT' : daysBetween(dueDate, dateOf($now, 'Asia/Ho_Chi_Minh')) <= 30 ? 'D1_30' : daysBetween(dueDate, dateOf($now, 'Asia/Ho_Chi_Minh')) <= 60 ? 'D31_60' : daysBetween(dueDate, dateOf($now, 'Asia/Ho_Chi_Minh')) <= 90 ? 'D61_90' : 'OVER_90'",
+        "order": 92,
+        "indexed": true
+      },
+      {
+        "name": "paymentDueDays",
+        "typeRef": "integer",
+        "labels": {
+          "vi": "Số ngày thanh toán",
+          "en": "Payment due days"
+        },
+        "defaultValue": "0",
+        "order": 91
+      },
+      {
+        "name": "partnerCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã đối tác",
+          "en": "Partner code"
+        },
+        "indexed": true,
+        "order": 92
       }
     ],
     "constraints": [
@@ -4860,6 +5051,32 @@
         },
         "projectable": false,
         "order": 9
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
+      },
+      {
+        "name": "allocatedAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đã phân bổ",
+          "en": "Allocated"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0 && $balanceAfter <= amount",
+          "guardMessage": "Tổng phân bổ vượt số tiền phiếu thu/chi"
+        },
+        "order": 93
       }
     ],
     "constraints": [
@@ -5041,6 +5258,32 @@
         },
         "projectable": false,
         "order": 9
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "defaultExpression": "'HQ'",
+        "order": 90
+      },
+      {
+        "name": "allocatedAmount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Đã phân bổ",
+          "en": "Allocated"
+        },
+        "aggregatable": true,
+        "movement": {
+          "scale": 2,
+          "reversalGuard": "enforce",
+          "guard": "$balanceAfter >= 0 && $balanceAfter <= amount",
+          "guardMessage": "Tổng phân bổ vượt số tiền phiếu thu/chi"
+        },
+        "order": 93
       }
     ],
     "constraints": [

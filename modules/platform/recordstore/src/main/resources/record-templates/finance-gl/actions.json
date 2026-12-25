@@ -1,0 +1,1888 @@
+[
+  {
+    "actionKey": "fin_post_journal_entry",
+    "labels": {
+      "vi": "Ghi sổ bút toán",
+      "en": "Post journal entry"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_journal_entry",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "balanced",
+        "expression": "$record.totalDebit == $record.totalCredit && $record.totalDebit > 0",
+        "message": "Bút toán phải cân Nợ = Có và lớn hơn 0"
+      },
+      {
+        "kind": "assert",
+        "stepId": "period_open",
+        "expression": "$record.period.status == 'OPEN'",
+        "message": "Kỳ kế toán đã khoá/đóng, không ghi sổ được"
+      },
+      {
+        "kind": "assert",
+        "stepId": "date_in_period",
+        "expression": "$record.entryDate >= $record.period.startDate && $record.entryDate <= $record.period.endDate",
+        "message": "Ngày ghi sổ nằm ngoài kỳ kế toán"
+      },
+      {
+        "kind": "forEach",
+        "stepId": "post_period_balance",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "post_period_balance",
+          "targetKind": "key",
+          "deltas": {
+            "debitTotal": {
+              "kind": "item",
+              "fieldName": "debit"
+            },
+            "creditTotal": {
+              "kind": "item",
+              "fieldName": "credit"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Ghi sổ bút toán theo kỳ"
+          },
+          "guardOverride": false,
+          "typeKey": "fin_account_period_balance",
+          "businessKey": {
+            "kind": "expression",
+            "expression": "$item.accountCode + '@' + $record.period.code"
+          },
+          "onMissing": "create",
+          "createFields": {
+            "code": {
+              "kind": "expression",
+              "expression": "$item.accountCode + '@' + $record.period.code"
+            },
+            "accountCode": {
+              "kind": "item",
+              "fieldName": "accountCode"
+            },
+            "accountName": {
+              "kind": "item",
+              "fieldName": "accountName"
+            },
+            "accountType": {
+              "kind": "item",
+              "fieldName": "accountType"
+            },
+            "reportLine": {
+              "kind": "item",
+              "fieldName": "reportLine"
+            },
+            "periodCode": {
+              "kind": "expression",
+              "expression": "$record.period.code"
+            },
+            "branch": {
+              "kind": "item",
+              "fieldName": "branch"
+            }
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "post_account_balance",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "post_account_balance",
+          "targetKind": "key",
+          "deltas": {
+            "debitTotal": {
+              "kind": "item",
+              "fieldName": "debit"
+            },
+            "creditTotal": {
+              "kind": "item",
+              "fieldName": "credit"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Ghi sổ bút toán vào tài khoản"
+          },
+          "guardOverride": false,
+          "typeKey": "fin_account",
+          "businessKey": {
+            "kind": "item",
+            "fieldName": "accountCode"
+          }
+        }
+      },
+      {
+        "kind": "transition",
+        "stepId": "post",
+        "transitionName": "post"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "fin_reverse_journal_entry",
+    "labels": {
+      "vi": "Đảo bút toán đã ghi",
+      "en": "Reverse posted journal entry"
+    },
+    "callerGroups": [
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_journal_entry",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "reverseMovementsOf",
+        "stepId": "reverse_movements",
+        "allowEmpty": false,
+        "reason": {
+          "kind": "literal",
+          "value": "Đảo bút toán"
+        },
+        "guardOverride": false
+      },
+      {
+        "kind": "transition",
+        "stepId": "reverse",
+        "transitionName": "reverse"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "fin_create_reversal_journal",
+    "labels": {
+      "vi": "Tạo bút toán đảo sang kỳ khác",
+      "en": "Create reversal journal in another period"
+    },
+    "callerGroups": [
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_journal_entry",
+    "inputs": [
+      {
+        "name": "code",
+        "required": true
+      },
+      {
+        "name": "entryDate",
+        "required": true
+      },
+      {
+        "name": "periodId",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "posted",
+        "expression": "$record.status == 'POSTED'",
+        "message": "Chỉ tạo bút toán đảo từ bút toán đã ghi sổ"
+      },
+      {
+        "kind": "create",
+        "stepId": "journal_doc",
+        "typeKey": "fin_journal_entry",
+        "fieldValues": {
+          "code": {
+            "kind": "input",
+            "inputName": "code"
+          },
+          "entryDate": {
+            "kind": "input",
+            "inputName": "entryDate"
+          },
+          "period": {
+            "kind": "input",
+            "inputName": "periodId"
+          },
+          "sourceType": {
+            "kind": "literal",
+            "value": "REVERSAL"
+          },
+          "sourceCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "sourceId": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "'Đảo bút toán ' + $record.code"
+          },
+          "reversalOf": {
+            "kind": "expression",
+            "expression": "$record.code"
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "copy_lines_swapped",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "create",
+          "stepId": "copy_lines_swapped",
+          "typeKey": "fin_journal_line",
+          "fieldValues": {
+            "accountCode": {
+              "kind": "item",
+              "fieldName": "accountCode"
+            },
+            "accountName": {
+              "kind": "item",
+              "fieldName": "accountName"
+            },
+            "accountType": {
+              "kind": "item",
+              "fieldName": "accountType"
+            },
+            "reportLine": {
+              "kind": "item",
+              "fieldName": "reportLine"
+            },
+            "partnerCode": {
+              "kind": "item",
+              "fieldName": "partnerCode"
+            },
+            "branch": {
+              "kind": "item",
+              "fieldName": "branch"
+            },
+            "debit": {
+              "kind": "item",
+              "fieldName": "credit"
+            },
+            "credit": {
+              "kind": "item",
+              "fieldName": "debit"
+            }
+          },
+          "parentStepId": "journal_doc"
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_lock_period",
+    "labels": {
+      "vi": "Khoá sổ kỳ",
+      "en": "Lock period"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "fin_period",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "lock",
+        "transitionName": "lock"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_unlock_period",
+    "labels": {
+      "vi": "Mở khoá kỳ",
+      "en": "Unlock period"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "fin_period",
+    "inputs": [
+      {
+        "name": "reason",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "unlock",
+        "transitionName": "unlock"
+      },
+      {
+        "kind": "update",
+        "stepId": "reason",
+        "typeKey": "fin_period",
+        "fieldValues": {
+          "lockReason": {
+            "kind": "input",
+            "inputName": "reason"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_close_period",
+    "labels": {
+      "vi": "Đóng kỳ",
+      "en": "Close period"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "fin_period",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "close",
+        "transitionName": "close"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_journal_from_sales_invoice",
+    "labels": {
+      "vi": "Lập bút toán từ hoá đơn bán",
+      "en": "Journal from sales invoice"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_sales_invoice",
+    "inputs": [
+      {
+        "name": "periodId",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "issued",
+        "expression": "$record.status == 'ISSUED' || $record.status == 'PAID'",
+        "message": "Hoá đơn bán phải ghi nhận phải thu trước khi lập bút toán"
+      },
+      {
+        "kind": "create",
+        "stepId": "journal_doc",
+        "typeKey": "fin_journal_entry",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "'BT-' + $record.code"
+          },
+          "entryDate": {
+            "kind": "expression",
+            "expression": "$record.issueDate"
+          },
+          "period": {
+            "kind": "input",
+            "inputName": "periodId"
+          },
+          "sourceType": {
+            "kind": "literal",
+            "value": "SALES_INVOICE"
+          },
+          "sourceCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "sourceId": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "literal",
+            "value": "Doanh thu và phải thu theo hoá đơn bán"
+          }
+        }
+      },
+      {
+        "kind": "create",
+        "stepId": "dr_receivable",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "131"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Phải thu khách hàng"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "ASSET"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_RECEIVABLE"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "expression",
+            "expression": "$record.totalAmount"
+          },
+          "credit": {
+            "kind": "literal",
+            "value": "0"
+          }
+        },
+        "parentStepId": "journal_doc"
+      },
+      {
+        "kind": "create",
+        "stepId": "cr_revenue",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "511"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Doanh thu bán hàng"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "REVENUE"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B02_REVENUE"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "credit": {
+            "kind": "expression",
+            "expression": "$record.subtotal"
+          }
+        },
+        "parentStepId": "journal_doc"
+      },
+      {
+        "kind": "create",
+        "stepId": "cr_vat",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "3331"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Thuế GTGT đầu ra"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "LIABILITY"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_TAX_PAYABLE"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "credit": {
+            "kind": "expression",
+            "expression": "$record.vatTotal"
+          }
+        },
+        "parentStepId": "journal_doc",
+        "when": "$record.vatTotal > 0"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_journal_from_purchase_invoice",
+    "labels": {
+      "vi": "Lập bút toán từ hoá đơn mua",
+      "en": "Journal from purchase invoice"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_purchase_invoice",
+    "inputs": [
+      {
+        "name": "periodId",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "issued",
+        "expression": "$record.status == 'ISSUED' || $record.status == 'PAID'",
+        "message": "Hoá đơn mua phải ghi nhận phải trả trước khi lập bút toán"
+      },
+      {
+        "kind": "create",
+        "stepId": "journal_doc",
+        "typeKey": "fin_journal_entry",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "'BT-' + $record.code"
+          },
+          "entryDate": {
+            "kind": "expression",
+            "expression": "$record.issueDate"
+          },
+          "period": {
+            "kind": "input",
+            "inputName": "periodId"
+          },
+          "sourceType": {
+            "kind": "literal",
+            "value": "PURCHASE_INVOICE"
+          },
+          "sourceCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "sourceId": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "literal",
+            "value": "Nhập hàng và phải trả theo hoá đơn mua"
+          }
+        }
+      },
+      {
+        "kind": "create",
+        "stepId": "dr_inventory",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "156"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Hàng hoá"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "ASSET"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_INVENTORY"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "expression",
+            "expression": "$record.subtotal"
+          },
+          "credit": {
+            "kind": "literal",
+            "value": "0"
+          }
+        },
+        "parentStepId": "journal_doc"
+      },
+      {
+        "kind": "create",
+        "stepId": "dr_vat",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "1331"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Thuế GTGT được khấu trừ"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "ASSET"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_TAX_RECEIVABLE"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "expression",
+            "expression": "$record.vatTotal"
+          },
+          "credit": {
+            "kind": "literal",
+            "value": "0"
+          }
+        },
+        "parentStepId": "journal_doc",
+        "when": "$record.vatTotal > 0"
+      },
+      {
+        "kind": "create",
+        "stepId": "cr_payable",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "331"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Phải trả người bán"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "LIABILITY"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_PAYABLE"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "credit": {
+            "kind": "expression",
+            "expression": "$record.totalAmount"
+          }
+        },
+        "parentStepId": "journal_doc"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_journal_from_goods_issue",
+    "labels": {
+      "vi": "Lập bút toán giá vốn từ phiếu xuất",
+      "en": "COGS journal from goods issue"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_goods_issue",
+    "inputs": [
+      {
+        "name": "periodId",
+        "required": true
+      },
+      {
+        "name": "costAmount",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "approved",
+        "expression": "$record.status == 'APPROVED' || $record.status == 'INVOICED'",
+        "message": "Phiếu xuất phải duyệt trước khi ghi giá vốn"
+      },
+      {
+        "kind": "assert",
+        "stepId": "cost",
+        "expression": "$input.costAmount > 0",
+        "message": "Giá vốn phải lớn hơn 0"
+      },
+      {
+        "kind": "create",
+        "stepId": "journal_doc",
+        "typeKey": "fin_journal_entry",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "'BT-' + $record.code"
+          },
+          "entryDate": {
+            "kind": "expression",
+            "expression": "$record.issueDate"
+          },
+          "period": {
+            "kind": "input",
+            "inputName": "periodId"
+          },
+          "sourceType": {
+            "kind": "literal",
+            "value": "GOODS_ISSUE"
+          },
+          "sourceCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "sourceId": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "literal",
+            "value": "Giá vốn hàng bán theo phiếu xuất"
+          }
+        }
+      },
+      {
+        "kind": "create",
+        "stepId": "dr_cogs",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "632"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Giá vốn hàng bán"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "EXPENSE"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B02_COGS"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "expression",
+            "expression": "$input.costAmount"
+          },
+          "credit": {
+            "kind": "literal",
+            "value": "0"
+          }
+        },
+        "parentStepId": "journal_doc"
+      },
+      {
+        "kind": "create",
+        "stepId": "cr_inventory",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "156"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Hàng hoá"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "ASSET"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_INVENTORY"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "credit": {
+            "kind": "expression",
+            "expression": "$input.costAmount"
+          }
+        },
+        "parentStepId": "journal_doc"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_journal_from_receipt",
+    "labels": {
+      "vi": "Lập bút toán từ phiếu thu",
+      "en": "Journal from receipt voucher"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_receipt_voucher",
+    "inputs": [
+      {
+        "name": "periodId",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "posted",
+        "expression": "$record.status == 'POSTED'",
+        "message": "Phiếu thu phải ghi sổ trước khi lập bút toán"
+      },
+      {
+        "kind": "create",
+        "stepId": "journal_doc",
+        "typeKey": "fin_journal_entry",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "'BT-' + $record.code"
+          },
+          "entryDate": {
+            "kind": "expression",
+            "expression": "$record.voucherDate"
+          },
+          "period": {
+            "kind": "input",
+            "inputName": "periodId"
+          },
+          "sourceType": {
+            "kind": "literal",
+            "value": "RECEIPT"
+          },
+          "sourceCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "sourceId": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "literal",
+            "value": "Thu tiền khách hàng"
+          }
+        }
+      },
+      {
+        "kind": "create",
+        "stepId": "dr_cash",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "expression",
+            "expression": "$record.cashAccount.kind == 'BANK' ? '112' : '111'"
+          },
+          "accountName": {
+            "kind": "expression",
+            "expression": "$record.cashAccount.kind == 'BANK' ? 'Tiền gửi không kỳ hạn' : 'Tiền mặt'"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "ASSET"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_CASH"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "debit": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          },
+          "credit": {
+            "kind": "literal",
+            "value": "0"
+          }
+        },
+        "parentStepId": "journal_doc"
+      },
+      {
+        "kind": "create",
+        "stepId": "cr_receivable",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "131"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Phải thu khách hàng"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "ASSET"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_RECEIVABLE"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "credit": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "parentStepId": "journal_doc"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_journal_from_payment",
+    "labels": {
+      "vi": "Lập bút toán từ phiếu chi",
+      "en": "Journal from payment voucher"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_payment_voucher",
+    "inputs": [
+      {
+        "name": "periodId",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "posted",
+        "expression": "$record.status == 'POSTED'",
+        "message": "Phiếu chi phải ghi sổ trước khi lập bút toán"
+      },
+      {
+        "kind": "create",
+        "stepId": "journal_doc",
+        "typeKey": "fin_journal_entry",
+        "fieldValues": {
+          "code": {
+            "kind": "expression",
+            "expression": "'BT-' + $record.code"
+          },
+          "entryDate": {
+            "kind": "expression",
+            "expression": "$record.voucherDate"
+          },
+          "period": {
+            "kind": "input",
+            "inputName": "periodId"
+          },
+          "sourceType": {
+            "kind": "literal",
+            "value": "PAYMENT"
+          },
+          "sourceCode": {
+            "kind": "expression",
+            "expression": "$record.code"
+          },
+          "sourceId": {
+            "kind": "expression",
+            "expression": "$record.id"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "literal",
+            "value": "Chi trả nhà cung cấp"
+          }
+        }
+      },
+      {
+        "kind": "create",
+        "stepId": "dr_payable",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "literal",
+            "value": "331"
+          },
+          "accountName": {
+            "kind": "literal",
+            "value": "Phải trả người bán"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "LIABILITY"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_PAYABLE"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "description": {
+            "kind": "expression",
+            "expression": "coalesce($record.code, '')"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "debit": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          },
+          "credit": {
+            "kind": "literal",
+            "value": "0"
+          }
+        },
+        "parentStepId": "journal_doc"
+      },
+      {
+        "kind": "create",
+        "stepId": "cr_cash",
+        "typeKey": "fin_journal_line",
+        "fieldValues": {
+          "accountCode": {
+            "kind": "expression",
+            "expression": "$record.cashAccount.kind == 'BANK' ? '112' : '111'"
+          },
+          "accountName": {
+            "kind": "expression",
+            "expression": "$record.cashAccount.kind == 'BANK' ? 'Tiền gửi không kỳ hạn' : 'Tiền mặt'"
+          },
+          "accountType": {
+            "kind": "literal",
+            "value": "ASSET"
+          },
+          "reportLine": {
+            "kind": "literal",
+            "value": "B01_CASH"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "debit": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "credit": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "parentStepId": "journal_doc"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_allocate_receipt",
+    "labels": {
+      "vi": "Phân bổ phiếu thu cho nhiều hoá đơn",
+      "en": "Allocate receipt to invoices"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_receipt_voucher",
+    "inputs": [
+      {
+        "name": "allocations",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "posted",
+        "expression": "$record.status == 'POSTED'",
+        "message": "Phiếu thu phải ghi sổ trước khi phân bổ"
+      },
+      {
+        "kind": "forEach",
+        "stepId": "create_allocations",
+        "source": {
+          "kind": "inputArray",
+          "inputName": "allocations"
+        },
+        "inner": {
+          "kind": "create",
+          "stepId": "create_allocations",
+          "typeKey": "fin_ar_allocation",
+          "fieldValues": {
+            "code": {
+              "kind": "item",
+              "fieldName": "code"
+            },
+            "receiptVoucher": {
+              "kind": "expression",
+              "expression": "$record.id"
+            },
+            "salesInvoice": {
+              "kind": "item",
+              "fieldName": "salesInvoiceId"
+            },
+            "partnerCode": {
+              "kind": "expression",
+              "expression": "$record.partner.code"
+            },
+            "branch": {
+              "kind": "expression",
+              "expression": "$record.branch"
+            },
+            "allocationDate": {
+              "kind": "expression",
+              "expression": "$record.voucherDate"
+            },
+            "amount": {
+              "kind": "item",
+              "fieldName": "amount"
+            }
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "invoice_paid",
+        "source": {
+          "kind": "inputArray",
+          "inputName": "allocations"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "invoice_paid",
+          "targetKind": "itemReference",
+          "deltas": {
+            "paidAmount": {
+              "kind": "item",
+              "fieldName": "amount"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Phân bổ thu tiền theo hoá đơn"
+          },
+          "guardOverride": false,
+          "typeKey": "erp_sales_invoice",
+          "referenceField": "salesInvoiceId"
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "voucher_allocated",
+        "source": {
+          "kind": "inputArray",
+          "inputName": "allocations"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "voucher_allocated",
+          "targetKind": "self",
+          "deltas": {
+            "allocatedAmount": {
+              "kind": "item",
+              "fieldName": "amount"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Phân bổ phiếu thu"
+          },
+          "guardOverride": false
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_allocate_payment",
+    "labels": {
+      "vi": "Phân bổ phiếu chi cho nhiều hoá đơn",
+      "en": "Allocate payment to invoices"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "erp_payment_voucher",
+    "inputs": [
+      {
+        "name": "allocations",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "posted",
+        "expression": "$record.status == 'POSTED'",
+        "message": "Phiếu chi phải ghi sổ trước khi phân bổ"
+      },
+      {
+        "kind": "forEach",
+        "stepId": "create_allocations",
+        "source": {
+          "kind": "inputArray",
+          "inputName": "allocations"
+        },
+        "inner": {
+          "kind": "create",
+          "stepId": "create_allocations",
+          "typeKey": "fin_ap_allocation",
+          "fieldValues": {
+            "code": {
+              "kind": "item",
+              "fieldName": "code"
+            },
+            "paymentVoucher": {
+              "kind": "expression",
+              "expression": "$record.id"
+            },
+            "purchaseInvoice": {
+              "kind": "item",
+              "fieldName": "purchaseInvoiceId"
+            },
+            "partnerCode": {
+              "kind": "expression",
+              "expression": "$record.partner.code"
+            },
+            "branch": {
+              "kind": "expression",
+              "expression": "$record.branch"
+            },
+            "allocationDate": {
+              "kind": "expression",
+              "expression": "$record.voucherDate"
+            },
+            "amount": {
+              "kind": "item",
+              "fieldName": "amount"
+            }
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "invoice_paid",
+        "source": {
+          "kind": "inputArray",
+          "inputName": "allocations"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "invoice_paid",
+          "targetKind": "itemReference",
+          "deltas": {
+            "paidAmount": {
+              "kind": "item",
+              "fieldName": "amount"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Phân bổ chi tiền theo hoá đơn"
+          },
+          "guardOverride": false,
+          "typeKey": "erp_purchase_invoice",
+          "referenceField": "purchaseInvoiceId"
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "voucher_allocated",
+        "source": {
+          "kind": "inputArray",
+          "inputName": "allocations"
+        },
+        "inner": {
+          "kind": "appendMovement",
+          "stepId": "voucher_allocated",
+          "targetKind": "self",
+          "deltas": {
+            "allocatedAmount": {
+              "kind": "item",
+              "fieldName": "amount"
+            }
+          },
+          "reason": {
+            "kind": "literal",
+            "value": "Phân bổ phiếu chi"
+          },
+          "guardOverride": false
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_reverse_ar_allocation",
+    "labels": {
+      "vi": "Huỷ phân bổ thu tiền",
+      "en": "Reverse receivable allocation"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_ar_allocation",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "invoice_unpaid",
+        "targetKind": "reference",
+        "deltas": {
+          "paidAmount": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ phân bổ thu tiền"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_sales_invoice",
+        "referenceField": "salesInvoice"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "voucher_unallocated",
+        "targetKind": "reference",
+        "deltas": {
+          "allocatedAmount": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ phân bổ phiếu thu"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_receipt_voucher",
+        "referenceField": "receiptVoucher"
+      },
+      {
+        "kind": "transition",
+        "stepId": "reverse",
+        "transitionName": "reverse"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_reverse_ap_allocation",
+    "labels": {
+      "vi": "Huỷ phân bổ chi tiền",
+      "en": "Reverse payable allocation"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_ap_allocation",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "invoice_unpaid",
+        "targetKind": "reference",
+        "deltas": {
+          "paidAmount": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ phân bổ chi tiền"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_purchase_invoice",
+        "referenceField": "purchaseInvoice"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "voucher_unallocated",
+        "targetKind": "reference",
+        "deltas": {
+          "allocatedAmount": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ phân bổ phiếu chi"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_payment_voucher",
+        "referenceField": "paymentVoucher"
+      },
+      {
+        "kind": "transition",
+        "stepId": "reverse",
+        "transitionName": "reverse"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_apply_offset",
+    "labels": {
+      "vi": "Áp dụng bù trừ công nợ",
+      "en": "Apply receivable/payable offset"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_offset",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "same_partner",
+        "expression": "$record.salesInvoice.partnerCode == $record.partnerCode && $record.purchaseInvoice.partnerCode == $record.partnerCode",
+        "message": "Bù trừ chỉ áp dụng cho hoá đơn của cùng đối tác"
+      },
+      {
+        "kind": "assert",
+        "stepId": "amount_ok",
+        "expression": "$record.amount > 0 && $record.amount <= $record.salesInvoice.outstandingAmount && $record.amount <= $record.purchaseInvoice.outstandingAmount",
+        "message": "Số bù trừ vượt công nợ còn lại của hoá đơn"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "ar_down",
+        "targetKind": "reference",
+        "deltas": {
+          "paidAmount": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Bù trừ phải thu"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_sales_invoice",
+        "referenceField": "salesInvoice"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "ap_down",
+        "targetKind": "reference",
+        "deltas": {
+          "paidAmount": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Bù trừ phải trả"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_purchase_invoice",
+        "referenceField": "purchaseInvoice"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "partner_down",
+        "targetKind": "reference",
+        "deltas": {
+          "receivable": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          },
+          "payable": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Bù trừ công nợ đối tác"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_partner",
+        "referenceField": "partner"
+      },
+      {
+        "kind": "transition",
+        "stepId": "apply",
+        "transitionName": "apply"
+      }
+    ],
+    "sod": {
+      "notCreator": true,
+      "notLastModifier": false
+    }
+  },
+  {
+    "actionKey": "fin_reverse_offset",
+    "labels": {
+      "vi": "Huỷ bù trừ công nợ",
+      "en": "Reverse offset"
+    },
+    "callerGroups": [
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_offset",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "appendMovement",
+        "stepId": "ar_up",
+        "targetKind": "reference",
+        "deltas": {
+          "paidAmount": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ bù trừ phải thu"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_sales_invoice",
+        "referenceField": "salesInvoice"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "ap_up",
+        "targetKind": "reference",
+        "deltas": {
+          "paidAmount": {
+            "kind": "expression",
+            "expression": "-$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ bù trừ phải trả"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_purchase_invoice",
+        "referenceField": "purchaseInvoice"
+      },
+      {
+        "kind": "appendMovement",
+        "stepId": "partner_up",
+        "targetKind": "reference",
+        "deltas": {
+          "receivable": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          },
+          "payable": {
+            "kind": "expression",
+            "expression": "$record.amount"
+          }
+        },
+        "reason": {
+          "kind": "literal",
+          "value": "Huỷ bù trừ công nợ đối tác"
+        },
+        "guardOverride": false,
+        "typeKey": "erp_partner",
+        "referenceField": "partner"
+      },
+      {
+        "kind": "transition",
+        "stepId": "reverse",
+        "transitionName": "reverse"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_match_statement_line",
+    "labels": {
+      "vi": "Khớp dòng sao kê với chứng từ",
+      "en": "Match bank statement line"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_bank_statement_line",
+    "inputs": [
+      {
+        "name": "voucherCode",
+        "required": true
+      },
+      {
+        "name": "matchedAmount",
+        "required": true
+      }
+    ],
+    "steps": [
+      {
+        "kind": "assert",
+        "stepId": "amount_ok",
+        "expression": "$input.matchedAmount > 0 && $input.matchedAmount <= abs($record.amount)",
+        "message": "Số tiền khớp vượt số tiền dòng sao kê"
+      },
+      {
+        "kind": "update",
+        "stepId": "match",
+        "typeKey": "fin_bank_statement_line",
+        "fieldValues": {
+          "matchedVoucherCode": {
+            "kind": "input",
+            "inputName": "voucherCode"
+          },
+          "matchStatus": {
+            "kind": "literal",
+            "value": "MATCHED"
+          },
+          "matchedAmount": {
+            "kind": "input",
+            "inputName": "matchedAmount"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_unmatch_statement_line",
+    "labels": {
+      "vi": "Huỷ khớp dòng sao kê",
+      "en": "Unmatch bank statement line"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_bank_statement_line",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "update",
+        "stepId": "unmatch",
+        "typeKey": "fin_bank_statement_line",
+        "fieldValues": {
+          "matchedVoucherCode": {
+            "kind": "literal",
+            "value": null
+          },
+          "matchStatus": {
+            "kind": "literal",
+            "value": "UNMATCHED"
+          },
+          "matchedAmount": {
+            "kind": "literal",
+            "value": "0"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_reconcile_statement",
+    "labels": {
+      "vi": "Chốt đối chiếu ngân hàng",
+      "en": "Complete bank reconciliation"
+    },
+    "callerGroups": [
+      "accountant",
+      "chief-accountant",
+      "manager"
+    ],
+    "targetTypeKey": "fin_bank_statement",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "reconcile",
+        "transitionName": "reconcile"
+      }
+    ]
+  },
+  {
+    "actionKey": "fin_reopen_statement",
+    "labels": {
+      "vi": "Mở lại đối chiếu ngân hàng",
+      "en": "Reopen bank reconciliation"
+    },
+    "callerGroups": [
+      "chief-accountant"
+    ],
+    "targetTypeKey": "fin_bank_statement",
+    "inputs": [],
+    "steps": [
+      {
+        "kind": "transition",
+        "stepId": "reopen",
+        "transitionName": "reopen"
+      }
+    ]
+  }
+]

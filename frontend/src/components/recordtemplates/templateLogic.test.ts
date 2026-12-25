@@ -51,6 +51,8 @@ describe('templateLogic', () => {
     expect(summaryLine(summary, 'vi')).toContain('2 loại');
     expect(summaryLine(summary, 'vi')).toContain('4 màn hình');
     expect(summaryLine(summary, 'en')).toContain('2 types');
+    expect(summaryLine({ ...summary, dependsOn: ['erp'] }, 'vi'))
+      .toContain('cần gói erp');
   });
 
   it('nút cài khoá tới khi xem trước đúng hậu tố hiện tại', () => {

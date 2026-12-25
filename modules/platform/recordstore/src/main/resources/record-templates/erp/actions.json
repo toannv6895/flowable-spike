@@ -90,6 +90,62 @@
           "warehouseCode": {
             "kind": "expression",
             "expression": "$record.warehouse.code"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "paymentTerm": {
+            "kind": "expression",
+            "expression": "$record.paymentTerm.id"
+          },
+          "paymentDueDays": {
+            "kind": "expression",
+            "expression": "coalesce($record.paymentTerm.dueDays, 0)"
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "copy_lines",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "create",
+          "stepId": "copy_lines",
+          "typeKey": "erp_goods_receipt_line",
+          "parentStepId": "receipt_doc",
+          "fieldValues": {
+            "item": {
+              "kind": "item",
+              "fieldName": "item"
+            },
+            "itemCode": {
+              "kind": "item",
+              "fieldName": "itemCode"
+            },
+            "itemKind": {
+              "kind": "item",
+              "fieldName": "itemKind"
+            },
+            "qty": {
+              "kind": "item",
+              "fieldName": "qty"
+            },
+            "unitPrice": {
+              "kind": "item",
+              "fieldName": "unitPrice"
+            },
+            "discountRate": {
+              "kind": "item",
+              "fieldName": "discountRate"
+            },
+            "vatRate": {
+              "kind": "item",
+              "fieldName": "vatRate"
+            }
           }
         }
       },
@@ -234,7 +290,7 @@
           },
           "dueDate": {
             "kind": "expression",
-            "expression": "$record.receiptDate"
+            "expression": "addDays($record.receiptDate, coalesce($record.paymentDueDays, 0))"
           },
           "partner": {
             "kind": "expression",
@@ -251,6 +307,66 @@
           "purchaseOrder": {
             "kind": "expression",
             "expression": "$record.purchaseOrder.id"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "paymentTerm": {
+            "kind": "expression",
+            "expression": "$record.paymentTerm.id"
+          },
+          "paymentDueDays": {
+            "kind": "expression",
+            "expression": "coalesce($record.paymentDueDays, 0)"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "copy_lines",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "create",
+          "stepId": "copy_lines",
+          "typeKey": "erp_purchase_invoice_line",
+          "parentStepId": "pinvoice_doc",
+          "fieldValues": {
+            "item": {
+              "kind": "item",
+              "fieldName": "item"
+            },
+            "itemCode": {
+              "kind": "item",
+              "fieldName": "itemCode"
+            },
+            "itemKind": {
+              "kind": "item",
+              "fieldName": "itemKind"
+            },
+            "qty": {
+              "kind": "item",
+              "fieldName": "qty"
+            },
+            "unitPrice": {
+              "kind": "item",
+              "fieldName": "unitPrice"
+            },
+            "discountRate": {
+              "kind": "item",
+              "fieldName": "discountRate"
+            },
+            "vatRate": {
+              "kind": "item",
+              "fieldName": "vatRate"
+            }
           }
         }
       },
@@ -386,6 +502,58 @@
           "deliveryDate": {
             "kind": "expression",
             "expression": "$record.validUntil"
+          },
+          "paymentTerm": {
+            "kind": "expression",
+            "expression": "$record.paymentTerm.id"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "copy_lines",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "create",
+          "stepId": "copy_lines",
+          "typeKey": "erp_sales_order_line",
+          "parentStepId": "order_doc",
+          "fieldValues": {
+            "item": {
+              "kind": "item",
+              "fieldName": "item"
+            },
+            "itemCode": {
+              "kind": "item",
+              "fieldName": "itemCode"
+            },
+            "itemKind": {
+              "kind": "item",
+              "fieldName": "itemKind"
+            },
+            "qty": {
+              "kind": "item",
+              "fieldName": "qty"
+            },
+            "unitPrice": {
+              "kind": "item",
+              "fieldName": "unitPrice"
+            },
+            "discountRate": {
+              "kind": "item",
+              "fieldName": "discountRate"
+            },
+            "vatRate": {
+              "kind": "item",
+              "fieldName": "vatRate"
+            }
           }
         }
       },
@@ -494,6 +662,62 @@
           "warehouseCode": {
             "kind": "expression",
             "expression": "$record.warehouse.code"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "paymentTerm": {
+            "kind": "expression",
+            "expression": "$record.paymentTerm.id"
+          },
+          "paymentDueDays": {
+            "kind": "expression",
+            "expression": "coalesce($record.paymentTerm.dueDays, 0)"
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "copy_lines",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "create",
+          "stepId": "copy_lines",
+          "typeKey": "erp_goods_issue_line",
+          "parentStepId": "issue_doc",
+          "fieldValues": {
+            "item": {
+              "kind": "item",
+              "fieldName": "item"
+            },
+            "itemCode": {
+              "kind": "item",
+              "fieldName": "itemCode"
+            },
+            "itemKind": {
+              "kind": "item",
+              "fieldName": "itemKind"
+            },
+            "qty": {
+              "kind": "item",
+              "fieldName": "qty"
+            },
+            "unitPrice": {
+              "kind": "item",
+              "fieldName": "unitPrice"
+            },
+            "discountRate": {
+              "kind": "item",
+              "fieldName": "discountRate"
+            },
+            "vatRate": {
+              "kind": "item",
+              "fieldName": "vatRate"
+            }
           }
         }
       },
@@ -639,7 +863,7 @@
           },
           "dueDate": {
             "kind": "expression",
-            "expression": "$record.issueDate"
+            "expression": "addDays($record.issueDate, coalesce($record.paymentDueDays, 0))"
           },
           "partner": {
             "kind": "expression",
@@ -656,6 +880,66 @@
           "salesOrder": {
             "kind": "expression",
             "expression": "$record.salesOrder.id"
+          },
+          "branch": {
+            "kind": "expression",
+            "expression": "$record.branch"
+          },
+          "paymentTerm": {
+            "kind": "expression",
+            "expression": "$record.paymentTerm.id"
+          },
+          "paymentDueDays": {
+            "kind": "expression",
+            "expression": "coalesce($record.paymentDueDays, 0)"
+          },
+          "partnerCode": {
+            "kind": "expression",
+            "expression": "$record.partner.code"
+          }
+        }
+      },
+      {
+        "kind": "forEach",
+        "stepId": "copy_lines",
+        "source": {
+          "kind": "childCollection",
+          "childField": "lines"
+        },
+        "inner": {
+          "kind": "create",
+          "stepId": "copy_lines",
+          "typeKey": "erp_sales_invoice_line",
+          "parentStepId": "sinvoice_doc",
+          "fieldValues": {
+            "item": {
+              "kind": "item",
+              "fieldName": "item"
+            },
+            "itemCode": {
+              "kind": "item",
+              "fieldName": "itemCode"
+            },
+            "itemKind": {
+              "kind": "item",
+              "fieldName": "itemKind"
+            },
+            "qty": {
+              "kind": "item",
+              "fieldName": "qty"
+            },
+            "unitPrice": {
+              "kind": "item",
+              "fieldName": "unitPrice"
+            },
+            "discountRate": {
+              "kind": "item",
+              "fieldName": "discountRate"
+            },
+            "vatRate": {
+              "kind": "item",
+              "fieldName": "vatRate"
+            }
           }
         }
       },

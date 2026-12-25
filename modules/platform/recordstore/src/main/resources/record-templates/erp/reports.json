@@ -302,5 +302,105 @@
       ],
       "filter": null
     }
+  },
+  {
+    "key": "erp_receivable_outstanding_by_partner",
+    "labels": {
+      "vi": "Phải thu còn lại theo khách hàng",
+      "en": "Receivable outstanding by customer"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_sales_invoice",
+      "groupByField": "partner",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "outstandingAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      }
+    }
+  },
+  {
+    "key": "erp_receivable_aging",
+    "labels": {
+      "vi": "Tuổi nợ phải thu",
+      "en": "Receivable aging"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_sales_invoice",
+      "groupByField": "agingBucket",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "outstandingAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      }
+    }
+  },
+  {
+    "key": "erp_payable_outstanding_by_partner",
+    "labels": {
+      "vi": "Phải trả còn lại theo nhà cung cấp",
+      "en": "Payable outstanding by supplier"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_purchase_invoice",
+      "groupByField": "partner",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "outstandingAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      }
+    }
+  },
+  {
+    "key": "erp_payable_aging",
+    "labels": {
+      "vi": "Tuổi nợ phải trả",
+      "en": "Payable aging"
+    },
+    "definition": {
+      "sourceTypeKey": "erp_purchase_invoice",
+      "groupByField": "agingBucket",
+      "measures": [
+        {
+          "function": "SUM",
+          "field": "outstandingAmount"
+        },
+        {
+          "function": "COUNT"
+        }
+      ],
+      "filter": {
+        "field": "status",
+        "op": "eq",
+        "value": "ISSUED"
+      }
+    }
   }
 ]

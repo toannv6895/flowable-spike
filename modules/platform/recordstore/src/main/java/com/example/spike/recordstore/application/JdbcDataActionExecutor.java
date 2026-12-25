@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -1345,7 +1346,9 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                         append.targetTypeKey(), append.targetId())
                         .orElseThrow(this::notFoundTarget);
                 requireRowScope(view, Operation.UPDATE);
-                requireSod(view);
+                // SoD chỉ áp đích chính của hành động, không áp đích
+                // movement: bản ghi số dư tạo-or-get trong chính lệnh
+                // này có createdBy = actor nên sẽ tự chặn mọi lần ghi sổ.
             }
         }
 
@@ -1518,7 +1521,7 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                                 ErrorCodes.ACTION_INPUT_INVALID,
                                 "Thiếu đầu vào " + v.inputName());
                     }
-                    yield command.safeInput().get(v.inputName());
+                    yield normalizeValue(command.safeInput().get(v.inputName()));
                 }
                 case DataActionCommand.FieldValue.Expression v ->
                         evaluate(v.expression(), item);
@@ -1731,10 +1734,10 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                                     ErrorCodes.ACTION_INPUT_INVALID,
                                     "Thiếu đầu vào " + v.inputName());
                         }
-                        yield command.safeInput().get(v.inputName());
+                        yield normalizeValue(command.safeInput().get(v.inputName()));
                     }
                     case DataActionCommand.FieldValue.Expression v ->
-                            normalizeValue(evaluate(v.expression()));
+                            normalizeValue(evaluate(v.expression(), item));
                     case DataActionCommand.FieldValue.StepRef v ->
                             createdByStep.get(v.stepId()).id().toString();
                     case DataActionCommand.FieldValue.ItemRef v ->
@@ -1798,6 +1801,10 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 case BigDecimal decimal ->
                         decimal.stripTrailingZeros().toPlainString();
                 case Instant instant -> instant.toString();
+                case LocalDate date -> date.toString();
+                case Number number -> new BigDecimal(
+                        number.toString()).stripTrailingZeros()
+                        .toPlainString();
                 default -> value;
             };
         }
@@ -1850,9 +1857,18 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                 }
                 case null, default -> Map.of();
             };
+            // Bản ghi thật: ép theo kiểu trường (mã tài khoản "131"
+            // là chuỗi, không thành số). Phần tử inputArray không có
+            // định nghĩa: giữ suy luận số cho delta movement.
+            RecordTypeDefinition itemDef = item instanceof RecordView view
+                    ? store.definition(actor, view.typeKey()).orElse(null)
+                    : null;
             for (Map.Entry<String, Object> entry : raw.entrySet()) {
                 Object value = entry.getValue();
-                if (value instanceof String text
+                if (itemDef != null) {
+                    value = coerceTyped(
+                            itemDef.field(entry.getKey()), value);
+                } else if (value instanceof String text
                         && !entry.getKey().equals("id")
                         && !entry.getKey().endsWith("Ref")) {
                     try {
@@ -1866,7 +1882,42 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             return out;
         }
 
-        /** $record: dữ liệu đích chính (decimal đã ép kiểu) + hệ thống. */
+        /**
+         * Ép giá trị lưu trữ theo kiểu trường cho biểu thức hành động:
+         * số thành BigDecimal, ngày thành LocalDate, thời điểm thành
+         * Instant — để hàm như addDays/daysBetween dùng được trên
+         * $record. Giá trị không parse được giữ nguyên chuỗi
+         * (fail-closed ở hàm biểu thức, không nuốt lỗi dữ liệu).
+         */
+        private Object coerceTyped(FieldDef field, Object value) {
+            if (field == null || !(value instanceof String text)
+                    || field.typeRef() == null) {
+                return value;
+            }
+            String type = field.typeRef().trim().toLowerCase();
+            try {
+                if (NUMERIC_REFS.contains(type)) {
+                    return new BigDecimal(text);
+                }
+                if (type.equals("date")) {
+                    return LocalDate.parse(text.trim());
+                }
+                if (type.equals("datetime")
+                        || type.equals("timestamp")) {
+                    try {
+                        return Instant.parse(text.trim());
+                    } catch (RuntimeException notInstant) {
+                        return OffsetDateTime.parse(text.trim())
+                                .toInstant();
+                    }
+                }
+            } catch (RuntimeException unparsable) {
+                return value;
+            }
+            return value;
+        }
+
+        /** $record: dữ liệu đích chính (đã ép kiểu) + hệ thống. */
         private Map<String, Object> recordContext() {
             if (target == null) {
                 return Map.of();
@@ -1887,19 +1938,10 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
             }
             for (Map.Entry<String, Object> entry
                     : current.data().entrySet()) {
-                Object value = entry.getValue();
                 FieldDef field = definition == null ? null
                         : definition.field(entry.getKey());
-                if (field != null && value instanceof String text
-                        && field.typeRef() != null && NUMERIC_REFS.contains(
-                                field.typeRef().trim().toLowerCase())) {
-                    try {
-                        value = new BigDecimal(text);
-                    } catch (NumberFormatException ignored) {
-                        value = text;
-                    }
-                }
-                record.put(entry.getKey(), value);
+                record.put(entry.getKey(),
+                        coerceTyped(field, entry.getValue()));
             }
             record.put("status", current.status());
             record.put("createdBy", current.createdBy());
@@ -1951,22 +1993,10 @@ public class JdbcDataActionExecutor implements DataActionExecutor {
                         }
                         for (Map.Entry<String, Object> e
                                 : refView.data().entrySet()) {
-                            Object value = e.getValue();
                             FieldDef refField = refDef == null ? null
                                     : refDef.field(e.getKey());
-                            if (refField != null
-                                    && value instanceof String s
-                                    && refField.typeRef() != null
-                                    && NUMERIC_REFS.contains(refField
-                                            .typeRef().trim()
-                                            .toLowerCase())) {
-                                try {
-                                    value = new BigDecimal(s);
-                                } catch (NumberFormatException ignored) {
-                                    value = s;
-                                }
-                            }
-                            ref.put(e.getKey(), value);
+                            ref.put(e.getKey(),
+                                    coerceTyped(refField, e.getValue()));
                         }
                         ref.put("status", refView.status());
                         ref.put("id", refView.id().toString());

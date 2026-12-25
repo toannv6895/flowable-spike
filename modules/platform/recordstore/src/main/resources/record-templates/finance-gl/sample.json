@@ -1,0 +1,376 @@
+[
+  {
+    "sampleKey": "acct-111",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "111",
+      "name": "Tiền mặt",
+      "accountType": "ASSET",
+      "normalSide": "DEBIT",
+      "reportLine": "B01_CASH",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "111"
+  },
+  {
+    "sampleKey": "acct-112",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "112",
+      "name": "Tiền gửi không kỳ hạn",
+      "accountType": "ASSET",
+      "normalSide": "DEBIT",
+      "reportLine": "B01_CASH",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "112"
+  },
+  {
+    "sampleKey": "acct-131",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "131",
+      "name": "Phải thu khách hàng",
+      "accountType": "ASSET",
+      "normalSide": "DEBIT",
+      "reportLine": "B01_RECEIVABLE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "131"
+  },
+  {
+    "sampleKey": "acct-1331",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "1331",
+      "name": "Thuế GTGT được khấu trừ",
+      "accountType": "ASSET",
+      "normalSide": "DEBIT",
+      "reportLine": "B01_TAX_RECEIVABLE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "1331"
+  },
+  {
+    "sampleKey": "acct-141",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "141",
+      "name": "Tạm ứng",
+      "accountType": "ASSET",
+      "normalSide": "DEBIT",
+      "reportLine": "B01_RECEIVABLE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "141"
+  },
+  {
+    "sampleKey": "acct-156",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "156",
+      "name": "Hàng hoá",
+      "accountType": "ASSET",
+      "normalSide": "DEBIT",
+      "reportLine": "B01_INVENTORY",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "156"
+  },
+  {
+    "sampleKey": "acct-211",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "211",
+      "name": "Tài sản cố định hữu hình",
+      "accountType": "ASSET",
+      "normalSide": "DEBIT",
+      "reportLine": "B01_FIXED_ASSET",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "211"
+  },
+  {
+    "sampleKey": "acct-214",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "214",
+      "name": "Hao mòn TSCĐ",
+      "accountType": "ASSET",
+      "normalSide": "DEBIT",
+      "reportLine": "B01_FIXED_ASSET",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "214"
+  },
+  {
+    "sampleKey": "acct-331",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "331",
+      "name": "Phải trả người bán",
+      "accountType": "LIABILITY",
+      "normalSide": "CREDIT",
+      "reportLine": "B01_PAYABLE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "331"
+  },
+  {
+    "sampleKey": "acct-3331",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "3331",
+      "name": "Thuế GTGT đầu ra",
+      "accountType": "LIABILITY",
+      "normalSide": "CREDIT",
+      "reportLine": "B01_TAX_PAYABLE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "3331"
+  },
+  {
+    "sampleKey": "acct-3334",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "3334",
+      "name": "Thuế TNDN phải nộp",
+      "accountType": "LIABILITY",
+      "normalSide": "CREDIT",
+      "reportLine": "B01_TAX_PAYABLE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "3334"
+  },
+  {
+    "sampleKey": "acct-341",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "341",
+      "name": "Vay và nợ thuê tài chính",
+      "accountType": "LIABILITY",
+      "normalSide": "CREDIT",
+      "reportLine": "B01_DEBT",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "341"
+  },
+  {
+    "sampleKey": "acct-411",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "411",
+      "name": "Vốn đầu tư của chủ sở hữu",
+      "accountType": "EQUITY",
+      "normalSide": "CREDIT",
+      "reportLine": "B01_EQUITY",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "411"
+  },
+  {
+    "sampleKey": "acct-421",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "421",
+      "name": "Lợi nhuận chưa phân phối",
+      "accountType": "EQUITY",
+      "normalSide": "CREDIT",
+      "reportLine": "B01_EQUITY",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "421"
+  },
+  {
+    "sampleKey": "acct-511",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "511",
+      "name": "Doanh thu bán hàng",
+      "accountType": "REVENUE",
+      "normalSide": "CREDIT",
+      "reportLine": "B02_REVENUE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "511"
+  },
+  {
+    "sampleKey": "acct-515",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "515",
+      "name": "Doanh thu tài chính",
+      "accountType": "REVENUE",
+      "normalSide": "CREDIT",
+      "reportLine": "B02_FIN_INCOME",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "515"
+  },
+  {
+    "sampleKey": "acct-521",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "521",
+      "name": "Các khoản giảm trừ doanh thu",
+      "accountType": "REVENUE",
+      "normalSide": "CREDIT",
+      "reportLine": "B02_REVENUE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "521"
+  },
+  {
+    "sampleKey": "acct-632",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "632",
+      "name": "Giá vốn hàng bán",
+      "accountType": "EXPENSE",
+      "normalSide": "DEBIT",
+      "reportLine": "B02_COGS",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "632"
+  },
+  {
+    "sampleKey": "acct-635",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "635",
+      "name": "Chi phí tài chính",
+      "accountType": "EXPENSE",
+      "normalSide": "DEBIT",
+      "reportLine": "B02_FIN_EXPENSE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "635"
+  },
+  {
+    "sampleKey": "acct-641",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "641",
+      "name": "Chi phí bán hàng",
+      "accountType": "EXPENSE",
+      "normalSide": "DEBIT",
+      "reportLine": "B02_SELLING",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "641"
+  },
+  {
+    "sampleKey": "acct-642",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "642",
+      "name": "Chi phí quản lý doanh nghiệp",
+      "accountType": "EXPENSE",
+      "normalSide": "DEBIT",
+      "reportLine": "B02_ADMIN",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "642"
+  },
+  {
+    "sampleKey": "acct-711",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "711",
+      "name": "Thu nhập khác",
+      "accountType": "REVENUE",
+      "normalSide": "CREDIT",
+      "reportLine": "B02_OTHER_INCOME",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "711"
+  },
+  {
+    "sampleKey": "acct-811",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "811",
+      "name": "Chi phí khác",
+      "accountType": "EXPENSE",
+      "normalSide": "DEBIT",
+      "reportLine": "B02_OTHER_EXPENSE",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "811"
+  },
+  {
+    "sampleKey": "acct-821",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "821",
+      "name": "Chi phí thuế TNDN",
+      "accountType": "EXPENSE",
+      "normalSide": "DEBIT",
+      "reportLine": "B02_TAX",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "821"
+  },
+  {
+    "sampleKey": "acct-911",
+    "typeKey": "fin_account",
+    "data": {
+      "code": "911",
+      "name": "Xác định kết quả kinh doanh",
+      "accountType": "EQUITY",
+      "normalSide": "CREDIT",
+      "reportLine": "B02_RESULT",
+      "isPostable": true,
+      "branch": "HQ"
+    },
+    "businessKey": "911"
+  },
+  {
+    "sampleKey": "period-2026-12",
+    "typeKey": "fin_period",
+    "data": {
+      "code": "2026-12",
+      "name": "Tháng 12/2026",
+      "startDate": "2026-12-01",
+      "endDate": "2026-12-31",
+      "branch": "HQ"
+    },
+    "businessKey": "2026-12"
+  },
+  {
+    "sampleKey": "period-2027-01",
+    "typeKey": "fin_period",
+    "data": {
+      "code": "2027-01",
+      "name": "Tháng 01/2027",
+      "startDate": "2027-01-01",
+      "endDate": "2027-01-31",
+      "branch": "HQ"
+    },
+    "businessKey": "2027-01"
+  }
+]

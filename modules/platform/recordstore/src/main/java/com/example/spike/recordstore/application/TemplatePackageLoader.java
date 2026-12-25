@@ -118,7 +118,7 @@ public class TemplatePackageLoader {
                 workspaceApp(manifest),
                 topoSort(types), actions, grants, reports, prints,
                 sample, screens, surfaceAccess, approvals,
-                text(manifest, "kind"), dependencies(manifest),
+                text(manifest, "kind"), dependencies(manifest, key),
                 appShell(files),
                 convertList(files, PERSONAS,
                         new TypeReference<
@@ -172,24 +172,35 @@ public class TemplatePackageLoader {
                 workspaceLabels, appKey, appLabels);
     }
 
-    /** Phụ thuộc gói khai trong manifest v2 (dependsOn). */
+    /**
+     * Phụ thuộc gói tuỳ chọn trong manifest: khai thì mỗi mục phải
+     * có mã gói hợp lệ, version tối thiểu >= 1, không tự phụ thuộc,
+     * không trùng. Khai nửa vời là cấu hình chết, chặn tại loader.
+     */
     private List<TemplatePackage.Dependency> dependencies(
-            JsonNode manifest) {
+            JsonNode manifest, String ownKey) {
         JsonNode node = manifest.get("dependsOn");
         if (node == null || node.isNull()) {
             return List.of();
         }
         if (!node.isArray()) {
-            throw invalid("dependsOn phải là mảng");
+            throw invalid("Manifest dependsOn phải là mảng");
         }
         List<TemplatePackage.Dependency> out = new ArrayList<>();
-        for (JsonNode dep : node) {
-            String depKey = text(dep, "templateKey");
-            int minVersion = dep.path("minVersion").asInt(1);
-            if (depKey == null || depKey.isBlank() || minVersion < 1) {
-                throw invalid("dependsOn thiếu templateKey/minVersion");
+        Set<String> seen = new HashSet<>();
+        for (JsonNode entry : node) {
+            String depKey = entry != null && entry.isObject()
+                    ? text(entry, "templateKey") : null;
+            int minVersion = entry != null && entry.isObject()
+                    ? entry.path("minVersion").asInt(0) : 0;
+            if (depKey == null || !validDesignKey(depKey)
+                    || minVersion < 1 || depKey.equals(ownKey)
+                    || !seen.add(depKey)) {
+                throw invalid("Manifest dependsOn không hợp lệ: "
+                        + entry);
             }
-            out.add(new TemplatePackage.Dependency(depKey, minVersion));
+            out.add(new TemplatePackage.Dependency(depKey,
+                    minVersion));
         }
         return out;
     }
@@ -466,13 +477,16 @@ public class TemplatePackageLoader {
                         + action.actionKey());
             }
             if (action.targetTypeKey() != null
-                    && !typeKeys.contains(action.targetTypeKey())) {
+                    && !typeKeys.contains(action.targetTypeKey())
+                    && pkg.dependsOn().isEmpty()) {
                 throw invalid("Hành động " + action.actionKey()
-                        + " trỏ loại ngoài gói");
+                        + " trỏ loại ngoài gói (khai dependsOn nếu "
+                        + "loại thuộc gói phụ thuộc)");
             }
         }
         for (DataGrant grant : pkg.grants()) {
-            if (!typeKeys.contains(grant.typeKey())) {
+            if (!typeKeys.contains(grant.typeKey())
+                    && pkg.dependsOn().isEmpty()) {
                 throw invalid("Grant trỏ loại ngoài gói: "
                         + grant.typeKey());
             }
@@ -768,15 +782,18 @@ public class TemplatePackageLoader {
         pkg.reports().forEach(r -> reportKeys.add(r.key()));
         Set<String> printKeys = new HashSet<>();
         pkg.printTemplates().forEach(p -> printKeys.add(p.key()));
+        boolean externalAllowed = !pkg.dependsOn().isEmpty();
         for (TemplatePackage.ScreenDefinition screen : pkg.screens()) {
             if (!screenKeys.add(screen.key())) {
                 throw invalid("Trùng mã màn hình trong gói: "
                         + screen.key());
             }
             JsonNode schema = mapper.valueToTree(screen.schema());
-            for (JsonNode component : schema.path("components")) {
+            for (JsonNode component : allComponents(
+                    schema.path("components"))) {
                 JsonNode binding = component.get("recordBinding");
-                if (binding != null && binding.isObject()) {
+                if (binding != null && binding.isObject()
+                        && !externalAllowed) {
                     checkScreenRef(screen, "loại bản ghi",
                             text(binding, "typeKey"), typeKeys);
                     checkScreenRef(screen, "hành động",
@@ -788,7 +805,8 @@ public class TemplatePackageLoader {
                             printKeys);
                 }
                 JsonNode source = component.get("valueSource");
-                if (source != null && source.isObject()) {
+                if (source != null && source.isObject()
+                        && !externalAllowed) {
                     checkScreenRef(screen, "loại bản ghi",
                             text(source, "typeKey"), typeKeys);
                     validateValueSource(screen, source, typeKeys);
@@ -832,6 +850,23 @@ public class TemplatePackageLoader {
                         + sourceKey);
             }
         }
+    /** Mọi element kể cả lồng trong container (tabs/panel/...). */
+    private List<JsonNode> allComponents(JsonNode components) {
+        List<JsonNode> out = new ArrayList<>();
+        if (components != null && components.isArray()) {
+            for (JsonNode component : components) {
+                out.add(component);
+                out.addAll(allComponents(
+                        component.path("components")));
+                for (String groupField : List.of("tabs", "sections",
+                        "steps")) {
+                    for (JsonNode group : component
+                            .path(groupField)) {
+                        out.addAll(allComponents(
+                                group.path("components")));
+                    }
+                }
+        return out;
     }
 
     private void checkScreenRef(

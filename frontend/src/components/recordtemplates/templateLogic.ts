@@ -32,6 +32,7 @@ const STRINGS = {
     actions: 'hành động',
     screens: 'màn hình',
     sampleRows: 'dòng mẫu',
+    requires: 'cần gói',
     create: 'Tạo mới',
     already: 'Đã có',
     merge: 'Hợp nhất quyền',
@@ -77,6 +78,7 @@ const STRINGS = {
     actions: 'actions',
     screens: 'screens',
     sampleRows: 'sample rows',
+    requires: 'requires',
     create: 'Create',
     already: 'Present',
     merge: 'Merge access',
@@ -138,6 +140,8 @@ export function summaryLine(
       : []),
     ...((summary.menuCount ?? 0) > 0
       ? [`${summary.menuCount} ${templateText(locale, 'menus')}`]
+    ...(summary.dependsOn?.length
+      ? [`${templateText(locale, 'requires')} ${summary.dependsOn.map((d) => d.templateKey).join(', ')}`]
       : []),
   ].join(' · ');
 }

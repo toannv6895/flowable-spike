@@ -1,0 +1,2548 @@
+{
+  "contractVersion": 1,
+  "status": "runtime",
+  "note": "Trang mẫu/Biểu mẫu kế toán tổng hợp. Trang Tổng quan là placeholder: field gắn nguồn hệ thống (Việc/Hồ sơ) và custom (từ điển/đối tượng dữ liệu/dịch vụ) ngay trên element, không trang nguồn dữ liệu riêng. Bút toán từ chứng từ ERP lập ở trạng thái nháp, ghi sổ tách người lập (SoD).",
+  "definitions": [
+    {
+      "key": "finOverviewPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Tổng quan tài chính",
+        "en": "Finance overview"
+      },
+      "schema": {
+        "key": "finOverviewPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Tổng quan tài chính",
+          "en": "Finance overview"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finOverviewHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Tổng quan tài chính",
+              "en": "Finance overview"
+            }
+          },
+          {
+            "id": "finOverviewTrialChart",
+            "type": "chart",
+            "chartType": "bar",
+            "span": 6,
+            "label": {
+              "vi": "Cân đối phát sinh theo tài khoản",
+              "en": "Trial balance by account"
+            },
+            "reportKey": "fin_trial_balance",
+            "recordBinding": {
+              "typeKey": "fin_account_period_balance"
+            }
+          },
+          {
+            "id": "finOverviewAgingChart",
+            "type": "chart",
+            "chartType": "bar",
+            "span": 6,
+            "label": {
+              "vi": "Tuổi nợ phải thu",
+              "en": "Receivable aging"
+            },
+            "reportKey": "erp_receivable_aging",
+            "recordBinding": {
+              "typeKey": "erp_sales_invoice"
+            }
+          },
+          {
+            "id": "finOverviewAccountType",
+            "type": "select",
+            "span": 4,
+            "label": {
+              "vi": "Loại tài khoản (từ điển)",
+              "en": "Account type (dictionary)"
+            },
+            "variable": "accountTypeFilter",
+            "datasource": {
+              "type": "dictionary",
+              "dictionaryKey": "finance",
+              "typeName": "AccountType"
+            }
+          },
+          {
+            "id": "finOverviewAccountObject",
+            "type": "dataObjectSelect",
+            "span": 4,
+            "label": {
+              "vi": "Tài khoản (đối tượng dữ liệu)",
+              "en": "Account (data object)"
+            },
+            "variable": "accountObject",
+            "datasource": {
+              "type": "dataObject",
+              "definitionKey": "finAccountObject"
+            }
+          },
+          {
+            "id": "finOverviewBankService",
+            "type": "serviceModelSelect",
+            "span": 4,
+            "label": {
+              "vi": "Tài khoản ngân hàng (dịch vụ)",
+              "en": "Bank account (service)"
+            },
+            "variable": "bankServiceAccount",
+            "datasource": {
+              "type": "serviceRegistry",
+              "serviceKey": "finBankService",
+              "operationKey": "listAccounts"
+            }
+          },
+          {
+            "id": "finOverviewTasks",
+            "type": "taskList",
+            "span": 6,
+            "label": {
+              "vi": "Việc cần xử lý",
+              "en": "Tasks"
+            },
+            "columns": [
+              {
+                "name": "name",
+                "label": {
+                  "vi": "Việc",
+                  "en": "Task"
+                }
+              },
+              {
+                "name": "assignee",
+                "label": {
+                  "vi": "Người thực hiện",
+                  "en": "Assignee"
+                }
+              },
+              {
+                "name": "dueDate",
+                "label": {
+                  "vi": "Hạn",
+                  "en": "Due date"
+                }
+              }
+            ]
+          },
+          {
+            "id": "finOverviewCases",
+            "type": "caseList",
+            "span": 6,
+            "label": {
+              "vi": "Hồ sơ",
+              "en": "Cases"
+            },
+            "columns": [
+              {
+                "name": "name",
+                "label": {
+                  "vi": "Hồ sơ",
+                  "en": "Case"
+                }
+              },
+              {
+                "name": "caseDefinitionKey",
+                "label": {
+                  "vi": "Định nghĩa",
+                  "en": "Definition"
+                }
+              },
+              {
+                "name": "startTime",
+                "label": {
+                  "vi": "Bắt đầu",
+                  "en": "Start time"
+                }
+              }
+            ]
+          },
+          {
+            "id": "finOverviewJournalTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Bút toán gần đây",
+              "en": "Recent journal entries"
+            },
+            "excelMode": "export",
+            "recordBinding": {
+              "typeKey": "fin_journal_entry",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số chứng từ",
+                    "en": "Entry no."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "entryDate",
+                  "label": {
+                    "vi": "Ngày ghi sổ",
+                    "en": "Posting date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "sourceCode",
+                  "label": {
+                    "vi": "Chứng từ nguồn",
+                    "en": "Source"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "totalDebit",
+                  "label": {
+                    "vi": "Tổng Nợ",
+                    "en": "Debit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "totalCredit",
+                  "label": {
+                    "vi": "Tổng Có",
+                    "en": "Credit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "sourceCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedFinOverviewJournalId",
+              "pageSize": 10,
+              "showTotal": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finJournalPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Bút toán",
+        "en": "Journal entries"
+      },
+      "schema": {
+        "key": "finJournalPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Bút toán",
+          "en": "Journal entries"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finJournalPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Bút toán",
+              "en": "Journal entries"
+            }
+          },
+          {
+            "id": "finJournalPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách bút toán",
+              "en": "List"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finJournalPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finJournalPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_journal_entry",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số chứng từ",
+                    "en": "Entry no."
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "entryDate",
+                  "label": {
+                    "vi": "Ngày ghi sổ",
+                    "en": "Posting date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "period",
+                  "label": {
+                    "vi": "Kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "sourceType",
+                  "label": {
+                    "vi": "Nguồn",
+                    "en": "Source"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "sourceCode",
+                  "label": {
+                    "vi": "Chứng từ nguồn",
+                    "en": "Source doc"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "totalDebit",
+                  "label": {
+                    "vi": "Tổng Nợ",
+                    "en": "Debit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "totalCredit",
+                  "label": {
+                    "vi": "Tổng Có",
+                    "en": "Credit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedFinJournalPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "finJournalPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "fin_journal_entry",
+              "recordIdVariable": "selectedFinJournalPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code"
+                },
+                {
+                  "name": "entryDate"
+                },
+                {
+                  "name": "period"
+                },
+                {
+                  "name": "sourceType"
+                },
+                {
+                  "name": "sourceCode"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "description"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "totalDebit",
+                  "readOnly": true
+                },
+                {
+                  "name": "totalCredit",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "finJournalPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Ghi sổ",
+              "en": "Post"
+            },
+            "actionKey": "fin_post_journal_entry",
+            "span": 4,
+            "variant": "primary",
+            "confirm": {
+              "title": {
+                "vi": "Ghi sổ",
+                "en": "Post"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finJournalPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finJournalPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_journal_entry",
+              "recordIdVariable": "selectedFinJournalPageId"
+            }
+          },
+          {
+            "id": "finJournalPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Đảo bút toán",
+              "en": "Reverse"
+            },
+            "actionKey": "fin_reverse_journal_entry",
+            "span": 4,
+            "variant": "default",
+            "confirm": {
+              "title": {
+                "vi": "Đảo bút toán",
+                "en": "Reverse"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finJournalPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finJournalPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_journal_entry",
+              "recordIdVariable": "selectedFinJournalPageId"
+            }
+          },
+          {
+            "id": "finJournalPageAction2",
+            "type": "actionButton",
+            "label": {
+              "vi": "Tạo bút toán đảo",
+              "en": "Create reversal"
+            },
+            "actionKey": "fin_create_reversal_journal",
+            "span": 4,
+            "variant": "default",
+            "confirm": {
+              "title": {
+                "vi": "Tạo bút toán đảo",
+                "en": "Create reversal"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finJournalPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finJournalPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_journal_entry",
+              "recordIdVariable": "selectedFinJournalPageId",
+              "inputs": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số bút toán đảo",
+                    "en": "Reversal no."
+                  },
+                  "required": true
+                },
+                {
+                  "name": "entryDate",
+                  "label": {
+                    "vi": "Ngày ghi sổ",
+                    "en": "Posting date"
+                  },
+                  "required": true
+                },
+                {
+                  "name": "periodId",
+                  "label": {
+                    "vi": "Kỳ kế toán",
+                    "en": "Period"
+                  },
+                  "required": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "finJournalPagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "fin_journal_entry_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "fin_journal_entry",
+              "recordIdVariable": "selectedFinJournalPageId"
+            }
+          },
+          {
+            "id": "finJournalPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Bút toán theo chứng từ nguồn",
+              "en": "Journal by source"
+            },
+            "span": 12,
+            "reportKey": "fin_journal_by_source",
+            "recordBinding": {
+              "typeKey": "fin_journal_entry"
+            }
+          },
+          {
+            "id": "finJournalPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "fin_journal_entry",
+              "recordIdVariable": "selectedFinJournalPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finAccountPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Hệ thống tài khoản",
+        "en": "Chart of accounts"
+      },
+      "schema": {
+        "key": "finAccountPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Hệ thống tài khoản",
+          "en": "Chart of accounts"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finAccountPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Hệ thống tài khoản",
+              "en": "Chart of accounts"
+            }
+          },
+          {
+            "id": "finAccountPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách hệ thống tài khoản",
+              "en": "List"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finAccountPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finAccountPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_account",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Số hiệu",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "name",
+                  "label": {
+                    "vi": "Tên tài khoản",
+                    "en": "Name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "accountType",
+                  "label": {
+                    "vi": "Loại",
+                    "en": "Type"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "normalSide",
+                  "label": {
+                    "vi": "Bên dư",
+                    "en": "Normal side"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "reportLine",
+                  "label": {
+                    "vi": "Dòng báo cáo",
+                    "en": "Statement line"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "debitTotal",
+                  "label": {
+                    "vi": "Luỹ kế Nợ",
+                    "en": "Debit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "creditTotal",
+                  "label": {
+                    "vi": "Luỹ kế Có",
+                    "en": "Credit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "balance",
+                  "label": {
+                    "vi": "Số dư",
+                    "en": "Balance"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "name"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedFinAccountPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "finAccountPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "fin_account",
+              "recordIdVariable": "selectedFinAccountPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code"
+                },
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "accountType"
+                },
+                {
+                  "name": "normalSide"
+                },
+                {
+                  "name": "parentCode"
+                },
+                {
+                  "name": "reportLine"
+                },
+                {
+                  "name": "isPostable"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "debitTotal",
+                  "readOnly": true
+                },
+                {
+                  "name": "creditTotal",
+                  "readOnly": true
+                },
+                {
+                  "name": "balance",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "finAccountPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Số dư theo loại tài khoản",
+              "en": "Balance by account type"
+            },
+            "span": 12,
+            "reportKey": "fin_account_balance_by_type",
+            "recordBinding": {
+              "typeKey": "fin_account"
+            }
+          },
+          {
+            "id": "finAccountPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "fin_account",
+              "recordIdVariable": "selectedFinAccountPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finPeriodPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Kỳ kế toán",
+        "en": "Accounting periods"
+      },
+      "schema": {
+        "key": "finPeriodPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Kỳ kế toán",
+          "en": "Accounting periods"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finPeriodPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Kỳ kế toán",
+              "en": "Accounting periods"
+            }
+          },
+          {
+            "id": "finPeriodPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách kỳ kế toán",
+              "en": "List"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finPeriodPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finPeriodPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_period",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "name",
+                  "label": {
+                    "vi": "Tên kỳ",
+                    "en": "Name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "startDate",
+                  "label": {
+                    "vi": "Từ ngày",
+                    "en": "From"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "endDate",
+                  "label": {
+                    "vi": "Đến ngày",
+                    "en": "To"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedFinPeriodPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "finPeriodPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "fin_period",
+              "recordIdVariable": "selectedFinPeriodPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code"
+                },
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "startDate"
+                },
+                {
+                  "name": "endDate"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "lockReason",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "finPeriodPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Khoá sổ kỳ",
+              "en": "Lock period"
+            },
+            "actionKey": "fin_lock_period",
+            "span": 4,
+            "variant": "primary",
+            "confirm": {
+              "title": {
+                "vi": "Khoá sổ kỳ",
+                "en": "Lock period"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finPeriodPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finPeriodPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_period",
+              "recordIdVariable": "selectedFinPeriodPageId"
+            }
+          },
+          {
+            "id": "finPeriodPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Mở khoá kỳ",
+              "en": "Unlock period"
+            },
+            "actionKey": "fin_unlock_period",
+            "span": 4,
+            "variant": "default",
+            "confirm": {
+              "title": {
+                "vi": "Mở khoá kỳ",
+                "en": "Unlock period"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finPeriodPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finPeriodPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_period",
+              "recordIdVariable": "selectedFinPeriodPageId",
+              "inputs": [
+                {
+                  "name": "reason",
+                  "label": {
+                    "vi": "Lý do mở khoá",
+                    "en": "Unlock reason"
+                  },
+                  "required": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "finPeriodPageAction2",
+            "type": "actionButton",
+            "label": {
+              "vi": "Đóng kỳ",
+              "en": "Close period"
+            },
+            "actionKey": "fin_close_period",
+            "span": 4,
+            "variant": "default",
+            "confirm": {
+              "title": {
+                "vi": "Đóng kỳ",
+                "en": "Close period"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finPeriodPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finPeriodPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_period",
+              "recordIdVariable": "selectedFinPeriodPageId"
+            }
+          },
+          {
+            "id": "finPeriodPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "fin_period",
+              "recordIdVariable": "selectedFinPeriodPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finTrialBalancePage",
+      "modelType": "page",
+      "name": {
+        "vi": "Cân đối phát sinh",
+        "en": "Trial balance"
+      },
+      "schema": {
+        "key": "finTrialBalancePage",
+        "modelType": "page",
+        "name": {
+          "vi": "Cân đối phát sinh",
+          "en": "Trial balance"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finTrialBalancePageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Cân đối phát sinh",
+              "en": "Trial balance"
+            }
+          },
+          {
+            "id": "finTrialBalancePageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách cân đối phát sinh",
+              "en": "List"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finTrialBalancePageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finTrialBalancePageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_account_period_balance",
+              "columns": [
+                {
+                  "name": "accountCode",
+                  "label": {
+                    "vi": "Tài khoản",
+                    "en": "Account"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "accountName",
+                  "label": {
+                    "vi": "Tên tài khoản",
+                    "en": "Name"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "periodCode",
+                  "label": {
+                    "vi": "Kỳ",
+                    "en": "Period"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "debitTotal",
+                  "label": {
+                    "vi": "Phát sinh Nợ",
+                    "en": "Debit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "creditTotal",
+                  "label": {
+                    "vi": "Phát sinh Có",
+                    "en": "Credit"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "balance",
+                  "label": {
+                    "vi": "Số dư",
+                    "en": "Balance"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                }
+              ],
+              "searchFields": [
+                "code",
+                "accountCode"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedFinTrialBalancePageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "finTrialBalancePageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "fin_account_period_balance",
+              "recordIdVariable": "selectedFinTrialBalancePageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code"
+                },
+                {
+                  "name": "accountCode"
+                },
+                {
+                  "name": "accountName"
+                },
+                {
+                  "name": "accountType"
+                },
+                {
+                  "name": "reportLine"
+                },
+                {
+                  "name": "periodCode"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "debitTotal",
+                  "readOnly": true
+                },
+                {
+                  "name": "creditTotal",
+                  "readOnly": true
+                },
+                {
+                  "name": "balance",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "finTrialBalancePagePrint",
+            "type": "button",
+            "label": {
+              "vi": "In",
+              "en": "Print"
+            },
+            "printTemplateKey": "fin_trial_balance_print",
+            "span": 4,
+            "recordBinding": {
+              "typeKey": "fin_account_period_balance",
+              "recordIdVariable": "selectedFinTrialBalancePageId"
+            }
+          },
+          {
+            "id": "finTrialBalancePageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Cân đối phát sinh theo tài khoản",
+              "en": "Trial balance by account"
+            },
+            "span": 12,
+            "reportKey": "fin_trial_balance",
+            "recordBinding": {
+              "typeKey": "fin_account_period_balance"
+            }
+          },
+          {
+            "id": "finTrialBalancePageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "fin_account_period_balance",
+              "recordIdVariable": "selectedFinTrialBalancePageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finArAllocationPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Phân bổ thu tiền",
+        "en": "Receivable allocations"
+      },
+      "schema": {
+        "key": "finArAllocationPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Phân bổ thu tiền",
+          "en": "Receivable allocations"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finArAllocationPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Phân bổ thu tiền",
+              "en": "Receivable allocations"
+            }
+          },
+          {
+            "id": "finArAllocationPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách phân bổ thu tiền",
+              "en": "List"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finArAllocationPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finArAllocationPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã phân bổ",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "receiptVoucher",
+                  "label": {
+                    "vi": "Phiếu thu",
+                    "en": "Receipt"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "salesInvoice",
+                  "label": {
+                    "vi": "Hoá đơn bán",
+                    "en": "Sales invoice"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "partnerCode",
+                  "label": {
+                    "vi": "Khách hàng",
+                    "en": "Customer"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "allocationDate",
+                  "label": {
+                    "vi": "Ngày phân bổ",
+                    "en": "Date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedFinArAllocationPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "finArAllocationPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation",
+              "recordIdVariable": "selectedFinArAllocationPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code"
+                },
+                {
+                  "name": "receiptVoucher"
+                },
+                {
+                  "name": "salesInvoice"
+                },
+                {
+                  "name": "partnerCode"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "allocationDate"
+                },
+                {
+                  "name": "amount"
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "finArAllocationPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Huỷ phân bổ",
+              "en": "Reverse allocation"
+            },
+            "actionKey": "fin_reverse_ar_allocation",
+            "span": 4,
+            "variant": "primary",
+            "confirm": {
+              "title": {
+                "vi": "Huỷ phân bổ",
+                "en": "Reverse allocation"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finArAllocationPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finArAllocationPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation",
+              "recordIdVariable": "selectedFinArAllocationPageId"
+            }
+          },
+          {
+            "id": "finArAllocationPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Phân bổ thu theo khách hàng",
+              "en": "Allocation by customer"
+            },
+            "span": 12,
+            "reportKey": "fin_ar_allocation_by_partner",
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation"
+            }
+          },
+          {
+            "id": "finArAllocationPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation",
+              "recordIdVariable": "selectedFinArAllocationPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finApAllocationPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Phân bổ chi tiền",
+        "en": "Payable allocations"
+      },
+      "schema": {
+        "key": "finApAllocationPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Phân bổ chi tiền",
+          "en": "Payable allocations"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finApAllocationPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Phân bổ chi tiền",
+              "en": "Payable allocations"
+            }
+          },
+          {
+            "id": "finApAllocationPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách phân bổ chi tiền",
+              "en": "List"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finApAllocationPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finApAllocationPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_ap_allocation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã phân bổ",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "paymentVoucher",
+                  "label": {
+                    "vi": "Phiếu chi",
+                    "en": "Payment"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "purchaseInvoice",
+                  "label": {
+                    "vi": "Hoá đơn mua",
+                    "en": "Purchase invoice"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "partnerCode",
+                  "label": {
+                    "vi": "Nhà cung cấp",
+                    "en": "Supplier"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "allocationDate",
+                  "label": {
+                    "vi": "Ngày phân bổ",
+                    "en": "Date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedFinApAllocationPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "finApAllocationPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "fin_ap_allocation",
+              "recordIdVariable": "selectedFinApAllocationPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code"
+                },
+                {
+                  "name": "paymentVoucher"
+                },
+                {
+                  "name": "purchaseInvoice"
+                },
+                {
+                  "name": "partnerCode"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "allocationDate"
+                },
+                {
+                  "name": "amount"
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "finApAllocationPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Huỷ phân bổ",
+              "en": "Reverse allocation"
+            },
+            "actionKey": "fin_reverse_ap_allocation",
+            "span": 4,
+            "variant": "primary",
+            "confirm": {
+              "title": {
+                "vi": "Huỷ phân bổ",
+                "en": "Reverse allocation"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finApAllocationPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finApAllocationPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_ap_allocation",
+              "recordIdVariable": "selectedFinApAllocationPageId"
+            }
+          },
+          {
+            "id": "finApAllocationPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Phân bổ chi theo nhà cung cấp",
+              "en": "Allocation by supplier"
+            },
+            "span": 12,
+            "reportKey": "fin_ap_allocation_by_partner",
+            "recordBinding": {
+              "typeKey": "fin_ap_allocation"
+            }
+          },
+          {
+            "id": "finApAllocationPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "fin_ap_allocation",
+              "recordIdVariable": "selectedFinApAllocationPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finOffsetPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Bù trừ công nợ",
+        "en": "Receivable/payable offsets"
+      },
+      "schema": {
+        "key": "finOffsetPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Bù trừ công nợ",
+          "en": "Receivable/payable offsets"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finOffsetPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Bù trừ công nợ",
+              "en": "Receivable/payable offsets"
+            }
+          },
+          {
+            "id": "finOffsetPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách bù trừ công nợ",
+              "en": "List"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finOffsetPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finOffsetPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_offset",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã bù trừ",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "partner",
+                  "label": {
+                    "vi": "Đối tác",
+                    "en": "Partner"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "salesInvoice",
+                  "label": {
+                    "vi": "Hoá đơn bán",
+                    "en": "Sales invoice"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "purchaseInvoice",
+                  "label": {
+                    "vi": "Hoá đơn mua",
+                    "en": "Purchase invoice"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "offsetDate",
+                  "label": {
+                    "vi": "Ngày bù trừ",
+                    "en": "Date"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedFinOffsetPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "finOffsetPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "fin_offset",
+              "recordIdVariable": "selectedFinOffsetPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code"
+                },
+                {
+                  "name": "partner"
+                },
+                {
+                  "name": "salesInvoice"
+                },
+                {
+                  "name": "purchaseInvoice"
+                },
+                {
+                  "name": "offsetDate"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "amount"
+                },
+                {
+                  "name": "note"
+                }
+              ]
+            }
+          },
+          {
+            "id": "finOffsetPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Áp dụng bù trừ",
+              "en": "Apply offset"
+            },
+            "actionKey": "fin_apply_offset",
+            "span": 4,
+            "variant": "primary",
+            "confirm": {
+              "title": {
+                "vi": "Áp dụng bù trừ",
+                "en": "Apply offset"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finOffsetPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finOffsetPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_offset",
+              "recordIdVariable": "selectedFinOffsetPageId"
+            }
+          },
+          {
+            "id": "finOffsetPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Huỷ bù trừ",
+              "en": "Reverse offset"
+            },
+            "actionKey": "fin_reverse_offset",
+            "span": 4,
+            "variant": "default",
+            "confirm": {
+              "title": {
+                "vi": "Huỷ bù trừ",
+                "en": "Reverse offset"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finOffsetPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finOffsetPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_offset",
+              "recordIdVariable": "selectedFinOffsetPageId"
+            }
+          },
+          {
+            "id": "finOffsetPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "fin_offset",
+              "recordIdVariable": "selectedFinOffsetPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finBankStatementPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Sao kê & đối chiếu ngân hàng",
+        "en": "Bank statements & reconciliation"
+      },
+      "schema": {
+        "key": "finBankStatementPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Sao kê & đối chiếu ngân hàng",
+          "en": "Bank statements & reconciliation"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finBankStatementPageHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Sao kê & đối chiếu ngân hàng",
+              "en": "Bank statements & reconciliation"
+            }
+          },
+          {
+            "id": "finBankStatementPageTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách sao kê & đối chiếu ngân hàng",
+              "en": "List"
+            },
+            "excelMode": "both",
+            "events": {
+              "onRowSelect": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finBankStatementPageDetail"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finBankStatementPageHistory"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_bank_statement",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã sao kê",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "cashAccount",
+                  "label": {
+                    "vi": "Tài khoản ngân hàng",
+                    "en": "Bank account"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "fromDate",
+                  "label": {
+                    "vi": "Từ ngày",
+                    "en": "From"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "toDate",
+                  "label": {
+                    "vi": "Đến ngày",
+                    "en": "To"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "localDate"
+                },
+                {
+                  "name": "sumIn",
+                  "label": {
+                    "vi": "Tiền vào",
+                    "en": "In"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "sumOut",
+                  "label": {
+                    "vi": "Tiền ra",
+                    "en": "Out"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "matchedTotal",
+                  "label": {
+                    "vi": "Đã khớp",
+                    "en": "Matched"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "currency"
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true,
+                  "sortable": true,
+                  "cellType": "badge"
+                }
+              ],
+              "searchFields": [
+                "code"
+              ],
+              "selectable": "single",
+              "selectionVariable": "selectedFinBankStatementPageId",
+              "pageSize": 20,
+              "showTotal": true
+            }
+          },
+          {
+            "id": "finBankStatementPageDetail",
+            "type": "scopeDetail",
+            "label": {
+              "vi": "Chi tiết",
+              "en": "Detail"
+            },
+            "span": 8,
+            "recordBinding": {
+              "typeKey": "fin_bank_statement",
+              "recordIdVariable": "selectedFinBankStatementPageId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "code"
+                },
+                {
+                  "name": "cashAccount"
+                },
+                {
+                  "name": "fromDate"
+                },
+                {
+                  "name": "toDate"
+                },
+                {
+                  "name": "openingBalance"
+                },
+                {
+                  "name": "closingBalance"
+                },
+                {
+                  "name": "branch"
+                },
+                {
+                  "name": "lines"
+                },
+                {
+                  "name": "sumIn",
+                  "readOnly": true
+                },
+                {
+                  "name": "sumOut",
+                  "readOnly": true
+                },
+                {
+                  "name": "matchedTotal",
+                  "readOnly": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "finBankStatementPageAction0",
+            "type": "actionButton",
+            "label": {
+              "vi": "Chốt đối chiếu",
+              "en": "Complete reconciliation"
+            },
+            "actionKey": "fin_reconcile_statement",
+            "span": 4,
+            "variant": "primary",
+            "confirm": {
+              "title": {
+                "vi": "Chốt đối chiếu",
+                "en": "Complete reconciliation"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finBankStatementPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finBankStatementPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_bank_statement",
+              "recordIdVariable": "selectedFinBankStatementPageId"
+            }
+          },
+          {
+            "id": "finBankStatementPageAction1",
+            "type": "actionButton",
+            "label": {
+              "vi": "Mở lại đối chiếu",
+              "en": "Reopen"
+            },
+            "actionKey": "fin_reopen_statement",
+            "span": 4,
+            "variant": "default",
+            "confirm": {
+              "title": {
+                "vi": "Mở lại đối chiếu",
+                "en": "Reopen"
+              },
+              "message": {
+                "vi": "Xác nhận thực hiện?",
+                "en": "Confirm?"
+              }
+            },
+            "events": {
+              "onActionDone": [
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finBankStatementPageTable"
+                },
+                {
+                  "kind": "reload",
+                  "targetComponentId": "finBankStatementPageDetail"
+                }
+              ]
+            },
+            "recordBinding": {
+              "typeKey": "fin_bank_statement",
+              "recordIdVariable": "selectedFinBankStatementPageId"
+            }
+          },
+          {
+            "id": "finBankStatementPageChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Trạng thái khớp sao kê",
+              "en": "Bank matching status"
+            },
+            "span": 12,
+            "reportKey": "fin_bank_match_status",
+            "recordBinding": {
+              "typeKey": "fin_bank_statement"
+            }
+          },
+          {
+            "id": "finBankStatementPageHistory",
+            "type": "list",
+            "label": {
+              "vi": "Lịch sử",
+              "en": "History"
+            },
+            "recordBinding": {
+              "typeKey": "fin_bank_statement",
+              "recordIdVariable": "selectedFinBankStatementPageId",
+              "limit": 50
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finStatementPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Báo cáo tài chính",
+        "en": "Financial statements"
+      },
+      "schema": {
+        "key": "finStatementPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Báo cáo tài chính",
+          "en": "Financial statements"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "finStatementHeading",
+            "type": "heading",
+            "label": {
+              "vi": "Báo cáo tài chính",
+              "en": "Financial statements"
+            }
+          },
+          {
+            "id": "finBalanceSheetChart",
+            "type": "chart",
+            "chartType": "bar",
+            "span": 6,
+            "label": {
+              "vi": "Báo cáo tình hình tài chính (B01)",
+              "en": "Statement of financial position (B01)"
+            },
+            "reportKey": "fin_balance_sheet",
+            "recordBinding": {
+              "typeKey": "fin_account_period_balance"
+            }
+          },
+          {
+            "id": "finIncomeChart",
+            "type": "chart",
+            "chartType": "bar",
+            "span": 6,
+            "label": {
+              "vi": "Báo cáo kết quả kinh doanh (B02)",
+              "en": "Income statement (B02)"
+            },
+            "reportKey": "fin_income_statement",
+            "recordBinding": {
+              "typeKey": "fin_account_period_balance"
+            }
+          },
+          {
+            "id": "finLedgerChart",
+            "type": "chart",
+            "chartType": "bar",
+            "span": 12,
+            "label": {
+              "vi": "Sổ cái theo tài khoản",
+              "en": "General ledger by account"
+            },
+            "reportKey": "fin_general_ledger",
+            "recordBinding": {
+              "typeKey": "fin_journal_line"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "finJournalForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Bút toán thủ công",
+        "en": "Manual journal entry"
+      },
+      "schema": {
+        "key": "finJournalForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Bút toán thủ công",
+          "en": "Manual journal entry"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "recordId",
+            "type": "hidden",
+            "label": "",
+            "variable": "recordId"
+          },
+          {
+            "id": "finJournalFormCode",
+            "type": "text",
+            "label": {
+              "vi": "Số chứng từ",
+              "en": "Entry no."
+            },
+            "variable": "code",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "fin_journal_entry",
+              "recordIdVariable": "recordId",
+              "field": "code",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "finJournalFormDate",
+            "type": "date",
+            "label": {
+              "vi": "Ngày ghi sổ",
+              "en": "Posting date"
+            },
+            "variable": "entryDate",
+            "span": 6,
+            "valueSource": {
+              "kind": "recordField",
+              "typeKey": "fin_journal_entry",
+              "recordIdVariable": "recordId",
+              "field": "entryDate",
+              "refreshOn": [
+                "recordSaved",
+                "actionDone"
+              ]
+            }
+          },
+          {
+            "id": "finJournalFormLines",
+            "type": "masterDetail",
+            "label": {
+              "vi": "Dòng bút toán",
+              "en": "Journal lines"
+            },
+            "columns": [
+              {
+                "name": "accountCode",
+                "label": {
+                  "vi": "Tài khoản",
+                  "en": "Account"
+                }
+              },
+              {
+                "name": "accountName",
+                "label": {
+                  "vi": "Tên tài khoản",
+                  "en": "Name"
+                }
+              },
+              {
+                "name": "partnerCode",
+                "label": {
+                  "vi": "Đối tác",
+                  "en": "Partner"
+                }
+              },
+              {
+                "name": "debit",
+                "label": {
+                  "vi": "Nợ",
+                  "en": "Debit"
+                },
+                "cellType": "currency"
+              },
+              {
+                "name": "credit",
+                "label": {
+                  "vi": "Có",
+                  "en": "Credit"
+                },
+                "cellType": "currency"
+              }
+            ],
+            "recordBinding": {
+              "typeKey": "fin_journal_entry",
+              "recordIdVariable": "recordId",
+              "mode": "edit",
+              "fields": [
+                {
+                  "name": "lines"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

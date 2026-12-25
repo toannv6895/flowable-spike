@@ -100,6 +100,18 @@ public class RecordTemplateService {
         List<TemplateInstallPreview.Item> items = new ArrayList<>();
         List<String> warnings = new ArrayList<>(base.warnings());
         boolean dependencyBlocked = false;
+        if (!pkg.dependsOn().isEmpty()
+                && !options.suffix().isEmpty()) {
+            // Tham chiếu loại của gói phụ thuộc chưa đổi tên theo
+            // hậu tố nhân bản: chặn thay vì cài nửa vời.
+            dependencyBlocked = true;
+            items.add(new TemplateInstallPreview.Item(
+                    TemplateInstallPreview.ItemKind.DEPENDENCY,
+                    pkg.templateKey(),
+                    TemplateInstallPreview.ItemAction.CONFLICT,
+                    "Gói có phụ thuộc chưa hỗ trợ nhân bản "
+                            + "cloneSuffix"));
+        }
         if (options.includeDependencies()) {
             try {
                 for (TemplatePackage dependency
@@ -167,6 +179,18 @@ public class RecordTemplateService {
         requireAdmin(actor);
         validateOptions(options);
         TemplatePackage pkg = requirePackage(templateKey);
+        if (!pkg.dependsOn().isEmpty()
+                && !options.suffix().isEmpty()) {
+            return new TemplateInstallResult(pkg.templateKey(),
+                    pkg.version(), options.suffix(),
+                    TemplateInstallResult.Status.BLOCKED,
+                    List.of(new TemplateInstallResult.Step(
+                            "DEPENDENCY", pkg.templateKey(),
+                            TemplateInstallResult.StepOutcome.CONFLICT,
+                            "Gói có phụ thuộc chưa hỗ trợ nhân bản "
+                                    + "cloneSuffix")),
+                    actor.userId(), Instant.now());
+        }
         List<TemplateInstallResult.Step> dependencySteps =
                 new ArrayList<>();
         if (options.includeDependencies()) {
