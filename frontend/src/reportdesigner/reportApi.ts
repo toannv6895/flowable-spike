@@ -2,6 +2,9 @@ import { Identity } from "../api/types";
 import { sanitizeApiErrorMessage } from "../api/errorSanitize";
 import { identityHeaders } from "../formspike/api";
 import type { ReportDefinition } from "./reportTypes";
+import type {
+  PagelessFeedPage, PagelessFeedRequest,
+} from "./pagelessWindow";
 import type { ReportExportFormat } from "./ReportDesigner";
 
 /**
@@ -17,6 +20,16 @@ import type { ReportExportFormat } from "./ReportDesigner";
 
 export type ReportRenderAction =
   | "preview" | "preview/sample" | "print" | "export";
+
+/** Loi API kem HTTP status de UI phan biet 403 (thieu quyen
+ * EXPORT -> fallback mau co nhan) voi loi khac. */
+export class ReportApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 async function reportFetch(
   identity: Identity,
@@ -34,7 +47,7 @@ async function reportFetch(
       ...init,
     });
   } catch {
-    throw new Error(sanitizeApiErrorMessage("", 0));
+    throw new ReportApiError(sanitizeApiErrorMessage("", 0), 0);
   }
   if (!response.ok) {
     const text = await response.text().catch(() => "");
@@ -47,7 +60,7 @@ async function reportFetch(
     if (raw && raw !== safe) {
       console.debug("[report-render]", response.status, raw);
     }
-    throw new Error(safe);
+    throw new ReportApiError(safe, response.status);
   }
   return response;
 }
@@ -102,6 +115,43 @@ export async function renderReport(
   const result = await renderReportWithMeta(
     identity, action, definition, format, parameters, sampleRows);
   return result.blob;
+}
+
+/**
+ * Mot trang Pageless du lieu that: POST /pageless/rows (RBAC
+ * report:report:export + grant EXPORT tren nguon o server).
+ * Client khong gui rows; cursor/search/sort/totals deu server.
+ * Thieu quyen thi server 403 (ReportApiError.status) de viewer
+ * fallback mau co nhan ro.
+ */
+export async function fetchPagelessRows(
+  identity: Identity,
+  definition: ReportDefinition,
+  parameters: Record<string, unknown>,
+  request: PagelessFeedRequest,
+): Promise<PagelessFeedPage> {
+  const response = await reportFetch(identity, "/pageless/rows", {
+    method: "POST",
+    body: JSON.stringify({
+      definition,
+      parameters,
+      cursor: request.cursor ?? null,
+      pageSize: request.pageSize ?? 200,
+      search: request.search ?? "",
+      sort: request.sort ?? null,
+      includeTotals: request.includeTotals ?? false,
+    }),
+  });
+  const body = await response.json() as Partial<PagelessFeedPage>;
+  return {
+    mode: body.mode ?? "real",
+    rows: body.rows ?? [],
+    nextCursor: body.nextCursor ?? null,
+    totalCount: body.totalCount ?? 0,
+    maskedFields: body.maskedFields ?? [],
+    totals: body.totals ?? {},
+    totalsTruncated: body.totalsTruncated ?? false,
+  };
 }
 
 export type ReportValidationIssue = {

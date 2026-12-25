@@ -223,7 +223,12 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
                         List.of("design:model:update"));
             }
             if (path.endsWith("/export")
-                    || path.endsWith("/print")) {
+                    || path.endsWith("/print")
+                    || path.endsWith("/pageless/rows")) {
+                // Pageless rows: dong that roi he thong theo
+                // trang (cuon het tap = xuat), nen cung muc
+                // export nhu print/export; dataset EXPORT van
+                // bat buoc them o resolver report.
                 return new Route(RbacSurface.DESIGN,
                         "report:report:export", designWrite,
                         "access-modeling-write",

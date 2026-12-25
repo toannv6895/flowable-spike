@@ -176,6 +176,30 @@ class ReportRenderControllerTest {
     }
 
     @Test
+    void pagelessRowsRefusesClientRowsAndSample() {
+        List<AuditTrail.AuditEvent> events = new ArrayList<>();
+        var rowsRefused = assertThrows(
+                ResponseStatusException.class, () ->
+                        controller(events).pagelessRows("user-a",
+                                "tenant-a",
+                                "access-modeling-write",
+                                body(Map.of("definition",
+                                        definition(), "rows",
+                                        List.of(Map.of("customer",
+                                                "Mẫu"))))));
+        assertEquals(400, rowsRefused.getStatusCode().value());
+        var sampleRefused = assertThrows(
+                ResponseStatusException.class, () ->
+                        controller(events).pagelessRows("user-a",
+                                "tenant-a",
+                                "access-modeling-write",
+                                body(Map.of("definition",
+                                        definition(),
+                                        "sample", true))));
+        assertEquals(400, sampleRefused.getStatusCode().value());
+    }
+
+    @Test
     void validateEndpointReturnsErrorsNoStore() {
         List<AuditTrail.AuditEvent> events = new ArrayList<>();
         var response = controller(events).validate("user-a",

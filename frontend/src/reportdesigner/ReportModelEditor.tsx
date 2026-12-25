@@ -11,8 +11,9 @@ import { useSaveAllRegistration } from "../components/saveAll";
 import ReportDesigner, { type ReportExportFormat } from "./ReportDesigner";
 import { createEmptyReport } from "./designerModel";
 import {
-  downloadBlob, fetchReportDataset, parseReportDefinition,
-  printBlob, renderReport, renderReportWithMeta,
+  downloadBlob, fetchPagelessRows, fetchReportDataset,
+  parseReportDefinition, printBlob, renderReport,
+  renderReportWithMeta,
 } from "./reportApi";
 import { sampleValue } from "./designerModel";
 import type { DatasetField, ReportDefinition } from "./reportTypes";
@@ -255,6 +256,12 @@ export function ReportModelEditor({ identity, model, saveTabId,
     }
   }, [identity]);
 
+  const pagelessFeed = useCallback(
+    (def: ReportDefinition, parameters: Record<string, unknown>,
+      request: Parameters<typeof fetchPagelessRows>[3]) =>
+      fetchPagelessRows(identity, def, parameters, request),
+    [identity]);
+
   if (!definition) return <EditorLoading centered />;
 
   return (
@@ -275,6 +282,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       previewError={previewError}
       dataSources={dataSources}
       onDataSourceChange={(key) => void onDataSourceChange(key)}
+      pagelessFeed={pagelessFeed}
     />
   );
 }

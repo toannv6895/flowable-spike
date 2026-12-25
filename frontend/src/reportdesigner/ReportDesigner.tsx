@@ -45,6 +45,7 @@ import dayjs from "dayjs";
 import { ExpressionBuilder } from "./ExpressionBuilder";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
+import type { PagelessFeedFn } from "./pagelessWindow";
 import {
   ELEMENT_GROUPS, filterCatalog,
 } from "./elementCatalog";
@@ -100,6 +101,9 @@ export type ReportDesignerProps = {
   previewError?: string | null;
   dataSources?: { key: string; label: string }[];
   onDataSourceChange?: (sourceKey: string) => void;
+  /** Server row feed cho Pageless (du lieu that theo trang
+   * cursor); khong co thi viewer chi du lieu mau co nhan. */
+  pagelessFeed?: PagelessFeedFn;
 };
 
 type Mode = "design" | "pageless" | "preview";
@@ -160,7 +164,7 @@ export default function ReportDesigner({
   permissionDenied = false,
   previewUrl = null, previewLoading = false, previewError = null,
   previewMode = null,
-  dataSources = [], onDataSourceChange,
+  dataSources = [], onDataSourceChange, pagelessFeed,
 }: ReportDesignerProps) {
   const locked = readOnly || permissionDenied;
   const [mode, setMode] = useState<Mode>("design");
@@ -3490,7 +3494,8 @@ export default function ReportDesigner({
         {mode === "pageless" ? (
           <section className="rd-canvas rd-canvas-pageless"
             aria-label="Bản cuộn dài">
-            <PagelessViewer value={value} />
+            <PagelessViewer value={value} parameters={paramValues}
+              feed={pagelessFeed} />
           </section>
         ) : mode === "preview" ? (
           <section className="rd-canvas rd-canvas-preview"
