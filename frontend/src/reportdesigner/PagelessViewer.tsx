@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { expandColumns } from "./columnLayout";
+import {
+  formatCellValue, layoutPercents, solveTableLayout,
+} from "./columnLayout";
 import { Input } from "antd";
 import {
   ArrowDownOutlined, ArrowUpOutlined, BarcodeOutlined,
@@ -10,7 +12,7 @@ import {
   sampleValue,
 } from "./designerModel";
 import {
-  computePagelessWindow, filterSampleRows, formatPagelessCell,
+  computePagelessWindow, filterSampleRows,
   formatPagelessTotal, pagelessFooterValue,
   type PagelessFeedFn,
 } from "./pagelessWindow";
@@ -20,7 +22,7 @@ import {
   type AggregateKind,
 } from "./elementRender";
 import {
-  tableStyleOf,
+  mm, printableWidthMm, tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
 } from "./reportTypes";
@@ -238,12 +240,12 @@ export default function PagelessViewer({ value, parameters = {},
     allDatasetFields(value).find((f) => f.key === key);
   /** Cell text: real feed value (masked -> bullets) or sample. */
   const cellText = (field: DatasetField | undefined,
-    rowIndex: number) => {
+    rowIndex: number, format?: string) => {
     if (!real) return sv(field, rowIndex);
     if (!field) return "—";
-    return formatPagelessCell(field,
-      feedState.rows[rowIndex]?.[field.key],
-      feedState.masked.has(field.key));
+    if (feedState.masked.has(field.key)) return "•••";
+    return formatCellValue(format, field,
+      feedState.rows[rowIndex]?.[field.key]);
   };
 
   const toggleSort = (fieldKey: string) => {
@@ -647,38 +649,66 @@ export default function PagelessViewer({ value, parameters = {},
   };
 
   const renderDetailTable = (band: ReportBand) => {
-    const table = band.elements.find((e) => e.type === "TABLE")?.table;
+    const element = band.elements.find((e) => e.type === "TABLE");
+    const table = element?.table;
     const style = tableStyleOf(table);
-    const showStt = table?.rowNumber?.enabled ?? false;
-    const expanded = table?.columns?.length
-      ? expandColumns(table.columns, allDatasetFields(value)).columns
-          .filter((c) => c.visible !== false)
-      : [];
-    const columns = expanded.length
-      ? expanded.map((c) => ({
-        key: c.key, label: c.label, align: c.align,
-        widthMm: c.width?.value,
-        footerExpression: c.footerExpression,
-        field: fieldOf(c.expression.ref ?? c.key),
-      }))
-      : value.dataset.fields.slice(0, 5).map((f) => ({
-        key: f.key, label: f.label,
-        align: f.type === "MONEY" || f.type === "NUMBER"
-          ? "RIGHT" as const : "LEFT" as const,
-        widthMm: undefined as number | undefined,
-        footerExpression: undefined,
-        field: f,
-      }));
-    const totalWidthMm = columns.reduce(
-      (sum, c) => sum + (c.widthMm ?? 0), 0);
-    const hasFooter = columns.some((c) => c.footerExpression);
-    if (!columns.length) {
-      return <div className="rd-pl-muted">Chưa có trường dữ liệu</div>;
+    const fields = allDatasetFields(value);
+    // One geometry source: the same solver the canvas uses.
+    // Raw authored widths here made Pageless drift from canvas/print
+    // whenever min/flex/shrink/hidden/dynamic/STT were in play.
+    const fallback: ReportElement = {
+      key: "pageless-fallback", type: "TABLE", x: mm(0), y: mm(0),
+      width: mm(printableWidthMm(value)), height: mm(30),
+      table: { repeatHeader: true, columns:
+        value.dataset.fields.slice(0, 5).map((f) => ({
+          key: f.key, label: f.label, width: mm(30),
+          expression: { kind: "FIELD" as const, ref: f.key },
+        })) },
+    };
+    const layout = solveTableLayout(
+      table?.columns?.length ? element! : fallback,
+      fields, printableWidthMm(value));
+    const leaves = layout.leaves;
+    const showStt = layout.rowNumberMm > 0;
+    const percents = layoutPercents(layout);
+    const hasFooter = leaves.some(
+      (leaf) => leaf.column.footerExpression)
+      && table?.footerMode !== "NONE";
+    const footerLabel = table?.footerLabel;
+    const footerSpan = footerLabel?.text
+      ? Math.max(1, Math.min(leaves.length,
+          footerLabel.colSpan ?? 1)) : 0;
+    const headerMode = table?.headerMode
+      ?? (table?.repeatHeader === false ? "FIRST" : "REPEAT");
+    const groupDepths = layout.spans.length
+      ? Math.max(...layout.spans.map((span) => span.depth)) + 1 : 0;
+    if (!leaves.length) {
+      return <div className="rd-pl-muted rd-pl-empty-centre">
+        Chưa có trường dữ liệu</div>;
     }
     const visibleIndices = real
       ? Array.from({ length: win.end - win.start },
         (_, i) => win.start + i)
       : sampleRows.slice(win.start, win.end);
+    const alignClass = (leaf: typeof leaves[number]) =>
+      leaf.numeric ? "num"
+        : leaf.align === "CENTER" ? "center"
+        : leaf.align === "RIGHT" ? "num" : undefined;
+    const cellClass = (leaf: typeof leaves[number]) => [
+      alignClass(leaf),
+      leaf.numeric ? "rd-cell-num" : leaf.wrap ? "rd-cell-wrap"
+        : "rd-cell-ellipsis",
+    ].filter(Boolean).join(" ");
+    const headStyle = {
+      background: style.headerBackgroundColor,
+      color: style.headerColor,
+      fontWeight: style.headerBold ? 700 : 400,
+    } as React.CSSProperties;
+    const spanLeafCount = (span: typeof layout.spans[number]) =>
+      leaves.filter((leaf) => leaf.page === span.page
+        && leaf.xMm >= span.xMm - 0.01
+        && leaf.xMm + leaf.widthMm <= span.xMm + span.widthMm + 0.01)
+        .length;
     return (
       <div className="rd-pl-table-wrap" ref={tableWrapRef}>
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
@@ -687,57 +717,82 @@ export default function PagelessViewer({ value, parameters = {},
           style={{
             ["--rd-border" as string]:
               `${style.borderWidthPt}px ${style.borderStyle.toLowerCase()} ${style.borderColor}`,
+            ["--rd-head-rows" as string]: groupDepths + 1,
           }}>
-          {totalWidthMm > 0 && (
-            <colgroup>
-              {showStt && <col style={{ width: 56 }} />}
-              {columns.map((c) => (
-                <col key={c.key} style={{
-                  width: `${((c.widthMm ?? 0) / totalWidthMm) * 100}%`,
-                }} />
-              ))}
-            </colgroup>
-          )}
+          <colgroup>
+            {showStt && <col style={{
+              width: `${percents.rowNumberPct}%` }} />}
+            {leaves.map((leaf) => (
+              <col key={leaf.key} style={{
+                width: `${percents.leafPct.get(leaf.key) ?? 0}%`,
+              }} />
+            ))}
+          </colgroup>
+          {headerMode !== "NONE" && (
           <thead>
+            {Array.from({ length: groupDepths }, (_, depth) => (
+              <tr key={depth} className="rd-pl-group-head">
+                {showStt && depth === 0 && (
+                  <th rowSpan={groupDepths} className="center"
+                    style={headStyle}>
+                    {table?.rowNumber?.label ?? "STT"}
+                  </th>
+                )}
+                {layout.spans.filter((span) => span.depth === depth)
+                  .map((span) => (
+                    <th key={span.key} colSpan={spanLeafCount(span)}
+                      className="center" title={span.label}
+                      data-col-group={span.key}
+                      style={{ ...headStyle,
+                        top: depth * 33 }}>
+                      {span.label}
+                    </th>
+                  ))}
+              </tr>
+            ))}
             <tr>
-              {showStt && (
-                <th className="center" style={{
-                  background: style.headerBackgroundColor,
-                  color: style.headerColor,
-                  fontWeight: style.headerBold ? 700 : 400,
-                }}>{table?.rowNumber?.label ?? "STT"}</th>
+              {showStt && groupDepths === 0 && (
+                <th className="center" style={headStyle}>
+                  {table?.rowNumber?.label ?? "STT"}
+                </th>
               )}
-              {columns.map((c) => (
-                <th key={c.key}
-                  className={c.align === "RIGHT" ? "num" : undefined}
-                  aria-sort={real && sort && sort.field === c.field?.key
+              {leaves.map((leaf) => {
+                const field = fieldOf(
+                  leaf.column.expression.ref ?? leaf.key);
+                return (
+                <th key={leaf.key} data-col-key={leaf.key}
+                  className={[leaf.headerAlign === "CENTER" ? "center"
+                    : leaf.headerAlign === "RIGHT" ? "num" : undefined,
+                    leaf.headerWrap ? "rd-cell-wrap"
+                      : "rd-cell-ellipsis"].filter(Boolean).join(" ")}
+                  aria-sort={real && sort && sort.field === field?.key
                     ? sort.direction === "ASC"
                       ? "ascending" : "descending"
                     : undefined}
-                  style={{
-                    background: style.headerBackgroundColor,
-                    color: style.headerColor,
-                    fontWeight: style.headerBold ? 700 : 400,
-                  }}>
-                  {real && c.field ? (
+                  style={{ ...headStyle,
+                    top: groupDepths * 33,
+                    whiteSpace: leaf.headerWrap ? "normal" : undefined }}>
+                  {real && field ? (
                     <button type="button" className="rd-pl-sort"
-                      aria-label={`Sắp xếp theo ${c.label}`}
-                      onClick={() => toggleSort(c.field!.key)}>
-                      {c.label}
-                      {sort?.field === c.field.key && (
+                      aria-label={`Sắp xếp theo ${leaf.column.label}`}
+                      onClick={() => toggleSort(field.key)}>
+                      {leaf.column.label}
+                      {sort?.field === field.key && (
                         sort.direction === "ASC"
                           ? <ArrowUpOutlined aria-hidden />
                           : <ArrowDownOutlined aria-hidden />)}
                     </button>
-                  ) : c.label}
+                  ) : leaf.column.label}
                 </th>
-              ))}
+                );
+              })}
             </tr>
           </thead>
+          )}
           <tbody>
             {win.topSpacer > 0 && (
               <tr data-spacer aria-hidden>
-                <td colSpan={columns.length + (showStt ? 1 : 0)}
+                <td colSpan={leaves.length + (showStt ? 1 : 0)}
                   className="rd-pl-spacer"
                   style={{ height: win.topSpacer }} />
               </tr>
@@ -751,26 +806,31 @@ export default function PagelessViewer({ value, parameters = {},
                       ? style.oddRowColor : style.evenRowColor,
                   } : undefined}>
                   {showStt && <td className="center">{row + 1}</td>}
-                  {columns.map((c, colIndex) => (
-                    <td key={c.key}
-                      className={c.align === "RIGHT" ? "num" : undefined}>
-                      {loaded
-                        ? cellText(c.field, row)
-                        : colIndex === 0 ? "Đang tải…" : ""}
-                    </td>
-                  ))}
+                  {leaves.map((leaf, colIndex) => {
+                    const field = fieldOf(
+                      leaf.column.expression.ref ?? leaf.key);
+                    const text = loaded
+                      ? cellText(field, row, leaf.column.format)
+                      : colIndex === 0 ? "Đang tải…" : "";
+                    return (
+                      <td key={leaf.key} data-col-key={leaf.key}
+                        className={cellClass(leaf)} title={text}>
+                        {text}
+                      </td>
+                    );
+                  })}
                 </tr>
               );
             })}
             {win.bottomSpacer > 0 && (
               <tr data-spacer aria-hidden>
-                <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-spacer"
+                <td colSpan={leaves.length + (showStt ? 1 : 0)} className="rd-pl-spacer"
                   style={{ height: win.bottomSpacer }} />
               </tr>
             )}
             {totalRows === 0 && (
               <tr>
-                <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
+                <td colSpan={leaves.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
                   Không có dòng khớp bộ lọc
                 </td>
               </tr>
@@ -779,18 +839,36 @@ export default function PagelessViewer({ value, parameters = {},
           {hasFooter && totalRows > 0 && (
             <tfoot>
               <tr>
-                {showStt && <td aria-hidden />}
-                {columns.map((c, i) => (
-                  <td key={c.key}
-                    className={c.align === "RIGHT" ? "num" : undefined}>
-                    {c.footerExpression
+                {footerSpan > 0 ? (
+                  <td data-col-key="__footer_label"
+                    colSpan={footerSpan + (showStt ? 1 : 0)}
+                    className={footerLabel?.align === "CENTER"
+                      ? "center" : footerLabel?.align === "RIGHT"
+                        ? "num" : undefined}
+                    style={{
+                      background: style.footerBackgroundColor,
+                      fontWeight: style.footerBold ? 700 : 400,
+                    }}>
+                    {footerLabel?.text}
+                  </td>
+                ) : showStt && <td aria-hidden />}
+                {leaves.slice(footerSpan).map((leaf) => (
+                  <td key={leaf.key} data-col-key={leaf.key}
+                    className={cellClass(leaf)}
+                    style={{
+                      background: style.footerBackgroundColor,
+                      fontWeight: style.footerBold ? 700 : 400,
+                    }}>
+                    {leaf.column.footerExpression
                       ? real
-                        ? formatPagelessTotal(
-                          feedState.totals[c.key])
-                        : pagelessFooterValue(allDatasetFields(value),
-                          c.footerExpression, sampleRows,
+                        ? formatCellValue(leaf.column.format,
+                            fieldOf(leaf.column.expression.ref
+                              ?? leaf.key),
+                            feedState.totals[leaf.key])
+                        : pagelessFooterValue(fields,
+                          leaf.column.footerExpression, sampleRows,
                           (f, row) => sampleValue(f, row))
-                      : i === 0 ? "Tổng cộng" : ""}
+                      : ""}
                   </td>
                 ))}
               </tr>

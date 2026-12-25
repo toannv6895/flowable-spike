@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { expandColumns, headerLines, solveTableLayout } from "./columnLayout";
+import {
+  columnContentMinMm, effectiveAlign, expandColumns, formatCellValue,
+  headerLines, layoutPercents, setColumnWidth, solveTableLayout,
+} from "./columnLayout";
 import { mm, type ReportElement, type TableColumn } from "./reportTypes";
 
 const col = (key: string, width: number,
@@ -137,5 +140,171 @@ describe("column layout solver (mirror of server)", () => {
       "Tổng giá trị thanh toán còn phải thu của khách hàng", 30))
       .toBeGreaterThanOrEqual(2);
     expect(headerLines("Khách hàng", 60)).toBe(1);
+  });
+
+  it("row number is reserved inside usable; spans share leaf x", () => {
+    const layout = solveTableLayout(table([
+      col("name", 80, { flexWeight: 1 }), col("qty", 30),
+      col("amount", 40),
+    ], 162, {
+      rowNumber: { enabled: true, label: "STT", widthMm: 12 },
+      columnGroups: [{ key: "g", label: "Số", children: ["qty", "amount"] }],
+    }), [
+      { key: "qty", label: "Số lượng", type: "NUMBER" },
+      { key: "amount", label: "Thành tiền", type: "MONEY" },
+    ], 273);
+    expect(layout.rowNumberMm).toBe(12);
+    expect(layout.leaves[0].xMm).toBe(12);
+    expect(layout.totalMm).toBeCloseTo(162, 6);
+    const span = layout.spans.find((sp) => sp.key === "g");
+    expect(span?.xMm).toBe(layout.leaves[1].xMm);
+    expect(span?.widthMm).toBeCloseTo(
+      layout.leaves[1].widthMm + layout.leaves[2].widthMm, 6);
+    const pct = layoutPercents(layout);
+    expect(pct.rowNumberPct
+      + [...pct.leafPct.values()].reduce((a, b) => a + b, 0))
+      .toBeCloseTo(100, 6);
+  });
+
+  it("authored narrow columns keep width; floor guards shrink", () => {
+    const qty = { key: "qty", label: "Số lượng", type: "NUMBER" as const };
+    const money = { key: "amount", label: "Thành tiền",
+      type: "MONEY" as const };
+    expect(columnContentMinMm(col("qty", 10), qty))
+      .toBeGreaterThanOrEqual(15);
+    expect(columnContentMinMm(col("amount", 10), money))
+      .toBeGreaterThanOrEqual(23);
+    const layout = solveTableLayout(table([
+      col("name", 120, { flexWeight: 1 }),
+      { ...col("qty", 10), label: "Số lượng" },
+      { ...col("amount", 12), label: "Thành tiền" },
+    ], 186, { overflowPolicy: "SHRINK_PROPORTIONAL" }),
+    [qty, money], 273);
+    const byKey = new Map(layout.leaves.map((l) => [l.key, l]));
+    // One contract with the server: the solver never widens an
+    // authored column on screen only; header wrap + taller band
+    // handle narrow headers, content-min only floors shrink.
+    expect(byKey.get("qty")!.widthMm).toBe(10);
+    expect(byKey.get("amount")!.widthMm).toBe(12);
+    expect(byKey.get("qty")!.headerWrap).toBe(true);
+    expect(byKey.get("qty")!.headerAlign).toBe("CENTER");
+    expect(byKey.get("qty")!.minMm).toBeLessThanOrEqual(10);
+    expect(byKey.get("qty")!.align).toBe("RIGHT");
+    expect(byKey.get("amount")!.numeric).toBe(true);
+    expect(byKey.get("amount")!.wrap).toBe(false);
+    expect(layout.totalMm).toBeLessThanOrEqual(186.01);
+  });
+
+  it("header wrap decision matches narrow quantity column", () => {
+    expect(headerLines("Số lượng", 18)).toBeGreaterThanOrEqual(2);
+    expect(headerLines("Số lượng", 30)).toBe(1);
+  });
+
+  it("dynamic columns derive align/min, never duplicate explicit", () => {
+    const { columns } = expandColumns([
+      col("name", 60),
+      { ...col("dyn", 20), dynamic: true, align: "LEFT" as const,
+        expression: { kind: "FIELD" as const, ref: "*" } },
+    ], [
+      { key: "name", label: "Tên hàng", type: "STRING" },
+      { key: "qty", label: "Số lượng", type: "NUMBER" },
+      { key: "price", label: "Đơn giá", type: "MONEY" },
+      { key: "note", label: "Ghi chú dài", type: "STRING" },
+    ]);
+    expect(columns.map((c) => c.key))
+      .toEqual(["name", "qty", "price", "note"]);
+    expect(columns[1].align).toBe("RIGHT");
+    expect(columns[2].align).toBe("RIGHT");
+    // Template preferred width is kept (server mirror); only the
+    // shrink floor is derived per field.
+    expect(columns[2].width.value).toBe(20);
+    expect(columns[2].minWidth?.value).toBeLessThanOrEqual(20);
+    expect(columns[3].flexWeight).toBe(1);
+    expect(effectiveAlign(col("x", 20),
+      { key: "x", label: "X", type: "DATE" })).toBe("CENTER");
+  });
+
+  it("setColumnWidth syncs preferred and compensates flex neighbour", () => {
+    const columns = [
+      { ...col("name", 100), flexWeight: 1 },
+      { ...col("qty", 20), preferredWidth: mm(20) },
+      col("amount", 40),
+    ];
+    const next = setColumnWidth(columns, 1, 40, 160, [
+      { key: "qty", label: "Số lượng", type: "NUMBER" },
+    ]);
+    expect(next[1].width.value).toBe(40);
+    expect(next[1].preferredWidth?.value).toBe(40);
+    expect(next.reduce((sum, c) => sum + c.width.value, 0))
+      .toBeLessThanOrEqual(160);
+    expect(next[0].width.value).toBeLessThan(100);
+    const clamped = setColumnWidth(columns, 1, 500, 160, []);
+    expect(clamped[1].width.value).toBeLessThanOrEqual(160);
+  });
+
+  it("formatCellValue honours money/date/percent presets", () => {
+    const money = { key: "a", label: "A", type: "MONEY" as const };
+    expect(formatCellValue("#,##0", money, "3000000"))
+      .toBe("3.000.000");
+    expect(formatCellValue("#,##0.00", money, 1234.5))
+      .toBe("1.234,50");
+    expect(formatCellValue("#,##0 ₫", money, 1000)).toBe("1.000 ₫");
+    expect(formatCellValue("0.0%", undefined, 0.125)).toBe("12,5%");
+    expect(formatCellValue("dd/MM/yyyy",
+      { key: "d", label: "D", type: "DATE" }, "2026-12-25"))
+      .toBe("25/12/2026");
+    expect(formatCellValue(undefined, money, null)).toBe("—");
+  });
+
+  it("maxWidth caps flex and surplus redistributes", () => {
+    const layout = solveTableLayout(table([
+      { ...col("name", 60), flexWeight: 1, maxWidth: mm(80) },
+      { ...col("note", 60), flexWeight: 1 },
+    ], 186), [], 273);
+    const byKey = new Map(layout.leaves.map((l) => [l.key, l]));
+    expect(byKey.get("name")!.widthMm).toBeCloseTo(80, 6);
+    expect(byKey.get("note")!.widthMm).toBeCloseTo(106, 6);
+    expect(layout.totalMm).toBeCloseTo(186, 6);
+  });
+
+  it("wrapMode/headerAlign/valign reach the leaf contract", () => {
+    const layout = solveTableLayout(table([
+      { ...col("qty", 18), label: "Số lượng", wrapMode: "CLIP",
+        headerAlign: "RIGHT", verticalAlign: "TOP" },
+      { ...col("name", 100), label: "Tên hàng" },
+    ], 186), [
+      { key: "qty", label: "Số lượng", type: "NUMBER" },
+    ], 273);
+    const qty = layout.leaves[0];
+    expect(qty.wrapMode).toBe("CLIP");
+    expect(qty.headerLines).toBe(1);
+    expect(qty.headerWrap).toBe(false);
+    expect(qty.headerAlign).toBe("RIGHT");
+    expect(qty.verticalAlign).toBe("TOP");
+    expect(layout.leaves[1].headerAlign).toBe("CENTER");
+    expect(layout.leaves[1].verticalAlign).toBe("MIDDLE");
+  });
+
+  it("fixture geometry 58/22/28/30/24/24 solves exact, qty 1 line", () => {
+    const cols = [
+      { ...col("name", 58), label: "Tên hàng", flexWeight: 1 },
+      { ...col("qty", 22), label: "Số lượng", align: "RIGHT" as const,
+        format: "#,##0.##" },
+      { ...col("price", 28), label: "Đơn giá", align: "RIGHT" as const,
+        format: "#,##0" },
+      { ...col("amount", 30), label: "Thành tiền",
+        align: "RIGHT" as const, format: "#,##0" },
+      { ...col("vat", 24), label: "Tiền VAT", align: "RIGHT" as const,
+        format: "#,##0" },
+      { ...col("total", 24), label: "Tổng dòng",
+        align: "RIGHT" as const, format: "#,##0" },
+    ];
+    const layout = solveTableLayout(table(cols, 186), [], 273);
+    expect(layout.ok).toBe(true);
+    expect(layout.leaves.map((l) => l.widthMm))
+      .toEqual([58, 22, 28, 30, 24, 24]);
+    expect(layout.leaves[1].headerLines).toBe(1);
+    expect(layout.leaves[1].xMm).toBe(58);
+    expect(layout.totalMm).toBeCloseTo(186, 6);
   });
 });

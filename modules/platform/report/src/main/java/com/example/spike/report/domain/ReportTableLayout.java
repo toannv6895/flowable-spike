@@ -166,11 +166,54 @@ public final class ReportTableLayout {
                     }
                     copy.put("expression", Map.of("kind", "FIELD",
                             "ref", leaf.key()));
+                    // Template align describes the template, not
+                    // every expanded field: derive the leaf align
+                    // from the field type, exactly like the
+                    // designer solver (effectiveAlign), so canvas,
+                    // Pageless and print align identically.
+                    Map<String, Object> leafField =
+                            fieldByKey.get(leaf.key());
+                    copy.put("align", derivedAlign(
+                            leafField == null ? null
+                                    : str(leafField.get("type")),
+                            format));
                     columns.add(copy);
-                    specs.add(leaf);
+                    // Text leaves absorb surplus when the template
+                    // declared no flex weight (designer mirror).
+                    if (column.get("flexWeight") == null
+                            && leafField != null
+                            && "STRING".equals(
+                                    str(leafField.get("type")))) {
+                        specs.add(new ReportColumnLayout.Column(
+                                leaf.key(), leaf.label(), leaf.minMm(),
+                                leaf.preferredMm(), leaf.fixed(), 1,
+                                leaf.allowWrap(), leaf.allowShrink(),
+                                leaf.visible(), leaf.sensitive(),
+                                leaf.maxMm()));
+                    } else {
+                        specs.add(leaf);
+                    }
                 }
             } else {
-                columns.add(column);
+                if (str(column.get("align")) == null) {
+                    // No authored align: derive from the bound field
+                    // type / format, mirror of designer
+                    // effectiveAlign. Copy first: the authored
+                    // definition map is never mutated.
+                    Map<String, Object> expr =
+                            map(column.get("expression"));
+                    Map<String, Object> bound = expr == null ? null
+                            : fieldByKey.get(str(expr.get("ref")));
+                    Map<String, Object> copy =
+                            new LinkedHashMap<>(column);
+                    copy.put("align", derivedAlign(
+                            bound == null ? null
+                                    : str(bound.get("type")),
+                            str(column.get("format"))));
+                    columns.add(copy);
+                } else {
+                    columns.add(column);
+                }
                 specs.add(spec(column, sensitiveFields, cellPaddingMm,
                         false));
             }
@@ -239,6 +282,25 @@ public final class ReportTableLayout {
                                 + "dùng nhóm cột hoặc nhãn chân bảng"));
             }
         }
+    }
+
+    /** Align derived from field type/format when the author left it
+     *  unset: numbers right, dates/booleans centre, text left.
+     *  Mirror of designer effectiveAlign; one contract for canvas,
+     *  Pageless and print. */
+    static String derivedAlign(String fieldType, String format) {
+        if ("NUMBER".equals(fieldType) || "MONEY".equals(fieldType)
+                || (format != null && (format.contains("#")
+                        || format.contains("%")))) {
+            return "RIGHT";
+        }
+        if ("BOOLEAN".equals(fieldType) || "DATE".equals(fieldType)
+                || "DATETIME".equals(fieldType)
+                || (format != null && (format.contains("yyyy")
+                        || format.contains("HH:mm")))) {
+            return "CENTER";
+        }
+        return "LEFT";
     }
 
     private static ReportColumnLayout.Column spec(
