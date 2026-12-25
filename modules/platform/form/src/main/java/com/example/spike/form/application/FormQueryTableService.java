@@ -20,7 +20,11 @@ import com.example.spike.dataobject.api.DataObjectInstance;
 import com.example.spike.form.domain.ErrorCodes;
 import com.example.spike.form.api.FormDefaults;
 import com.example.spike.form.api.FormException;
+import com.example.spike.expression.api.GridColumnDef;
+import com.example.spike.expression.api.GridFormulaEngine;
+import com.example.spike.expression.api.GridValue;
 import com.example.spike.form.api.FormFields;
+import com.example.spike.form.api.GridFormulaJson;
 import com.example.spike.form.domain.ProblemIds;
 import com.example.spike.form.domain.GridTypes;
 import com.example.spike.form.domain.QueryTypes;
@@ -106,13 +110,16 @@ public class FormQueryTableService {
     }
 
     /** Filtered + sorted rows plus the parsed view, for grid services. */
-    record FilteredView(Query query, List<ObjectNode> rows) {
+    record FilteredView(Query query, List<ObjectNode> rows,
+                        Map<String, GridValue> summary) {
         String definitionKey() { return query.definitionKey(); }
     }
 
     private final DataObjectInstanceService dataObjectInstanceService;
     private final RuntimeService runtimeService;
     private final CurrentUserContext userContext;
+    private final GridFormulaEngine gridFormula =
+            GridFormulaEngine.create();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public FormQueryTableService(DataObjectInstanceService dataObjectInstanceService,
@@ -179,6 +186,10 @@ public class FormQueryTableService {
             result.put(GridTypes.SUMMARY,
                     GridAggregates.measureValues(filtered, measures, minCellSize));
         }
+        if (!view.summary().isEmpty()) {
+            result.put("summary", GridFormulaJson.summaryNode(
+                    view.summary(), objectMapper));
+        }
         ObjectNode selection = selection(body, filtered);
         if (selection != null) {
             result.put(GridTypes.SELECTION, selection);
@@ -195,6 +206,7 @@ public class FormQueryTableService {
     FilteredView filteredView(String userId, String tenantId, Set<String> groups,
                               JsonNode body) {
         Query query = parse(body);
+        List<GridColumnDef> computedColumns = computedColumns(body);
         List<ObjectNode> rows = switch (query.source()) {
             case QueryTypes.SOURCE_DATA_OBJECT ->
                     dataObjectRows(userId, tenantId, groups, query.definitionKey());
@@ -202,6 +214,19 @@ public class FormQueryTableService {
                     processVariableRows(tenantId, query.definitionKey());
             default -> throw invalid("Query source must be one of dataObject, processVariables");
         };
+        // Computed row columns before filters/sort/paginate. The
+        // definition travels with the component (published shape);
+        // the server re-validates DAG/banned functions and only ever
+        // computes over rows the caller may already see.
+        if (!computedColumns.isEmpty()) {
+            List<JsonNode> asJson = new ArrayList<>(rows);
+            rows = new ArrayList<>(GridFormulaJson.toRows(
+                    gridFormula.applyRowComputed(
+                            GridFormulaJson.toMaps(asJson),
+                            computedColumns, gridParams(body)),
+                    objectMapper).stream()
+                    .map(node -> (ObjectNode) node).toList());
+        }
         List<ObjectNode> filtered = new ArrayList<>();
         for (ObjectNode row : rows) {
             if (matchesAll(row, query.filters())
@@ -211,7 +236,22 @@ public class FormQueryTableService {
             }
         }
         sort(filtered, query.sorts());
-        return new FilteredView(query, filtered);
+        Map<String, GridValue> summary = Map.of();
+        if (!computedColumns.isEmpty()) {
+            // Aggregate scope = filtered + permission set; window
+            // follows the sorted order. Both before pagination, so
+            // every grid verb (export/pivot/group) sees the same rows.
+            GridFormulaEngine.ComputedResult outcome =
+                    gridFormula.applyAggregateAndWindow(
+                            GridFormulaJson.toMaps(
+                                    new ArrayList<>(filtered)),
+                            computedColumns, gridParams(body));
+            filtered = new ArrayList<>(GridFormulaJson.toRows(
+                    outcome.rows(), objectMapper).stream()
+                    .map(node -> (ObjectNode) node).toList());
+            summary = outcome.summary();
+        }
+        return new FilteredView(query, filtered, summary);
     }
 
     static int parseMinCellSize(JsonNode body) {
@@ -938,5 +978,36 @@ public class FormQueryTableService {
 
     private FormException invalid(String message) {
         return new FormException(ErrorCodes.QUERY_INVALID, 400, ProblemIds.INVALID_QUERY, message);
+    }
+
+    /** Computed columns from body.computedColumns or body.columns. */
+    private List<GridColumnDef> computedColumns(JsonNode body) {
+        JsonNode node = body.get("computedColumns");
+        List<GridColumnDef> columns = node != null && node.isArray()
+                ? GridFormulaJson.columns(node)
+                : GridFormulaJson.columns(body);
+        List<GridColumnDef> computed = columns.stream()
+                .filter(GridColumnDef::isComputed).toList();
+        if (!computed.isEmpty()) {
+            List<String> problems =
+                    gridFormula.validateComputedColumns(columns);
+            if (!problems.isEmpty()) {
+                throw invalid("Computed column definition invalid: "
+                        + String.join("; ", problems));
+            }
+        }
+        return computed;
+    }
+
+    private Map<String, GridValue> gridParams(JsonNode body) {
+        Map<String, String> request = new LinkedHashMap<>();
+        for (String key : List.of("periodStart", "periodEnd",
+                "businessDate", "openingBalance")) {
+            String value = text(body, key);
+            if (value != null) {
+                request.put(key, value);
+            }
+        }
+        return GridFormulaJson.params(body, request);
     }
 }

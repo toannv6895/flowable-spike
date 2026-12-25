@@ -3499,6 +3499,13 @@ function ColumnsEditor({ component, onPatch }: {
             value={column.name}
             onChange={(event) => setColumns(columns.map((c, i) => i === index
               ? { ...c, name: event.target.value } : c))}  />
+          <TextField aria-label={tr('formBuilder.columnComputed')}
+            placeholder="[@qty] * [@price]"
+            value={typeof column.computed === 'string'
+              ? column.computed : column.computed?.source ?? ''}
+            onChange={(event) => setColumns(columns.map((c, i) => i === index
+              ? { ...c, computed: event.target.value || undefined }
+              : c))}  />
           <TextField aria-label={tr('formBuilder.columnLabelVI')} placeholder={tr('common.labelVI')}
             value={localizedValue(column.label, 'vi')}
             onChange={(event) => setColumns(columns.map((c, i) => i === index

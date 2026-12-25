@@ -12,7 +12,12 @@ import com.example.spike.datasource.api.DataSourceRegistry;
 import com.example.spike.datasource.api.PageRequest;
 import com.example.spike.datasource.api.QueryRequest;
 import com.example.spike.datasource.api.QueryResult;
+import com.example.spike.expression.api.GridColumnDef;
+import com.example.spike.expression.api.GridFormulaEngine;
+import com.example.spike.expression.api.GridRowDef;
+import com.example.spike.expression.api.GridValue;
 import com.example.spike.form.api.FormDatasources;
+import com.example.spike.form.api.GridFormulaJson;
 import com.example.spike.page.api.PageData;
 import com.example.spike.page.api.WorkDatasourcePort;
 import com.example.spike.form.api.DatasourceTypes;
@@ -65,6 +70,7 @@ public class PageDataService implements PageData {
     private final WorkDatasourcePort workDatasource;
     private final QueryExecution queryExecution;
     private final ObjectProvider<DataSourceRegistry> dataSourceRegistry;
+    private final GridFormulaEngine gridFormula;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public PageDataService(PageDefinitionService definitionService,
@@ -74,7 +80,8 @@ public class PageDataService implements PageData {
                            PageRowQuery rowQuery,
                            WorkDatasourcePort workDatasource,
                            QueryExecution queryExecution,
-                           ObjectProvider<DataSourceRegistry> dataSourceRegistry) {
+                           ObjectProvider<DataSourceRegistry> dataSourceRegistry,
+                           GridFormulaEngine gridFormula) {
         this.definitionService = definitionService;
         this.masterDataService = masterDataService;
         this.slaDefinitionService = slaDefinitionService;
@@ -83,6 +90,7 @@ public class PageDataService implements PageData {
         this.workDatasource = workDatasource;
         this.queryExecution = queryExecution;
         this.dataSourceRegistry = dataSourceRegistry;
+        this.gridFormula = gridFormula;
     }
 
     public Map<String, Object> data(String userId, String tenantId, Set<String> groups,
@@ -138,13 +146,38 @@ public class PageDataService implements PageData {
         rows.forEach(rowList::add);
         rowList = applyParameters(rowList, query,
                 forwardedServiceParameterKeys(datasource, query));
+        // RowDef x ColumnDef / ledger: datasource rows are journal
+        // lines; the matrix/running balance is computed server-side.
+        if (GridFormulaJson.hasReport(component)) {
+            return reportView(component, rowList, query);
+        }
+        if (GridFormulaJson.hasLedger(component)) {
+            return ledgerView(component, rowList, query);
+        }
+        // Computed row columns before column filters/keyword/sort so
+        // filtering and sorting can target them; aggregate/window
+        // after filter+sort (scope = filtered + permission set),
+        // before pagination.
+        rowList = applyRowComputed(component, rowList, query);
         rowList = applyColumnFilters(rowList, query);
         if ("true".equals(query.params().get("aggregate"))) {
-            return aggregateView(component, rowQuery.filterAndSort(rowList,
-                    filterField(definition, component), query));
+            GridOutcome outcome = applyAggregateWindow(component,
+                    rowQuery.filterAndSort(rowList,
+                            filterField(definition, component), query),
+                    query);
+            Map<String, Object> aggregate = aggregateView(component,
+                    outcome.rows());
+            if (!outcome.summary().isEmpty()) {
+                aggregate.put("summary", GridFormulaJson.summaryNode(
+                        outcome.summary(), objectMapper));
+            }
+            return aggregate;
         }
         List<JsonNode> sorted = rowQuery.filterAndSort(rowList,
                 filterField(definition, component), query);
+        GridOutcome gridOutcome = applyAggregateWindow(component, sorted,
+                query);
+        sorted = gridOutcome.rows();
         String groupBy = text(component, "groupBy");
         List<Map<String, Object>> groupMeta = null;
         if (groupBy != null && !groupBy.isBlank()
@@ -179,6 +212,10 @@ public class PageDataService implements PageData {
         if (groupMeta != null) {
             view.put("groups", groupMeta);
         }
+        if (!gridOutcome.summary().isEmpty()) {
+            view.put("summary", GridFormulaJson.summaryNode(
+                    gridOutcome.summary(), objectMapper));
+        }
         return view;
     }
 
@@ -208,9 +245,12 @@ public class PageDataService implements PageData {
         rows.forEach(rowList::add);
         rowList = applyParameters(rowList, query,
                 forwardedServiceParameterKeys(datasource, query));
+        rowList = applyRowComputed(component, rowList, query);
         rowList = applyColumnFilters(rowList, query);
-        List<JsonNode> sorted = rowQuery.filterAndSort(rowList,
-                filterField(definition, component), query);
+        List<JsonNode> sorted = applyAggregateWindow(component,
+                rowQuery.filterAndSort(rowList,
+                        filterField(definition, component), query),
+                query).rows();
         if (sorted.size() > PageDefaults.EXPORT_MAX_ROWS) {
             sorted = sorted.subList(0, PageDefaults.EXPORT_MAX_ROWS);
         }
@@ -990,5 +1030,152 @@ public class PageDataService implements PageData {
     private String text(JsonNode node, String field) {
         JsonNode value = node == null ? null : node.get(field);
         return value != null && value.isString() ? value.asString() : null;
+    }
+
+    private record GridOutcome(List<JsonNode> rows,
+                               Map<String, GridValue> summary) {
+    }
+
+    private List<JsonNode> applyRowComputed(JsonNode component,
+                                            List<JsonNode> rows,
+                                            PageDataQuery query) {
+        List<GridColumnDef> columns = GridFormulaJson.columns(component);
+        if (columns.stream().noneMatch(GridColumnDef::isComputed)) {
+            return rows;
+        }
+        return GridFormulaJson.toRows(gridFormula.applyRowComputed(
+                GridFormulaJson.toMaps(rows), columns,
+                GridFormulaJson.params(component, query.params())),
+                objectMapper);
+    }
+
+    private GridOutcome applyAggregateWindow(JsonNode component,
+                                             List<JsonNode> rows,
+                                             PageDataQuery query) {
+        List<GridColumnDef> columns = GridFormulaJson.columns(component);
+        if (columns.stream().noneMatch(GridColumnDef::isComputed)) {
+            return new GridOutcome(rows, Map.of());
+        }
+        GridFormulaEngine.ComputedResult result =
+                gridFormula.applyAggregateAndWindow(
+                        GridFormulaJson.toMaps(rows), columns,
+                        GridFormulaJson.params(component, query.params()));
+        return new GridOutcome(
+                GridFormulaJson.toRows(result.rows(), objectMapper),
+                result.summary());
+    }
+
+    /** RowDef x ColumnDef matrix over journal-line datasource rows. */
+    private Map<String, Object> reportView(JsonNode component,
+                                           List<JsonNode> rows,
+                                           PageDataQuery query) {
+        List<GridRowDef> rowDefs = GridFormulaJson.rowDefs(component);
+        List<GridColumnDef> columnDefs =
+                GridFormulaJson.columnDefs(component);
+        GridFormulaEngine.ReportResult result = gridFormula.evaluateReport(
+                rowDefs, columnDefs, GridFormulaJson.cellDefs(component),
+                GridFormulaJson.toMaps(rows),
+                GridFormulaJson.params(component, query.params()));
+        List<JsonNode> items = new ArrayList<>();
+        for (GridRowDef rowDef : rowDefs) {
+            ObjectNode item = objectMapper.createObjectNode();
+            item.put("code", rowDef.code());
+            item.put("kind", rowDef.kind().name().toLowerCase());
+            if (rowDef.label() != null) {
+                item.put("label", rowDef.label());
+            }
+            if (rowDef.parentCode() != null) {
+                item.put("parentCode", rowDef.parentCode());
+            }
+            Map<String, GridValue> cells =
+                    result.cells().getOrDefault(rowDef.code(), Map.of());
+            cells.forEach((col, value) -> item.set(col,
+                    GridFormulaJson.toNode(value, objectMapper)));
+            items.add(item);
+        }
+        Map<String, Object> view = pagedView(items, query);
+        ArrayNode controls = objectMapper.createArrayNode();
+        result.controls().forEach(control -> {
+            ObjectNode entry = objectMapper.createObjectNode();
+            entry.put("rowCode", control.rowCode());
+            entry.put("columnCode", control.columnCode());
+            entry.set("value", GridFormulaJson.toNode(control.value(),
+                    objectMapper));
+            entry.put("passed", control.passed());
+            controls.add(entry);
+        });
+        view.put("controls", controls);
+        ArrayNode unmapped = objectMapper.createArrayNode();
+        result.unmappedAccounts().forEach(unmapped::add);
+        view.put("unmappedAccounts", unmapped);
+        return view;
+    }
+
+    /** Ledger detail (S03b shape) over journal-line datasource rows. */
+    private Map<String, Object> ledgerView(JsonNode component,
+                                           List<JsonNode> rows,
+                                           PageDataQuery query) {
+        JsonNode ledger = component.get("ledger");
+        Map<String, GridValue> params =
+                GridFormulaJson.params(component, query.params());
+        String accountCode = firstParam(params, ledger, "accountCode");
+        String periodStart = firstParam(params, ledger, "periodStart");
+        String periodEnd = firstParam(params, ledger, "periodEnd");
+        GridFormulaEngine.LedgerResult result = gridFormula.evaluateLedger(
+                GridFormulaJson.toMaps(rows), accountCode, periodStart,
+                periodEnd);
+        List<JsonNode> items = new ArrayList<>();
+        result.lines().forEach(line -> {
+            ObjectNode item = objectMapper.createObjectNode();
+            item.put("journalId", line.journalId());
+            item.put("effectiveDate", line.effectiveDate());
+            item.put("seq", line.seq());
+            if (line.counterpartAccountCode() != null) {
+                item.put("counterpartAccountCode",
+                        line.counterpartAccountCode());
+            }
+            item.set("debit", GridFormulaJson.toNode(line.debit(),
+                    objectMapper));
+            item.set("credit", GridFormulaJson.toNode(line.credit(),
+                    objectMapper));
+            item.set("runningBalance", GridFormulaJson.toNode(
+                    line.runningBalance(), objectMapper));
+            items.add(item);
+        });
+        Map<String, Object> view = pagedView(items, query);
+        Map<String, GridValue> summary = new LinkedHashMap<>();
+        summary.put("openingBalance", result.openingBalance());
+        summary.put("totalDebit", result.totalDebit());
+        summary.put("totalCredit", result.totalCredit());
+        summary.put("closingBalance", result.closingBalance());
+        view.put("summary",
+                GridFormulaJson.summaryNode(summary, objectMapper));
+        return view;
+    }
+
+    private String firstParam(Map<String, GridValue> params,
+                              JsonNode ledger, String key) {
+        GridValue value = params.get(key);
+        if (value instanceof GridValue.Str str) {
+            return str.value();
+        }
+        JsonNode node = ledger == null ? null : ledger.get(key);
+        return node != null && (node.isString() || node.isNumber())
+                ? node.asString() : null;
+    }
+
+    private Map<String, Object> pagedView(List<JsonNode> items,
+                                          PageDataQuery query) {
+        int total = items.size();
+        long from = (long) (query.page() - 1) * query.perPage();
+        List<JsonNode> pageItems = from >= total ? List.of()
+                : items.subList((int) from,
+                        (int) Math.min(from + query.perPage(), total));
+        ArrayNode array = objectMapper.createArrayNode();
+        pageItems.forEach(array::add);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put(PageFields.ITEMS, array);
+        view.put(PageFields.TOTAL, total);
+        return view;
     }
 }

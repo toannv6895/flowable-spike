@@ -32,6 +32,10 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>spike-expression</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>spike-form</artifactId>
         </dependency>
         <dependency>
