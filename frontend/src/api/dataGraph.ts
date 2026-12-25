@@ -35,6 +35,10 @@ export interface DataGraphEdge {
   quantity: number;
   factor: number;
   sortOrder: number;
+  edgeType?: string | null;
+  unit?: string | null;
+  unitFactor?: number | null;
+  lossPercent?: number | null;
 }
 
 export interface DataGraphVersion {
@@ -63,6 +67,9 @@ export interface ExplosionLine {
   versionNo?: number | null;
   leaf: boolean;
   masked: boolean;
+  edgeType?: string | null;
+  unit?: string | null;
+  lossPercent?: number | null;
 }
 
 export interface ExplosionResult {
@@ -85,6 +92,22 @@ export interface WhereUsedLine {
   cumulativeQuantity: number;
   versionNo?: number | null;
   masked: boolean;
+  edgeType?: string | null;
+  unit?: string | null;
+  lossPercent?: number | null;
+}
+
+export interface DataGraphSnapshot {
+  id: string;
+  graphKey: string;
+  rootNodeKey: string;
+  asOf: string;
+  rootQuantity: number;
+  consumerRef?: string | null;
+  explosion: ExplosionResult;
+  contentHash: string;
+  createdBy?: string | null;
+  createdAt: string;
 }
 
 export interface PickerNode {
@@ -172,7 +195,8 @@ export const dataGraphApi = {
     parentNodeKey: string; effectiveFrom: string;
     effectiveTo?: string;
     edges: { childNodeKey: string; quantity: number;
-      factor?: number }[];
+      factor?: number; edgeType?: string; unit?: string;
+      unitFactor?: number; lossPercent?: number }[];
   }) => request<DataGraphVersion>(identity,
     `/${enc(graphKey)}/versions`, {
       method: 'POST', body: JSON.stringify(command),
@@ -193,6 +217,18 @@ export const dataGraphApi = {
     request<{ lines: WhereUsedLine[]; truncated: boolean }>(identity,
       `/${enc(graphKey)}/where-used?node=${enc(node)}`
       + (asOf ? `&asOf=${enc(asOf)}` : '')),
+  createSnapshot: (identity: Identity, graphKey: string, command: {
+    rootNodeKey: string; asOf?: string; quantity?: number;
+    consumerRef?: string;
+  }) => request<DataGraphSnapshot>(identity,
+    `/${enc(graphKey)}/snapshots`, {
+      method: 'POST', body: JSON.stringify(command),
+    }),
+  listSnapshots: (identity: Identity, graphKey: string,
+    consumerRef?: string) =>
+    request<DataGraphSnapshot[]>(identity,
+      `/${enc(graphKey)}/snapshots`
+      + (consumerRef ? `?consumerRef=${enc(consumerRef)}` : '')),
   picker: (identity: Identity, graphKey: string, root: string,
     asOf?: string, maxDepth?: number) =>
     request<PickerResult>(identity,
