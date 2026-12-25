@@ -166,6 +166,15 @@ public class ReportRenderService {
     /** Test constructor with a direct policy store (ACL/stored). */
     public ReportRenderService(
             com.example.spike.recordstore.api.RecordStore recordStore,
+            AuditTrail auditTrail, DataAccessGate gate,
+            ReportPolicyStore store) {
+        this(recordStore, auditTrail, gate,
+                new JasperReportRenderer(), MAX_CONCURRENT_RENDERS,
+                null, store);
+    }
+
+    public ReportRenderService(
+            com.example.spike.recordstore.api.RecordStore recordStore,
             AuditTrail auditTrail, ReportPolicyStore store) {
         this(recordStore, auditTrail, null,
                 new JasperReportRenderer(), MAX_CONCURRENT_RENDERS,
@@ -302,6 +311,15 @@ public class ReportRenderService {
                         parameters);
             } catch (ReportParameterPolicy.InvalidParameter e) {
                 throw new RenderRefused(e.getMessage(),
+                        Kind.INVALID);
+            }
+            Map<String, List<Map<String, Object>>> sampleSubs =
+                    new java.util.LinkedHashMap<>();
+            collectSubreportMappings(definition, sampleSubs);
+            if (!sampleSubs.isEmpty()) {
+                throw new RenderRefused(
+                        "Báo cáo con không xuất bằng dữ liệu mẫu; "
+                                + "hãy xem trước hoặc xuất thật",
                         Kind.INVALID);
             }
             byte[] bytes = renderer.renderSample(definition,
@@ -470,10 +488,16 @@ public class ReportRenderService {
             // itself: draft rows and synthetic preview previously
             // rendered without the forced watermark that only the
             // SAMPLE-source path applied (QA 2026-12-25).
+            Map<String, JasperReportRenderer.SubreportInput>
+                    subreports = resolveSubreports(tenant, user,
+                            groups, definition, bound.values(),
+                            action, 0,
+                            java.util.Set.of(reportKey));
             byte[] bytes = renderer.render(
                     sampleMode ? markedSample(definition) : definition,
                     resolved.rows(), bound.values(), format, sample,
-                    java.util.Set.copyOf(resolved.maskedFields()));
+                    java.util.Set.copyOf(resolved.maskedFields()),
+                    subreports);
             if (bytes.length > renderer.limits().maxOutputBytes()) {
                 throw new RenderRefused(
                         "Báo cáo vượt giới hạn kích thước", 413,
@@ -567,7 +591,7 @@ public class ReportRenderService {
         } catch (Exception e) {
             LOG.warn("Report render failed action={} tenant={} "
                     + "report={}: {}", action, tenant, reportKey,
-                    e.getMessage());
+                    e.getMessage(), e);
             audit(tenant, user, reportKey, action, format, 0, 0,
                     false, sample, contentHash, List.of(),
                     maskedParams, started, Kind.ERROR.name(),
@@ -578,6 +602,191 @@ public class ReportRenderService {
             throw new RenderRefused(message, Kind.ERROR);
         } finally {
             bulkhead.release();
+        }
+    }
+
+
+    /**
+     * Resolve SUBREPORT elements server-side: published definition
+     * of the same tenant only, content-hash checked, per-report ACL
+     * enforced, child dataset resolved with the same EXPORT gate
+     * as the parent action, cycles/depth refused. Parameter
+     * mappings that feed the child dataset must be static (literal
+     * or parent parameter): child rows are resolved once, so a
+     * per-row field mapping cannot be honoured and is refused
+     * clearly instead of silently using the first row.
+     */
+    private Map<String, JasperReportRenderer.SubreportInput>
+            resolveSubreports(String tenant, String user,
+                    Set<String> groups,
+                    Map<String, Object> definition,
+                    Map<String, Object> parentBound, String action,
+                    int depth, Set<String> chain) {
+        Map<String, List<Map<String, Object>>> mappingsByKey =
+                new java.util.LinkedHashMap<>();
+        collectSubreportMappings(definition, mappingsByKey);
+        if (mappingsByKey.isEmpty()) {
+            return Map.of();
+        }
+        if (depth > 2) {
+            throw new RenderRefused(
+                    "Báo cáo con lồng quá sâu", Kind.INVALID);
+        }
+        ReportPolicyStore store = policyStore();
+        if (store == null) {
+            throw new RenderRefused(
+                    "Lưu trữ định nghĩa báo cáo chưa sẵn sàng",
+                    Kind.ERROR);
+        }
+        Map<String, JasperReportRenderer.SubreportInput> out =
+                new java.util.LinkedHashMap<>();
+        for (var entry : mappingsByKey.entrySet()) {
+            String childKey = entry.getKey();
+            if (chain.contains(childKey)) {
+                throw new RenderRefused(
+                        "Báo cáo con vòng lặp: " + childKey,
+                        Kind.INVALID);
+            }
+            ReportPolicyStore.StoredDefinition stored = store
+                    .findPublished(tenant, childKey)
+                    .orElseThrow(() -> new RenderRefused(
+                            "Không tìm thấy báo cáo con đã phát hành: "
+                                    + childKey, Kind.DENIED));
+            if (!ReportContentHash.matches(stored.definition(),
+                    stored.contentHash())) {
+                throw new RenderRefused(
+                        "Báo cáo con không khớp dấu vân tay nội dung",
+                        Kind.ERROR);
+            }
+            Map<String, Object> child = stored.definition();
+            List<ReportValidationError> errors =
+                    validator.validate(child);
+            if (!errors.isEmpty()) {
+                throw new RenderRefused(
+                        "Báo cáo con không hợp lệ: "
+                                + errors.get(0).message(),
+                        Kind.INVALID);
+            }
+            enforceAcl(tenant, user, groups, childKey, action);
+            Map<String, Object> childRaw =
+                    new java.util.LinkedHashMap<>();
+            for (Map<String, Object> mapping : entry.getValue()) {
+                String paramKey = String.valueOf(mapping.get("key"));
+                Object exprObj = mapping.get("expression");
+                if (!(exprObj instanceof Map<?, ?> rawExpr)) {
+                    throw new RenderRefused(
+                            "Tham số báo cáo con thiếu biểu thức: "
+                                    + paramKey, Kind.INVALID);
+                }
+                @SuppressWarnings("unchecked")
+                Map<String, Object> expr =
+                        (Map<String, Object>) rawExpr;
+                String kind = String.valueOf(expr.get("kind"));
+                if ("LITERAL".equals(kind)) {
+                    childRaw.put(paramKey, expr.get("value"));
+                } else if ("PARAMETER".equals(kind)) {
+                    childRaw.put(paramKey,
+                            parentBound.get(
+                                    String.valueOf(expr.get("ref"))));
+                } else {
+                    throw new RenderRefused(
+                            "Tham số báo cáo con chỉ nhận giá trị "
+                                    + "cố định hoặc tham số báo cáo "
+                                    + "chính: " + paramKey,
+                            Kind.INVALID);
+                }
+            }
+            // Unmapped child parameters inherit same-name parent
+            // values when present; defaults/required stay policy.
+            if (child.get("parameters") instanceof List<?> params) {
+                for (Object item : params) {
+                    if (item instanceof Map<?, ?> param) {
+                        String paramKey =
+                                String.valueOf(param.get("key"));
+                        if (!childRaw.containsKey(paramKey)
+                                && parentBound.containsKey(paramKey)) {
+                            childRaw.put(paramKey,
+                                    parentBound.get(paramKey));
+                        }
+                    }
+                }
+            }
+            ReportParameterPolicy.Bound childBound;
+            try {
+                childBound = ReportParameterPolicy.bind(child,
+                        childRaw);
+            } catch (ReportParameterPolicy.InvalidParameter e) {
+                throw new RenderRefused(e.getMessage(),
+                        Kind.INVALID);
+            }
+            ActorContext actor = new ActorContext(tenant, user,
+                    groups, ActorContext.Source.UI);
+            ReportDatasetResolver.Resolved childResolved =
+                    "preview".equals(action)
+                            || "preview.sample".equals(action)
+                            ? resolver.resolvePreview(actor, child,
+                                    childBound.values(),
+                                    PREVIEW_MAX_ROWS,
+                                    childBound.filters())
+                            : resolver.resolve(actor, child,
+                                    childBound.values(),
+                                    Operation.EXPORT, TENANT_MAX_ROWS,
+                                    false, childBound.filters(),
+                                    false);
+            out.put(childKey,
+                    new JasperReportRenderer.SubreportInput(child,
+                            childResolved.rows(),
+                            java.util.Set.copyOf(
+                                    childResolved.maskedFields())));
+            Set<String> nextChain = new java.util.HashSet<>(chain);
+            nextChain.add(childKey);
+            out.putAll(resolveSubreports(tenant, user, groups, child,
+                    childBound.values(), action, depth + 1,
+                    nextChain));
+        }
+        return out;
+    }
+
+    private void collectSubreportMappings(
+            Map<String, Object> definition,
+            Map<String, List<Map<String, Object>>> out) {
+        if (!(definition.get("bands") instanceof List<?> bands)) {
+            return;
+        }
+        for (Object bandObj : bands) {
+            if (!(bandObj instanceof Map<?, ?> band)
+                    || !(band.get("elements") instanceof List<?> els)) {
+                continue;
+            }
+            for (Object elObj : els) {
+                if (!(elObj instanceof Map<?, ?> element)
+                        || !"SUBREPORT".equals(
+                                String.valueOf(element.get("type")))
+                        || !(element.get("subreport")
+                                instanceof Map<?, ?> spec)) {
+                    continue;
+                }
+                String childKey =
+                        String.valueOf(spec.get("reportKey"));
+                List<Map<String, Object>> mappings = out
+                        .computeIfAbsent(childKey,
+                                k -> new java.util.ArrayList<>());
+                if (spec.get("parameters") instanceof List<?> params) {
+                    for (Object item : params) {
+                        if (item instanceof Map<?, ?> mapping) {
+                            @SuppressWarnings("unchecked")
+                            Map<String, Object> typed =
+                                    (Map<String, Object>) mapping;
+                            if (mappings.stream().noneMatch(m ->
+                                    String.valueOf(m.get("key"))
+                                            .equals(String.valueOf(
+                                                    typed.get("key"))))) {
+                                mappings.add(typed);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

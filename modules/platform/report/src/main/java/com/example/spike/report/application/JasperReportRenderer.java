@@ -106,7 +106,12 @@ public final class JasperReportRenderer {
      * cannot smuggle an unreviewed report past the validator.
      */
     public record SubreportInput(Map<String, Object> definition,
-                                 List<Map<String, Object>> rows) {
+                                 List<Map<String, Object>> rows,
+                                 java.util.Set<String> maskedFields) {
+        public SubreportInput(Map<String, Object> definition,
+                              List<Map<String, Object>> rows) {
+            this(definition, rows, java.util.Set.of());
+        }
     }
 
     public static final String SAMPLE_WATERMARK = "DỮ LIỆU MẪU";
@@ -657,7 +662,7 @@ public final class JasperReportRenderer {
             }
         }
         JasperReport report = compiledReport(definition, format,
-                maskedFieldKeys);
+                maskedFieldKeys, depth > 0);
         Map<String, Object> bound = ReportParameters.bind(
                 definition, parameters);
         Map<String, Object> params = new HashMap<>(bound);
@@ -822,10 +827,11 @@ public final class JasperReportRenderer {
 
     private JasperReport compiledReport(
             Map<String, Object> definition, Format format,
-            java.util.Set<String> maskedFieldKeys)
+            java.util.Set<String> maskedFieldKeys,
+            boolean asSubreport)
             throws JRException {
         String cacheKey = compileCacheKey(definition, format,
-                maskedFieldKeys);
+                maskedFieldKeys) + (asSubreport ? ":sub" : "");
         JasperReport cached = COMPILE_CACHE.get(cacheKey);
         if (cached != null) {
             return cached;
@@ -838,7 +844,8 @@ public final class JasperReportRenderer {
         JasperDesign design;
         try {
             design = new JasperDesignCompiler()
-                    .compile(definition, maskedFieldKeys);
+                    .compile(definition, maskedFieldKeys,
+                            asSubreport);
         } catch (JasperDesignCompiler.MaskedDependency masked) {
             throw new InvalidDefinition(List.of(new ReportValidationError(
                     "REPORT_MASKED_AGGREGATE", "$.bands",
@@ -964,6 +971,20 @@ public final class JasperReportRenderer {
             throws JRException {
         return renderInternal(definition, rows, parameters, format,
                 draftSample, Map.of(), false,
+                maskedFieldKeys == null ? java.util.Set.of()
+                        : maskedFieldKeys);
+    }
+
+    public byte[] render(Map<String, Object> definition,
+                         List<Map<String, Object>> rows,
+                         Map<String, Object> parameters,
+                         Format format, boolean draftSample,
+                         java.util.Set<String> maskedFieldKeys,
+                         Map<String, SubreportInput> subreports)
+            throws JRException {
+        return renderInternal(definition, rows, parameters, format,
+                draftSample,
+                subreports == null ? Map.of() : subreports, false,
                 maskedFieldKeys == null ? java.util.Set.of()
                         : maskedFieldKeys);
     }
@@ -1127,10 +1148,15 @@ public final class JasperReportRenderer {
                             Map.of(), false, format, subreports,
                             sampleSource, depth + 1,
                             new java.util.HashSet<>(chain),
-                            java.util.Set.of());
+                            input.maskedFields() == null
+                                    ? java.util.Set.of()
+                                    : input.maskedFields());
                     params.put("__sub_" + key,
                             compiledReport(input.definition(), format,
-                                    java.util.Set.of()));
+                                    input.maskedFields() == null
+                                            ? java.util.Set.of()
+                                            : input.maskedFields(),
+                                    true));
                     @SuppressWarnings("unchecked")
                     Collection<Map<String, ?>> data =
                             (Collection<Map<String, ?>>)

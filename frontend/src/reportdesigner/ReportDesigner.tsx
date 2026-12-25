@@ -45,12 +45,14 @@ import dayjs from "dayjs";
 import { ExpressionBuilder } from "./ExpressionBuilder";
 import { TableWizard } from "./TableWizard";
 import PagelessViewer from "./PagelessViewer";
+import { parseRichText } from "./elementRender";
 import type { PagelessFeedFn } from "./pagelessWindow";
 import {
   ELEMENT_GROUPS, filterCatalog,
 } from "./elementCatalog";
 import {
-  BARCODE_SYMBOLOGIES, CHART_TYPES, MATRIX_AGGREGATIONS,
+  BARCODE_SYMBOLOGIES, CHART_TYPES, CROSSTAB_AGGREGATIONS,
+  MATRIX_AGGREGATIONS,
   mm, pageSizeMm, printableHeightMm, printableWidthMm, tableStyleOf,
   type ElementType, type Expression, type ReportBand,
   type ReportDefinition, type ReportElement, type ReportParameter,
@@ -104,6 +106,7 @@ export type ReportDesignerProps = {
   /** Server row feed cho Pageless (du lieu that theo trang
    * cursor); khong co thi viewer chi du lieu mau co nhan. */
   pagelessFeed?: PagelessFeedFn;
+  subreportOptions?: { key: string; label: string }[];
 };
 
 type Mode = "design" | "pageless" | "preview";
@@ -165,6 +168,7 @@ export default function ReportDesigner({
   previewUrl = null, previewLoading = false, previewError = null,
   previewMode = null,
   dataSources = [], onDataSourceChange, pagelessFeed,
+  subreportOptions = [],
 }: ReportDesignerProps) {
   const locked = readOnly || permissionDenied;
   const [mode, setMode] = useState<Mode>("design");
@@ -561,7 +565,13 @@ export default function ReportDesigner({
       );
     }
     switch (element.type) {
-      case "LINE": return <span className="rd-line" />;
+      case "LINE":
+        return element.direction === "VERTICAL"
+          ? <span className="rd-line-v" aria-hidden />
+          : <span className="rd-line" aria-hidden />;
+      case "SHAPE":
+        return <span aria-hidden className={"rd-mock-shape shape-"
+          + (element.shapeKind ?? "RECTANGLE").toLowerCase()} />;
       case "PAGE_NUMBER": return <span>{element.pageNumber?.mode === "CURRENT_TOTAL" ? "Trang 1 / 1" : "Trang 1"}</span>;
       case "IMAGE":
         return (
@@ -569,22 +579,44 @@ export default function ReportDesigner({
             <PictureOutlined aria-hidden /> Hình ảnh
           </span>
         );
-      case "CHART":
+      case "CHART": {
+        const chartType = element.chart?.chartType ?? "COLUMN";
+        if (chartType === "PIE" || chartType === "DOUGHNUT") {
+          return <span aria-hidden className={"rd-chart-pie"
+            + (chartType === "DOUGHNUT" ? " donut" : "")} />;
+        }
+        if (chartType === "LINE" || chartType === "AREA") {
+          return (
+            <span className="rd-chart-line" aria-hidden>
+              <svg viewBox="0 0 100 40" preserveAspectRatio="none">
+                <polyline points="0,32 25,18 50,24 75,10 100,14"
+                  fill={chartType === "AREA"
+                    ? "var(--ds-primary-tint)" : "none"}
+                  stroke="currentColor" strokeWidth="2" />
+              </svg>
+            </span>
+          );
+        }
         return (
-          <span className="rd-chart" aria-hidden>
+          <span className={"rd-chart"
+            + (chartType === "BAR" ? " horizontal" : "")} aria-hidden>
             {[42, 68, 54, 86, 62].map((h, i) => (
-              <span key={i} style={{ height: `${h}%` }} />
+              <span key={i} style={chartType === "BAR"
+                ? { width: h + "%" } : { height: h + "%" }} />
             ))}
           </span>
         );
+      }
       case "BARCODE": return <span className="rd-barcode" aria-hidden />;
       case "QR_CODE":
         return <span className="rd-qr" aria-hidden><i /></span>;
       case "SIGNATURE":
         return (
           <span className="rd-signature">
+            <span>{element.text ?? "Người ký"}</span>
             <span className="rd-signature-line" />
-            {element.text ?? "Người ký"}
+            <span>{element.expression
+              ? expressionLabel(value, element.expression) : ""}</span>
           </span>
         );
       case "FIELD": {
@@ -722,15 +754,38 @@ export default function ReportDesigner({
         );
       }
       case "RICH_TEXT":
-        return <span className="rd-mock-rich">{element.text
-          ?? "Đoạn văn bản"}</span>;
-      case "MATRIX":
         return (
-          <span className="rd-mock-matrix" aria-hidden>
-            <span /><span /><span /><span /><span /><span />
-            <span /><span /><span />
+          <span className="rd-mock-rich">
+            {parseRichText(element.text ?? "Đoạn văn bản")
+              .map((seg, i) => seg.br ? <br key={i} /> : (
+                <span key={i} style={{
+                  fontWeight: seg.bold ? 700 : undefined,
+                  fontStyle: seg.italic ? "italic" : undefined,
+                  textDecoration: seg.underline
+                    ? "underline" : undefined,
+                }}>{seg.text}</span>
+              ))}
           </span>
         );
+      case "MATRIX":
+      case "CROSSTAB": {
+        const rowKey = element.type === "MATRIX"
+          ? element.matrix?.rowField : element.crosstab?.rowField;
+        const colKey = element.type === "MATRIX"
+          ? element.matrix?.colField : element.crosstab?.columnField;
+        const rowLabel = value.dataset.fields
+          .find((f) => f.key === rowKey)?.label ?? "Hàng";
+        const colLabel = value.dataset.fields
+          .find((f) => f.key === colKey)?.label ?? "Cột";
+        return (
+          <span className="rd-mock-matrix" aria-hidden>
+            <span>{rowLabel}</span><span>{colLabel} 1</span>
+            <span>{colLabel} 2</span>
+            <span>{rowLabel} 1</span><span>—</span><span>—</span>
+            <span>Tổng</span><span>—</span><span>—</span>
+          </span>
+        );
+      }
       case "SPARKLINE":
         return (
           <span className="rd-mock-spark" aria-hidden>
@@ -746,23 +801,34 @@ export default function ReportDesigner({
         return (
           <span className="rd-mock-gauge">
             <DashboardOutlined aria-hidden />
-            <span>{min} – {max}</span>
+            <span>{element.gauge?.label ?? "Mức đo"} · {min} – {max}</span>
           </span>
         );
       }
-      case "MAP":
+      case "MAP": {
+        const m = element.map;
+        const label = m?.regionField
+          ? value.dataset.fields.find((f) => f.key === m.regionField)
+            ?.label ?? "Vùng"
+          : [m?.latitudeField, m?.longitudeField]
+            .map((k) => value.dataset.fields
+              .find((f) => f.key === k)?.label)
+            .filter(Boolean).join(" · ") || "Bản đồ";
         return (
           <span className="rd-placeholder">
-            <EnvironmentOutlined aria-hidden /> Bản đồ
+            <EnvironmentOutlined aria-hidden /> {label}
           </span>
         );
-      case "CHECKBOX":
+      }
+      case "CHECKBOX": {
+        const preview = previewExpression(value, element.expression);
         return (
           <span className="rd-mock-checkbox">
-            <CheckSquareOutlined aria-hidden />
+            <span aria-hidden>{preview.text === "Có" ? "☑" : "☐"}</span>
             {element.checkbox?.label ?? "Ô chọn"}
           </span>
         );
+      }
       case "HYPERLINK":
         return (
           <span className="rd-mock-link">
@@ -771,11 +837,13 @@ export default function ReportDesigner({
           </span>
         );
       case "DATE_TIME": {
-        const preview = previewExpression(value, element.expression);
+        const preview = element.expression
+          ? previewExpression(value, element.expression) : null;
         return (
           <span className="rd-mock-datetime">
             <CalendarOutlined aria-hidden />
-            {preview.error ? "Ngày giờ" : preview.text}
+            {!preview ? "Thời điểm in"
+              : preview.error ? "Ngày giờ" : preview.text}
           </span>
         );
       }
@@ -786,7 +854,14 @@ export default function ReportDesigner({
       case "TOC":
         return (
           <span className="rd-mock-toc" aria-hidden>
-            <span>Mục 1</span><span>Mục 2</span><span>Mục 3</span>
+            {(element.toc?.entries ?? []).slice(0, 6).map((entry, i) => (
+              <span key={i} style={{
+                marginLeft: ((entry.level ?? 1) - 1) * 14,
+                fontWeight: (entry.level ?? 1) === 1 ? 600 : 400,
+              }}>{entry.label}</span>
+            ))}
+            {(element.toc?.entries ?? []).length === 0
+              && <span>Mục lục</span>}
           </span>
         );
       case "SUBREPORT":
@@ -796,14 +871,22 @@ export default function ReportDesigner({
             {element.subreport?.reportKey || "Báo cáo con"}
           </span>
         );
-      case "CONTAINER":
+      case "CONTAINER": {
+        const children = element.container?.children
+          ?? element.container?.elements ?? [];
         return (
           <span className="rd-mock-container">
-            {element.container?.children?.length
-              ? `${element.container.children.length} phần tử`
-              : "Khung chứa"}
+            {children.length === 0 ? "Khung chứa"
+              : children.slice(0, 4).map((child) => (
+                <span key={child.key}>
+                  {child.type === "FIELD"
+                    ? expressionLabel(value, child.expression)
+                    : child.text ?? ELEMENT_LABEL[child.type]}
+                </span>
+              ))}
           </span>
         );
+      }
       default:
         return (
           <span className="rd-text-value" style={{
@@ -2429,11 +2512,44 @@ export default function ReportDesigner({
               </>
               );
             })()}
+            {primary.type === "RICH_TEXT" && (
+              <div className="rd-inline rd-prop-actions"
+                role="toolbar" aria-label="Định dạng đoạn văn">
+                {(["b", "i", "u"] as const).map((tag) => (
+                  <Button key={tag} size="small" disabled={locked}
+                    aria-label={tag === "b" ? "Đậm"
+                      : tag === "i" ? "Nghiêng" : "Gạch chân"}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const area = document.getElementById(
+                        "rd-rich-text") as HTMLTextAreaElement | null;
+                      const text = primary.text ?? "";
+                      const start = area?.selectionStart ?? text.length;
+                      const end = area?.selectionEnd ?? text.length;
+                      const selected = text.slice(start, end) || "chữ";
+                      patchPrimary({ text: text.slice(0, start)
+                        + "<" + tag + ">" + selected + "</" + tag + ">"
+                        + text.slice(end) });
+                    }}>
+                    {tag === "b" ? "Đậm" : tag === "i" ? "Nghiêng"
+                      : "Gạch chân"}
+                  </Button>
+                ))}
+                <Button size="small" disabled={locked}
+                  aria-label="Xuống dòng"
+                  onClick={() => patchPrimary({
+                    text: (primary.text ?? "") + "<br>" })}>
+                  Xuống dòng
+                </Button>
+              </div>
+            )}
             {(primary.type === "RICH_TEXT" || primary.type === "HYPERLINK")
               && (
                 <label className="rd-row rd-row-col">
                   <span>Nội dung</span>
                   <Input.TextArea size="small" className="rd-full"
+                    id={primary.type === "RICH_TEXT"
+                      ? "rd-rich-text" : undefined}
                     disabled={locked} rows={3} value={primary.text ?? ""}
                     placeholder="Nhập nội dung" aria-label="Nội dung"
                     onChange={(e) =>
@@ -2448,7 +2564,8 @@ export default function ReportDesigner({
                   hyperlink: { url: e.target.value },
                 })} />
             ))}
-            {(primary.type === "IMAGE" || primary.type === "DATE_TIME"
+            {(primary.type === "IMAGE"
+              || (primary.type === "DATE_TIME" && primary.expression)
               || primary.type === "BARCODE" || primary.type === "QR_CODE"
               || primary.type === "GAUGE" || primary.type === "CHECKBOX")
               && expressionRow("Dữ liệu", primary.expression,
@@ -2490,18 +2607,30 @@ export default function ReportDesigner({
             ))}
             {primary.type === "GAUGE" && (
               <>
+                {propRow("Nhãn", (
+                  <Input size="small" className="rd-grow" disabled={locked}
+                    aria-label="Nhãn mức đo"
+                    value={primary.gauge?.label ?? ""}
+                    onChange={(e) => patchPrimary({
+                      gauge: { min: primary.gauge?.min ?? 0,
+                        max: primary.gauge?.max ?? 100,
+                        label: e.target.value },
+                    })} />
+                ))}
                 {propRow("Nhỏ nhất", (
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.min ?? 0}
                     onChange={(v) => patchPrimary({
-                      gauge: { min: v ?? 0, max: primary.gauge?.max ?? 100 },
+                      gauge: { min: v ?? 0, max: primary.gauge?.max ?? 100,
+                        label: primary.gauge?.label },
                     })} />
                 ))}
                 {propRow("Lớn nhất", (
                   <InputNumber size="small" className="rd-grow"
                     disabled={locked} value={primary.gauge?.max ?? 100}
                     onChange={(v) => patchPrimary({
-                      gauge: { min: primary.gauge?.min ?? 0, max: v ?? 100 },
+                      gauge: { min: primary.gauge?.min ?? 0, max: v ?? 100,
+                        label: primary.gauge?.label },
                     })} />
                 ))}
               </>
@@ -2624,80 +2753,426 @@ export default function ReportDesigner({
                   }))}
               </>
             )}
-            {primary.type === "MAP" && (
+            {primary.type === "CROSSTAB" && (
               <>
-                {propRow("Vĩ độ", (
+                {propRow("Trường hàng", (
                   <Select size="small" className="rd-grow" showSearch
-                    disabled={locked}
-                    value={primary.map?.latitudeField || undefined}
+                    disabled={locked} aria-label="Trường hàng bảng chéo"
+                    value={primary.crosstab?.rowField || undefined}
                     placeholder="Chọn trường"
                     options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: f.label,
-                    }))}
-                    onChange={(latitudeField) => patchPrimary({
-                      map: {
-                        latitudeField,
-                        longitudeField: primary.map?.longitudeField ?? "",
-                        labelField: primary.map?.labelField,
-                      },
+                      value: f.key, label: f.label }))}
+                    onChange={(rowField) => patchPrimary({
+                      crosstab: { rowField,
+                        columnField: primary.crosstab?.columnField ?? "",
+                        measureField: primary.crosstab?.measureField ?? "",
+                        aggregation: primary.crosstab?.aggregation ?? "SUM",
+                        rowLabel: primary.crosstab?.rowLabel,
+                        format: primary.crosstab?.format,
+                        showTotals: primary.crosstab?.showTotals },
                     })} />
                 ))}
-                {propRow("Kinh độ", (
+                {propRow("Trường cột", (
                   <Select size="small" className="rd-grow" showSearch
-                    disabled={locked}
-                    value={primary.map?.longitudeField || undefined}
+                    disabled={locked} aria-label="Trường cột bảng chéo"
+                    value={primary.crosstab?.columnField || undefined}
                     placeholder="Chọn trường"
                     options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: f.label,
-                    }))}
-                    onChange={(longitudeField) => patchPrimary({
-                      map: {
-                        latitudeField: primary.map?.latitudeField ?? "",
-                        longitudeField,
-                        labelField: primary.map?.labelField,
-                      },
+                      value: f.key, label: f.label }))}
+                    onChange={(columnField) => patchPrimary({
+                      crosstab: {
+                        rowField: primary.crosstab?.rowField ?? "",
+                        columnField,
+                        measureField: primary.crosstab?.measureField ?? "",
+                        aggregation: primary.crosstab?.aggregation ?? "SUM",
+                        rowLabel: primary.crosstab?.rowLabel,
+                        format: primary.crosstab?.format,
+                        showTotals: primary.crosstab?.showTotals },
                     })} />
                 ))}
-                {propRow("Nhãn điểm", (
+                {propRow("Trường đo", (
                   <Select size="small" className="rd-grow" showSearch
-                    allowClear disabled={locked}
-                    value={primary.map?.labelField || undefined}
-                    placeholder="Không nhãn"
-                    options={value.dataset.fields.map((f) => ({
-                      value: f.key, label: f.label,
-                    }))}
-                    onChange={(labelField) => patchPrimary({
-                      map: {
-                        latitudeField: primary.map?.latitudeField ?? "",
-                        longitudeField: primary.map?.longitudeField ?? "",
-                        labelField,
-                      },
+                    disabled={locked} aria-label="Trường đo bảng chéo"
+                    value={primary.crosstab?.measureField || undefined}
+                    placeholder="Chọn trường số"
+                    options={value.dataset.fields
+                      .filter((f) => f.type === "NUMBER"
+                        || f.type === "MONEY")
+                      .map((f) => ({ value: f.key, label: f.label }))}
+                    onChange={(measureField) => patchPrimary({
+                      crosstab: {
+                        rowField: primary.crosstab?.rowField ?? "",
+                        columnField: primary.crosstab?.columnField ?? "",
+                        measureField,
+                        aggregation: primary.crosstab?.aggregation ?? "SUM",
+                        rowLabel: primary.crosstab?.rowLabel,
+                        format: primary.crosstab?.format,
+                        showTotals: primary.crosstab?.showTotals },
                     })} />
                 ))}
+                {propRow("Tổng hợp", (
+                  <Select size="small" className="rd-grow" disabled={locked}
+                    aria-label="Tổng hợp bảng chéo"
+                    value={primary.crosstab?.aggregation ?? "SUM"}
+                    options={CROSSTAB_AGGREGATIONS.map((x) => ({
+                      value: x, label: AGGREGATION_LABEL[x] ?? x }))}
+                    onChange={(aggregation) => patchPrimary({
+                      crosstab: {
+                        rowField: primary.crosstab?.rowField ?? "",
+                        columnField: primary.crosstab?.columnField ?? "",
+                        measureField: primary.crosstab?.measureField ?? "",
+                        aggregation,
+                        rowLabel: primary.crosstab?.rowLabel,
+                        format: primary.crosstab?.format,
+                        showTotals: primary.crosstab?.showTotals },
+                    })} />
+                ))}
+                {propRow("Nhãn hàng", (
+                  <Input size="small" className="rd-grow" disabled={locked}
+                    aria-label="Nhãn hàng bảng chéo"
+                    value={primary.crosstab?.rowLabel ?? ""}
+                    onChange={(e) => patchPrimary({
+                      crosstab: {
+                        rowField: primary.crosstab?.rowField ?? "",
+                        columnField: primary.crosstab?.columnField ?? "",
+                        measureField: primary.crosstab?.measureField ?? "",
+                        aggregation: primary.crosstab?.aggregation ?? "SUM",
+                        rowLabel: e.target.value,
+                        format: primary.crosstab?.format,
+                        showTotals: primary.crosstab?.showTotals },
+                    })} />
+                ))}
+                <label className="rd-switch-row">
+                  <span>Hiện tổng</span>
+                  <Switch size="small" disabled={locked}
+                    aria-label="Hiện tổng bảng chéo"
+                    checked={primary.crosstab?.showTotals !== false}
+                    onChange={(showTotals) => patchPrimary({
+                      crosstab: {
+                        rowField: primary.crosstab?.rowField ?? "",
+                        columnField: primary.crosstab?.columnField ?? "",
+                        measureField: primary.crosstab?.measureField ?? "",
+                        aggregation: primary.crosstab?.aggregation ?? "SUM",
+                        rowLabel: primary.crosstab?.rowLabel,
+                        format: primary.crosstab?.format,
+                        showTotals },
+                    })} />
+                </label>
               </>
             )}
-            {primary.type === "TOC" && propRow("Cấp tối đa", (
-              <InputNumber size="small" className="rd-grow" min={1} max={3}
-                disabled={locked} value={primary.toc?.maxLevel ?? 3}
-                onChange={(v) => patchPrimary({
-                  toc: { maxLevel: v ?? 3 },
-                })} />
-            ))}
-            {primary.type === "SUBREPORT" && propRow("Báo cáo con", (
-              <Input size="small" className="rd-grow" disabled={locked}
-                value={primary.subreport?.reportKey ?? ""}
-                placeholder="Mã báo cáo"
-                onChange={(e) => patchPrimary({
-                  subreport: {
-                    reportKey: e.target.value,
-                    parameters: primary.subreport?.parameters ?? [],
-                  },
-                })} />
-            ))}
+            {primary.type === "MAP" && (
+              <>
+                {propRow("Chế độ", (
+                  <Segmented size="small" block disabled={locked}
+                    aria-label="Chế độ bản đồ"
+                    value={primary.map?.regionField ? "REGION" : "POINT"}
+                    onChange={(mode) => patchPrimary({
+                      map: mode === "REGION"
+                        ? { regionField: value.dataset.fields
+                              .find((f) => f.type === "STRING")?.key ?? "",
+                            valueField: value.dataset.fields
+                              .find((f) => f.type === "NUMBER"
+                                || f.type === "MONEY")?.key,
+                            aggregation: "SUM" }
+                        : { latitudeField: value.dataset.fields
+                              .filter((f) => f.type === "NUMBER")[0]?.key ?? "",
+                            longitudeField: value.dataset.fields
+                              .filter((f) => f.type === "NUMBER")[1]?.key ?? "" },
+                    })}
+                    options={[
+                      { value: "POINT", label: "Toạ độ" },
+                      { value: "REGION", label: "Vùng" },
+                    ]} />
+                ))}
+                {primary.map?.regionField !== undefined
+                  && primary.map?.latitudeField === undefined ? (
+                  <>
+                    {propRow("Trường vùng", (
+                      <Select size="small" className="rd-grow" showSearch
+                        disabled={locked} aria-label="Trường vùng"
+                        value={primary.map?.regionField || undefined}
+                        placeholder="Chọn trường"
+                        options={value.dataset.fields.map((f) => ({
+                          value: f.key, label: f.label }))}
+                        onChange={(regionField) => patchPrimary({
+                          map: { ...primary.map, regionField } })} />
+                    ))}
+                    {propRow("Trường giá trị", (
+                      <Select size="small" className="rd-grow" showSearch
+                        allowClear disabled={locked}
+                        aria-label="Trường giá trị bản đồ"
+                        value={primary.map?.valueField || undefined}
+                        placeholder="Không giá trị"
+                        options={value.dataset.fields
+                          .filter((f) => f.type === "NUMBER"
+                            || f.type === "MONEY")
+                          .map((f) => ({ value: f.key, label: f.label }))}
+                        onChange={(valueField) => patchPrimary({
+                          map: { ...primary.map, valueField } })} />
+                    ))}
+                    {propRow("Tổng hợp", (
+                      <Select size="small" className="rd-grow"
+                        disabled={locked} aria-label="Tổng hợp bản đồ"
+                        value={primary.map?.aggregation ?? "SUM"}
+                        options={[
+                          { value: "SUM", label: "Tổng" },
+                          { value: "COUNT", label: "Đếm" },
+                        ]}
+                        onChange={(aggregation) => patchPrimary({
+                          map: { ...primary.map, aggregation } })} />
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    {propRow("Vĩ độ", (
+                      <Select size="small" className="rd-grow" showSearch
+                        disabled={locked} aria-label="Trường vĩ độ"
+                        value={primary.map?.latitudeField || undefined}
+                        placeholder="Chọn trường số"
+                        options={value.dataset.fields
+                          .filter((f) => f.type === "NUMBER")
+                          .map((f) => ({ value: f.key, label: f.label }))}
+                        onChange={(latitudeField) => patchPrimary({
+                          map: { ...primary.map, latitudeField } })} />
+                    ))}
+                    {propRow("Kinh độ", (
+                      <Select size="small" className="rd-grow" showSearch
+                        disabled={locked} aria-label="Trường kinh độ"
+                        value={primary.map?.longitudeField || undefined}
+                        placeholder="Chọn trường số"
+                        options={value.dataset.fields
+                          .filter((f) => f.type === "NUMBER")
+                          .map((f) => ({ value: f.key, label: f.label }))}
+                        onChange={(longitudeField) => patchPrimary({
+                          map: { ...primary.map, longitudeField } })} />
+                    ))}
+                    {propRow("Nhãn điểm", (
+                      <Select size="small" className="rd-grow" showSearch
+                        allowClear disabled={locked} aria-label="Nhãn điểm"
+                        value={primary.map?.labelField || undefined}
+                        placeholder="Không nhãn"
+                        options={value.dataset.fields.map((f) => ({
+                          value: f.key, label: f.label }))}
+                        onChange={(labelField) => patchPrimary({
+                          map: { ...primary.map, labelField } })} />
+                    ))}
+                  </>
+                )}
+              </>
+            )}
+            {primary.type === "TOC" && (
+              <>
+                {propRow("Cấp tối đa", (
+                  <InputNumber size="small" className="rd-grow" min={1}
+                    max={3} disabled={locked}
+                    aria-label="Cấp tối đa mục lục"
+                    value={primary.toc?.maxLevel ?? 3}
+                    onChange={(v) => patchPrimary({
+                      toc: { maxLevel: v ?? 3,
+                        entries: primary.toc?.entries ?? [] },
+                    })} />
+                ))}
+                <div className="rd-prop-list">
+                  {(primary.toc?.entries ?? []).map((entry, i) => (
+                    <div key={i} className="rd-prop-list-row">
+                      <Input size="small" className="rd-grow"
+                        disabled={locked}
+                        aria-label={"Mục lục " + (i + 1)}
+                        value={entry.label}
+                        onChange={(e) => patchPrimary({
+                          toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                            entries: (primary.toc?.entries ?? [])
+                              .map((x, j) => j === i
+                                ? { ...x, label: e.target.value } : x) },
+                        })} />
+                      <Select size="small" disabled={locked}
+                        aria-label={"Cấp mục " + (i + 1)}
+                        value={entry.level ?? 1}
+                        options={[1, 2, 3].map((n) => ({
+                          value: n, label: "Cấp " + n }))}
+                        onChange={(level) => patchPrimary({
+                          toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                            entries: (primary.toc?.entries ?? [])
+                              .map((x, j) => j === i
+                                ? { ...x, level: level as 1 | 2 | 3 } : x) },
+                        })} />
+                      <Button size="small" type="text" danger
+                        disabled={locked}
+                        aria-label={"Xoá mục " + (i + 1)}
+                        icon={<DeleteOutlined aria-hidden />}
+                        onClick={() => patchPrimary({
+                          toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                            entries: (primary.toc?.entries ?? [])
+                              .filter((_x, j) => j !== i) },
+                        })} />
+                    </div>
+                  ))}
+                  <Button size="small" disabled={locked}
+                    icon={<PlusOutlined aria-hidden />}
+                    onClick={() => patchPrimary({
+                      toc: { maxLevel: primary.toc?.maxLevel ?? 3,
+                        entries: [...(primary.toc?.entries ?? []),
+                          { label: "Mục mới", level: 1 }] },
+                    })}>
+                    Thêm mục
+                  </Button>
+                </div>
+              </>
+            )}
+            {primary.type === "SUBREPORT" && (
+              <>
+                {propRow("Báo cáo con", subreportOptions.length > 0 ? (
+                  <Select size="small" className="rd-grow" showSearch
+                    disabled={locked} aria-label="Chọn báo cáo con"
+                    value={primary.subreport?.reportKey || undefined}
+                    placeholder="Chọn báo cáo đã phát hành"
+                    options={subreportOptions
+                      .filter((o) => o.key !== value.key)
+                      .map((o) => ({ value: o.key, label: o.label }))}
+                    onChange={(reportKey) => patchPrimary({
+                      subreport: { reportKey,
+                        parameters: primary.subreport?.parameters ?? [] },
+                    })} />
+                ) : (
+                  <Input size="small" className="rd-grow" disabled={locked}
+                    aria-label="Mã báo cáo con"
+                    value={primary.subreport?.reportKey ?? ""}
+                    placeholder="Mã báo cáo đã phát hành"
+                    onChange={(e) => patchPrimary({
+                      subreport: { reportKey: e.target.value,
+                        parameters: primary.subreport?.parameters ?? [] },
+                    })} />
+                ))}
+                <div className="rd-prop-list">
+                  {(primary.subreport?.parameters ?? []).map((param, i) => (
+                    <div key={i} className="rd-prop-list-row">
+                      <Input size="small" className="rd-grow"
+                        disabled={locked}
+                        aria-label={"Tham số con " + (i + 1)}
+                        placeholder="Tên tham số"
+                        value={param.key}
+                        onChange={(e) => patchPrimary({
+                          subreport: {
+                            reportKey: primary.subreport?.reportKey ?? "",
+                            parameters: (primary.subreport?.parameters ?? [])
+                              .map((x, j) => j === i
+                                ? { ...x, key: e.target.value } : x) },
+                        })} />
+                      <span className="rd-expr-chip"
+                        title={expressionLabel(value, param.expression)}>
+                        {expressionLabel(value, param.expression)}
+                      </span>
+                      {fxButton("Sửa giá trị tham số con",
+                        param.expression, (expr) => patchPrimary({
+                          subreport: {
+                            reportKey: primary.subreport?.reportKey ?? "",
+                            parameters: (primary.subreport?.parameters ?? [])
+                              .map((x, j) => j === i
+                                ? { ...x, expression: expr } : x) },
+                        }))}
+                      <Button size="small" type="text" danger
+                        disabled={locked}
+                        aria-label={"Xoá tham số con " + (i + 1)}
+                        icon={<DeleteOutlined aria-hidden />}
+                        onClick={() => patchPrimary({
+                          subreport: {
+                            reportKey: primary.subreport?.reportKey ?? "",
+                            parameters: (primary.subreport?.parameters ?? [])
+                              .filter((_x, j) => j !== i) },
+                        })} />
+                    </div>
+                  ))}
+                  <Button size="small" disabled={locked}
+                    icon={<PlusOutlined aria-hidden />}
+                    onClick={() => patchPrimary({
+                      subreport: {
+                        reportKey: primary.subreport?.reportKey ?? "",
+                        parameters: [...(primary.subreport?.parameters ?? []),
+                          { key: "thamSo"
+                            + ((primary.subreport?.parameters?.length ?? 0) + 1),
+                            expression: { kind: "LITERAL", value: "" } }] },
+                    })}>
+                    Thêm tham số
+                  </Button>
+                </div>
+              </>
+            )}
             {primary.type === "CONTAINER" && (
-              <p className="rd-muted">
-                {primary.container?.children?.length ?? 0} phần tử con
-              </p>
+              <div className="rd-prop-list">
+                {(primary.container?.children ?? []).map((child, i) => (
+                  <div key={child.key} className="rd-prop-list-row">
+                    {child.type === "FIELD" ? (
+                      <Select size="small" className="rd-grow" showSearch
+                        disabled={locked}
+                        aria-label={"Trường con " + (i + 1)}
+                        value={child.expression?.ref}
+                        options={value.dataset.fields.map((f) => ({
+                          value: f.key, label: f.label }))}
+                        onChange={(ref) => patchPrimary({
+                          container: { children:
+                            (primary.container?.children ?? [])
+                              .map((x, j) => j === i
+                                ? { ...x, expression:
+                                    { kind: "FIELD" as const, ref } }
+                                : x) },
+                        })} />
+                    ) : (
+                      <Input size="small" className="rd-grow"
+                        disabled={locked}
+                        aria-label={"Nội dung con " + (i + 1)}
+                        value={child.text ?? ""}
+                        onChange={(e) => patchPrimary({
+                          container: { children:
+                            (primary.container?.children ?? [])
+                              .map((x, j) => j === i
+                                ? { ...x, text: e.target.value } : x) },
+                        })} />
+                    )}
+                    <Button size="small" type="text" danger
+                      disabled={locked}
+                      aria-label={"Xoá phần tử con " + (i + 1)}
+                      icon={<DeleteOutlined aria-hidden />}
+                      onClick={() => patchPrimary({
+                        container: { children:
+                          (primary.container?.children ?? [])
+                            .filter((_x, j) => j !== i) },
+                      })} />
+                  </div>
+                ))}
+                <div className="rd-inline rd-prop-actions">
+                  <Button size="small" disabled={locked}
+                    icon={<PlusOutlined aria-hidden />}
+                    onClick={() => {
+                      const children = primary.container?.children ?? [];
+                      let n = children.length + 1;
+                      while (children.some((c) => c.key === "child" + n)) n += 1;
+                      patchPrimary({ container: { children: [...children, {
+                        key: "child" + n, type: "TEXT" as const,
+                        text: "Nội dung", x: mm(4),
+                        y: mm(4 + children.length * 9),
+                        width: mm(80), height: mm(8),
+                      }] } });
+                    }}>
+                    Thêm nhãn
+                  </Button>
+                  <Button size="small" disabled={locked}
+                    icon={<PlusOutlined aria-hidden />}
+                    onClick={() => {
+                      const children = primary.container?.children ?? [];
+                      let n = children.length + 1;
+                      while (children.some((c) => c.key === "child" + n)) n += 1;
+                      patchPrimary({ container: { children: [...children, {
+                        key: "child" + n, type: "FIELD" as const,
+                        expression: { kind: "FIELD" as const,
+                          ref: value.dataset.fields[0]?.key ?? "" },
+                        x: mm(4), y: mm(4 + children.length * 9),
+                        width: mm(80), height: mm(8),
+                      }] } });
+                    }}>
+                    Thêm trường
+                  </Button>
+                </div>
+              </div>
             )}
             {primary.type === "PAGE_NUMBER" && propRow("Số trang", (
               <Segmented size="small" block disabled={locked}
@@ -2711,9 +3186,58 @@ export default function ReportDesigner({
                   { value: "CURRENT_TOTAL", label: "Trang / Tổng" },
                 ]} />
             ))}
-            {(primary.type === "LINE" || primary.type === "SHAPE"
-              || primary.type === "PAGE_BREAK")
-              && <p className="rd-muted">{ELEMENT_LABEL[primary.type]}</p>}
+            {primary.type === "LINE" && propRow("Hướng", (
+              <Segmented size="small" block disabled={locked}
+                aria-label="Hướng đường kẻ"
+                value={primary.direction ?? "HORIZONTAL"}
+                onChange={(direction) => patchPrimary({
+                  direction: direction as "HORIZONTAL" | "VERTICAL" })}
+                options={[
+                  { value: "HORIZONTAL", label: "Ngang" },
+                  { value: "VERTICAL", label: "Dọc" },
+                ]} />
+            ))}
+            {primary.type === "SHAPE" && propRow("Dạng hình", (
+              <Select size="small" className="rd-grow" disabled={locked}
+                aria-label="Dạng hình"
+                value={primary.shapeKind ?? "RECTANGLE"}
+                options={[
+                  { value: "RECTANGLE", label: "Chữ nhật" },
+                  { value: "ROUNDED_RECTANGLE", label: "Bo góc" },
+                  { value: "ELLIPSE", label: "Elip" },
+                ]}
+                onChange={(shapeKind) => patchPrimary({ shapeKind })} />
+            ))}
+            {primary.type === "QR_CODE" && (
+              <label className="rd-switch-row">
+                <span>Hiện chữ dưới mã</span>
+                <Switch size="small" disabled={locked}
+                  aria-label="Hiện chữ dưới mã QR"
+                  checked={primary.barcode?.showText ?? false}
+                  onChange={(showText) => patchPrimary({
+                    barcode: { symbology: "QR", showText } })} />
+              </label>
+            )}
+            {primary.type === "DATE_TIME" && propRow("Nguồn", (
+              <Segmented size="small" block disabled={locked}
+                aria-label="Nguồn ngày giờ"
+                value={primary.expression ? "FIELD" : "NOW"}
+                onChange={(mode) => patchPrimary({
+                  expression: mode === "NOW" ? undefined
+                    : { kind: "FIELD",
+                        ref: value.dataset.fields.find(
+                          (f) => f.type === "DATETIME"
+                            || f.type === "DATE")?.key
+                          ?? value.dataset.fields[0]?.key ?? "" },
+                })}
+                options={[
+                  { value: "NOW", label: "Thời điểm in" },
+                  { value: "FIELD", label: "Trường dữ liệu" },
+                ]} />
+            ))}
+            {primary.type === "SIGNATURE"
+              && expressionRow("Tên người ký", primary.expression,
+                (expr) => patchPrimary({ expression: expr }))}
           </div>
       )}
       {(leafText || propTab === "format") && (

@@ -12,6 +12,7 @@ import net.sf.jasperreports.charts.design.JRDesignValueDisplay;
 import net.sf.jasperreports.charts.design.JRDesignXyDataset;
 import net.sf.jasperreports.charts.design.JRDesignXySeries;
 import net.sf.jasperreports.charts.type.ChartTypeEnum;
+import net.sf.jasperreports.charts.type.PlotOrientationEnum;
 import net.sf.jasperreports.charts.util.JRMeterInterval;
 import net.sf.jasperreports.crosstabs.design.JRDesignCellContents;
 import net.sf.jasperreports.crosstabs.design.JRDesignCrosstab;
@@ -77,7 +78,7 @@ import java.util.Map;
  * JRXML text) keeps the adapter independent of JRXML format changes between
  * JasperReports versions; the canonical schema stays the source of truth.
  *
- * <p>Element catalog (23 types): text/field/line/shape/page-number/table
+ * <p>Element catalog (24 types): text/field/line/shape/page-number/table
  * flattened as before; image (embedded data only, see
  * {@link ReportImageSource}), chart bar/line/area/pie/doughnut, barcode
  * CODE128/EAN13 and QR (ZXing, see {@link ReportBarcodeRenderer}), matrix
@@ -158,6 +159,17 @@ public final class JasperDesignCompiler {
     public JasperDesign compile(Map<String, Object> definition,
                                 java.util.Set<String> maskedFieldKeys)
             throws JRException {
+        return compile(definition, maskedFieldKeys, false);
+    }
+
+    /** Subreport compile: the page watermark background band is
+     *  full-page height and Jasper rejects it inside a subreport
+     *  band, so a watermarked published report could never be a
+     *  child. The parent page watermark still prints. */
+    public JasperDesign compile(Map<String, Object> definition,
+                                java.util.Set<String> maskedFieldKeys,
+                                boolean asSubreport)
+            throws JRException {
         ReportDependencyGraph graph = ReportDependencyGraph.build(definition);
         if (!graph.cycle().isEmpty()) {
             throw new IllegalStateException("REPORT_DEPENDENCY_CYCLE: "
@@ -178,7 +190,14 @@ public final class JasperDesignCompiler {
         finalVariables = ReportFinalTotals.finalVariableKeys(definition);
         JasperDesign design = new JasperDesign();
         design.setName(str(definition.get("key")));
-        design.setWhenNoDataType(WhenNoDataTypeEnum.NO_DATA_SECTION);
+        // 0 rows: an explicit NO_DATA band wins; otherwise print
+        // title/header/footer/summary with no detail rows instead
+        // of fabricating a blank row (totals read 0, table empty).
+        boolean hasNoData = list(definition.get("bands")).stream()
+                .anyMatch(b -> "NO_DATA".equals(str(b.get("type"))));
+        design.setWhenNoDataType(hasNoData
+                ? WhenNoDataTypeEnum.NO_DATA_SECTION
+                : WhenNoDataTypeEnum.ALL_SECTIONS_NO_DETAIL);
         applyPage(design, map(definition.get("page")),
                 landscapeFlip(definition));
         addStyles(design, list(definition.get("styles")));
@@ -187,7 +206,9 @@ public final class JasperDesignCompiler {
         addSortFields(design, dataset);
         addParameters(design, list(definition.get("parameters")), graph);
         addHiddenParameters(design, definition);
-        applyWatermark(design, definition);
+        if (!asSubreport) {
+            applyWatermark(design, definition);
+        }
         Map<String, JRDesignGroup> groups = addGroups(design,
                 list(definition.get("groups")), definition);
         addVariables(design, list(definition.get("variables")), graph);
@@ -862,9 +883,16 @@ public final class JasperDesignCompiler {
             case "LINE" -> ChartTypeEnum.LINE;
             case "AREA" -> ChartTypeEnum.AREA;
             case "PIE", "DOUGHNUT" -> ChartTypeEnum.PIE;
-            default -> ChartTypeEnum.BAR;
+            case "COLUMN", "BAR" -> ChartTypeEnum.BAR;
+            default -> throw new IllegalArgumentException(
+                    "REPORT_CHART_TYPE: " + chartType);
         };
         JRDesignChart jr = newChart(ctx, element, jrType, x, y, width, height, style);
+        if (jrType == ChartTypeEnum.BAR && jr.getPlot() != null) {
+            jr.getPlot().setOrientation("BAR".equals(chartType)
+                    ? PlotOrientationEnum.HORIZONTAL
+                    : PlotOrientationEnum.VERTICAL);
+        }
         jr.setShowLegend("PIE".equals(chartType) || "DOUGHNUT".equals(chartType));
         if (title != null && !title.isBlank()) {
             jr.setTitleExpression(expression(literal(title)));
@@ -983,15 +1011,14 @@ public final class JasperDesignCompiler {
         jr.setCustomizerClass(DOMAIN + "ReportChartCustomizers$CoordinateMap");
         JRDesignXyDataset dataset = new JRDesignXyDataset(null);
         aggregateDataset(dataset);
+        String labelField = str(mapProps.get("labelField"));
         JRDesignXySeries series = new JRDesignXySeries();
-        series.setSeriesExpression(expression(
-                "$F{" + str(mapProps.get("labelField")) + "}"));
+        series.setSeriesExpression(expression(labelField == null ? literal("Điểm") : "$F{" + labelField + "}"));
         series.setXValueExpression(expression(
                 "$F{" + str(mapProps.get("longitudeField")) + "}"));
         series.setYValueExpression(expression(
                 "$F{" + str(mapProps.get("latitudeField")) + "}"));
-        series.setLabelExpression(expression(
-                "$F{" + str(mapProps.get("labelField")) + "}"));
+        series.setLabelExpression(expression(labelField == null ? literal("") : "$F{" + labelField + "}"));
         dataset.addXySeries(series);
         jr.setDataset(dataset);
         if (jr.getPlot() instanceof JRDesignScatterPlot plot) {

@@ -16,7 +16,7 @@ export type BandType =
   | "TITLE" | "PAGE_HEADER" | "GROUP_HEADER" | "DETAIL"
   | "GROUP_FOOTER" | "SUMMARY" | "PAGE_FOOTER" | "NO_DATA";
 
-/** Element catalog (23 canonical types + CROSSTAB lat render), grouped in the palette as
+/** Element catalog (24 types), grouped in the palette as
  * Chữ / Dữ liệu / Biểu đồ / Mã / Trang. */
 export type ElementType =
   | "TEXT" | "RICH_TEXT" | "FIELD" | "IMAGE" | "LINE" | "SHAPE"
@@ -60,9 +60,10 @@ export const ELEMENT_LABELS: Record<ElementType, string> = {
   CROSSTAB: "Bảng chéo",
 };
 
-export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DONUT";
+export type ChartType =
+  | "COLUMN" | "BAR" | "LINE" | "AREA" | "PIE" | "DOUGHNUT";
 export const CHART_TYPES: ChartType[] = [
-  "COLUMN", "BAR", "LINE", "AREA", "PIE", "DONUT",
+  "COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT",
 ];
 
 // Contract (contracts/report/report-definition.schema.json + server
@@ -83,7 +84,9 @@ export type ChartProps = {
   title?: string;
 };
 
-export type BarcodeProps = { symbology: BarcodeSymbology; showText: boolean };
+export type BarcodeProps = {
+  symbology: BarcodeSymbology | "QR"; showText: boolean;
+};
 
 export type MatrixProps = {
   rowField: string;
@@ -97,11 +100,17 @@ export type ContainerProps = {
   elements?: ReportElement[];
 };
 
+export type CrosstabAggregation =
+  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+export const CROSSTAB_AGGREGATIONS: CrosstabAggregation[] = [
+  "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+];
+
 export type CrosstabProps = {
   rowField: string;
   columnField: string;
   measureField: string;
-  aggregation: MatrixAggregation;
+  aggregation: CrosstabAggregation;
   rowLabel?: string;
   format?: string;
   showTotals?: boolean;
@@ -381,6 +390,12 @@ export type ReportDefinition = {
     maxRows: number;
     fields: DatasetField[];
     sort?: { field: string; direction: "ASC" | "DESC" }[];
+    filters?: {
+      field: string;
+      operator: "EQ" | "NE" | "LT" | "LTE" | "GT" | "GTE"
+        | "CONTAINS" | "STARTS_WITH";
+      parameter: string;
+    }[];
   };
   parameters?: ReportParameter[];
   groups?: ReportGroup[];

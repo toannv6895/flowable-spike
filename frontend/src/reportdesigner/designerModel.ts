@@ -1,6 +1,7 @@
 import {
   BARCODE_SYMBOLOGIES,
   CHART_TYPES,
+  CROSSTAB_AGGREGATIONS,
   ELEMENT_LABELS,
   MATRIX_AGGREGATIONS,
   mm,
@@ -120,12 +121,18 @@ export function defaultElement(
         expression: fieldExpr(pickField(def, ["IMAGE_REF"], firstFieldKey)),
       };
     case "LINE":
-      return { ...base, width: mm(width), height: mm(1) };
+      return { ...base, width: mm(width), height: mm(1),
+        direction: "HORIZONTAL" };
     case "SHAPE":
-      return { ...base, width: w(40), height: mm(24) };
+      return { ...base, width: w(40), height: mm(24),
+        shapeKind: "RECTANGLE" };
     case "CONTAINER":
       return {
-        ...base, width: w(140), height: mm(40), container: { children: [] },
+        ...base, width: w(140), height: mm(40),
+        container: { children: [{
+          key: nextKey("text"), type: "TEXT", text: "Nội dung",
+          x: mm(4), y: mm(4), width: w(80), height: mm(8),
+        }] },
       };
     case "TABLE":
       return buildTableElement(def, def.dataset.fields.slice(0, 4).map((f) => f.key));
@@ -153,7 +160,7 @@ export function defaultElement(
         ...base, width: w(150), height: mm(42),
         crosstab: {
           rowField, columnField, measureField: numberField,
-          aggregation: "SUM",
+          aggregation: "SUM", showTotals: true, format: "#,##0",
         },
       };
     }
@@ -178,17 +185,16 @@ export function defaultElement(
     case "GAUGE":
       return {
         ...base, width: w(56), height: mm(40),
-        expression: fieldExpr(numberField), gauge: { min: 0, max: 100 },
+        expression: fieldExpr(numberField),
+        gauge: { min: 0, max: 100, label: "Mức đo" },
       };
     case "MAP": {
-      const lat = def.dataset.fields.find(
-        (f) => /lat|vĩ/i.test(`${f.key} ${f.label}`))?.key ?? numberField;
-      const lng = def.dataset.fields.find(
-        (f) => f.key !== lat && /lng|lon|kinh/i.test(`${f.key} ${f.label}`))
-        ?.key ?? "";
+      const numberFields = def.dataset.fields.filter((f) => f.type === "NUMBER");
+      const lat = numberFields.find((f) => /lat/i.test(f.key))?.key ?? numberFields[0]?.key ?? "";
+      const lng = numberFields.find((f) => f.key !== lat && /lng|lon/i.test(f.key))?.key ?? numberFields.find((f) => f.key !== lat)?.key ?? "";
       return {
         ...base, width: w(130), height: mm(72),
-        map: { latitudeField: lat, longitudeField: lng, labelField: textField },
+        map: { latitudeField: lat, longitudeField: lng, labelField: textField || undefined },
       };
     }
     case "BARCODE":
@@ -201,6 +207,7 @@ export function defaultElement(
       return {
         ...base, width: w(32), height: mm(32),
         expression: fieldExpr(anyField),
+        barcode: { symbology: "QR", showText: false },
       };
     case "CHECKBOX":
       return {
@@ -215,19 +222,27 @@ export function defaultElement(
         ...base, width: w(64), height: mm(7),
         text: "Xem chi tiết", hyperlink: { url: "" },
       };
-    case "DATE_TIME":
+    case "DATE_TIME": {
+      const dateField = def.dataset.fields.find(
+        (f) => f.type === "DATETIME" || f.type === "DATE")?.key;
       return {
         ...base, width: w(52), height: mm(7),
-        expression: fieldExpr(pickField(def, ["DATETIME", "DATE"], firstFieldKey)),
+        expression: dateField ? fieldExpr(dateField) : undefined,
         format: "dd/MM/yyyy HH:mm",
       };
+    }
     case "PAGE_NUMBER":
       return { ...base, x: mm(Math.max(0, width - 36)), width: w(36),
         height: mm(6), pageNumber: { mode: "CURRENT_TOTAL" } };
     case "PAGE_BREAK":
       return { ...base, width: mm(width), height: mm(4) };
     case "TOC":
-      return { ...base, width: w(150), height: mm(48), toc: { maxLevel: 3 } };
+      return { ...base, width: w(150), height: mm(48),
+        toc: { maxLevel: 3, entries: [
+          { label: "Tổng quan", level: 1 },
+          { label: "Chi tiết", level: 1 },
+          { label: "Tổng kết", level: 1 },
+        ] } };
     case "SUBREPORT":
       return {
         ...base, width: w(150), height: mm(44),
@@ -1504,8 +1519,38 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           }
         }
       }
-      // Per-type checks for the 23-element catalog (ported from the
-      // catalog branch; server validator stays authoritative).
+      // Placement (mirror server REPORT_ELEMENT_PLACEMENT):
+      // aggregates summarise the whole dataset, so in DETAIL they
+      // would repeat per row and in page bands per page.
+      const aggregateTypes = ["CHART", "MATRIX", "CROSSTAB",
+        "SPARKLINE", "MAP", "TOC", "SUBREPORT"];
+      if (aggregateTypes.includes(element.type)
+        && band.type !== "TITLE" && band.type !== "SUMMARY") {
+        issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
+          property: "band",
+          message: ELEMENT_LABELS[element.type]
+            + ": chỉ đặt ở dải Tiêu đề hoặc Tổng kết" });
+      }
+      if (element.type === "TABLE" && band.type !== "DETAIL") {
+        issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
+          property: "band",
+          message: "Bảng: chỉ đặt ở dải Chi tiết" });
+      }
+      if (element.type === "PAGE_NUMBER"
+        && band.type !== "PAGE_HEADER" && band.type !== "PAGE_FOOTER") {
+        issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
+          property: "band",
+          message: "Số trang: chỉ đặt ở Đầu trang hoặc Chân trang" });
+      }
+      if (element.type === "PAGE_BREAK"
+        && ["DETAIL", "PAGE_HEADER", "PAGE_FOOTER", "NO_DATA"]
+          .includes(band.type)) {
+        issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
+          property: "band",
+          message: "Ngắt trang: không đặt ở dải này" });
+      }
+      // Per-type checks for the 24-element catalog (server
+      // validator stays authoritative).
       const label = ELEMENT_LABELS[element.type] ?? element.type;
       const fieldKeys = new Set(def.dataset.fields.map((f) => f.key));
       const checkRef = (ref: string | undefined, what: string) => {
@@ -1538,9 +1583,14 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           }
           break;
         case "IMAGE":
-        case "DATE_TIME":
         case "QR_CODE":
           checkExpr(element.expression, "trường dữ liệu");
+          break;
+        case "DATE_TIME":
+          // No expression = print time (server contract).
+          if (element.expression) {
+            checkExpr(element.expression, "trường dữ liệu");
+          }
           break;
         case "MATRIX": {
           const m = element.matrix;
@@ -1569,7 +1619,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
               property: "crosstab",
               message: "Bảng chéo: trường hàng và cột phải khác nhau" });
           }
-          if (!c || !MATRIX_AGGREGATIONS.includes(c.aggregation)) {
+          if (!c || !CROSSTAB_AGGREGATIONS.includes(c.aggregation)) {
             issues.push({ code: "CROSSTAB_AGG", severity: "error", ...at,
               property: "crosstab",
               message: "Bảng chéo: cách tổng hợp không hợp lệ" });
@@ -1604,8 +1654,26 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         }
         case "MAP": {
           const m = element.map;
+          if (m?.regionField) {
+            checkRef(m.regionField, "trường vùng");
+            if (m.valueField) checkRef(m.valueField, "trường giá trị");
+            if (m.aggregation && !["SUM", "COUNT"].includes(m.aggregation)) {
+              issues.push({ code: "MAP_AGG", severity: "error", ...at,
+                property: "map",
+                message: "Bản đồ vùng: chỉ tổng hoặc đếm" });
+            }
+            break;
+          }
           checkRef(m?.latitudeField, "trường vĩ độ");
           checkRef(m?.longitudeField, "trường kinh độ");
+          for (const key of [m?.latitudeField, m?.longitudeField]) {
+            const f = def.dataset.fields.find((x) => x.key === key);
+            if (f && f.type !== "NUMBER") {
+              issues.push({ code: "MAP_FIELDS", severity: "error", ...at,
+                property: "map",
+                message: "Bản đồ: toạ độ phải là trường số" });
+            }
+          }
           if (m?.latitudeField && m.latitudeField === m.longitudeField) {
             issues.push({ code: "MAP_FIELDS", severity: "error", ...at,
               property: "map",
@@ -1616,7 +1684,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         }
         case "BARCODE":
           if (!element.barcode
-            || !BARCODE_SYMBOLOGIES.includes(element.barcode.symbology)) {
+            || !(BARCODE_SYMBOLOGIES as readonly string[])
+              .includes(element.barcode.symbology)) {
             issues.push({ code: "BARCODE_SYMBOLOGY", severity: "error",
               ...at, property: "barcode",
               message: "Mã vạch: chưa chọn chuẩn mã" });
@@ -1632,21 +1701,53 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           break;
         case "HYPERLINK": {
           const url = element.hyperlink?.url ?? "";
-          let ok = false;
-          try { ok = new URL(url).protocol === "https:"; } catch { ok = false; }
+          // Mirror server: https, host with TLD, no userinfo,
+          // port <= 65535.
+          let ok = /^https:\/\/(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::[0-9]{1,5})?(?:\/[^\s"<>]*)?$/.test(url)
+            && !url.includes("@");
+          if (ok) {
+            const port = /:([0-9]{1,5})(?:\/|$)/.exec(
+              url.slice("https://".length));
+            if (port && Number(port[1]) > 65535) ok = false;
+          }
           if (!ok) {
             issues.push({ code: "HYPERLINK_URL", severity: "error", ...at,
               property: "hyperlink",
-              message: "Liên kết: địa chỉ phải bắt đầu bằng https://" });
+              message: "Liên kết: địa chỉ https hợp lệ, có tên miền" });
           }
           break;
         }
         case "TOC": {
-          const level = element.toc?.maxLevel;
-          if (!level || !Number.isInteger(level) || level < 1 || level > 3) {
+          const level = element.toc?.maxLevel ?? 3;
+          if (!Number.isInteger(level) || level < 1 || level > 3) {
             issues.push({ code: "TOC_LEVEL", severity: "error", ...at,
               property: "toc",
               message: "Mục lục: cấp tối đa từ 1 đến 3" });
+          }
+          const entries = element.toc?.entries ?? [];
+          if (entries.length === 0 || entries.length > 100
+            || entries.some((e) => !e.label?.trim()
+              || e.label.length > 200
+              || (e.level !== undefined
+                && (!Number.isInteger(e.level)
+                  || e.level < 1 || e.level > 3)))) {
+            issues.push({ code: "TOC_ENTRIES", severity: "error", ...at,
+              property: "toc",
+              message: "Mục lục: cần 1-100 mục có nhãn và cấp 1-3" });
+          }
+          break;
+        }
+        case "CONTAINER": {
+          const children = element.container?.children
+            ?? element.container?.elements ?? [];
+          const banned = ["CONTAINER", "SUBREPORT", "PAGE_BREAK",
+            "TABLE", "CHART", "MATRIX", "CROSSTAB", "SPARKLINE",
+            "MAP", "TOC", "PAGE_NUMBER"];
+          if (children.length === 0 || children.length > 20
+            || children.some((c) => banned.includes(c.type))) {
+            issues.push({ code: "CONTAINER_CHILDREN",
+              severity: "error", ...at, property: "container",
+              message: "Khung chứa: cần 1-20 phần tử con đơn giản" });
           }
           break;
         }

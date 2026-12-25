@@ -68,7 +68,7 @@ public final class ReportDefinitionValidator {
             Set.of("#,##0", "#,##0.##", "#,##0.00", "0.00%");
     private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
             "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd", "HH:mm");
-    /** Element catalog: 23 canonical types + CROSSTAB (lat render). */
+    /** Element catalog: 24 types. */
     public static final Set<String> ELEMENT_TYPES = Set.of(
             "TEXT", "FIELD", "IMAGE", "LINE", "SHAPE", "TABLE", "CHART",
             "BARCODE", "QR_CODE", "SIGNATURE", "PAGE_NUMBER",
@@ -103,7 +103,7 @@ public final class ReportDefinitionValidator {
             Map.entry("PAGE_NUMBER", Set.of("pageNumber")),
             Map.entry("DATE_TIME", Set.of("expression", "format")));
     private static final Set<String> CHART_TYPES =
-            Set.of("BAR", "LINE", "AREA", "PIE", "DOUGHNUT");
+            Set.of("COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT");
     private static final Set<String> BARCODE_SYMBOLOGIES =
             Set.of("CODE128", "EAN13", "QR");
     private static final Pattern REPORT_KEY =
@@ -477,7 +477,7 @@ public final class ReportDefinitionValidator {
                         path + ".printWhen", false, false, 0);
             }
             for (Map<String, Object> element : list(band.get("elements"))) {
-                validateElement(ctx, element, path, printableMm);
+                validateElement(ctx, element, path, printableMm, type);
             }
         }
         if (detailCount != 1) {
@@ -487,13 +487,15 @@ public final class ReportDefinitionValidator {
     }
 
     private void validateElement(Ctx ctx, Map<String, Object> element, String bandPath,
-                                 double printableMm) {
-        validateElement(ctx, element, bandPath, printableMm, false, 0, 0);
+                                 double printableMm, String bandType) {
+        validateElement(ctx, element, bandPath, printableMm, false, 0, 0,
+                bandType);
     }
 
     private void validateElement(Ctx ctx, Map<String, Object> element, String bandPath,
                                  double printableMm, boolean inContainer,
-                                 double containerWidthMm, double containerHeightMm) {
+                                 double containerWidthMm, double containerHeightMm,
+                                 String bandType) {
         String key = str(element.get("key"));
         String type = str(element.get("type"));
         String path = bandPath + ".elements." + key;
@@ -510,6 +512,33 @@ public final class ReportDefinitionValidator {
             ctx.error("REPORT_ELEMENT_TYPE", path,
                     "Loại phần tử không thuộc danh sách cho phép: " + type);
             return;
+        }
+        // Placement: whole-dataset aggregates repeat per row in
+        // DETAIL and per page in page bands; a table is flattened
+        // into the detail band by the compiler.
+        if (!inContainer && bandType != null) {
+            boolean aggregate = Set.of("CHART", "MATRIX", "CROSSTAB",
+                    "SPARKLINE", "MAP", "TOC", "SUBREPORT")
+                    .contains(type);
+            if (aggregate && !"TITLE".equals(bandType)
+                    && !"SUMMARY".equals(bandType)) {
+                ctx.error("REPORT_ELEMENT_PLACEMENT", path,
+                        type + " chỉ đặt ở dải Tiêu đề hoặc Tổng kết");
+            } else if ("TABLE".equals(type)
+                    && !"DETAIL".equals(bandType)) {
+                ctx.error("REPORT_ELEMENT_PLACEMENT", path,
+                        "Bảng chỉ đặt ở dải Chi tiết");
+            } else if ("PAGE_NUMBER".equals(type)
+                    && !"PAGE_HEADER".equals(bandType)
+                    && !"PAGE_FOOTER".equals(bandType)) {
+                ctx.error("REPORT_ELEMENT_PLACEMENT", path,
+                        "Số trang chỉ đặt ở Đầu trang hoặc Chân trang");
+            } else if ("PAGE_BREAK".equals(type)
+                    && Set.of("DETAIL", "PAGE_HEADER", "PAGE_FOOTER",
+                            "NO_DATA").contains(bandType)) {
+                ctx.error("REPORT_ELEMENT_PLACEMENT", path,
+                        "Ngắt trang không đặt ở dải " + bandType);
+            }
         }
         double x = lengthMm(map(element.get("x")));
         double y = lengthMm(map(element.get("y")));
@@ -1090,7 +1119,7 @@ public final class ReportDefinitionValidator {
                 path + ".chart", "REPORT_CHART_PROPS");
         if (!in(CHART_TYPES, str(chart.get("chartType")))) {
             ctx.error("REPORT_CHART_PROPS", path + ".chart.chartType",
-                    "Loại biểu đồ phải là BAR, LINE, AREA, PIE hoặc DOUGHNUT");
+                    "Loại biểu đồ phải là COLUMN, BAR, LINE, AREA, PIE hoặc DOUGHNUT");
         }
         String title = str(chart.get("title"));
         if (chart.containsKey("title") && (title == null || title.length() > 200)) {
@@ -1123,7 +1152,8 @@ public final class ReportDefinitionValidator {
             }
         }
         if (!in(BARCODE_SYMBOLOGIES, symbology)
-                || ("QR_CODE".equals(type) && !"QR".equals(symbology))) {
+                || ("QR_CODE".equals(type) && !"QR".equals(symbology))
+                || ("BARCODE".equals(type) && "QR".equals(symbology))) {
             ctx.error("REPORT_BARCODE_PROPS", path + ".barcode.symbology",
                     "Loại mã phải là CODE128, EAN13 hoặc QR (QR_CODE chỉ nhận QR)");
             return;
@@ -1194,6 +1224,20 @@ public final class ReportDefinitionValidator {
                         "Trường bảng chéo không tồn tại: " + field);
             }
         }
+        if (str(spec.get("rowField")) != null
+                && str(spec.get("rowField"))
+                        .equals(str(spec.get("columnField")))) {
+            ctx.error("REPORT_CROSSTAB_FIELDS", path + ".crosstab",
+                    "Trường hàng và cột của bảng chéo phải khác nhau");
+        }
+        String measureType = ctx.fieldTypes.get(
+                str(spec.get("measureField")));
+        if (measureType != null && !"NUMBER".equals(measureType)
+                && !"MONEY".equals(measureType)) {
+            ctx.error("REPORT_CROSSTAB_FIELDS",
+                    path + ".crosstab.measureField",
+                    "Trường đo của bảng chéo phải là số hoặc tiền");
+        }
         String aggregation = str(spec.get("aggregation"));
         if (aggregation != null && !AGGREGATES.contains(aggregation)) {
             ctx.error("REPORT_CROSSTAB_AGGREGATION",
@@ -1228,18 +1272,19 @@ public final class ReportDefinitionValidator {
         }
         for (Map<String, Object> child : children) {
             String childType = str(child.get("type"));
-            if ("CONTAINER".equals(childType) || "SUBREPORT".equals(childType)) {
-                ctx.error("REPORT_CONTAINER_NESTED", path + ".container.children",
-                        "Không lồng khung chứa hoặc báo cáo con trong khung chứa");
-                continue;
-            }
-            if ("PAGE_BREAK".equals(childType)) {
-                ctx.error("REPORT_CONTAINER_CHILD", path + ".container.children",
-                        "Ngắt trang không đặt trong khung chứa");
+            if (Set.of("CONTAINER", "SUBREPORT", "PAGE_BREAK", "TABLE",
+                    "CHART", "MATRIX", "CROSSTAB", "SPARKLINE", "MAP",
+                    "TOC", "PAGE_NUMBER").contains(childType)) {
+                ctx.error("CONTAINER".equals(childType)
+                                || "SUBREPORT".equals(childType)
+                                ? "REPORT_CONTAINER_NESTED"
+                                : "REPORT_CONTAINER_CHILD",
+                        path + ".container.children",
+                        childType + " không đặt trong khung chứa");
                 continue;
             }
             validateElement(ctx, child, path + ".container", 0, true,
-                    widthMm, heightMm);
+                    widthMm, heightMm, null);
         }
     }
 
@@ -1370,9 +1415,16 @@ public final class ReportDefinitionValidator {
                         "Trường toạ độ của bản đồ phải có kiểu NUMBER");
             }
         }
-        if (!ctx.fields.contains(str(mapProps.get("labelField")))) {
+        if (mapProps.get("labelField") != null
+                && !ctx.fields.contains(str(mapProps.get("labelField")))) {
             ctx.error("REPORT_MAP_PROPS", path + ".map.labelField",
                     "Trường nhãn của bản đồ không tồn tại");
+        }
+        if (str(mapProps.get("latitudeField")) != null
+                && str(mapProps.get("latitudeField"))
+                        .equals(str(mapProps.get("longitudeField")))) {
+            ctx.error("REPORT_MAP_PROPS", path + ".map",
+                    "Vĩ độ và kinh độ phải khác nhau");
         }
     }
 
