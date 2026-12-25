@@ -179,6 +179,7 @@ export default function ReportDesigner({
   const [propQuery, setPropQuery] = useState("");
   const [exportFormat, setExportFormat] =
     useState<ReportExportFormat>("PDF");
+  const [exportOpen, setExportOpen] = useState(false);
   const [undoStack, setUndoStack] = useState<ReportDefinition[]>([]);
   const [redoStack, setRedoStack] = useState<ReportDefinition[]>([]);
   const [showErrors, setShowErrors] = useState(false);
@@ -878,17 +879,10 @@ export default function ReportDesigner({
             In
           </Button>
         )}
-        <Dropdown menu={{
-          items: (Object.keys(EXPORT_LABEL) as ReportExportFormat[])
-            .map((f) => ({
-              key: f, label: EXPORT_LABEL[f],
-              onClick: () => onExport?.(value, f, paramValues),
-            })),
-        }}>
-          <Button size="small" icon={<DownloadOutlined aria-hidden />}>
-            Xuất
-          </Button>
-        </Dropdown>
+        <Button size="small" icon={<DownloadOutlined aria-hidden />}
+          onClick={() => setExportOpen(true)}>
+          Xuất
+        </Button>
         {onSave && (
           <Button size="small" type="primary" loading={saving}
             disabled={!dirty || locked}
@@ -2511,7 +2505,7 @@ export default function ReportDesigner({
       || paramValues[p.key] == null));
 
   const previewPanel = (
-    <aside className="rd-panel rd-properties" aria-label="Tham số và xuất">
+    <aside className="rd-panel rd-properties" aria-label="Tham số xem trước">
       <div className="rd-panel-head">Xem trước</div>
       <div className="rd-prop-body">
         {(value.parameters ?? []).length > 0 && (
@@ -2572,17 +2566,6 @@ export default function ReportDesigner({
           </div>
         )}
         <div className="rd-prop-section">
-          <div className="rd-group-title">Xuất báo cáo</div>
-          <Segmented block value={exportFormat}
-            onChange={(v) => setExportFormat(v as ReportExportFormat)}
-            options={(Object.keys(EXPORT_LABEL) as ReportExportFormat[])
-              .map((f) => ({ value: f, label: EXPORT_LABEL[f] }))} />
-          <Button type="primary" block
-            disabled={missingParams.length > 0}
-            icon={<DownloadOutlined aria-hidden />}
-            onClick={() => onExport?.(value, exportFormat, paramValues)}>
-            Xuất {EXPORT_LABEL[exportFormat]}
-          </Button>
           {onPrint && (
             <Button block disabled={missingParams.length > 0}
               icon={<PrinterOutlined aria-hidden />}
@@ -2803,6 +2786,28 @@ export default function ReportDesigner({
               primaryRef.elementKey, fieldKey, scope));
           }
         }} />
+      <Modal open={exportOpen} title="Xuất báo cáo"
+        okText="Xuất" cancelText="Huỷ"
+        okButtonProps={{ disabled: missingParams.length > 0 }}
+        onCancel={() => setExportOpen(false)}
+        onOk={() => {
+          onExport?.(value, exportFormat, paramValues);
+          setExportOpen(false);
+        }}>
+        <label className="rd-row rd-row-col">
+          <span>Định dạng</span>
+          <Select className="rd-full" aria-label="Định dạng xuất"
+            value={exportFormat}
+            options={(Object.keys(EXPORT_LABEL) as ReportExportFormat[])
+              .map((f) => ({ value: f, label: EXPORT_LABEL[f] }))}
+            onChange={(v) => setExportFormat(v)} />
+        </label>
+        {missingParams.length > 0 && (
+          <p className="rd-param-missing" role="alert">
+            Chưa nhập: {missingParams.map((p) => p.label).join(", ")}
+          </p>
+        )}
+      </Modal>
       <Modal open={templatePending != null} title="Áp dụng mẫu"
         okText="Áp dụng" cancelText="Huỷ"
         onCancel={() => setTemplatePending(null)}
