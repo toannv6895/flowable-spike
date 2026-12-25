@@ -58,6 +58,7 @@
         <module>modules/platform/query</module>
         <module>modules/platform/recordmodel</module>
         <module>modules/platform/recordstore</module>
+        <module>modules/platform/report</module>
         <module>modules/platform/search</module>
         <module>modules/platform/secrets</module>
         <module>modules/platform/security</module>
@@ -230,6 +231,11 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>spike-recordstore</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>spike-report</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

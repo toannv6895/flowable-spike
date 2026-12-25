@@ -1,8 +1,8 @@
 # Index module — điểm vào duy nhất để tra cứu
 
-41 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
+42 module Maven (`modules/{kernel,core,platform,surface}/<module>`, một module
 một artifact `spike-<module>`, package phẳng `com.example.spike.<module>`)
-cộng `app/` assembly ngoài 41. Root `pom.xml` liệt kê trực tiếp cả 42 entry,
+cộng `app/` assembly ngoài 42. Root `pom.xml` liệt kê trực tiếp cả 42 entry,
 không pom trung gian ở `modules/` hay folder tầng. Import root pom vào IDE là
 đủ. File này là index: tìm module theo trách nhiệm ở bảng dưới, xem phụ thuộc
 ở [sơ đồ sinh tự động](#sơ-đồ-phụ-thuộc-sinh-từ-maven-graph) cuối file.
@@ -17,7 +17,7 @@ khai trong pom quyết định:
 | core | kernel, core |
 | platform | kernel, core, platform |
 | surface | kernel, core, platform; surface→surface chỉ allowlist 8 cạnh trong thiết kế bước 8 §3 |
-| app | cả 41 module; không module nào phụ thuộc app |
+| app | cả 42 module; không module nào phụ thuộc app |
 
 Giới hạn ghi thẳng: platform→platform không bị tầng hạn chế — Maven ép DAG và
 cạnh đã khai ở biên kernel/core/surface; ranh giới trong 27 platform vẫn dựa
@@ -84,13 +84,14 @@ tools/arch/check-index --check
 | `serviceregistry` | platform | Tích hợp & kênh | Service definition/operation, executor REST/DB/script/bean/expression, mapping/error, OpenAPI import, execution log | Kênh async event/channel (`eventregistry`) | `com.example.spike.serviceregistry` | [`modules/platform/serviceregistry/`](platform/serviceregistry/) |
 | `web` | platform | Tích hợp & kênh | HTTP dùng chung: header identity/access contract, error handler, JSON error controller, transport | Logic nghiệp vụ; login/IdP (`identity`); là sink, không gọi ngược platform khác | `com.example.spike.web` | [`modules/platform/web/`](platform/web/) |
 
-## Platform — Trình bày & biểu mẫu (3)
+## Platform — Trình bày & biểu mẫu (4)
 
 | Module | Tầng | Nhóm | Trách nhiệm | Không chịu / dễ nhầm với | Package | Đường dẫn |
 |---|---|---|---|---|---|---|
 | `dashboard` | platform | Trình bày & biểu mẫu | Dashboard và dashboard component definition/data cho màn hình tổng quan | Page/form definition (`page`, `form`); query model (`query`) | `com.example.spike.dashboard` | [`modules/platform/dashboard/`](platform/dashboard/) |
 | `form` | platform | Trình bày & biểu mẫu | Form definition/schema/validation/submission, datasource và attachment file | Page definition (`page`); work inbox (`work`); content store (`content`) | `com.example.spike.form` | [`modules/platform/form/`](platform/form/) |
 | `page` | platform | Trình bày & biểu mẫu | Page definition/validation và datatable datasource resolution cho trang mẫu | Form schema (`form`); gắn page vào Workspace App (`workspaceapp`) | `com.example.spike.page` | [`modules/platform/page/`](platform/page/) |
+| `report` | platform | Trình bày & biểu mẫu | Report definition schema/validator, dataset contract và JasperReports renderer cho designer Báo cáo | Tổng quan tương tác (`dashboard`); dữ liệu bản ghi (`recordstore`) | `com.example.spike.report` | [`modules/platform/report/`](platform/report/) |
 
 ## Platform — Vận hành nghiệp vụ (5)
 
@@ -125,8 +126,8 @@ dù template sinh tài liệu trình bày); `notification` vào Tích hợp & k�
 | `work` | surface | Vận hành & bề mặt người dùng | Work inbox: task/case/process runtime view, tạo việc, task document/history | Form authoring/submission engine (`form`); design registry (`design`) | `com.example.spike.work` | [`modules/surface/work/`](surface/work/) |
 | `workspaceapp` | surface | Vận hành & bề mặt người dùng | Workspace App: cấu hình, gắn page, access policy và user preference của app đã mount | Page definition (`page`); app registry trong Design (`design`) | `com.example.spike.workspaceapp` | [`modules/surface/workspaceapp/`](surface/workspaceapp/) |
 
-`app/` (ngoài 41): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
-resources/Flyway/seed một classpath, phụ thuộc cả 41 module, là jar chạy được
+`app/` (ngoài 42): assembly duy nhất — `SpikeApplication`, `FlowableConfig`,
+resources/Flyway/seed một classpath, phụ thuộc cả 42 module, là jar chạy được
 duy nhất. Không đặt logic nghiệp vụ vào `app`.
 
 ## Cặp dễ nhầm
@@ -181,7 +182,7 @@ bãi chứa, charter chốt, folder nhóm không pom.
 <!-- generated:deps -->
 <!-- Sinh từ dependency nội bộ khai trong pom từng module (Maven graph) bằng `tools/arch/check-index --write`. Không sửa tay đoạn này; `--check` so khớp từng dòng. Mũi tên A --> B nghĩa là A phụ thuộc B. -->
 
-Tổng: 41 module, 240 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 41 module).
+Tổng: 42 module, 244 cạnh nội bộ (chưa kể `app` assembly phụ thuộc cả 42 module).
 
 ```mermaid
 flowchart LR
@@ -216,6 +217,7 @@ flowchart LR
     query
     recordmodel
     recordstore
+    report
     search
     secrets
     security
@@ -355,6 +357,10 @@ flowchart LR
   recordstore --> org
   recordstore --> recordmodel
   recordstore --> security
+  report --> audit
+  report --> kernel
+  report --> recordstore
+  report --> web
   search --> assignment
   search --> content
   search --> engineshared
@@ -504,6 +510,7 @@ flowchart LR
 | `query` | `engineshared`, `form`, `kernel`, `search`, `web` |
 | `recordmodel` | `datadictionary`, `expression`, `kernel` |
 | `recordstore` | `audit`, `engineshared`, `expression`, `kernel`, `org`, `recordmodel`, `security` |
+| `report` | `audit`, `kernel`, `recordstore`, `web` |
 | `search` | `assignment`, `content`, `engineshared`, `form`, `identity`, `kernel`, `security`, `web` |
 | `secrets` | `kernel` |
 | `security` | `assignment`, `audit`, `engineshared`, `identity`, `kernel`, `org`, `web` |
@@ -519,5 +526,6 @@ flowchart LR
 | `usermodel` | `design`, `kernel` |
 | `work` | `assignment`, `audit`, `bpmn`, `cmmn`, `content`, `engineshared`, `form`, `identity`, `kernel`, `notification`, `org`, `page`, `recordstore`, `search`, `security`, `sla`, `web` |
 | `workspaceapp` | `design`, `engineshared`, `governance`, `kernel`, `page` |
-| `app` (assembly, ngoài 41) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
+| `app` (assembly, ngoài 42) | `kernel`, `bpmn`, `cmmn`, `dmn`, `engineshared`, `action`, `assignment`, `audit`, `comments`, `content`, `dashboard`, `datadictionary`, `dataobject`, `decisionservice`, `eventregistry`, `expression`, `form`, `history`, `identity`, `masterdata`, `notification`, `org`, `page`, `query`, `recordmodel`, `recordstore`, `report`, `search`, `secrets`, `security`, `serviceregistry`, `sla`, `web`, `businessapimodel`, `design`, `governance`, `hub`, `inspect`, `testmodel`, `usermodel`, `work`, `workspaceapp` |
 <!-- /generated:deps -->
+|  | platform | Trình bày & biểu mẫu | Report definition schema/validator, dataset contract và JasperReports renderer cho designer Báo cáo | Tổng quan tương tác (); dữ liệu bản ghi () |  | [](platform/report/) |

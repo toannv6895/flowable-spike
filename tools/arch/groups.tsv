@@ -26,6 +26,7 @@ page	presentation-form
 query	data-content-query
 recordmodel	data-content-query
 recordstore	data-content-query
+report	presentation-form
 search	data-content-query
 secrets	identity-security-audit
 security	identity-security-audit

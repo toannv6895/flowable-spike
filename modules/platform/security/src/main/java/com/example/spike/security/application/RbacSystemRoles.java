@@ -94,6 +94,7 @@ public final class RbacSystemRoles {
                         "hub:permission:audit:read",
                         "design:workspace:view",
                         "design:app:view", "design:model:view",
+                        "design:report:view",
                         "work:case:view", "work:case:create",
                         "work:case:update", "work:task:view",
                         "work:task:update", "work:task:complete",

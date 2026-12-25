@@ -181,6 +181,17 @@ public class RbacEnforceInterceptor implements HandlerInterceptor {
         if (under(path, "/api/design/governance")) {
             return null;
         }
+        if (under(path, "/api/design/reports")) {
+            // Report designer render: preview is view, export/print
+            // is a separate export permission (data leaves the system).
+            boolean export = path.endsWith("/export");
+            return new Route(RbacSurface.DESIGN,
+                    export ? "design:report:export"
+                            : "design:report:view",
+                    RbacSurfaceGate.legacyAllowed(
+                            RbacSurface.DESIGN, export, user, groups),
+                    export ? "access-modeling-write" : "access-design");
+        }
         if (under(path, "/api/design")
                 || under(path, "/api/modeling")) {
             return surface(RbacSurface.DESIGN, path, method, user,
