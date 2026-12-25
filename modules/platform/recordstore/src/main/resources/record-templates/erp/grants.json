@@ -601,7 +601,8 @@
       "UPDATE",
       "DELETE",
       "TRANSITION",
-      "AGGREGATE"
+      "AGGREGATE",
+      "EXPORT"
     ],
     "rowPredicate": null,
     "fieldDefault": "WRITE",
@@ -854,7 +855,8 @@
       "UPDATE",
       "DELETE",
       "TRANSITION",
-      "AGGREGATE"
+      "AGGREGATE",
+      "EXPORT"
     ],
     "rowPredicate": null,
     "fieldDefault": "WRITE",
@@ -1361,7 +1363,8 @@
       "UPDATE",
       "DELETE",
       "TRANSITION",
-      "AGGREGATE"
+      "AGGREGATE",
+      "EXPORT"
     ],
     "rowPredicate": null,
     "fieldDefault": "WRITE",

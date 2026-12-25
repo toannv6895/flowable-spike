@@ -20,8 +20,8 @@ export type BandType =
   | "TITLE" | "PAGE_HEADER" | "GROUP_HEADER" | "DETAIL"
   | "GROUP_FOOTER" | "SUMMARY" | "PAGE_FOOTER" | "NO_DATA";
 
-/** Element catalog (23 canonical types + CROSSTAB), grouped in the
- * palette as text / data / chart / code / page & layout. */
+/** Element catalog (24 types), grouped in the palette as
+ * text / data / chart / code / page & layout. */
 export type ElementType =
   | "TEXT" | "RICH_TEXT" | "FIELD" | "IMAGE" | "LINE" | "SHAPE"
   | "CONTAINER" | "TABLE" | "MATRIX" | "CHART" | "SPARKLINE" | "GAUGE"
@@ -63,20 +63,14 @@ const ELEMENT_SHORT_KEYS: Record<ElementType, ModelMessageKey> = {
   CROSSTAB: "reportDesigner.elementCrosstab",
 };
 
-/** Short label per element type (status, validation), resolved in
- * the current locale at call time. */
 export function elementTypeLabel(type: ElementType): string {
   return modelT(ELEMENT_SHORT_KEYS[type]);
 }
-
-/** @deprecated Prefer elementTypeLabel(type); kept as a live record
- * (resolves at read time) for existing direct readers. */
 export const ELEMENT_LABELS: Record<ElementType, string> = liveRecord(
   Object.keys(ELEMENT_SHORT_KEYS) as ElementType[], elementTypeLabel);
-
-export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DONUT";
+export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DONUT" | "DOUGHNUT";
 export const CHART_TYPES: ChartType[] = [
-  "COLUMN", "BAR", "LINE", "AREA", "PIE", "DONUT",
+  "COLUMN", "BAR", "LINE", "AREA", "PIE", "DOUGHNUT",
 ];
 
 // Contract (contracts/report/report-definition.schema.json + server
@@ -97,7 +91,9 @@ export type ChartProps = {
   title?: string;
 };
 
-export type BarcodeProps = { symbology: BarcodeSymbology; showText: boolean };
+export type BarcodeProps = {
+  symbology: BarcodeSymbology | "QR"; showText: boolean;
+};
 
 export type MatrixProps = {
   rowField: string;
@@ -111,11 +107,17 @@ export type ContainerProps = {
   elements?: ReportElement[];
 };
 
+export type CrosstabAggregation =
+  | "SUM" | "COUNT" | "AVERAGE" | "MIN" | "MAX";
+export const CROSSTAB_AGGREGATIONS: CrosstabAggregation[] = [
+  "SUM", "COUNT", "AVERAGE", "MIN", "MAX",
+];
+
 export type CrosstabProps = {
   rowField: string;
   columnField: string;
   measureField: string;
-  aggregation: MatrixAggregation;
+  aggregation: CrosstabAggregation;
   rowLabel?: string;
   format?: string;
   showTotals?: boolean;
@@ -182,11 +184,24 @@ export const OVERFLOW_POLICIES: {
 
 /** Leaf column. `width` is the legacy/preferred width; every sizing
  *  attribute is optional and additive (schema v1 backward compatible). */
+export type TableWrapMode = "WRAP" | "CLIP" | "ELLIPSIS" | "SCALE_FONT";
+
 export type TableColumn = {
   key: string;
   label: string;
   width: Length;
-  align?: "LEFT" | "CENTER" | "RIGHT";
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+  /** Header alignment, default CENTER (not the column align). */
+  headerAlign?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+  verticalAlign?: "TOP" | "MIDDLE" | "BOTTOM";
+  /** WRAP stretches the row; CLIP/ELLIPSIS are single-line text
+   *  only; formatted values always scale font. Legacy
+   *  allowWrap=false maps to CLIP. */
+  wrapMode?: TableWrapMode;
+  /** Detail span above 1 is a design error (fail-closed); header
+   *  spans use columnGroups, footer spans use footerLabel. */
+  colSpan?: number;
+  rowSpan?: number;
   format?: string;
   expression: Expression;
   footerExpression?: Expression;
@@ -195,13 +210,66 @@ export type TableColumn = {
   fixed?: boolean;
   minWidth?: Length;
   preferredWidth?: Length;
+  maxWidth?: Length;
   flexWeight?: number;
   allowWrap?: boolean;
   allowShrink?: boolean;
   /** Dynamic template: expression FIELD ref "*", expands over dataset
    *  fields server-side, excluding sensitive/explicit fields. */
   dynamic?: boolean;
+  /** Cell defs per role; header/footer fall back to `cell`. */
+  cell?: TableCellProps;
+  headerCell?: TableCellProps;
+  footerCell?: TableCellProps;
 };
+
+/** Per-column cell contract over the table style. */
+export type TableCellProps = {
+  paddingPt?: number;
+  paddingVerticalPt?: number;
+  backgroundColor?: string;
+  color?: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  borderPreset?: TableBorderPreset;
+  borderColor?: string;
+  borderWidthPt?: number;
+};
+
+/** Row contract per table role. */
+export type TableRowProps = {
+  minHeightMm?: number;
+  splitPolicy?: "PREVENT" | "ALLOW";
+  keepTogether?: boolean;
+  minRowsAtPageStart?: number;
+  minRowsAtPageEnd?: number;
+};
+
+export type TableRowsProps = {
+  detail?: TableRowProps;
+  header?: TableRowProps;
+  groupHeader?: TableRowProps;
+  groupFooter?: TableRowProps;
+  footer?: TableRowProps;
+};
+
+/** CSS for one cell def (print pt units carry over to screen). */
+export function tableCellCss(
+  column: TableColumn | undefined,
+  role: "cell" | "headerCell" | "footerCell",
+): Record<string, string | number> {
+  const def = column?.[role] ?? (role !== "cell" ? column?.cell : undefined);
+  if (!def) return {};
+  const css: Record<string, string | number> = {};
+  if (def.paddingPt !== undefined || def.paddingVerticalPt !== undefined) {
+    css.padding = `${def.paddingVerticalPt ?? 2}pt ${def.paddingPt ?? 4}pt`;
+  }
+  if (def.backgroundColor) css.background = def.backgroundColor;
+  if (def.color) css.color = def.color;
+  if (def.fontSizePt) css.fontSize = `${def.fontSizePt}pt`;
+  if (def.bold !== undefined) css.fontWeight = def.bold ? 700 : 400;
+  return css;
+}
 
 /** Nested column group header; children are leaf keys or groups. */
 export type ColumnGroup = {
@@ -233,6 +301,9 @@ export type TableStyleProps = {
   footerBold?: boolean;
   /** Gap (mm) between the last detail/group row and the table footer. */
   footerSpacingMm?: number;
+  /** Cell padding per side (pt); solver + print share the value. */
+  cellPaddingPt?: number;
+  cellPaddingVerticalPt?: number;
 };
 
 export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
@@ -249,6 +320,8 @@ export const DEFAULT_TABLE_STYLE: Required<TableStyleProps> = {
   footerBackgroundColor: "#e6f4f7",
   footerBold: true,
   footerSpacingMm: 3,
+  cellPaddingPt: 4,
+  cellPaddingVerticalPt: 2,
 };
 
 export function tableStyleOf(
@@ -269,14 +342,28 @@ export type RowNumberProps = {
 export type PageNumberMode = "CURRENT" | "CURRENT_TOTAL";
 export type PageNumberProps = { mode?: PageNumberMode };
 
+export type TableFooterLabel = {
+  text: string;
+  colSpan?: number;
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
+};
+
 export type TableProps = {
   columns: TableColumn[];
   repeatHeader: boolean;
   headerMode?: TableHeaderMode;
+  /** SUMMARY grand total once (default), PAGE repeats the footer
+   *  row on every page, NONE leaves totals to authored bands. */
+  footerMode?: "SUMMARY" | "PAGE" | "NONE";
+  footerLabel?: TableFooterLabel;
+  groupFooterLabel?: TableFooterLabel;
+  /** Master-detail empty master row: HIDE (default) or SHOW. */
+  emptyDetailRow?: "HIDE" | "SHOW";
   overflowPolicy?: OverflowPolicy;
   columnGroups?: ColumnGroup[];
   style?: TableStyleProps;
   rowNumber?: RowNumberProps;
+  rows?: TableRowsProps;
 };
 
 export type ReportElement = {
@@ -289,6 +376,7 @@ export type ReportElement = {
   text?: string;
   expression?: Expression;
   format?: string;
+  align?: "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY";
   styleKey?: string;
   printWhen?: Expression;
   table?: TableProps;
@@ -329,6 +417,8 @@ export type DatasetField = {
   type: "STRING" | "NUMBER" | "MONEY" | "BOOLEAN" | "DATE" | "DATETIME" | "IMAGE_REF";
   format?: string;
   sensitive?: boolean;
+  /** Trường nguồn thật khi khóa ra khác (vd customerName ← partner). */
+  source?: string;
 };
 
 export type ReportParameter = {
@@ -409,7 +499,16 @@ export type ReportDefinition = {
     sourceKey: string;
     maxRows: number;
     fields: DatasetField[];
+    /** Master-detail: dòng con của chứng từ; khóa ra gộp vào
+     * tập trường dataset, source là trường thật của dòng con. */
+    detail?: { childField: string; fields: DatasetField[] };
     sort?: { field: string; direction: "ASC" | "DESC" }[];
+    filters?: {
+      field: string;
+      operator: "EQ" | "NE" | "LT" | "LTE" | "GT" | "GTE"
+        | "CONTAINS" | "STARTS_WITH";
+      parameter: string;
+    }[];
   };
   parameters?: ReportParameter[];
   groups?: ReportGroup[];

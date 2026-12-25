@@ -21,11 +21,21 @@ import java.util.Set;
 public final class ReportTableLayout {
 
     /** Expanded leaf column maps (dynamic template already expanded,
-     *  hidden columns kept for the designer but absent from result). */
+     *  hidden columns kept for the designer but absent from result).
+     *  {@code cellPaddingMm} is the total horizontal padding the
+     *  compiler prints; {@code rowNumberMm} is the synthetic STT
+     *  column width already subtracted from the solver usable width,
+     *  so leaves + STT share one geometry instead of the compiler
+     *  rescaling leaves after the fact. */
     public record Parsed(List<Map<String, Object>> columns,
                          ReportColumnLayout.Result result,
-                         ReportColumnLayout.OverflowPolicy policy) {
+                         ReportColumnLayout.OverflowPolicy policy,
+                         double cellPaddingMm, double rowNumberMm) {
     }
+
+    public static final java.util.Set<String> WRAP_MODES =
+            java.util.Set.of("WRAP", "CLIP", "ELLIPSIS", "SCALE_FONT");
+    private static final double PT_MM = 25.4 / 72.0;
 
     public static final int MAX_COLUMNS = 50;
     private static final double PT_TO_MM = 25.4 / 72.0;
@@ -63,7 +73,23 @@ public final class ReportTableLayout {
         Map<String, Object> table = map(tableElement.get("table"));
         double usableMm = usableOverrideMm > 0 ? usableOverrideMm
                 : lengthMm(map(tableElement.get("width")));
+        double cellPaddingMm = cellPaddingMm(table);
+        double rowNumberMm = rowNumberMm(table);
+        // The STT column lives inside the authored table width: the
+        // solver sees only the width left for leaf columns, so min
+        // widths and the overflow policy govern the shrink instead
+        // of a post-hoc proportional rescale crushing narrow columns.
+        usableMm = Math.max(0, usableMm - rowNumberMm);
         ReportColumnLayout.OverflowPolicy policy = policy(table);
+        if (rowNumberMm > 0 && table.get("overflowPolicy") == null
+                && policy == ReportColumnLayout.OverflowPolicy
+                        .DESIGN_ERROR) {
+            // Legacy migration: STT used to rescale leaves silently;
+            // keep that behaviour as an explicit shrink policy when
+            // the author declared no overflow policy at all.
+            policy = ReportColumnLayout.OverflowPolicy
+                    .SHRINK_PROPORTIONAL;
+        }
         List<ReportColumnLayout.Diagnostic> diagnostics = new ArrayList<>();
         if (policy == null) {
             diagnostics.add(new ReportColumnLayout.Diagnostic(
@@ -72,6 +98,13 @@ public final class ReportTableLayout {
             policy = ReportColumnLayout.OverflowPolicy.DESIGN_ERROR;
         }
         List<Map<String, Object>> authored = list(table.get("columns"));
+        String dynamicTemplateFormat = null;
+        for (Map<String, Object> column : authored) {
+            if (Boolean.TRUE.equals(column.get("dynamic"))) {
+                dynamicTemplateFormat = str(column.get("format"));
+                break;
+            }
+        }
         Set<String> sensitiveFields = new LinkedHashSet<>();
         List<ReportColumnLayout.DynamicField> dynamicFields =
                 new ArrayList<>();
@@ -82,33 +115,56 @@ public final class ReportTableLayout {
             }
             dynamicFields.add(new ReportColumnLayout.DynamicField(
                     str(field.get("key")), str(field.get("label")),
-                    sensitive));
+                    sensitive,
+                    dynamicFormat(dynamicTemplateFormat, field),
+                    str(field.get("type"))));
         }
+        // Every FIELD ref inside an explicit column expression counts
+        // as bound: a computed column over amount must not let the
+        // dynamic template re-expand raw amount beside it.
         Set<String> explicitFieldKeys = new LinkedHashSet<>();
         for (Map<String, Object> column : authored) {
-            Map<String, Object> expression = map(column.get("expression"));
-            if (!Boolean.TRUE.equals(column.get("dynamic"))
-                    && "FIELD".equals(str(expression.get("kind")))) {
-                explicitFieldKeys.add(str(expression.get("ref")));
+            if (!Boolean.TRUE.equals(column.get("dynamic"))) {
+                collectFieldRefs(map(column.get("expression")),
+                        explicitFieldKeys);
             }
+        }
+        Map<String, Map<String, Object>> fieldByKey =
+                new LinkedHashMap<>();
+        for (Map<String, Object> field : datasetFields) {
+            fieldByKey.putIfAbsent(str(field.get("key")), field);
         }
         List<Map<String, Object>> columns = new ArrayList<>();
         List<ReportColumnLayout.Column> specs = new ArrayList<>();
         for (Map<String, Object> column : authored) {
+            checkCellContract(column, diagnostics);
             if (Boolean.TRUE.equals(column.get("dynamic"))) {
                 ReportColumnLayout.Column template =
-                        spec(column, sensitiveFields);
+                        spec(column, sensitiveFields, cellPaddingMm, true);
                 List<ReportColumnLayout.Column> expanded =
                         ReportColumnLayout.expandDynamic(template,
                                 dynamicFields, explicitFieldKeys,
-                                diagnostics);
+                                diagnostics, cellPaddingMm);
                 for (ReportColumnLayout.Column leaf : expanded) {
+                    // A second dynamic template in the same table
+                    // must not re-expand fields the first one took.
+                    explicitFieldKeys.add(leaf.key());
                     Map<String, Object> copy = new LinkedHashMap<>(column);
                     copy.remove("dynamic");
                     copy.remove("footerExpression");
                     copy.remove("groupFooterExpression");
                     copy.put("key", leaf.key());
                     copy.put("label", leaf.label());
+                    // Format follows the expanded field type, never a
+                    // verbatim template copy onto a mixed schema.
+                    String format = dynamicFormat(
+                            str(column.get("format")),
+                            fieldByKey.get(leaf.key()));
+                    if (format == null) {
+                        copy.remove("format");
+                    } else {
+                        copy.put("format", format);
+                    }
                     copy.put("expression", Map.of("kind", "FIELD",
                             "ref", leaf.key()));
                     columns.add(copy);
@@ -116,7 +172,8 @@ public final class ReportTableLayout {
                 }
             } else {
                 columns.add(column);
-                specs.add(spec(column, sensitiveFields));
+                specs.add(spec(column, sensitiveFields, cellPaddingMm,
+                        false));
             }
         }
         if (specs.size() > MAX_COLUMNS) {
@@ -130,8 +187,9 @@ public final class ReportTableLayout {
             groups.add(group(group, diagnostics, 0));
         }
         ReportColumnLayout.Result solved = ReportColumnLayout.solve(
-                usableMm, landscapeUsableMm, specs, groups, policy,
-                quantumMm);
+                usableMm,
+                Math.max(0, landscapeUsableMm - rowNumberMm),
+                specs, groups, policy, quantumMm, cellPaddingMm);
         if (!diagnostics.isEmpty()) {
             List<ReportColumnLayout.Diagnostic> merged =
                     new ArrayList<>(diagnostics);
@@ -143,28 +201,101 @@ public final class ReportTableLayout {
                     solved.usableMm(), solved.leftoverMm(),
                     solved.landscapeSuggested(), List.copyOf(merged));
         }
-        return new Parsed(List.copyOf(columns), solved, policy);
+        return new Parsed(List.copyOf(columns), solved, policy,
+                cellPaddingMm, rowNumberMm);
+    }
+
+    /** Wrap mode of a column: explicit {@code wrapMode} wins, legacy
+     *  {@code allowWrap=false} maps to CLIP, absent means WRAP.
+     *  Returns null for an unknown mode (fail-closed diagnostic). */
+    public static String wrapMode(Map<String, Object> column) {
+        String mode = str(column.get("wrapMode"));
+        if (mode != null) {
+            return WRAP_MODES.contains(mode) ? mode : null;
+        }
+        return Boolean.FALSE.equals(column.get("allowWrap"))
+                ? "CLIP" : "WRAP";
+    }
+
+    /** Cell contract that must never render into the wrong cell:
+     *  detail colSpan/rowSpan are not implemented as merged detail
+     *  cells (header groups and footer labels carry the supported
+     *  spans), so anything above 1 is a design error here and in
+     *  the validator, not a silently misaligned row. */
+    private static void checkCellContract(Map<String, Object> column,
+            List<ReportColumnLayout.Diagnostic> diagnostics) {
+        if (wrapMode(column) == null) {
+            diagnostics.add(new ReportColumnLayout.Diagnostic(
+                    "WRAP_MODE", -1, true,
+                    "Cách xuống dòng của cột không thuộc danh sách "
+                            + "cho phép"));
+        }
+        for (String span : List.of("colSpan", "rowSpan")) {
+            Object raw = column.get(span);
+            if (raw != null && (!(raw instanceof Number n)
+                    || n.doubleValue() != 1)) {
+                diagnostics.add(new ReportColumnLayout.Diagnostic(
+                        "SPAN_UNSUPPORTED", -1, true,
+                        "Gộp ô chi tiết theo cột/hàng chưa hỗ trợ; "
+                                + "dùng nhóm cột hoặc nhãn chân bảng"));
+            }
+        }
     }
 
     private static ReportColumnLayout.Column spec(
-            Map<String, Object> column, Set<String> sensitiveFields) {
+            Map<String, Object> column, Set<String> sensitiveFields,
+            double cellPaddingMm, boolean dynamicTemplate) {
         double width = lengthMm(map(column.get("width")));
         double preferred = column.get("preferredWidth") != null
                 ? lengthMm(map(column.get("preferredWidth"))) : width;
-        double min = column.get("minWidth") != null
+        // No authored minWidth: derive the floor from header/format
+        // content. A dynamic template defers to each expanded leaf.
+        double columnPaddingMm = cellPaddingMm(column, cellPaddingMm);
+        boolean explicitMin = column.get("minWidth") != null;
+        double min = explicitMin
                 ? lengthMm(map(column.get("minWidth")))
-                : Math.min(preferred, 5);
+                : dynamicTemplate ? 0
+                        : ReportColumnLayout.contentMinMm(
+                                str(column.get("label")), preferred,
+                                str(column.get("format")),
+                                columnPaddingMm);
+        double max = column.get("maxWidth") != null
+                ? lengthMm(map(column.get("maxWidth"))) : 0;
         Map<String, Object> expression = map(column.get("expression"));
         boolean sensitive = "FIELD".equals(str(expression.get("kind")))
                 && sensitiveFields.contains(str(expression.get("ref")));
+        String wrap = wrapMode(column);
         return new ReportColumnLayout.Column(
                 str(column.get("key")), str(column.get("label")), min,
                 preferred, Boolean.TRUE.equals(column.get("fixed")),
                 column.get("flexWeight") instanceof Number n
                         ? n.doubleValue() : 0,
-                !Boolean.FALSE.equals(column.get("allowWrap")),
+                "WRAP".equals(wrap),
                 !Boolean.FALSE.equals(column.get("allowShrink")),
-                !Boolean.FALSE.equals(column.get("visible")), sensitive);
+                !Boolean.FALSE.equals(column.get("visible")), sensitive,
+                max, explicitMin);
+    }
+
+    /** Total horizontal cell padding (mm) from table style; the
+     *  compiler prints exactly this, the solver estimates with it. */
+    public static double cellPaddingMm(Map<String, Object> table) {
+        Map<String, Object> style = map(table.get("style"));
+        Object raw = style.get("cellPaddingPt");
+        double perSidePt = raw instanceof Number n
+                && Double.isFinite(n.doubleValue())
+                ? Math.max(0, Math.min(12, n.doubleValue())) : 4;
+        return 2 * perSidePt * PT_MM;
+    }
+
+    /** Synthetic STT column width (mm), 0 when disabled. */
+    public static double rowNumberMm(Map<String, Object> table) {
+        Map<String, Object> rowNumber = map(table.get("rowNumber"));
+        if (!Boolean.TRUE.equals(rowNumber.get("enabled"))) {
+            return 0;
+        }
+        Object raw = rowNumber.get("widthMm");
+        return raw instanceof Number n && Double.isFinite(n.doubleValue())
+                ? Math.max(0, n.doubleValue()) : 12;
     }
 
     private static ReportColumnLayout.Group group(
@@ -220,5 +351,89 @@ public final class ReportTableLayout {
 
     static String str(Object value) {
         return value instanceof String s ? s : null;
+    }
+
+    private static void collectFieldRefs(Map<String, Object> expression,
+                                         Set<String> out) {
+        if (expression == null || expression.isEmpty()) {
+            return;
+        }
+        if ("FIELD".equals(str(expression.get("kind")))) {
+            String ref = str(expression.get("ref"));
+            if (ref != null && !"*".equals(ref)) {
+                out.add(ref);
+            }
+        }
+        Object args = expression.get("args");
+        if (args instanceof List<?> list) {
+            for (Object arg : list) {
+                collectFieldRefs(map(arg), out);
+            }
+        }
+    }
+
+
+    /** Row definition for a table role (detail/header/groupHeader/
+     *  groupFooter/footer); empty map when undeclared. One contract
+     *  object: minHeightMm, splitPolicy, keepTogether,
+     *  minRowsAtPageStart (orphan), minRowsAtPageEnd (widow). */
+    public static Map<String, Object> rowDef(Map<String, Object> table,
+                                             String role) {
+        return map(map(table.get("rows")).get(role));
+    }
+
+    /** Cell definition for a column role (cell/headerCell/
+     *  footerCell); empty map when undeclared. */
+    public static Map<String, Object> cellDef(
+            Map<String, Object> column, String role) {
+        return column == null ? Map.of() : map(column.get(role));
+    }
+
+    /** Horizontal padding (mm, both sides) a column's cells print
+     *  with: per-column cell def wins over the table style. The
+     *  solver floor and the compiler both read this, so a wider
+     *  authored padding widens the floor instead of clipping. */
+    public static double cellPaddingMm(Map<String, Object> column,
+                                       double tablePaddingMm) {
+        Object raw = cellDef(column, "cell").get("paddingPt");
+        if (raw instanceof Number n && Double.isFinite(n.doubleValue())) {
+            return 2 * Math.max(0, Math.min(12, n.doubleValue())) * PT_MM;
+        }
+        return tablePaddingMm;
+    }
+
+    private static final Set<String> NUMBER_FORMATS =
+            Set.of("#,##0", "#,##0.##", "#,##0.00", "0.00%");
+    private static final Set<String> DATE_FORMATS = Set.of("dd/MM/yyyy",
+            "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd",
+            "HH:mm");
+
+    /** Per-field authored format wins; the template format applies
+     *  only when it matches the field type family; otherwise a
+     *  type default (money/date) or no format. */
+    private static String dynamicFormat(String templateFormat,
+                                        Map<String, Object> field) {
+        if (field == null) {
+            return null;
+        }
+        String authored = str(field.get("format"));
+        if (authored != null && !authored.isBlank()) {
+            return authored;
+        }
+        String type = str(field.get("type"));
+        boolean numeric = "NUMBER".equals(type) || "MONEY".equals(type);
+        boolean dated = "DATE".equals(type) || "DATETIME".equals(type);
+        if (templateFormat != null
+                && ((numeric && NUMBER_FORMATS.contains(templateFormat))
+                        || (dated && DATE_FORMATS.contains(
+                                templateFormat)))) {
+            return templateFormat;
+        }
+        return switch (type == null ? "" : type) {
+            case "MONEY" -> "#,##0";
+            case "DATE" -> "dd/MM/yyyy";
+            case "DATETIME" -> "dd/MM/yyyy HH:mm";
+            default -> null;
+        };
     }
 }

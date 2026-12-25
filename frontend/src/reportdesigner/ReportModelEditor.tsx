@@ -64,6 +64,8 @@ export function ReportModelEditor({ identity, model, saveTabId,
   const locale = useLocale();
   const [dataSources, setDataSources] =
     useState<{ key: string; labels?: Record<string, string> }[]>([]);
+  const [subreportOptions, setSubreportOptions] =
+    useState<{ key: string; labels?: Record<string, string> }[]>([]);
   const previewUrlRef = useRef<string | null>(null);
   usePublishEditorVersion(`${model.type}/${model.key}`, version);
 
@@ -95,6 +97,15 @@ export function ReportModelEditor({ identity, model, saveTabId,
             key: d.typeKey,
             labels: d.labels,
           })));
+      })
+      .catch(() => undefined);
+    designApi.listModels(identity, { type: "report" })
+      .then((models) => {
+        if (cancelled) return;
+        setSubreportOptions(models
+          .filter((m) => m.deployedVersion != null
+            || m.status === "deployed")
+          .map((m) => ({ key: m.refKey, label: m.name })));
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
@@ -305,6 +316,7 @@ export function ReportModelEditor({ identity, model, saveTabId,
       }))}
       onDataSourceChange={(key) => void onDataSourceChange(key)}
       pagelessFeed={pagelessFeed}
+      subreportOptions={subreportOptions}
     />
   );
 }

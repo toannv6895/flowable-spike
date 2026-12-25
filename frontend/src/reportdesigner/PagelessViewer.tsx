@@ -1,19 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { expandColumns } from "./columnLayout";
+import {
+  formatCellValue, layoutPercents, solveTableLayout,
+} from "./columnLayout";
 import { Input } from "antd";
 import {
   ArrowDownOutlined, ArrowUpOutlined, BarcodeOutlined,
   PictureOutlined, QrcodeOutlined, SearchOutlined,
 } from "@ant-design/icons";
-import { derivePagelessSections, sampleValue } from "./designerModel";
 import {
-  computePagelessWindow, filterSampleRows, formatPagelessCell,
+  allDatasetFields, derivePagelessSections, fillPlaceholders,
+  sampleValue,
+} from "./designerModel";
+import {
+  computePagelessWindow, filterSampleRows,
   formatPagelessTotal, pagelessFooterValue,
   type PagelessFeedFn,
 } from "./pagelessWindow";
 import { ELEMENT_LABEL } from "./designerUi";
 import {
-  tableStyleOf,
+  categoryTotals, parseRichText, pivotRows,
+  type AggregateKind,
+} from "./elementRender";
+import {
+  mm, printableWidthMm, tableCellCss, tableStyleOf,
   type DatasetField, type ReportBand, type ReportDefinition,
   type ReportElement,
 } from "./reportTypes";
@@ -52,6 +61,19 @@ const SAMPLE_STATE: FeedState = {
   totals: {}, totalsTruncated: false, masked: new Set(),
   notice: null,
 };
+
+const PIE_COLORS = ["#0e7490", "#2563eb", "#059669", "#d97706",
+  "#dc2626", "#7c3aed", "#db2777", "#65a30d"];
+function pieGradient(data: { label: string; value: number }[]): string {
+  const total = data.reduce((a, d) => a + Math.abs(d.value), 0) || 1;
+  let at = 0;
+  const stops = data.map((d, i) => {
+    const from = at;
+    at += (Math.abs(d.value) / total) * 100;
+    return PIE_COLORS[i % PIE_COLORS.length] + " " + from + "% " + at + "%";
+  });
+  return "conic-gradient(" + stops.join(", ") + ")";
+}
 
 export default function PagelessViewer({ value, parameters = {},
   feed }: {
@@ -228,15 +250,15 @@ export default function PagelessViewer({ value, parameters = {},
   const sv = (field: DatasetField | undefined, row = 0) =>
     field ? sampleValue(field, row, value.locale) : "—";
   const fieldOf = (key?: string) =>
-    value.dataset.fields.find((f) => f.key === key);
+    allDatasetFields(value).find((f) => f.key === key);
   /** Cell text: real feed value (masked -> bullets) or sample. */
   const cellText = (field: DatasetField | undefined,
-    rowIndex: number) => {
+    rowIndex: number, format?: string) => {
     if (!real) return sv(field, rowIndex);
     if (!field) return "—";
-    return formatPagelessCell(field,
-      feedState.rows[rowIndex]?.[field.key],
-      feedState.masked.has(field.key), value.locale);
+    if (feedState.masked.has(field.key)) return "•••";
+    return formatCellValue(format, field,
+      feedState.rows[rowIndex]?.[field.key]);
   };
 
   const toggleSort = (fieldKey: string) => {
@@ -247,69 +269,389 @@ export default function PagelessViewer({ value, parameters = {},
         : null);
   };
 
+  // Rows shown to non-table elements: the real feed prefix or the
+  // labelled sample set. Aggregates never invent values; when the
+  // real set is only partly loaded the caption says so.
+  const elementRows: Record<string, unknown>[] = real
+    ? feedState.rows
+    : sampleRows.map((row) => Object.fromEntries(
+      value.dataset.fields.map((f) => [f.key, f.sensitive ? null
+        : f.type === "BOOLEAN" ? row % 2 === 0
+        : f.type === "NUMBER" || f.type === "MONEY"
+          ? Number(sampleValue(f, row).replace(/\./g, "")
+            .replace(",", "."))
+          : sampleValue(f, row)])));
+  const partialNote = real && feedState.rows.length < feedState.total
+    ? "Trên " + feedState.rows.length.toLocaleString("vi-VN")
+      + " dòng đã tải" : null;
+  const numericOf = (v: unknown): number | null => {
+    if (v == null || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const labelOf = (v: unknown): string =>
+    v == null || v === "" ? "—" : String(v);
+  const fmtNum = (v: number | null): string => v == null ? "—"
+    : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
+      .format(v);
+  const exprRaw = (element: ReportElement, row = 0): unknown => {
+    const expr = element.expression;
+    if (!expr) return undefined;
+    if (expr.kind === "FIELD" && expr.ref) {
+      return real ? feedState.rows[row]?.[expr.ref]
+        : elementRows[row]?.[expr.ref];
+    }
+    if (expr.kind === "LITERAL") return expr.value;
+    if (expr.kind === "PARAMETER" && expr.ref) {
+      return parameters[expr.ref];
+    }
+    return undefined;
+  };
+  const richNodes = (text: string | undefined) =>
+    parseRichText(text).map((seg, i) => seg.br
+      ? <br key={i} />
+      : (
+        <span key={i} style={{
+          fontWeight: seg.bold ? 700 : undefined,
+          fontStyle: seg.italic ? "italic" : undefined,
+          textDecoration: seg.underline ? "underline" : undefined,
+        }}>{seg.text}</span>
+      ));
+  const pivotTable = (
+    rowKey: string, colKey: string, measureKey: string,
+    kind: AggregateKind, showTotals: boolean,
+  ) => {
+    if (elementRows.length === 0) {
+      return <div className="rd-pl-muted">{t('reportPanels.pagelessNoData')}</div>;
+    }
+    const pivot = pivotRows(elementRows, rowKey, colKey, measureKey,
+      kind, numericOf, labelOf);
+    return (
+      <div className="rd-pl-pivot-wrap">
+        <table className="rd-pl-table rd-pl-pivot">
+          <thead><tr>
+            <th>{fieldOf(rowKey)?.label ?? ""}</th>
+            {pivot.cols.map((c) => <th key={c} className="num">{c}</th>)}
+            {showTotals && <th className="num">Tổng</th>}
+          </tr></thead>
+          <tbody>
+            {pivot.rows.map((r) => (
+              <tr key={r}><td>{r}</td>
+                {pivot.cols.map((c) => (
+                  <td key={c} className="num">
+                    {fmtNum(pivot.cell(r, c))}</td>
+                ))}
+                {showTotals && (
+                  <td className="num"><strong>
+                    {fmtNum(pivot.rowTotal(r))}</strong></td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+          {showTotals && (
+            <tfoot><tr><td>Tổng</td>
+              {pivot.cols.map((c) => (
+                <td key={c} className="num">{fmtNum(pivot.colTotal(c))}</td>
+              ))}
+              <td className="num">{fmtNum(pivot.grand)}</td>
+            </tr></tfoot>
+          )}
+        </table>
+        {partialNote && <div className="rd-pl-muted">{partialNote}</div>}
+      </div>
+    );
+  };
+
   const renderElement = (element: ReportElement, row = 0) => {
     switch (element.type) {
       case "TEXT":
+        return (
+          <div className="rd-pl-text">
+            {real
+              ? fillPlaceholders(element.text ?? "",
+                feedState.rows[0] ?? {})
+              : element.text ?? ""}
+          </div>
+        );
       case "RICH_TEXT":
+        return <div className="rd-pl-rich">{richNodes(element.text)}</div>;
       case "SIGNATURE":
-      case "HYPERLINK":
-        return <div className="rd-pl-text">{element.text ?? ""}</div>;
+        return (
+          <div className="rd-pl-signature">
+            <span>{element.text ?? "Người ký"}</span>
+            <span className="rd-pl-signature-line" />
+            <strong>{labelOf(exprRaw(element, row)) === "—"
+              ? "" : labelOf(exprRaw(element, row))}</strong>
+          </div>
+        );
+      case "HYPERLINK": {
+        const url = element.hyperlink?.url ?? "";
+        const safe = /^https:\/\//.test(url) && !url.includes("@");
+        return safe
+          ? <a className="rd-pl-link" href={url} target="_blank"
+              rel="noreferrer">{element.text ?? url}</a>
+          : <div className="rd-pl-text">{element.text ?? ""}</div>;
+      }
       case "FIELD": {
+        if (element.expression?.kind === "VARIABLE") {
+          const variable = (value.variables ?? [])
+            .find((v) => v.key === element.expression?.ref);
+          const totalKey = variable?.expression?.ref;
+          return (
+            <div className="rd-pl-field">
+              <span>{(totalKey ? fieldOf(totalKey)?.label : undefined) ?? "Tổng"}</span>
+              <strong>
+                {real && totalKey && feedState.totals[totalKey] != null
+                  ? formatPagelessTotal(feedState.totals[totalKey])
+                  : "—"}
+              </strong>
+            </div>
+          );
+        }
         const field = fieldOf(element.expression?.ref);
+        const raw = exprRaw(element, row);
         return (
           <div className="rd-pl-field">
             <span>{field?.label ?? t('reportPanels.pagelessFieldFallback')}</span>
-            <strong>{cellText(field, row)}</strong>
+            <strong>{element.expression?.kind === "FIELD"
+              ? cellText(field, row)
+              : raw == null ? "—" : String(raw)}</strong>
           </div>
         );
       }
       case "LINE":
-        return <hr className="rd-pl-line" />;
+        return element.direction === "VERTICAL"
+          ? <div className="rd-pl-line-v" aria-hidden />
+          : <hr className="rd-pl-line" />;
       case "SHAPE":
-        return <div className="rd-pl-shape" aria-hidden />;
+        return <div aria-hidden className={
+          "rd-pl-shape shape-"
+          + (element.shapeKind ?? "RECTANGLE").toLowerCase()} />;
       case "PAGE_NUMBER":
         return <div className="rd-pl-muted">{t('reportPanels.pagelessNoPagination')}</div>;
-      case "CHART":
+      case "CHART": {
+        const catKey = element.chart?.categoryExpression?.ref ?? "";
+        const valKey = element.chart?.valueExpression?.ref ?? "";
+        const data = categoryTotals(elementRows, catKey, valKey,
+          numericOf, labelOf);
+        if (data.length === 0) {
+          return <div className="rd-pl-muted">{t('reportPanels.pagelessNoChartData')}</div>;
+        }
+        const max = Math.max(...data.map((d) => Math.abs(d.value)), 1);
+        const type = element.chart?.chartType ?? "COLUMN";
         return (
-          <div className="rd-pl-chart" role="img"
-            aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
-            {[45, 70, 55, 90, 65, 80].map((h, i) => (
-              <span key={i} style={{ height: `${h}%` }} />
+          <figure className="rd-pl-chart-fig">
+            {element.chart?.title
+              && <figcaption>{element.chart.title}</figcaption>}
+            {(type === "PIE" || type === "DOUGHNUT") ? (
+              <div className="rd-pl-pie-wrap">
+                <div className={"rd-pl-pie"
+                  + (type === "DOUGHNUT" ? " donut" : "")}
+                  role="img" aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}
+                  style={{ background: pieGradient(data) }} />
+                <ul className="rd-pl-legend">
+                  {data.map((d) => (
+                    <li key={d.label}>{d.label}: {fmtNum(d.value)}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (type === "LINE" || type === "AREA") ? (
+              <svg className="rd-pl-linechart" viewBox="0 0 100 40"
+                preserveAspectRatio="none" role="img"
+                aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
+                <polyline fill={type === "AREA"
+                    ? "var(--ds-primary-tint)" : "none"}
+                  stroke="var(--ds-primary)" strokeWidth="1.5"
+                  points={data.map((d, i) => {
+                    const x = data.length === 1 ? 50
+                      : (i / (data.length - 1)) * 100;
+                    const y = 38 - (Math.abs(d.value) / max) * 34;
+                    return x + "," + y;
+                  }).join(" ")} />
+              </svg>
+            ) : (
+              <div className={"rd-pl-bars"
+                + (type === "BAR" ? " horizontal" : "")} role="img"
+                aria-label={element.chart?.title ?? t('reportPanels.pagelessChart')}>
+                {data.map((d) => (
+                  <span key={d.label} className="rd-pl-bar"
+                    title={d.label + ": " + fmtNum(d.value)}>
+                    <i style={type === "BAR"
+                      ? { width: (Math.abs(d.value) / max) * 100 + "%" }
+                      : { height: (Math.abs(d.value) / max) * 100 + "%" }} />
+                    <small>{d.label}</small>
+                  </span>
+                ))}
+              </div>
+            )}
+            {partialNote
+              && <div className="rd-pl-muted">{partialNote}</div>}
+          </figure>
+        );
+      }
+      case "SPARKLINE": {
+        const data = categoryTotals(elementRows,
+          element.sparkline?.categoryExpression?.ref ?? "",
+          element.sparkline?.valueExpression?.ref
+            ?? element.sparkline?.valueField ?? "",
+          numericOf, labelOf);
+        if (data.length === 0) {
+          return <div className="rd-pl-muted">{t('reportPanels.pagelessNoData')}</div>;
+        }
+        const max = Math.max(...data.map((d) => Math.abs(d.value)), 1);
+        return (
+          <svg className="rd-pl-spark" viewBox="0 0 100 32"
+            preserveAspectRatio="none" role="img" aria-label={t('reportPanels.pagelessTrend')}>
+            <polyline fill="none" stroke="var(--ds-primary)"
+              strokeWidth="2"
+              points={data.map((d, i) => {
+                const x = data.length === 1 ? 50
+                  : (i / (data.length - 1)) * 100;
+                return x + "," + (30 - (Math.abs(d.value) / max) * 26);
+              }).join(" ")} />
+          </svg>
+        );
+      }
+      case "GAUGE": {
+        const min = element.gauge?.min ?? 0;
+        const max = element.gauge?.max ?? 100;
+        const value = numericOf(exprRaw(element, row));
+        const pct = value == null ? 0
+          : Math.max(0, Math.min(100,
+            ((value - min) / (max - min)) * 100));
+        return (
+          <div className="rd-pl-gauge">
+            <span>{element.gauge?.label ?? t('reportPanels.pagelessGauge')}</span>
+            <span className="rd-pl-gauge-track">
+              <i style={{ width: pct + "%" }} /></span>
+            <strong>{fmtNum(value)}</strong>
+            <small>{fmtNum(min)} – {fmtNum(max)}</small>
+          </div>
+        );
+      }
+      case "MATRIX": {
+        const m = element.matrix;
+        if (!m) return null;
+        return pivotTable(m.rowField, m.colField,
+          m.valueExpression?.ref ?? "", m.aggregation, true);
+      }
+      case "CROSSTAB": {
+        const c = element.crosstab;
+        if (!c) return null;
+        return pivotTable(c.rowField, c.columnField, c.measureField,
+          c.aggregation, c.showTotals !== false);
+      }
+      case "MAP": {
+        const m = element.map;
+        if (!m) return null;
+        if (m.regionField) {
+          const data = categoryTotals(elementRows, m.regionField,
+            m.valueField ?? "", m.aggregation === "COUNT"
+              ? () => 1 : numericOf, labelOf);
+          return (
+            <ul className="rd-pl-map-list">
+              {data.map((d) => (
+                <li key={d.label}><span>{d.label}</span>
+                  <strong>{fmtNum(d.value)}</strong></li>
+              ))}
+              {data.length === 0 && <li>Không có dữ liệu</li>}
+            </ul>
+          );
+        }
+        const points = elementRows.slice(0, 50).map((r) => ({
+          lat: numericOf(r[m.latitudeField ?? ""]),
+          lng: numericOf(r[m.longitudeField ?? ""]),
+          label: m.labelField ? labelOf(r[m.labelField]) : "",
+        })).filter((p) => p.lat != null && p.lng != null);
+        return (
+          <ul className="rd-pl-map-list">
+            {points.map((p, i) => (
+              <li key={i}><span>{p.label || t('reportPanels.pagelessPoint')}</span>
+                <strong>{p.lat}, {p.lng}</strong></li>
             ))}
+            {points.length === 0 && <li>{t('reportPanels.pagelessNoCoords')}</li>}
+          </ul>
+        );
+      }
+      case "TOC":
+        return (
+          <ol className="rd-pl-toc">
+            {(element.toc?.entries ?? []).map((entry, i) => (
+              <li key={i} style={{
+                marginLeft: ((entry.level ?? 1) - 1) * 18,
+                fontWeight: (entry.level ?? 1) === 1 ? 600 : 400,
+              }}>{entry.label}</li>
+            ))}
+          </ol>
+        );
+      case "CONTAINER":
+        return (
+          <div className="rd-pl-container">
+            {(element.container?.children
+              ?? element.container?.elements ?? [])
+              .map((child) => (
+                <div key={child.key}>{renderElement(child, row)}</div>
+              ))}
+          </div>
+        );
+      case "SUBREPORT":
+        return (
+          <div className="rd-pl-placeholder">
+            {t('reportPanels.pagelessSubreportPrintOnly')}
           </div>
         );
       case "BARCODE":
+      case "QR_CODE": {
+        const raw = exprRaw(element, row);
         return (
-          <div className="rd-pl-code" aria-label={t('reportPanels.pagelessBarcode')}>
-            <BarcodeOutlined aria-hidden />
-            <span className="rd-barcode" aria-hidden />
+          <div className="rd-pl-code">
+            {element.type === "QR_CODE"
+              ? <QrcodeOutlined aria-hidden />
+              : <BarcodeOutlined aria-hidden />}
+            <span>{raw == null || raw === "" ? "—" : String(raw)}</span>
           </div>
         );
-      case "QR_CODE":
-        return (
-          <div className="rd-pl-code rd-pl-qr" aria-label={t('reportPanels.pagelessQrCode')}>
-            <QrcodeOutlined aria-hidden />
-          </div>
-        );
-      case "IMAGE":
-        return (
-          <div className="rd-pl-image">
-            <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
-          </div>
-        );
-      case "DATE_TIME":
-        return <div className="rd-pl-muted">{t('reportPanels.pagelessSampleDateTime')}</div>;
-      case "CHECKBOX":
+      }
+      case "IMAGE": {
+        const raw = exprRaw(element, row);
+        return typeof raw === "string"
+          && raw.startsWith("data:image/")
+          ? <img className="rd-pl-img" src={raw} alt={t('reportPanels.pagelessImage')} />
+          : (
+            <div className="rd-pl-image">
+              <PictureOutlined aria-hidden /> {t('reportPanels.pagelessImage')}
+            </div>
+          );
+      }
+      case "DATE_TIME": {
+        if (!element.expression) {
+          return <div className="rd-pl-muted">
+            {new Intl.DateTimeFormat("vi-VN", {
+              day: "2-digit", month: "2-digit", year: "numeric",
+              hour: "2-digit", minute: "2-digit",
+            }).format(new Date())}
+          </div>;
+        }
+        const field = fieldOf(element.expression.ref);
+        return <div className="rd-pl-muted">
+          {cellText(field, row)}</div>;
+      }
+      case "CHECKBOX": {
+        const raw = exprRaw(element, row);
+        const checked = raw === true || raw === "true"
+          || raw === "Có";
         return (
           <div className="rd-pl-field">
-            <span>{element.checkbox?.label ?? t('reportPanels.pagelessCheckboxFallback')}</span>
-            <strong>{row % 2 ? t('reportPanels.pagelessNo') : t('reportPanels.pagelessYes')}</strong>
+            <span>{raw == null ? "☐" : checked ? "☑" : "☐"}{" "}
+              {element.checkbox?.label ?? t('reportPanels.pagelessCheckboxFallback')}</span>
+            <strong>{raw == null ? "—" : checked ? t('reportPanels.pagelessYes') : t('reportPanels.pagelessNo')}</strong>
           </div>
         );
+      }
       case "TABLE":
-        return null; // rendered as the detail table below
+        return null;
       case "PAGE_BREAK":
-        return null; // no page concept in the scroll view
+        return null;
       default:
         return (
           <div className="rd-pl-placeholder">
@@ -320,38 +662,61 @@ export default function PagelessViewer({ value, parameters = {},
   };
 
   const renderDetailTable = (band: ReportBand) => {
-    const table = band.elements.find((e) => e.type === "TABLE")?.table;
+    const element = band.elements.find((e) => e.type === "TABLE");
+    const table = element?.table;
     const style = tableStyleOf(table);
-    const showStt = table?.rowNumber?.enabled ?? false;
-    const expanded = table?.columns?.length
-      ? expandColumns(table.columns, value.dataset.fields).columns
-          .filter((c) => c.visible !== false)
-      : [];
-    const columns = expanded.length
-      ? expanded.map((c) => ({
-        key: c.key, label: c.label, align: c.align,
-        widthMm: c.width?.value,
-        footerExpression: c.footerExpression,
-        field: fieldOf(c.expression.ref ?? c.key),
-      }))
-      : value.dataset.fields.slice(0, 5).map((f) => ({
-        key: f.key, label: f.label,
-        align: f.type === "MONEY" || f.type === "NUMBER"
-          ? "RIGHT" as const : "LEFT" as const,
-        widthMm: undefined as number | undefined,
-        footerExpression: undefined,
-        field: f,
-      }));
-    const totalWidthMm = columns.reduce(
-      (sum, c) => sum + (c.widthMm ?? 0), 0);
-    const hasFooter = columns.some((c) => c.footerExpression);
-    if (!columns.length) {
-      return <div className="rd-pl-muted">{t('reportPanels.pagelessNoFields')}</div>;
+    const fields = allDatasetFields(value);
+    // One geometry source: the same solver the canvas uses.
+    // Raw authored widths here made Pageless drift from canvas/print
+    // whenever min/flex/shrink/hidden/dynamic/STT were in play.
+    const fallback: ReportElement = {
+      key: "pageless-fallback", type: "TABLE", x: mm(0), y: mm(0),
+      width: mm(printableWidthMm(value)), height: mm(30),
+      table: { repeatHeader: true, columns:
+        value.dataset.fields.slice(0, 5).map((f) => ({
+          key: f.key, label: f.label, width: mm(30),
+          expression: { kind: "FIELD" as const, ref: f.key },
+        })) },
+    };
+    const layout = solveTableLayout(
+      table?.columns?.length ? element! : fallback,
+      fields, printableWidthMm(value));
+    const leaves = layout.leaves;
+    const showStt = layout.rowNumberMm > 0;
+    const percents = layoutPercents(layout);
+    const hasFooter = leaves.some(
+      (leaf) => leaf.column.footerExpression);
+    const headerMode = table?.headerMode
+      ?? (table?.repeatHeader === false ? "FIRST" : "REPEAT");
+    const groupDepths = layout.spans.length
+      ? Math.max(...layout.spans.map((span) => span.depth)) + 1 : 0;
+    if (!leaves.length) {
+      return <div className="rd-pl-muted rd-pl-empty-centre">
+        {t('reportPanels.pagelessNoFields')}</div>;
     }
     const visibleIndices = real
       ? Array.from({ length: win.end - win.start },
         (_, i) => win.start + i)
       : sampleRows.slice(win.start, win.end);
+    const alignClass = (leaf: typeof leaves[number]) =>
+      leaf.numeric ? "num"
+        : leaf.align === "CENTER" ? "center"
+        : leaf.align === "RIGHT" ? "num" : undefined;
+    const cellClass = (leaf: typeof leaves[number]) => [
+      alignClass(leaf),
+      leaf.numeric ? "rd-cell-num" : leaf.wrap ? "rd-cell-wrap"
+        : "rd-cell-ellipsis",
+    ].filter(Boolean).join(" ");
+    const headStyle = {
+      background: style.headerBackgroundColor,
+      color: style.headerColor,
+      fontWeight: style.headerBold ? 700 : 400,
+    } as React.CSSProperties;
+    const spanLeafCount = (span: typeof layout.spans[number]) =>
+      leaves.filter((leaf) => leaf.page === span.page
+        && leaf.xMm >= span.xMm - 0.01
+        && leaf.xMm + leaf.widthMm <= span.xMm + span.widthMm + 0.01)
+        .length;
     return (
       <div className="rd-pl-table-wrap" ref={tableWrapRef}>
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
@@ -360,57 +725,86 @@ export default function PagelessViewer({ value, parameters = {},
           style={{
             ["--rd-border" as string]:
               `${style.borderWidthPt}px ${style.borderStyle.toLowerCase()} ${style.borderColor}`,
+            ["--rd-head-rows" as string]: groupDepths + 1,
           }}>
-          {totalWidthMm > 0 && (
-            <colgroup>
-              {showStt && <col style={{ width: 56 }} />}
-              {columns.map((c) => (
-                <col key={c.key} style={{
-                  width: `${((c.widthMm ?? 0) / totalWidthMm) * 100}%`,
-                }} />
-              ))}
-            </colgroup>
-          )}
+          <colgroup>
+            {showStt && <col style={{
+              width: `${percents.rowNumberPct}%` }} />}
+            {leaves.map((leaf) => (
+              <col key={leaf.key} style={{
+                width: `${percents.leafPct.get(leaf.key) ?? 0}%`,
+              }} />
+            ))}
+          </colgroup>
+          {headerMode !== "NONE" && (
           <thead>
+            {Array.from({ length: groupDepths }, (_, depth) => (
+              <tr key={depth} className="rd-pl-group-head">
+                {showStt && depth === 0 && (
+                  <th rowSpan={groupDepths} className="center"
+                    style={headStyle}>
+                    {table?.rowNumber?.label ?? t('reportPanels.pagelessRowNumber')}
+                  </th>
+                )}
+                {layout.spans.filter((span) => span.depth === depth)
+                  .map((span) => (
+                    <th key={span.key} colSpan={spanLeafCount(span)}
+                      className="center" title={span.label}
+                      data-col-group={span.key}
+                      style={{ ...headStyle,
+                        top: depth * 33 }}>
+                      {span.label}
+                    </th>
+                  ))}
+              </tr>
+            ))}
             <tr>
-              {showStt && (
-                <th className="center" style={{
-                  background: style.headerBackgroundColor,
-                  color: style.headerColor,
-                  fontWeight: style.headerBold ? 700 : 400,
-                }}>{table?.rowNumber?.label ?? t('reportPanels.pagelessRowNumber')}</th>
+              {showStt && groupDepths === 0 && (
+                <th className="center" style={headStyle}>
+                  {table?.rowNumber?.label ?? t('reportPanels.pagelessRowNumber')}
+                </th>
               )}
-              {columns.map((c) => (
-                <th key={c.key}
-                  className={c.align === "RIGHT" ? "num" : undefined}
-                  aria-sort={real && sort && sort.field === c.field?.key
+              {leaves.map((leaf) => {
+                const field = fieldOf(
+                  leaf.column.expression.ref ?? leaf.key);
+                return (
+                <th key={leaf.key} data-col-key={leaf.key}
+                  className={cellClass(leaf)}
+                  aria-sort={real && sort && sort.field === field?.key
                     ? sort.direction === "ASC"
                       ? "ascending" : "descending"
                     : undefined}
-                  style={{
-                    background: style.headerBackgroundColor,
-                    color: style.headerColor,
-                    fontWeight: style.headerBold ? 700 : 400,
-                  }}>
-                  {real && c.field ? (
+                  style={{ ...headStyle,
+                    ...tableCellCss(leaf.column, "headerCell"),
+                    top: groupDepths * 33,
+                    textAlign: leaf.headerAlign.toLowerCase() as
+                      "left" | "center" | "right" | "justify",
+                    verticalAlign: leaf.verticalAlign.toLowerCase() as
+                      "top" | "middle" | "bottom",
+                    height: table?.rows?.header?.minHeightMm
+                      ? `${table.rows.header.minHeightMm}mm` : undefined,
+                    whiteSpace: leaf.headerWrap ? "normal" : undefined }}>
+                  {real && field ? (
                     <button type="button" className="rd-pl-sort"
-                      aria-label={t('reportPanels.pagelessSortByField', [c.label])}
-                      onClick={() => toggleSort(c.field!.key)}>
-                      {c.label}
-                      {sort?.field === c.field.key && (
+                      aria-label={t('reportPanels.pagelessSortByField', [leaf.column.label])}
+                      onClick={() => toggleSort(field.key)}>
+                      {leaf.column.label}
+                      {sort?.field === field.key && (
                         sort.direction === "ASC"
                           ? <ArrowUpOutlined aria-hidden />
                           : <ArrowDownOutlined aria-hidden />)}
                     </button>
-                  ) : c.label}
+                  ) : leaf.column.label}
                 </th>
-              ))}
+                );
+              })}
             </tr>
           </thead>
+          )}
           <tbody>
             {win.topSpacer > 0 && (
               <tr data-spacer aria-hidden>
-                <td colSpan={columns.length + (showStt ? 1 : 0)}
+                <td colSpan={leaves.length + (showStt ? 1 : 0)}
                   className="rd-pl-spacer"
                   style={{ height: win.topSpacer }} />
               </tr>
@@ -419,31 +813,45 @@ export default function PagelessViewer({ value, parameters = {},
               const loaded = !real || row < feedState.rows.length;
               return (
                 <tr key={row} aria-rowindex={win.start + i + 1}
-                  style={style.zebra ? {
+                  style={{
+                    height: table?.rows?.detail?.minHeightMm
+                      ? `${table.rows.detail.minHeightMm}mm` : undefined,
+                    ...(style.zebra ? {
                     background: row % 2 === 0
                       ? style.oddRowColor : style.evenRowColor,
-                  } : undefined}>
+                  } : {}) }}>
                   {showStt && <td className="center">{row + 1}</td>}
-                  {columns.map((c, colIndex) => (
-                    <td key={c.key}
-                      className={c.align === "RIGHT" ? "num" : undefined}>
-                      {loaded
-                        ? cellText(c.field, row)
-                        : colIndex === 0 ? t('reportPanels.pagelessLoadingRows') : ""}
-                    </td>
-                  ))}
+                  {leaves.map((leaf, colIndex) => {
+                    const field = fieldOf(
+                      leaf.column.expression.ref ?? leaf.key);
+                    const text = loaded
+                      ? cellText(field, row, leaf.column.format)
+                      : colIndex === 0 ? t('reportPanels.pagelessLoadingRows') : "";
+                    return (
+                      <td key={leaf.key} data-col-key={leaf.key}
+                        className={cellClass(leaf)} title={text}
+                        style={{
+                          ...tableCellCss(leaf.column, "cell"),
+                          verticalAlign:
+                            leaf.verticalAlign.toLowerCase() as
+                              "top" | "middle" | "bottom",
+                        }}>
+                        {text}
+                      </td>
+                    );
+                  })}
                 </tr>
               );
             })}
             {win.bottomSpacer > 0 && (
               <tr data-spacer aria-hidden>
-                <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-spacer"
+                <td colSpan={leaves.length + (showStt ? 1 : 0)} className="rd-pl-spacer"
                   style={{ height: win.bottomSpacer }} />
               </tr>
             )}
             {totalRows === 0 && (
               <tr>
-                <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
+                <td colSpan={leaves.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
                   {t('reportPanels.pagelessNoMatchingRows')}
                 </td>
               </tr>
@@ -453,17 +861,28 @@ export default function PagelessViewer({ value, parameters = {},
             <tfoot>
               <tr>
                 {showStt && <td aria-hidden />}
-                {columns.map((c, i) => (
-                  <td key={c.key}
-                    className={c.align === "RIGHT" ? "num" : undefined}>
-                    {c.footerExpression
+                {leaves.map((leaf, i) => (
+                  <td key={leaf.key} data-col-key={leaf.key}
+                    className={cellClass(leaf)}
+                    style={{
+                      background: style.footerBackgroundColor,
+                      fontWeight: style.footerBold ? 700 : 400,
+                      ...tableCellCss(leaf.column, "footerCell"),
+                      height: table?.rows?.footer?.minHeightMm
+                        ? `${table.rows.footer.minHeightMm}mm`
+                        : undefined,
+                    }}>
+                    {leaf.column.footerExpression
                       ? real
-                        ? formatPagelessTotal(
-                          feedState.totals[c.key], value.locale)
-                        : pagelessFooterValue(value.dataset.fields,
-                          c.footerExpression, sampleRows,
-                          (f, row) => sampleValue(f, row, value.locale), value.locale)
-                      : i === 0 ? t('reportPanels.pagelessGrandTotal') : ""}
+                        ? formatCellValue(leaf.column.format,
+                            fieldOf(leaf.column.expression.ref
+                              ?? leaf.key),
+                            feedState.totals[leaf.key])
+                        : pagelessFooterValue(fields,
+                          leaf.column.footerExpression, sampleRows,
+                          (f, row) => sampleValue(f, row))
+                      : i === 0
+                        ? table?.footerLabel?.text ?? t('reportPanels.pagelessGrandTotal') : ""}
                   </td>
                 ))}
               </tr>

@@ -1,6 +1,7 @@
 import {
   BARCODE_SYMBOLOGIES,
   CHART_TYPES,
+  CROSSTAB_AGGREGATIONS,
   ELEMENT_LABELS,
   MATRIX_AGGREGATIONS,
   mm,
@@ -24,6 +25,8 @@ import { modelMessages } from "./messages/modelMessages";
 import {
   liveArray, liveRecord, modelT, type ModelMessageKey,
 } from "./messages/modelT";
+  flattenSampleRows, inferSample, resolveSampleRows,
+} from "./sampleInference";
 
 /** Pure designer state operations. Every edit returns a new definition so
  * the component stays a thin view and undo/history can layer on top.
@@ -125,12 +128,18 @@ export function defaultElement(
         expression: fieldExpr(pickField(def, ["IMAGE_REF"], firstFieldKey)),
       };
     case "LINE":
-      return { ...base, width: mm(width), height: mm(1) };
+      return { ...base, width: mm(width), height: mm(1),
+        direction: "HORIZONTAL" };
     case "SHAPE":
-      return { ...base, width: w(40), height: mm(24) };
+      return { ...base, width: w(40), height: mm(24),
+        shapeKind: "RECTANGLE" };
     case "CONTAINER":
       return {
-        ...base, width: w(140), height: mm(40), container: { children: [] },
+        ...base, width: w(140), height: mm(40),
+        container: { children: [{
+          key: nextKey("text"), type: "TEXT", text: "Nội dung",
+          x: mm(4), y: mm(4), width: w(80), height: mm(8),
+        }] },
       };
     case "TABLE":
       return buildTableElement(def, def.dataset.fields.slice(0, 4).map((f) => f.key));
@@ -158,7 +167,7 @@ export function defaultElement(
         ...base, width: w(150), height: mm(42),
         crosstab: {
           rowField, columnField, measureField: numberField,
-          aggregation: "SUM",
+          aggregation: "SUM", showTotals: true, format: "#,##0",
         },
       };
     }
@@ -183,17 +192,16 @@ export function defaultElement(
     case "GAUGE":
       return {
         ...base, width: w(56), height: mm(40),
-        expression: fieldExpr(numberField), gauge: { min: 0, max: 100 },
+        expression: fieldExpr(numberField),
+        gauge: { min: 0, max: 100, label: "Mức đo" },
       };
     case "MAP": {
-      const lat = def.dataset.fields.find(
-        (f) => /lat|vĩ/i.test(`${f.key} ${f.label}`))?.key ?? numberField;
-      const lng = def.dataset.fields.find(
-        (f) => f.key !== lat && /lng|lon|kinh/i.test(`${f.key} ${f.label}`))
-        ?.key ?? "";
+      const numberFields = def.dataset.fields.filter((f) => f.type === "NUMBER");
+      const lat = numberFields.find((f) => /lat/i.test(f.key))?.key ?? numberFields[0]?.key ?? "";
+      const lng = numberFields.find((f) => f.key !== lat && /lng|lon/i.test(f.key))?.key ?? numberFields.find((f) => f.key !== lat)?.key ?? "";
       return {
         ...base, width: w(130), height: mm(72),
-        map: { latitudeField: lat, longitudeField: lng, labelField: textField },
+        map: { latitudeField: lat, longitudeField: lng, labelField: textField || undefined },
       };
     }
     case "BARCODE":
@@ -206,6 +214,7 @@ export function defaultElement(
       return {
         ...base, width: w(32), height: mm(32),
         expression: fieldExpr(anyField),
+        barcode: { symbology: "QR", showText: false },
       };
     case "CHECKBOX":
       return {
@@ -220,19 +229,27 @@ export function defaultElement(
         ...base, width: w(64), height: mm(7),
         text: modelT("reportDesigner.seedViewDetails"), hyperlink: { url: "" },
       };
-    case "DATE_TIME":
+    case "DATE_TIME": {
+      const dateField = def.dataset.fields.find(
+        (f) => f.type === "DATETIME" || f.type === "DATE")?.key;
       return {
         ...base, width: w(52), height: mm(7),
-        expression: fieldExpr(pickField(def, ["DATETIME", "DATE"], firstFieldKey)),
+        expression: dateField ? fieldExpr(dateField) : undefined,
         format: "dd/MM/yyyy HH:mm",
       };
+    }
     case "PAGE_NUMBER":
       return { ...base, x: mm(Math.max(0, width - 36)), width: w(36),
         height: mm(6), pageNumber: { mode: "CURRENT_TOTAL" } };
     case "PAGE_BREAK":
       return { ...base, width: mm(width), height: mm(4) };
     case "TOC":
-      return { ...base, width: w(150), height: mm(48), toc: { maxLevel: 3 } };
+      return { ...base, width: w(150), height: mm(48),
+        toc: { maxLevel: 3, entries: [
+          { label: "Tổng quan", level: 1 },
+          { label: "Chi tiết", level: 1 },
+          { label: "Tổng kết", level: 1 },
+        ] } };
     case "SUBREPORT":
       return {
         ...base, width: w(150), height: mm(44),
@@ -553,39 +570,28 @@ export type SampleParseResult =
   | { ok: true; rows: Record<string, unknown>[]; fields: DatasetField[] }
   | { ok: false; error: string };
 
-const SAMPLE_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-/** Infer dataset fields from sample rows (first non-null value wins).
- * Keys that are not safe identifiers are skipped, never renamed
- * silently, so a binding can never point at a phantom field. */
+/**
+ * Infer dataset fields from sample rows via the shared inference
+ * contract (sampleInference.ts, mirror of the server): every row is
+ * scanned, late/nested/Unicode/dot/space keys keep distinct stable
+ * field ids, and type conflicts are surfaced by inferSample instead
+ * of first-value-wins. Kept as a thin adapter for existing callers.
+ */
 export function inferSampleFields(
   rows: Record<string, unknown>[],
 ): DatasetField[] {
-  const fields: DatasetField[] = [];
-  const seen = new Set<string>();
-  for (const row of rows.slice(0, 50)) {
-    for (const [key, value] of Object.entries(row)) {
-      if (seen.has(key) || !SAMPLE_KEY.test(key)) continue;
-      seen.add(key);
-      let type: DatasetField["type"] = "STRING";
-      if (typeof value === "number") type = "NUMBER";
-      else if (typeof value === "boolean") type = "BOOLEAN";
-      else if (typeof value === "string"
-        && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) {
-        type = "DATETIME";
-      } else if (typeof value === "string"
-        && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        type = "DATE";
-      }
-      fields.push({ key, label: key, type });
-    }
-  }
-  return fields;
+  if (!rows.length) return [];
+  return inferSample(rows, "$[*]").fields.map((f) => ({
+    key: f.fieldId, label: f.label, type: f.type,
+    ...(f.sensitiveHint ? { sensitive: true } : {}),
+  }));
 }
 
 /** Parse pasted/uploaded sample JSON: an array of row objects, or a
  * single row object. Sample rows are design-time only; the caller must
- * label them as sample and never send them to print/export. */
+ * label them as sample and never send them to print/export. Caps are
+ * fail-closed (no silent slice): oversize/deep/dangerous samples are
+ * refused with a message instead of being quietly cut. */
 export function parseSampleJson(text: string): SampleParseResult {
   let parsed: unknown;
   try {
@@ -593,23 +599,29 @@ export function parseSampleJson(text: string): SampleParseResult {
   } catch {
     return { ok: false, error: modelT("reportDesigner.sampleInvalidJson") };
   }
-  const rows = Array.isArray(parsed) ? parsed : [parsed];
-  if (rows.length === 0
-    || rows.some((r) => r == null || typeof r !== "object"
-      || Array.isArray(r))) {
-    return { ok: false, error: modelT("reportDesigner.sampleNeedRows") };
+  try {
+    const rows = resolveSampleRows(parsed, "$[*]");
+    if (rows.length === 0) {
+      return { ok: false, error: modelT("reportDesigner.sampleNeedRows") };
+    }
+    const inference = inferSample(parsed, "$[*]");
+    if (inference.fields.length === 0) {
+      return { ok: false, error: modelT("reportDesigner.sampleNoFields") };
+    }
+    return {
+      ok: true,
+      rows: flattenSampleRows(rows, inference),
+      fields: inference.fields.map((f) => ({
+        key: f.fieldId, label: f.label, type: f.type,
+        ...(f.sensitiveHint ? { sensitive: true } : {}),
+      })),
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : modelT("reportDesigner.sampleInvalidJson"),
+    };
   }
-  const clean = (rows as Record<string, unknown>[]).slice(0, 200)
-    .map((row) => Object.fromEntries(
-      Object.entries(row).filter(([key, value]) =>
-        SAMPLE_KEY.test(key)
-        && (value == null || ["string", "number", "boolean"]
-          .includes(typeof value)))));
-  const fields = inferSampleFields(clean);
-  if (fields.length === 0) {
-    return { ok: false, error: modelT("reportDesigner.sampleNoFields") };
-  }
-  return { ok: true, rows: clean, fields };
 }
 
 /** Per-element style entry (bold/size/colour compile server-side). */
@@ -761,8 +773,30 @@ export const OPERATOR_CATALOG: OperatorCatalogEntry[] =
   liveArray(operatorCatalog);
 
 export function fieldLabel(def: ReportDefinition, key?: string): string {
-  return def.dataset.fields.find((f) => f.key === key)?.label
+  return allDatasetFields(def).find((f) => f.key === key)?.label
     ?? modelT("reportDesigner.fieldNotSelected");
+}
+
+/** Trường đầu chứng từ + trường dòng con (master-detail). */
+export function allDatasetFields(def: ReportDefinition) {
+  return [...def.dataset.fields, ...(def.dataset.detail?.fields ?? [])];
+}
+
+const PLACEHOLDER_RE = /\{\{\s*([A-Za-z][A-Za-z0-9_]{0,63})\s*\}\}/g;
+
+export function placeholderFields(text?: string): string[] {
+  if (!text) return [];
+  return [...text.matchAll(PLACEHOLDER_RE)].map((m) => m[1]);
+}
+
+export function fillPlaceholders(
+  text: string,
+  row: Record<string, unknown> | undefined,
+): string {
+  return text.replace(PLACEHOLDER_RE, (_m, key: string) => {
+    const value = row?.[key];
+    return value == null ? "" : String(value);
+  });
 }
 
 export function variableLabel(
@@ -919,7 +953,7 @@ function evalSample(
   switch (expr.kind) {
     case "LITERAL": return expr.value ?? null;
     case "FIELD": {
-      const field = def.dataset.fields.find((f) => f.key === expr.ref);
+      const field = allDatasetFields(def).find((f) => f.key === expr.ref);
       if (!field) return null;
       return field.type === "NUMBER" || field.type === "MONEY"
         ? sampleNumber(field) : sampleValue(field);
@@ -1013,7 +1047,7 @@ function collectExpressionIssues(
   issues: string[],
 ): void {
   if (expr.kind === "FIELD"
-    && !def.dataset.fields.some((f) => f.key === expr.ref)) {
+    && !allDatasetFields(def).some((f) => f.key === expr.ref)) {
     issues.push(modelT("reportDesigner.issueFieldGone"));
   }
   if (expr.kind === "PARAMETER"
@@ -1471,6 +1505,26 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         message: modelT("reportDesigner.validateSortField") });
     }
   }
+  const allKeys = new Set<string>();
+  for (const field of allDatasetFields(def)) {
+    if (allKeys.has(field.key)) {
+      issues.push({ code: "DETAIL_FIELD_DUPLICATE", severity: "error",
+        property: "dataset",
+        message: modelT("reportDesigner.detailFieldDuplicate", [field.key]) });
+    }
+    allKeys.add(field.key);
+  }
+  for (const band of def.bands) {
+    for (const element of band.elements) {
+      if (element.type !== "TEXT") continue;
+      for (const ref of placeholderFields(element.text)) {
+        if (!allKeys.has(ref)) {
+          issues.push({ code: "PLACEHOLDER_FIELD", severity: "error",
+            message: modelT("reportDesigner.placeholderField", [ref]) });
+        }
+      }
+    }
+  }
   const groups = def.groups ?? [];
   if (groups.length > 2) {
     issues.push({ code: "GROUP_LIMIT", severity: "error", property: "groups",
@@ -1523,7 +1577,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
       message: modelT("reportDesigner.validateVariableCycle") });
   }
   const sensitiveFields = new Set(
-    def.dataset.fields.filter((f) => f.sensitive).map((f) => f.key));
+    allDatasetFields(def).filter((f) => f.sensitive).map((f) => f.key));
   const taintedVariables = new Set<string>();
   for (let round = 0; round <= variables.length; round += 1) {
     for (const variable of variables) {
@@ -1622,7 +1676,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           : def.page.size === "LETTER" ? 279 : 297)
           - def.page.margins.left.value - def.page.margins.right.value
           - element.x.value;
-        const layout = solveTableLayout(element, def.dataset.fields,
+        const layout = solveTableLayout(element, allDatasetFields(def),
           landscapeUsable,
           element.table?.overflowPolicy === "LANDSCAPE"
             ? Math.max(0, printable - element.x.value) : 0);
@@ -1657,8 +1711,38 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           }
         }
       }
-      // Per-type checks for the 23-element catalog (ported from the
-      // catalog branch; server validator stays authoritative).
+      // Placement (mirror server REPORT_ELEMENT_PLACEMENT):
+      // aggregates summarise the whole dataset, so in DETAIL they
+      // would repeat per row and in page bands per page.
+      const aggregateTypes = ["CHART", "MATRIX", "CROSSTAB",
+        "SPARKLINE", "MAP", "TOC", "SUBREPORT"];
+      if (aggregateTypes.includes(element.type)
+        && band.type !== "TITLE" && band.type !== "SUMMARY") {
+        issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
+          property: "band",
+          message: ELEMENT_LABELS[element.type]
+            + ": chỉ đặt ở dải Tiêu đề hoặc Tổng kết" });
+      }
+      if (element.type === "TABLE" && band.type !== "DETAIL") {
+        issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
+          property: "band",
+          message: "Bảng: chỉ đặt ở dải Chi tiết" });
+      }
+      if (element.type === "PAGE_NUMBER"
+        && band.type !== "PAGE_HEADER" && band.type !== "PAGE_FOOTER") {
+        issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
+          property: "band",
+          message: "Số trang: chỉ đặt ở Đầu trang hoặc Chân trang" });
+      }
+      if (element.type === "PAGE_BREAK"
+        && ["DETAIL", "PAGE_HEADER", "PAGE_FOOTER", "NO_DATA"]
+          .includes(band.type)) {
+        issues.push({ code: "ELEMENT_PLACEMENT", severity: "error", ...at,
+          property: "band",
+          message: "Ngắt trang: không đặt ở dải này" });
+      }
+      // Per-type checks for the 24-element catalog (server
+      // validator stays authoritative).
       const label = ELEMENT_LABELS[element.type] ?? element.type;
       const fieldKeys = new Set(def.dataset.fields.map((f) => f.key));
       const checkRef = (ref: string | undefined, what: string) => {
@@ -1695,9 +1779,14 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           }
           break;
         case "IMAGE":
-        case "DATE_TIME":
         case "QR_CODE":
           checkExpr(element.expression, modelT("reportDesigner.whatDataField"));
+          break;
+        case "DATE_TIME":
+          // No expression = print time (server contract).
+          if (element.expression) {
+            checkExpr(element.expression, "trường dữ liệu");
+          }
           break;
         case "MATRIX": {
           const m = element.matrix;
@@ -1726,7 +1815,7 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
               property: "crosstab",
               message: modelT("reportDesigner.validateCrosstabFields") });
           }
-          if (!c || !MATRIX_AGGREGATIONS.includes(c.aggregation)) {
+          if (!c || !CROSSTAB_AGGREGATIONS.includes(c.aggregation)) {
             issues.push({ code: "CROSSTAB_AGG", severity: "error", ...at,
               property: "crosstab",
               message: modelT("reportDesigner.validateCrosstabAggregation") });
@@ -1761,8 +1850,26 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         }
         case "MAP": {
           const m = element.map;
+          if (m?.regionField) {
+            checkRef(m.regionField, modelT("reportDesigner.whatRegionField"));
+            if (m.valueField) checkRef(m.valueField, modelT("reportDesigner.whatValueField"));
+            if (m.aggregation && !["SUM", "COUNT"].includes(m.aggregation)) {
+              issues.push({ code: "MAP_AGG", severity: "error", ...at,
+                property: "map",
+                message: modelT("reportDesigner.mapAgg") });
+            }
+            break;
+          }
           checkRef(m?.latitudeField, modelT("reportDesigner.whatLatitudeField"));
           checkRef(m?.longitudeField, modelT("reportDesigner.whatLongitudeField"));
+          for (const key of [m?.latitudeField, m?.longitudeField]) {
+            const f = def.dataset.fields.find((x) => x.key === key);
+            if (f && f.type !== "NUMBER") {
+              issues.push({ code: "MAP_FIELDS", severity: "error", ...at,
+                property: "map",
+                message: modelT("reportDesigner.mapCoordNumber") });
+            }
+          }
           if (m?.latitudeField && m.latitudeField === m.longitudeField) {
             issues.push({ code: "MAP_FIELDS", severity: "error", ...at,
               property: "map",
@@ -1773,7 +1880,8 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
         }
         case "BARCODE":
           if (!element.barcode
-            || !BARCODE_SYMBOLOGIES.includes(element.barcode.symbology)) {
+            || !(BARCODE_SYMBOLOGIES as readonly string[])
+              .includes(element.barcode.symbology)) {
             issues.push({ code: "BARCODE_SYMBOLOGY", severity: "error",
               ...at, property: "barcode",
               message: modelT("reportDesigner.validateBarcodeSymbology") });
@@ -1789,8 +1897,15 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           break;
         case "HYPERLINK": {
           const url = element.hyperlink?.url ?? "";
-          let ok = false;
-          try { ok = new URL(url).protocol === "https:"; } catch { ok = false; }
+          // Mirror server: https, host with TLD, no userinfo,
+          // port <= 65535.
+          let ok = /^https:\/\/(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::[0-9]{1,5})?(?:\/[^\s"<>]*)?$/.test(url)
+            && !url.includes("@");
+          if (ok) {
+            const port = /:([0-9]{1,5})(?:\/|$)/.exec(
+              url.slice("https://".length));
+            if (port && Number(port[1]) > 65535) ok = false;
+          }
           if (!ok) {
             issues.push({ code: "HYPERLINK_URL", severity: "error", ...at,
               property: "hyperlink",
@@ -1799,11 +1914,36 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
           break;
         }
         case "TOC": {
-          const level = element.toc?.maxLevel;
-          if (!level || !Number.isInteger(level) || level < 1 || level > 3) {
+          const level = element.toc?.maxLevel ?? 3;
+          if (!Number.isInteger(level) || level < 1 || level > 3) {
             issues.push({ code: "TOC_LEVEL", severity: "error", ...at,
               property: "toc",
               message: modelT("reportDesigner.validateTocLevel") });
+          }
+          const entries = element.toc?.entries ?? [];
+          if (entries.length === 0 || entries.length > 100
+            || entries.some((e) => !e.label?.trim()
+              || e.label.length > 200
+              || (e.level !== undefined
+                && (!Number.isInteger(e.level)
+                  || e.level < 1 || e.level > 3)))) {
+            issues.push({ code: "TOC_ENTRIES", severity: "error", ...at,
+              property: "toc",
+              message: "Mục lục: cần 1-100 mục có nhãn và cấp 1-3" });
+          }
+          break;
+        }
+        case "CONTAINER": {
+          const children = element.container?.children
+            ?? element.container?.elements ?? [];
+          const banned = ["CONTAINER", "SUBREPORT", "PAGE_BREAK",
+            "TABLE", "CHART", "MATRIX", "CROSSTAB", "SPARKLINE",
+            "MAP", "TOC", "PAGE_NUMBER"];
+          if (children.length === 0 || children.length > 20
+            || children.some((c) => banned.includes(c.type))) {
+            issues.push({ code: "CONTAINER_CHILDREN",
+              severity: "error", ...at, property: "container",
+              message: "Khung chứa: cần 1-20 phần tử con đơn giản" });
           }
           break;
         }
