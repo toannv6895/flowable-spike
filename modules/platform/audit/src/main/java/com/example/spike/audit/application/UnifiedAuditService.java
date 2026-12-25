@@ -201,6 +201,7 @@ public class UnifiedAuditService
     }
 
     /** Immediate write in its own transaction; see {@link #record}. */
+    @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Long recordNow(AuditEvent event) {
         return write(event);

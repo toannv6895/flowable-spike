@@ -100,8 +100,27 @@ public final class ReportContentHash {
             }
             out.append(']');
         } else if (value instanceof Number number) {
-            out.append(new BigDecimal(number.toString())
-                    .stripTrailingZeros().toPlainString());
+            // Never materialise an absurd exponent as plain digits
+            // (1E+200000000 in a definition/parameter fingerprint)
+            // and never throw on NaN/Infinity from JSON numbers
+            // such as 1e400: the validator refuses those later,
+            // the hash runs before it and must stay total. Plain
+            // spelling is kept for every reasonable magnitude, so
+            // existing definition hashes do not change.
+            if (number instanceof Double d
+                    && (d.isNaN() || d.isInfinite())
+                    || number instanceof Float f
+                            && (f.isNaN() || f.isInfinite())) {
+                writeString(number.toString(), out);
+            } else {
+                BigDecimal decimal = new BigDecimal(
+                        number.toString()).stripTrailingZeros();
+                long plainLength = (long) decimal.precision()
+                        + Math.abs((long) decimal.scale()) + 2;
+                out.append(plainLength <= 200
+                        ? decimal.toPlainString()
+                        : decimal.toString());
+            }
         } else if (value instanceof Boolean bool) {
             out.append(bool);
         } else {

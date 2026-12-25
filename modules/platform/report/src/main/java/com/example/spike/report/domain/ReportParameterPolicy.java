@@ -181,11 +181,20 @@ public final class ReportParameterPolicy {
             throw new InvalidParameter(
                     "Kiểu tham số báo cáo không hợp lệ: " + key);
         }
+        // Same bounds as ReportParameters (the renderer re-bind):
+        // an unbounded NUMBER such as 1E+200000000 materialises a
+        // hundred-million-digit plain string in the audit
+        // fingerprint and the dataset filter value before the
+        // renderer ever sees it (QA security 2026-12-25), and an
+        // unbounded STRING feeds a megabyte CONTAINS predicate.
+        String rawText = String.valueOf(raw).trim();
+        if (rawText.length() > 2_000) {
+            throw new InvalidParameter(
+                    "Giá trị tham số quá dài: " + key);
+        }
         try {
             Object coerced = switch (type) {
-                case "NUMBER" -> raw instanceof BigDecimal decimal
-                        ? decimal : new BigDecimal(
-                                String.valueOf(raw).trim());
+                case "NUMBER" -> boundedDecimal(key, raw, rawText);
                 case "BOOLEAN" -> coerceBoolean(key, raw);
                 case "DATE" -> raw instanceof LocalDate date ? date
                         : LocalDate.parse(String.valueOf(raw).trim()
@@ -209,6 +218,26 @@ public final class ReportParameterPolicy {
                     "Giá trị tham số " + key
                             + " không đúng định dạng " + type);
         }
+    }
+
+    /** NUMBER bound: precision 38, scale -20..20, text 50 chars. */
+    private static BigDecimal boundedDecimal(String key, Object raw,
+                                             String rawText) {
+        if (raw instanceof Double d && (d.isNaN() || d.isInfinite())
+                || raw instanceof Float f
+                        && (f.isNaN() || f.isInfinite())
+                || rawText.length() > 50) {
+            throw new InvalidParameter(
+                    "Giá trị số không hợp lệ: " + key);
+        }
+        BigDecimal decimal = raw instanceof BigDecimal big
+                ? big : new BigDecimal(rawText);
+        if (decimal.precision() > 38 || decimal.scale() > 20
+                || decimal.scale() < -20) {
+            throw new InvalidParameter(
+                    "Giá trị số vượt giới hạn: " + key);
+        }
+        return decimal;
     }
 
     private static Boolean coerceBoolean(String key, Object raw) {

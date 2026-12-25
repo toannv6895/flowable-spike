@@ -257,7 +257,7 @@ public final class ReportDatasetResolver {
                 catalogFields, masked, compiled);
         RecordQuery.FilterNode filter = filter(dataset, catalogFields,
                 masked, compiled, boundParameters, paramFilters,
-                fields);
+                fields, tainted);
         int definitionMaxRows = dataset.get("maxRows") instanceof Number n
                 ? n.intValue() : cap;
         if (definitionMaxRows < 1) {
@@ -360,7 +360,7 @@ public final class ReportDatasetResolver {
         List<RecordQuery.FilterNode> nodes = new ArrayList<>();
         RecordQuery.FilterNode base = filter(dataset, catalogFields,
                 masked, compiled, boundParameters, paramFilters,
-                fields);
+                fields, tainted);
         if (base != null) {
             nodes.add(base);
         }
@@ -948,7 +948,7 @@ public final class ReportDatasetResolver {
             CompiledAccess compiled,
             Map<String, Object> boundParameters,
             List<ReportParameterPolicy.FilterBinding> paramFilters,
-            List<DatasetField> fields) {
+            List<DatasetField> fields, Set<String> tainted) {
         List<RecordQuery.FilterNode> paramNodes = new ArrayList<>();
         if (paramFilters != null) {
             Set<String> declared = new LinkedHashSet<>();
@@ -989,7 +989,20 @@ public final class ReportDatasetResolver {
             String parameter = String.valueOf(entry.get("parameter"));
             String operator = String.valueOf(
                     entry.getOrDefault("operator", "EQ"));
+            // A dataset filter may name a field outside
+            // dataset.fields (filter without display), which the
+            // masked set does not cover: sensitive/tainted fields
+            // must still be refused here, or totalCount becomes
+            // an oracle for their values — in particular when no
+            // DataAccessGate bean is present and assertQueryable
+            // is a no-op (QA security 2026-12-25).
+            FieldDef filterField = catalog.get(field);
             if (masked.contains(field)
+                    || filterField != null
+                            && (filterField.sensitive()
+                                    || tainted.contains(field)
+                                    || computedReadsAbsent(
+                                            filterField, catalog))
                     || !catalog.containsKey(field)
                             && !SYSTEM_FIELDS.containsKey(field)) {
                 throw new Refused(
