@@ -865,7 +865,7 @@ public class FormDefinitionValidator {
             }
         }
         for (String field : List.of(FormFields.TOOLTIP, FormFields.DESCRIPTION,
-                FormFields.PLACEHOLDER)) {
+                FormFields.PLACEHOLDER, FormFields.ACCESSIBILITY_TEXT)) {
             JsonNode value = component.get(field);
             if (value != null && !value.isNull() && !isLocalizedTextShape(value)) {
                 problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
@@ -882,7 +882,15 @@ public class FormDefinitionValidator {
                 && (!labelPosition.isString()
                         || !ComponentTypes.LABEL_POSITIONS.contains(labelPosition.asString()))) {
             problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
-                    "Component labelPosition must be one of top, left"));
+                    "Component labelPosition must be one of top, left, hidden"));
+        }
+        JsonNode headingLevel = component.get(FormFields.HEADING_LEVEL);
+        if (headingLevel != null && !headingLevel.isNull()
+                && (!headingLevel.isIntegralNumber()
+                        || headingLevel.asLong() < 1
+                        || headingLevel.asLong() > 6)) {
+            problems.add(ValidationProblem.of(ProblemIds.INVALID_COMPONENT_PROPS,
+                    "Component headingLevel must be an integer between 1 and 6"));
         }
         JsonNode tabIndex = component.get(FormFields.TAB_INDEX);
         if (tabIndex != null && !tabIndex.isNull()

@@ -336,7 +336,7 @@ public final class ComponentTypes {
     public static final Set<String> ACTION_KINDS = Set.of("script", "service", "event");
 
     /** Allowed {@code labelPosition} values on any component. */
-    public static final Set<String> LABEL_POSITIONS = Set.of("top", "left");
+    public static final Set<String> LABEL_POSITIONS = Set.of("top", "left", "hidden");
 
     public static boolean isDisplay(String type) {
         return type != null && DISPLAY_VALUES.contains(type);

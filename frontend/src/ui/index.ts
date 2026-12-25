@@ -7,7 +7,12 @@
 export { Btn, type BtnProps, type BtnVariant } from './Btn';
 export { IconBtn, type IconBtnProps } from './IconBtn';
 export { Chip, type ChipProps } from './Chip';
-export { Field, type FieldProps } from './Field';
+export { Field, type FieldProps, type FieldLabelPosition } from './Field';
+export {
+  Heading, normalizeHeadingLevel,
+  type HeadingProps, type HeadingLevel, type HeadingSize,
+} from './Heading';
+export { StatusText, type StatusTextProps, type StatusTone } from './StatusText';
 export {
   TextField,
   type TextFieldProps,

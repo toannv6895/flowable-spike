@@ -50,6 +50,11 @@ import {
   expressionSemanticsOf, layoutOffset, layoutSpan, Locale, resolveLabel,
 } from '../formspike/schema';
 import { evaluateCondition, validateWizardStep } from '../formspike/wizard';
+import {
+  headingLevelOf, resolveFieldWrapper, statusToneOf,
+  type ResolvedFieldWrapper,
+} from '../formspike/fieldWrapper';
+import { Heading, StatusText } from '../ui';
 import { resolveWizardConfig, wizardCanJump } from '../formspike/p0eElements';
 
 // Adapter nặng (Tiptap/React Query Builder) chỉ tải khi form thật sự có
@@ -1070,6 +1075,43 @@ function ModalView(props: {
   );
 }
 
+/**
+ * Props nhãn cho antd Form.Item từ contract FieldWrapper.
+ * Form.Item là chủ sở hữu duy nhất label/instructions(help)/
+ * error trên đường runtime này (còn tiêm value/onChange/rules);
+ * không chồng thêm <Field> của src/ui (double label). Nhãn
+ * 'hidden' vẫn giữ accessible name qua span sr-only mà antd nối
+ * htmlFor; accessibilityText đi cùng instructions trong extra để
+ * antd nối aria-describedby xuống control.
+ */
+function formItemLabelProps(
+  resolved: ResolvedFieldWrapper,
+  opts: { hideLabel?: boolean } = {},
+) {
+  const extra = resolved.instructions || resolved.accessibilityText ? (
+    <>
+      {resolved.instructions}
+      {resolved.accessibilityText ? (
+        <span className="sr-only">
+          {resolved.instructions ? ' ' : ''}
+          {resolved.accessibilityText}
+        </span>
+      ) : null}
+    </>
+  ) : undefined;
+  return {
+    label: opts.hideLabel || !resolved.label
+      ? undefined
+      : resolved.labelPosition === 'hidden'
+        ? <span className="sr-only">{resolved.label}</span>
+        : resolved.label,
+    tooltip: resolved.help,
+    extra,
+    labelCol: resolved.labelPosition === 'left' ? { span: 8 } : undefined,
+    wrapperCol: resolved.labelPosition === 'left' ? { span: 16 } : undefined,
+  };
+}
+
 function FieldControl(props: {
   ctx: Ctx; component: FormComponent; disabled: boolean;
   // Form.Item tiêm value/onChange/id vào child trực tiếp: phải forward
@@ -1161,11 +1203,17 @@ function FieldControl(props: {
       // Nhiều option: Select có search thay vì render toàn bộ radio.
       return options.length > 12
         ? <Select {...common} {...selectProps} placeholder={tr('form.search')} />
-        : <Radio.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
+        : <Radio.Group id={props.id} aria-label={resolveLabel(c.label, ctx.locale)} options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
     case 'checkboxGroup':
       return options.length > 12
         ? <Select {...common} {...selectProps} mode="multiple" placeholder={tr('form.search')} />
-        : <Checkbox.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />;
+        // Checkbox.Group không nhận id: div bọc mang id để label
+        // của Form.Item nối đúng + role group cho screen reader.
+        : (
+          <div id={props.id} role="group" aria-label={resolveLabel(c.label, ctx.locale)}>
+            <Checkbox.Group options={options} disabled={props.disabled} value={props.value as never} onChange={props.onChange as never} />
+          </div>
+        );
     case 'checkbox':
       return (
         <Checkbox disabled={props.disabled} checked={Boolean(props.checked ?? props.value)} onChange={(e) => props.onChange?.(e.target.checked)}>
@@ -1426,12 +1474,20 @@ function renderComponent(
 
   switch (c.type) {
     case 'heading':
+      // Cấp ngữ nghĩa h1-h6 tách khỏi cỡ chữ; definition cũ không
+      // khai headingLevel giữ nguyên hình cũ (cấp 4, cỡ lg).
       return (
-        <Typography.Title level={4}
-          className={componentClassName(c)}
+        <div className={componentClassName(c)}
           style={{ margin: '8px 0', ...componentCssStyle(c.style) }}>
-          {label}
-        </Typography.Title>
+          <Heading
+            level={headingLevelOf(c)}
+            size={c.headingLevel === undefined ? 'lg' : undefined}
+            accessibilityText={resolveFieldWrapper(c, ctx.locale)
+              .accessibilityText}
+          >
+            {label}
+          </Heading>
+        </div>
       );
     case 'label':
       return (
@@ -1464,14 +1520,18 @@ function renderComponent(
       );
     }
     case 'badge': {
-      const colors = { info: 'cyan', success: 'green', warning: 'orange', danger: 'red' } as const;
+      // Trạng thái không chỉ bằng màu: icon hình dạng theo tone +
+      // chữ tone cho screen reader + nội dung nhìn thấy.
+      const tone = statusToneOf(c.level);
       return (
         <Space>
-          {label ? <Typography.Text>{label}</Typography.Text> : null}
-          <Tag color={colors[c.level ?? 'info']}
-            className={componentClassName(c)} style={componentCssStyle(c.style)}>
-            {resolveExpression(resolveLabel(c.text ?? c.label, ctx.locale), { ...ctx.pageContext, temp: scope }, scope)}
-          </Tag>
+          {label && c.text ? <Typography.Text>{label}</Typography.Text> : null}
+          <span className={componentClassName(c)}
+            style={componentCssStyle(c.style)}>
+            <StatusText tone={tone} toneLabel={tr(`field.tone_${tone}` as never)}>
+              {resolveExpression(resolveLabel(c.text ?? c.label, ctx.locale), { ...ctx.pageContext, temp: scope }, scope)}
+            </StatusText>
+          </span>
         </Space>
       );
     }
@@ -1481,7 +1541,8 @@ function renderComponent(
       return (
         <div>
           {label ? <Typography.Text>{label}</Typography.Text> : null}
-          <Progress percent={percent} strokeColor={DS_TOKENS.color.primary} />
+          <Progress percent={percent} strokeColor={DS_TOKENS.color.primary}
+            aria-label={label || undefined} />
         </div>
       );
     }
@@ -1490,6 +1551,7 @@ function renderComponent(
       const title = c.text ? label : '';
       return (
         <Alert
+          aria-label={resolveFieldWrapper(c, ctx.locale).accessibilityText}
           className={componentClassName(c)} style={componentCssStyle(c.style)}
           type={c.level === 'danger' ? 'error' : (c.level ?? 'info')}
           showIcon message={title && title !== text ? title : text}
@@ -1825,6 +1887,9 @@ function renderComponent(
       );
       return withEvents((
         <Form.Item
+          {...formItemLabelProps(resolveFieldWrapper(c, ctx.locale, {
+            required, disabled: disabledHere,
+          }))}
           name={namePath ? [...namePath, c.variable] : c.variable}
           required={required}
           rules={[{
@@ -2336,9 +2401,10 @@ function renderComponent(
       if (access === 'masked') {
         return withEvents((
           <Form.Item
-            label={c.type === 'checkbox' ? undefined : label}
-            tooltip={c.tooltip === undefined
-              ? undefined : resolveLabel(c.tooltip, ctx.locale)}
+            {...formItemLabelProps(
+              { ...resolveFieldWrapper(c, ctx.locale), label },
+              { hideLabel: c.type === 'checkbox' },
+            )}
           >
             <Input
               readOnly
@@ -2378,20 +2444,22 @@ function renderComponent(
         namePath ? [[...namePath, dep], dep] : [dep]));
       return withEvents((
         <Form.Item
+          {...formItemLabelProps(
+            {
+              ...resolveFieldWrapper(c, ctx.locale, {
+                required, disabled,
+              }),
+              label,
+            },
+            { hideLabel: c.type === 'checkbox' },
+          )}
           name={namePath ? [...namePath, c.variable] : c.variable}
           dependencies={dependencies.length > 0 ? dependencies : undefined}
-          label={c.type === 'checkbox' ? undefined : label}
-          tooltip={c.tooltip === undefined
-            ? undefined : resolveLabel(c.tooltip, ctx.locale)}
-          extra={c.description === undefined
-            ? undefined : resolveLabel(c.description, ctx.locale)}
           required={required}
           rules={rules}
           validateTrigger={['onBlur', 'onChange']}
           valuePropName={c.type === 'checkbox' || c.type === 'switch'
             ? 'checked' : 'value'}
-          labelCol={c.labelPosition === 'left' ? { span: 8 } : undefined}
-          wrapperCol={c.labelPosition === 'left' ? { span: 16 } : undefined}
           className={`flw-field-access-${access}`}
         >
           {control}

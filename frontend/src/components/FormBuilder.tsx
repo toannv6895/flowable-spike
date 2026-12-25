@@ -3018,6 +3018,29 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
             label: withSingleText(event.target.value),
           })}  />
       </div>
+      <div className="field">
+        <label htmlFor="prop-accessibility-text">{tr('field.accessibilityText')}<Hint text={tr('field.accessibilityTextHint')} /></label>
+        <TextField id="prop-accessibility-text" value={singleTextValue(component.accessibilityText)}
+          onChange={(event) => onPatch({
+            accessibilityText: event.target.value
+              ? withSingleText(event.target.value) : undefined,
+          })}  />
+      </div>
+      {component.type === 'heading' && (
+        <div className="field">
+          <label htmlFor="prop-heading-level">{tr('field.headingLevel')}</label>
+          <SelectField id="prop-heading-level" value={component.headingLevel ?? ''}
+            onChange={(event) => onPatch({
+              headingLevel: event.target.value
+                ? Number(event.target.value) : undefined,
+            })}>
+            <option value="">{tr('form.reset')}</option>
+            {[1, 2, 3, 4, 5, 6].map((level) => (
+              <option key={level} value={level}>{`H${level}`}</option>
+            ))}
+          </SelectField>
+        </div>
+      )}
       {hasPlaceholder && (
         <div className="field">
           <label htmlFor="prop-placeholder">{tr('formBuilder.placeholder')}<Hint text={tr('formBuilder.hintTextWhenTheFieldIsEmpty')} /></label>
@@ -3259,6 +3282,7 @@ function PropertyPanel({ identity, locale, component, components, variables, onP
             <option value="">{tr('form.reset')}</option>
             <option value="top">{tr('formBuilder.top')}</option>
             <option value="left">{tr('formBuilder.left')}</option>
+            <option value="hidden">{tr('field.labelHidden')}</option>
           </SelectField>
         </div>
         <div className="field">
