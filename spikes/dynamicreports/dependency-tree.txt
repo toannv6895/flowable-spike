@@ -1,0 +1,63 @@
+com.example.spike:dynamicreports-spike:jar:0.1.0-SNAPSHOT
++- ch.unibas.medizin:dynamicreports-core:jar:7.1.1:compile
+|  +- jakarta.xml.bind:jakarta.xml.bind-api:jar:4.0.5:compile
+|  |  \- jakarta.activation:jakarta.activation-api:jar:2.1.4:compile
+|  +- commons-io:commons-io:jar:2.22.0:compile
+|  \- org.apache.commons:commons-lang3:jar:3.19.0:compile
++- net.sf.jasperreports:jasperreports:jar:7.1.1:compile
+|  +- commons-logging:commons-logging:jar:1.3.6:compile
+|  +- org.apache.commons:commons-collections4:jar:4.5.0:compile
+|  +- com.fasterxml.jackson.core:jackson-core:jar:2.21.8:compile
+|  +- com.fasterxml.jackson.core:jackson-annotations:jar:2.21:compile
+|  +- com.fasterxml.jackson.core:jackson-databind:jar:2.21.8:compile
+|  +- com.fasterxml.jackson.dataformat:jackson-dataformat-xml:jar:2.21.8:compile
+|  |  +- org.codehaus.woodstox:stax2-api:jar:4.2.2:compile
+|  |  \- com.fasterxml.woodstox:woodstox-core:jar:7.1.1:compile
+|  +- org.apache.xmlgraphics:batik-anim:jar:1.19:compile
+|  |  +- org.apache.xmlgraphics:batik-css:jar:1.19:compile
+|  |  +- org.apache.xmlgraphics:batik-ext:jar:1.19:compile
+|  |  \- org.apache.xmlgraphics:batik-shared-resources:jar:1.19:compile
+|  +- org.apache.xmlgraphics:batik-bridge:jar:1.19:compile
+|  |  +- org.apache.xmlgraphics:batik-script:jar:1.19:compile
+|  |  +- org.apache.xmlgraphics:batik-xml:jar:1.19:compile
+|  |  \- org.apache.xmlgraphics:xmlgraphics-commons:jar:2.11:compile
+|  +- org.apache.xmlgraphics:batik-svg-dom:jar:1.19:compile
+|  +- org.apache.xmlgraphics:batik-awt-util:jar:1.19:compile
+|  +- org.apache.xmlgraphics:batik-gvt:jar:1.19:compile
+|  +- org.apache.xmlgraphics:batik-util:jar:1.19:compile
+|  |  +- org.apache.xmlgraphics:batik-constants:jar:1.19:compile
+|  |  \- org.apache.xmlgraphics:batik-i18n:jar:1.19:compile
+|  +- org.apache.xmlgraphics:batik-parser:jar:1.19:compile
+|  +- xml-apis:xml-apis-ext:jar:1.3.04:compile
+|  \- org.apache.commons:commons-beanutils2:jar:2.0.0-M2:compile
++- net.sf.jasperreports:jasperreports-charts:jar:7.1.1:compile
+|  +- org.jfree:jfreechart:jar:1.5.6:compile
+|  +- org.apache.xmlgraphics:batik-dom:jar:1.19:compile
+|  \- org.apache.xmlgraphics:batik-svggen:jar:1.19:compile
++- net.sf.jasperreports:jasperreports-fonts:jar:7.1.1:compile
++- net.sf.jasperreports:jasperreports-pdf:jar:7.1.1:compile
+|  +- net.sf.jasperreports:jasperreports-pdf-core:jar:7.1.1:compile
+|  +- com.github.librepdf:openpdf:jar:1.3.43.jaspersoft.2:compile
+|  \- com.adobe.xmp:xmpcore:jar:6.1.11:compile
++- org.junit.jupiter:junit-jupiter:jar:6.0.3:test
+|  +- org.junit.jupiter:junit-jupiter-api:jar:6.0.3:test
+|  |  +- org.opentest4j:opentest4j:jar:1.3.0:test
+|  |  +- org.junit.platform:junit-platform-commons:jar:6.0.3:test
+|  |  +- org.apiguardian:apiguardian-api:jar:1.1.2:test
+|  |  \- org.jspecify:jspecify:jar:1.0.1:test
+|  +- org.junit.jupiter:junit-jupiter-params:jar:6.0.3:test
+|  \- org.junit.jupiter:junit-jupiter-engine:jar:6.0.3:test
+|     \- org.junit.platform:junit-platform-engine:jar:6.0.3:test
++- org.apache.poi:poi-ooxml:jar:5.4.1:test
+|  +- org.apache.poi:poi:jar:5.4.1:test
+|  |  +- commons-codec:commons-codec:jar:1.19.0:test
+|  |  +- org.apache.commons:commons-math3:jar:3.6.1:test
+|  |  \- com.zaxxer:SparseBitSet:jar:1.3:test
+|  +- org.apache.poi:poi-ooxml-lite:jar:5.4.1:test
+|  +- org.apache.xmlbeans:xmlbeans:jar:5.3.0:test
+|  +- org.apache.commons:commons-compress:jar:1.27.1:test
+|  +- com.github.virtuald:curvesapi:jar:1.08:test
+|  \- org.apache.logging.log4j:log4j-api:jar:2.25.5:test
+\- org.apache.pdfbox:pdfbox:jar:3.0.5:test
+   +- org.apache.pdfbox:pdfbox-io:jar:3.0.5:test
+   \- org.apache.pdfbox:fontbox:jar:3.0.5:test
