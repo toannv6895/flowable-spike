@@ -101,6 +101,7 @@ describe('P1 supplement elements', () => {
     expect(bar.commandBar?.items?.filter((i) => i.primary)).toHaveLength(1);
     const panel = createComponent('sidePanel', []);
     expect(panel.sidePanel).toMatchObject({ side: 'left', width: 280 });
+    expect(panel.span).toBe(3);
     expect(panel.components?.[0].type).toBe('navigationBar');
     expect(visibleCommandItems([
       { id: 'a', label: 'A' },

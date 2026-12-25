@@ -533,7 +533,8 @@ describe('clean fixture gộp: FP 0 trên đủ 7 rule', () => {
     for (const selector of PANEL_FILL_SELECTORS) {
       expect(js, selector).toContain(selector);
     }
-    for (const fixture of ['panel-fill-clean', 'panel-fill-dirty']) {
+    for (const fixture of ['panel-fill-clean', 'panel-fill-dirty',
+      'panel-fill-dirty-direct-chrome']) {
       const html = readFileSync(
         `../tools/ui-gate/fixtures/${fixture}.html`, 'utf8');
       expect(html, fixture).toContain('../panel-fill-rule.js');

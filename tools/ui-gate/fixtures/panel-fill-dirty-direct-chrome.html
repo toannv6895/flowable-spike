@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;font-family:sans-serif}
+.shell{display:flex;gap:16px;padding:16px;height:900px}
+.panel{width:400px;height:868px;border:1px solid #ccc;overflow-y:auto}
+.toolbar{height:40px}.tall{height:2000px}.panel-footer{height:40px}
+</style></head><body>
+<div class="shell">
+  <section class="panel" data-ui-gate-fill="panel">
+    <div class="toolbar">Công cụ con trực tiếp của panel cuộn</div>
+    <div class="tall">Nội dung dài</div>
+    <div class="panel-footer">Chân con trực tiếp của panel cuộn</div>
+  </section>
+</div>
+<pre id="out"></pre>
+<script src="../panel-fill-rule.js"></script>
+<script>
+document.getElementById('out').textContent =
+  'RESULT:' + JSON.stringify(window.UIGatePanelFillLint());
+</script>
+</body></html>

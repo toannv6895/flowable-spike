@@ -859,6 +859,9 @@ export function createComponent(
         };
         break;
       case 'sidePanel':
+        // Panel bên chiếm cột hẹp mặc định (3/12); không seed span
+        // thì layoutSpan=12 mà panel max-width 280 để dead-gap.
+        component.span = 3;
         component.sidePanel = {
           side: 'left', width: 280, collapsible: true,
           defaultOpen: true, sticky: true,

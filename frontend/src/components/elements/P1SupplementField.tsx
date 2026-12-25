@@ -783,7 +783,7 @@ export function SidePanelShell(props: P1SupplementFieldProps & {
   const hasSpan = typeof props.component.span === 'number'
     && Number.isFinite(props.component.span);
   return (
-    <aside data-testid="p1s-side-panel"
+    <aside data-testid="p1s-side-panel" data-ui-gate-fill="panel"
       data-panel-fill={hasSpan ? 'column' : 'desired'}
       aria-label={resolveLabel(props.component.label, props.locale)}
       style={{

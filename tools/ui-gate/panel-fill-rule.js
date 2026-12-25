@@ -32,6 +32,8 @@
     '.work-sidebar-wrap', '.work-listcol',
     '.inspect-side',
     '.design-model-scroll', '.design-home-panel',
+    '.workspace-app-menu', '[data-testid="p1s-side-panel"]',
+    '.rd-panel', '.rd-root',
   ];
   var EMPTY_SELECTORS = [
     '.empty-state', '.hub-empty-state', '.work-empty-state',
@@ -402,11 +404,14 @@
     }
     return 'nested';
   }
-  // Tổ tiên cuộn dọc nằm giữa el và panel (không tính chính el/panel).
+  // Vùng cuộn dọc chứa el trong panel, tính cả chính panel:
+  // header/footer con trực tiếp của panel tự cuộn vẫn cuộn theo
+  // nội dung (sticky/fixed được miễn ở chỗ gọi qua staysPut).
   function scrollAncestorBetween(el, panel) {
     var node = el.parentElement;
-    while (node && node !== panel) {
+    while (node) {
       if (isScrollableY(node)) return node;
+      if (node === panel) break;
       node = node.parentElement;
     }
     return null;
