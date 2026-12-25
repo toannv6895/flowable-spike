@@ -1,4 +1,4 @@
--- Allocation/Reservation/Matching generic (ADR-0013). DDL idempotent
+-- Allocation/Reservation/Matching generic (ADR-0014). DDL idempotent
 -- dùng chung với AllocationSchema (dev/H2 khi Flyway tắt).
 
 create table if not exists allocation_pool (tenant_id varchar(255) not null, pool_key varchar(128) not null, label varchar(255), unit varchar(64), capacity numeric(38,10) not null check (capacity >= 0), held numeric(38,10) not null default 0 check (held >= 0), consumed numeric(38,10) not null default 0 check (consumed >= 0), allow_partial boolean not null default true, waitlist_enabled boolean not null default true, status varchar(16) not null default 'ACTIVE', version bigint not null default 1, created_by varchar(255) not null, created_at timestamp not null, updated_at timestamp not null, primary key (tenant_id, pool_key), check (held + consumed <= capacity));

@@ -87,7 +87,7 @@ export type ComponentType =
   // toolbar/menubar hợp nhất theo variant; sidePanel là container
   // trái/phải, không tạo toolbar/menubar/leftPanel rời trùng shell.
   | 'commandBar' | 'sidePanel'
-  // Allocation P0 (ADR-0013): panel pool/giữ chỗ/cấn trừ bind API thật,
+  // Allocation P0 (ADR-0014): panel pool/giữ chỗ/cấn trừ bind API thật,
   // display-only, không vào payload submit.
   | 'allocationPanel';
 
@@ -1535,7 +1535,7 @@ export interface FormComponent {
   mediaViewer?: MediaViewerConfig;
   operationsPanel?: OperationsPanelConfig;
   commandBar?: CommandBarConfig;
-  /** Element allocationPanel: bind pool/demand/nhóm cấn trừ (ADR-0013). */
+  /** Element allocationPanel: bind pool/demand/nhóm cấn trừ (ADR-0014). */
   allocationPanel?: AllocationPanelConfig;
   sidePanel?: SidePanelConfig;
   /** Layout lưới 12 cột: bề rộng component (1-12, mặc định 12 = cả hàng)

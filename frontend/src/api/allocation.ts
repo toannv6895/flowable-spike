@@ -4,7 +4,7 @@ import { ApiError, normalizeTenantId, type Identity } from './types';
 
 /**
  * Client Allocation/Reservation/Matching `/api/allocation/**`
- * (ADR-0013). Element chỉ bind pool/demand và gọi API thật; engine
+ * (ADR-0014). Element chỉ bind pool/demand và gọi API thật; engine
  * phía server giữ bất biến sức chứa, client không tự tính tồn.
  */
 const BASE = '/api/allocation';

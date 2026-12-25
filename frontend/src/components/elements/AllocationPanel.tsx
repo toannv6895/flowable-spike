@@ -19,7 +19,7 @@ import type { FormComponent, Locale } from '../../formspike/schema';
 import { DS_TOKENS } from '../../designSystem';
 
 /**
- * Element allocationPanel (ADR-0013): bind poolKey + demand từ cấu
+ * Element allocationPanel (ADR-0014): bind poolKey + demand từ cấu
  * hình designer, mọi thao tác đi API allocation thật. Element không
  * tự tính/ghi tồn — số hiển thị là số server trả.
  */

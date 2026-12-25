@@ -3,7 +3,7 @@ package com.example.spike.allocation.infrastructure;
 import java.util.List;
 
 /**
- * DDL allocation (ADR-0013) dạng idempotent dùng chung cho Flyway
+ * DDL allocation (ADR-0014) dạng idempotent dùng chung cho Flyway
  * V68 (postgres) và initializer khi Flyway tắt (dev/H2). Kiểu cột
  * chọn tương thích cả hai: varchar/numeric/timestamp/boolean.
  * Không FK chéo tenant: mọi truy vấn lọc tenant_id tường minh và

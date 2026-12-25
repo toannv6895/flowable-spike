@@ -39,7 +39,7 @@ import com.example.spike.audit.api.AuditTrail;
 import com.example.spike.recordstore.api.ActorContext;
 
 /**
- * Engine allocation JDBC (ADR-0013). Cơ học adopt: khoá hàng
+ * Engine allocation JDBC (ADR-0014). Cơ học adopt: khoá hàng
  * {@code FOR UPDATE} theo thứ tự chuẩn hoá (pool trước reservation,
  * chứng từ theo docKey) rồi đọc lại dưới khoá — hai yêu cầu đua
  * nhau không cùng thấy một sức chứa trống. Bất biến
@@ -373,7 +373,7 @@ class JdbcAllocationService
     /**
      * Thăng waitlist theo priority giảm dần, đến trước trước (pool đã
      * khoá). Đầu hàng không vừa và pool không partial thì dừng —
-     * priority nghiêm ngặt, không nhảy cóc (own-decision ADR-0013).
+     * priority nghiêm ngặt, không nhảy cóc (own-decision ADR-0014).
      */
     private int promote(ActorContext actor, String poolKey) {
         int promoted = 0;

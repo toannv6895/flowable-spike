@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Hợp đồng Allocation/Reservation/Matching generic (ADR-0013).
+ * Hợp đồng Allocation/Reservation/Matching generic (ADR-0014).
  * Business-blind: pool/demand/chứng từ chỉ là khoá + tham chiếu do
  * người thiết kế khai; không khái niệm miền nghiệp vụ nào ở đây.
  * Mọi số lượng là {@link BigDecimal}, không float ở bất kỳ tầng nào.

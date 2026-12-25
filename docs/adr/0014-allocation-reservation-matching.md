@@ -1,4 +1,4 @@
-# ADR-0013: Allocation/Reservation/Matching generic (2026-12-25)
+# ADR-0014: Allocation/Reservation/Matching generic (2026-12-25)
 
 ## Bối cảnh
 Movement/rollup/state/approval đã thật; hold/reserve, consume, release,

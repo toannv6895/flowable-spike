@@ -1,4 +1,4 @@
-# Allocation P0 2026-12-25 (ADR-0013): module platform allocation, canh allocation->audit=1/recordstore=4/security=4, cross +12, kernel +3, apiSurfaceAllocation tripwire tu dau. Exact, no buffer.
+# Allocation P0 2026-12-25 (ADR-0014): module platform allocation, canh allocation->audit=1/recordstore=4/security=4, cross +12, kernel +3, apiSurfaceAllocation tripwire tu dau. Exact, no buffer.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong

@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 import com.example.spike.security.api.PermissionContribution;
 import com.example.spike.security.api.RbacModels.PermissionDef;
 
-/** Đăng ký permission allocation vào registry RBAC (ADR-0013). */
+/** Đăng ký permission allocation vào registry RBAC (ADR-0014). */
 @Component
 public class AllocationPermissions implements PermissionContribution {
 

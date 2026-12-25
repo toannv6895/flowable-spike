@@ -280,7 +280,7 @@ public final class ComponentTypes {
     public static final String COMMAND_BAR = "commandBar";
     /** Container panel trái/phải; biến con phẳng như panel. */
     public static final String SIDE_PANEL = "sidePanel";
-    /** Display-only allocation/reservation/matching panel (ADR-0013). */
+    /** Display-only allocation/reservation/matching panel (ADR-0014). */
     public static final String ALLOCATION_PANEL = "allocationPanel";
 
     public static final Set<String> VALUES = Set.of(TEXT, NUMBER, SELECT, TEXTAREA, HIDDEN, DATE,

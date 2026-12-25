@@ -4,7 +4,7 @@ import { TextField } from '../../ui';
 
 // Panel thuộc tính builder cho allocationPanel: designer bind
 // pool/demand/nhóm cấn trừ bằng khoá; runtime gọi API thật, element
-// không tự ghi tồn/số dư (ADR-0013).
+// không tự ghi tồn/số dư (ADR-0014).
 export function AllocationPanelEditor({
   component, onPatch,
 }: {

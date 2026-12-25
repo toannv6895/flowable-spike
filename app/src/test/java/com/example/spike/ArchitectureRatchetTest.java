@@ -330,7 +330,7 @@ class ArchitectureRatchetTest {
                     "expression", "recordmodel", "recordstore",
                     // Report designer 2026-12-25.
                     "report",
-                    // Allocation P0 2026-12-25 (ADR-0013).
+                    // Allocation P0 2026-12-25 (ADR-0014).
                     "allocation");
     // Edges cut in steps 4-5 stay absent absolutely, baseline cannot
     // reopen. Step 7d adds the core boundary: every core module to
@@ -881,7 +881,7 @@ class ArchitectureRatchetTest {
                 "expression", "recordmodel", "recordstore",
                 // Report designer 2026-12-25: platform module 42.
                 "report",
-                // Allocation P0 2026-12-25 (ADR-0013): platform 43.
+                // Allocation P0 2026-12-25 (ADR-0014): platform 43.
                 "allocation")) {
             tier.put(module, 2);
         }
