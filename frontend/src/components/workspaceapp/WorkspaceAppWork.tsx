@@ -211,6 +211,9 @@ export function WorkspaceAppWork(props: {
         className={`workspace-app-item sub${active ? ' active' : ''}`}
         onClick={() => props.onNavigate(
           pageHash(favorite.appUrl ?? '', favorite.pageUrl ?? ''))}>
+        <span className="workspace-app-item-initial" aria-hidden>
+          {pageLabel(favorite, locale).slice(0, 1)}
+        </span>
         <span className="workspace-app-item-label">
           {pageLabel(favorite, locale)}
         </span>
@@ -223,7 +226,7 @@ export function WorkspaceAppWork(props: {
     const first = firstPage(app);
     return (
       <div key={app.urlSegment} className="workspace-app-group-block">
-        {mode !== 'pagesOnly' && (
+        {mode !== 'pagesOnly' && !(showTop && layout.showTitle && visibleApps.length === 1) && (
           <Btn variant="ghost" type="button"
             className="workspace-app-item app"
             aria-label={app.appName} title={app.appName}
@@ -244,6 +247,9 @@ export function WorkspaceAppWork(props: {
               className={`workspace-app-item sub${active ? ' active' : ''}`}
               onClick={() => props.onNavigate(
                 pageHash(app.urlSegment, mounted.urlSegment))}>
+              <span className="workspace-app-item-initial" aria-hidden>
+                {pageLabel(mounted, locale).slice(0, 1)}
+              </span>
               <span className="workspace-app-item-label">
                 {pageLabel(mounted, locale)}
               </span>
@@ -294,7 +300,7 @@ export function WorkspaceAppWork(props: {
         <nav className="card workspace-app-menu"
           aria-label={tr('common.workspaceApp')}>
           <div className="workspace-app-menu-head">
-            {layout.showTitle && currentTitle && !isCollapsed && (
+            {layout.preset === 'left' && layout.showTitle && currentTitle && !isCollapsed && (
               <strong className="workspace-app-title">{currentTitle}</strong>
             )}
             <IconBtn

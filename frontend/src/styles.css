@@ -6686,3 +6686,7 @@ html[data-a11y-focus="strong"] :focus-visible {
  .workspace-app-layout.preset-left,.workspace-app-layout.preset-left-top{grid-template-columns:minmax(0,1fr)}
  .workspace-app-layout.preset-left.collapsed,.workspace-app-layout.preset-left-top.collapsed{grid-template-columns:56px minmax(0,1fr)}
 }
+
+.workspace-app-topbar .workspace-app-item{width:max-content;justify-content:flex-start;margin-top:0}
+.workspace-app-item-initial{display:none}
+.workspace-app-layout.collapsed .workspace-app-item-initial{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:var(--wa-active-bg);color:var(--wa-accent);font-weight:700}
