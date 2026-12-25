@@ -1,0 +1,37 @@
+{
+  "templateKey": "sales-receivables",
+  "version": 1,
+  "kind": "application",
+  "labels": {
+    "vi": "Bán hàng & Phải thu",
+    "en": "Sales & Receivables"
+  },
+  "descriptions": {
+    "vi": "Ứng dụng bán hàng, công nợ phải thu, phân bổ thu tiền, duyệt hạn mức tín dụng và thu nợ theo persona",
+    "en": "Sales, receivables, cash allocation, credit-limit approval and collections by persona"
+  },
+  "domainLabels": {
+    "vi": "Tài chính & Bán hàng",
+    "en": "Finance & Sales"
+  },
+  "dependsOn": [
+    {
+      "templateKey": "erp",
+      "minVersion": 1
+    }
+  ],
+  "workspace": {
+    "key": "salesReceivablesWs",
+    "labels": {
+      "vi": "Bán hàng & Phải thu",
+      "en": "Sales & Receivables"
+    }
+  },
+  "app": {
+    "key": "salesReceivablesApp",
+    "labels": {
+      "vi": "Bán hàng & Phải thu",
+      "en": "Sales & Receivables"
+    }
+  }
+}

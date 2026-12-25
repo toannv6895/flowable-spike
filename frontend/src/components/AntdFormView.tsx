@@ -95,7 +95,8 @@ import {
 } from '../formspike/tabs';
 import {
   effectiveRecordListConfig, isValueSourceReadOnly, refreshOnMatches,
-  resolveRecordId, selectionValue, supportsRecordBinding,
+  resolveRecordId, resolveSystemValueSource, selectionValue,
+  supportsRecordBinding,
 } from '../formspike/recordBinding';
 import { recordBuilderApi } from '../api/recordBuilder';
 import {
@@ -2485,13 +2486,43 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
   // id bản ghi đổi, ghi vào biến (chỉ đọc ở UI). Khoá theo cấu hình
   // + id đã resolve nên gõ phím ở field khác không nạp lại; lỗi hiện
   // thông điệp trung tính qua handler như action.
+  // Nguồn hệ thống trên field: người dùng/Hồ sơ/Việc/đơn vị hiện
+  // tại từ ngữ cảnh trang + biến form, chỉ đọc ở UI.
+  useEffect(() => {
+    const context: Record<string, unknown> = {
+      currentUser: pageContext.currentUser,
+      currentCase: values.currentCase,
+      currentTask: values.currentTask,
+      orgUnit: values.orgUnit,
+      process: values.process,
+      document: values.document,
+    };
+    for (const component of flatFormComponents(
+      props.schema.components)) {
+      if (!component.variable
+          || component.valueSource?.kind !== 'system') continue;
+      const next = resolveSystemValueSource(
+        component.valueSource, context);
+      if (next === undefined) continue;
+      if (JSON.stringify(valuesRef.current[component.variable])
+        === JSON.stringify(next)) continue;
+      form.setFieldsValue({ [component.variable]: next });
+      setValues({ ...valuesRef.current,
+        [component.variable]: next });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values, props.schema, props.pageContext, form, setValues]);
+
   const recordSourceRef = useRef('');
   useEffect(() => {
     const targets = flatFormComponents(props.schema.components).filter(
       (component) => component.variable
-        && (component.valueSource?.kind === 'record'
+        && ((component.valueSource?.kind === 'record'
           || component.valueSource?.kind === 'recordField')
-        && component.valueSource.typeKey?.trim());
+          && component.valueSource.typeKey?.trim()
+          || (component.valueSource?.kind === 'custom'
+            && component.valueSource.sourceType === 'recordType'
+            && component.valueSource.sourceKey?.trim())));
     const key = JSON.stringify(targets.map((component) => [
       component.id, component.variable, component.valueSource,
       refreshOnMatches(component.valueSource, recordRefresh.kind)
@@ -2507,18 +2538,21 @@ export const AntdFormView = memo(function AntdFormView(props: AntdFormViewProps)
     recordSourceRef.current = key;
     for (const component of targets) {
       const source = component.valueSource;
-      if (!source?.typeKey || !component.variable) continue;
+      const sourceTypeKey = source?.kind === 'custom'
+        ? source.sourceKey : source?.typeKey;
+      if (!source || !sourceTypeKey || !component.variable) continue;
       const recordId = resolveRecordId(
-        { view: 'detail', typeKey: source.typeKey,
+        { view: 'detail', typeKey: sourceTypeKey,
           recordIdVariable: source.recordIdVariable,
           recordId: source.recordId },
         values);
       if (!recordId) continue;
       const variable = component.variable;
       void recordBuilderApi.getRecord(
-        props.identity, source.typeKey, recordId)
+        props.identity, sourceTypeKey, recordId)
         .then((record) => {
           const next = source.kind === 'recordField'
+            || source.kind === 'custom'
             ? (source.field ? record.data[source.field] ?? null : null)
             : { ...record.data, status: record.status };
           if (JSON.stringify(valuesRef.current[variable])

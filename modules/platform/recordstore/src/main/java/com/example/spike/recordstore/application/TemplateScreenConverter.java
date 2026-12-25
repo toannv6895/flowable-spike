@@ -92,7 +92,8 @@ final class TemplateScreenConverter {
 
     private static final Set<String> VALUE_SOURCE_KEYS = Set.of(
             "kind", "value", "variable", "expression", "typeKey",
-            "recordIdVariable", "recordId", "field", "refreshOn");
+            "recordIdVariable", "recordId", "field", "refreshOn",
+            "source", "sourceType", "sourceKey");
 
     private static final Set<String> EVENT_KEYS = Set.of(
             "onRowSelect", "onActionDone", "onRecordSaved");

@@ -35,6 +35,8 @@ import com.example.spike.recordstore.api.RecordStoreException;
 import com.example.spike.recordstore.api.RecordView;
 import com.example.spike.recordstore.api.TemplateInstallPreview;
 import com.example.spike.recordstore.api.TemplateInstallResult;
+import com.example.spike.recordstore.api.TemplateAppPublisher;
+import com.example.spike.recordstore.api.TemplateModelPublisher;
 import com.example.spike.recordstore.api.TemplateScreenPublisher;
 import com.example.spike.security.api.TemplateSurfaceAccessPort;
 import tools.jackson.core.type.TypeReference;
@@ -74,6 +76,9 @@ public class TemplateInstallExecutor {
     private final ObjectProvider<TemplateSurfaceAccessPort>
             surfaceAccess;
     private final ObjectProvider<RecordApprovalBindings> approvals;
+    private final ObjectProvider<TemplateModelPublisher> models;
+    private final ObjectProvider<TemplateAppPublisher> apps;
+    private final ObjectProvider<TemplateItemLedgerRepository> ledger;
     private final RecordStore store;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -93,6 +98,13 @@ public class TemplateInstallExecutor {
                                            surfaceAccess,
                                    ObjectProvider<RecordApprovalBindings>
                                            approvals,
+                                   ObjectProvider<TemplateModelPublisher>
+                                           models,
+                                   ObjectProvider<TemplateAppPublisher>
+                                           apps,
+                                   ObjectProvider<
+                                           TemplateItemLedgerRepository>
+                                           ledger,
                                    RecordStore store) {
         this.definitions = definitions;
         this.actions = actions;
@@ -102,7 +114,31 @@ public class TemplateInstallExecutor {
         this.screens = screens;
         this.surfaceAccess = surfaceAccess;
         this.approvals = approvals;
+        this.models = models;
+        this.apps = apps;
+        this.ledger = ledger;
         this.store = store;
+    }
+
+    /** Constructor tương thích trước marketplace. */
+    public TemplateInstallExecutor(RecordDefinitionService definitions,
+                                   DataActionDefinitionService actions,
+                                   ObjectProvider<DataAccessPolicyService>
+                                           policies,
+                                   ObjectProvider<RecordReportService>
+                                           reports,
+                                   ObjectProvider<RecordPrintService>
+                                           prints,
+                                   ObjectProvider<TemplateScreenPublisher>
+                                           screens,
+                                   ObjectProvider<
+                                           TemplateSurfaceAccessPort>
+                                           surfaceAccess,
+                                   ObjectProvider<RecordApprovalBindings>
+                                           approvals,
+                                   RecordStore store) {
+        this(definitions, actions, policies, reports, prints, screens,
+                surfaceAccess, approvals, null, null, null, store);
     }
 
     /** Constructor tương thích: chưa cổng bề mặt/khai báo duyệt. */
@@ -118,7 +154,7 @@ public class TemplateInstallExecutor {
                                            screens,
                                    RecordStore store) {
         this(definitions, actions, policies, reports, prints, screens,
-                null, null, store);
+                null, null, null, null, null, store);
     }
 
     /** Constructor test/cũ: không có bề mặt báo cáo/in/màn hình. */
@@ -128,7 +164,7 @@ public class TemplateInstallExecutor {
                                            policies,
                                    RecordStore store) {
         this(definitions, actions, policies, null, null, null, null,
-                null, store);
+                null, null, null, null, store);
     }
 
     /** Constructor test: có cổng publish màn hình của gói. */
@@ -140,11 +176,17 @@ public class TemplateInstallExecutor {
                                            screens,
                                    RecordStore store) {
         this(definitions, actions, policies, null, null, screens,
-                null, null, store);
+                null, null, null, null, null, store);
     }
 
     public record InstallOptions(String cloneSuffix,
-                                 boolean includeSample) {
+                                 boolean includeSample,
+                                 boolean includeDependencies) {
+        public InstallOptions(String cloneSuffix,
+                              boolean includeSample) {
+            this(cloneSuffix, includeSample, true);
+        }
+
         public String suffix() {
             return cloneSuffix == null ? "" : cloneSuffix.trim();
         }
@@ -156,12 +198,20 @@ public class TemplateInstallExecutor {
                                           TemplatePackage pkg,
                                           InstallOptions options) {
         TemplatePackage effective = renamed(pkg, options.suffix());
-        List<TemplateInstallPreview.Item> items = plan(actor, effective);
+        List<TemplateInstallPreview.Item> items = plan(actor, effective, options.suffix());
         List<String> warnings = new ArrayList<>();
         if ((!effective.reports().isEmpty() && reportService() == null)
                 || (!effective.printTemplates().isEmpty()
                         && printService() == null)) {
             warnings.add("Báo cáo/mẫu in trong gói chờ bề mặt báo cáo "
+                    + "sẵn sàng; phần còn lại cài bình thường");
+        }
+        if (!effective.models().isEmpty() && modelPublisher() == null) {
+            warnings.add("Model đóng gói chờ bề mặt Design sẵn sàng; "
+                    + "phần còn lại cài bình thường");
+        }
+        if (!effective.appShell().isEmpty() && appPublisher() == null) {
+            warnings.add("Vỏ ứng dụng/menu chờ bề mặt Workspace App "
                     + "sẵn sàng; phần còn lại cài bình thường");
         }
         if (!effective.screens().isEmpty()
@@ -180,6 +230,12 @@ public class TemplateInstallExecutor {
 
     private List<TemplateInstallPreview.Item> plan(ActorContext actor,
                                                    TemplatePackage pkg) {
+        return plan(actor, pkg, "");
+    }
+
+    private List<TemplateInstallPreview.Item> plan(ActorContext actor,
+                                                   TemplatePackage pkg,
+                                                   String suffix) {
         List<TemplateInstallPreview.Item> items = new ArrayList<>();
         for (RecordTypeDefinition type : pkg.types()) {
             items.add(typeItem(actor, type));
@@ -202,10 +258,20 @@ public class TemplateInstallExecutor {
             items.add(printItem(actor, print));
         }
         for (TemplatePackage.ScreenDefinition screen : pkg.screens()) {
-            items.add(screenItem(actor, pkg, screen));
+            items.add(screenItem(actor, pkg, screen, suffix));
         }
         for (RecordApprovalBinding approval : pkg.approvals()) {
             items.add(approvalItem(actor, approval));
+        }
+        for (TemplatePackage.ModelDefinition model
+                : sortedModels(pkg)) {
+            items.add(modelItem(actor, pkg, model, suffix));
+        }
+        if (!pkg.appShell().isEmpty()) {
+            items.add(appItem(actor, pkg, suffix));
+            for (TemplatePackage.Persona persona : pkg.personas()) {
+                items.add(personaItem(actor, pkg, persona, suffix));
+            }
         }
         if (!pkg.sampleRows().isEmpty()) {
             items.add(new TemplateInstallPreview.Item(
@@ -350,7 +416,7 @@ public class TemplateInstallExecutor {
                                          InstallOptions options) {
         TemplatePackage effective = renamed(pkg, options.suffix());
         List<TemplateInstallResult.Step> steps = new ArrayList<>();
-        List<TemplateInstallPreview.Item> plan = plan(actor, effective);
+        List<TemplateInstallPreview.Item> plan = plan(actor, effective, options.suffix());
         boolean conflict = plan.stream().anyMatch(i -> i.action()
                 == TemplateInstallPreview.ItemAction.CONFLICT);
         if (conflict) {
@@ -440,7 +506,7 @@ public class TemplateInstallExecutor {
         for (TemplatePackage.ScreenDefinition screen
                 : effective.screens()) {
             TemplateInstallResult.Step s =
-                    installScreen(actor, effective, screen);
+                    installScreen(actor, effective, screen, options.suffix());
             steps.add(s);
             changed |= s.outcome()
                     == TemplateInstallResult.StepOutcome.CREATED;
@@ -461,6 +527,57 @@ public class TemplateInstallExecutor {
             steps.add(s);
             changed |= s.outcome()
                     == TemplateInstallResult.StepOutcome.CREATED;
+            if (s.outcome()
+                    == TemplateInstallResult.StepOutcome.FAILED
+                    || s.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .CONFLICT) {
+                return result(pkg, options,
+                        TemplateInstallResult.Status.PARTIAL, steps,
+                        actor);
+            }
+        }
+        for (TemplatePackage.ModelDefinition model
+                : sortedModels(effective)) {
+            TemplateInstallResult.Step s = installModel(actor,
+                    effective, model, options.suffix());
+            steps.add(s);
+            changed |= s.outcome()
+                    == TemplateInstallResult.StepOutcome.CREATED
+                    || s.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .UPGRADED;
+            if (s.outcome()
+                    == TemplateInstallResult.StepOutcome.FAILED
+                    || s.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .CONFLICT) {
+                return result(pkg, options,
+                        TemplateInstallResult.Status.PARTIAL, steps,
+                        actor);
+            }
+        }
+        if (!effective.appShell().isEmpty()) {
+            TemplateInstallResult.Step s = installApp(actor, effective,
+                    options.suffix());
+            steps.add(s);
+            changed |= s.outcome()
+                    == TemplateInstallResult.StepOutcome.CREATED
+                    || s.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .UPGRADED;
+            for (TemplatePackage.Persona persona
+                    : effective.personas()) {
+                steps.add(step("PERSONA", persona.key(),
+                        s.outcome() == TemplateInstallResult
+                                .StepOutcome.DEFERRED
+                                ? TemplateInstallResult.StepOutcome
+                                        .DEFERRED
+                                : TemplateInstallResult.StepOutcome
+                                        .MERGED,
+                        "Persona " + persona.key() + " theo group "
+                                + persona.groups()));
+            }
             if (s.outcome()
                     == TemplateInstallResult.StepOutcome.FAILED
                     || s.outcome()
@@ -529,6 +646,13 @@ public class TemplateInstallExecutor {
             ActorContext actor,
             TemplatePackage pkg,
             TemplatePackage.ScreenDefinition screen) {
+        return screenItem(actor, pkg, screen, "");
+    }
+
+    private TemplateInstallPreview.Item screenItem(
+            ActorContext actor,
+            TemplatePackage pkg,
+            TemplatePackage.ScreenDefinition screen, String suffix) {
         TemplateInstallPreview.ItemKind kind = "page"
                 .equals(screen.modelType())
                 ? TemplateInstallPreview.ItemKind.PAGE
@@ -539,8 +663,8 @@ public class TemplateInstallExecutor {
                     TemplateInstallPreview.ItemAction.DEFERRED,
                     "Chờ bề mặt Design sẵn sàng");
         }
-        return switch (publisher.state(actor.tenantId(),
-                screenOf(pkg, screen))) {
+        TemplateScreenPublisher.Screen wanted = screenOf(pkg, screen);
+        return switch (publisher.state(actor.tenantId(), wanted)) {
             case CREATE -> item(kind, screen.key(),
                     TemplateInstallPreview.ItemAction.CREATE,
                     "Tạo mới + publish");
@@ -548,10 +672,18 @@ public class TemplateInstallExecutor {
                     TemplateInstallPreview.ItemAction
                             .ALREADY_INSTALLED,
                     "Đã có đúng nội dung gói");
-            case CONFLICT -> item(kind, screen.key(),
-                    TemplateInstallPreview.ItemAction.CONFLICT,
-                    "Đã có màn hình trùng mã khác nội dung, "
-                            + "không ghi đè");
+            case CONFLICT -> upgradeable(actor, pkg, suffix,
+                    kind.name(), screen.key(),
+                    publisher.currentHash(actor.tenantId(), wanted))
+                    ? item(kind, screen.key(),
+                            TemplateInstallPreview.ItemAction.UPGRADE,
+                            "Đã cài từ gói, chưa tuỳ biến, nâng cấp"
+                                    + " lên nội dung mới")
+                    : item(kind, screen.key(),
+                            TemplateInstallPreview.ItemAction.CONFLICT,
+                            "Đã có màn hình trùng mã khác nội dung"
+                                    + " hoặc đã tuỳ biến sau khi cài,"
+                                    + " giữ nguyên, không ghi đè");
         };
     }
 
@@ -559,6 +691,13 @@ public class TemplateInstallExecutor {
             ActorContext actor,
             TemplatePackage pkg,
             TemplatePackage.ScreenDefinition screen) {
+        return installScreen(actor, pkg, screen, "");
+    }
+
+    private TemplateInstallResult.Step installScreen(
+            ActorContext actor,
+            TemplatePackage pkg,
+            TemplatePackage.ScreenDefinition screen, String suffix) {
         String kind = "page".equals(screen.modelType())
                 ? "PAGE" : "FORM";
         TemplateScreenPublisher publisher = screenPublisher();
@@ -567,9 +706,30 @@ public class TemplateInstallExecutor {
                     TemplateInstallResult.StepOutcome.DEFERRED,
                     "Chờ bề mặt Design sẵn sàng");
         }
+        TemplateScreenPublisher.Screen wanted = screenOf(pkg, screen);
         try {
-            return switch (publisher.publish(actor.tenantId(),
-                    actor.userId(), screenOf(pkg, screen))) {
+            TemplateScreenPublisher.State state = publisher.publish(
+                    actor.tenantId(), actor.userId(), wanted);
+            if (state == TemplateScreenPublisher.State.CONFLICT
+                    && upgradeable(actor, pkg, suffix, kind,
+                            screen.key(),
+                            publisher.currentHash(actor.tenantId(),
+                                    wanted))) {
+                state = publisher.publishUpgrade(actor.tenantId(),
+                        actor.userId(), wanted);
+                recordLedger(actor, pkg, suffix, kind, screen.key(),
+                        publisher.hashOf(wanted.schemaJson()),
+                        wanted.schemaJson());
+                return step(kind, screen.key(),
+                        TemplateInstallResult.StepOutcome.UPGRADED,
+                        "Đã nâng cấp màn hình chưa tuỳ biến");
+            }
+            if (state != TemplateScreenPublisher.State.CONFLICT) {
+                recordLedger(actor, pkg, suffix, kind, screen.key(),
+                        publisher.hashOf(wanted.schemaJson()),
+                        wanted.schemaJson());
+            }
+            return switch (state) {
                 case CREATE -> step(kind, screen.key(),
                         TemplateInstallResult.StepOutcome.CREATED,
                         "Đã tạo + publish");
@@ -579,8 +739,8 @@ public class TemplateInstallExecutor {
                         "Đã có đúng nội dung gói, không ghi đè");
                 case CONFLICT -> step(kind, screen.key(),
                         TemplateInstallResult.StepOutcome.CONFLICT,
-                        "Đã có màn hình trùng mã khác nội dung, "
-                                + "không ghi đè");
+                        "Đã có màn hình trùng mã khác nội dung hoặc"
+                                + " đã tuỳ biến, giữ nguyên");
             };
         } catch (RuntimeException e) {
             return step(kind, screen.key(),
@@ -1329,9 +1489,153 @@ public class TemplateInstallExecutor {
                 pkg.approvals().stream()
                         .map(a -> renameApproval(a, suffix, typeKeys,
                                 actionKeys))
-                        .toList());
+                        .toList(),
+                pkg.kind(), pkg.dependsOn(),
+                renameAppShell(pkg, suffix),
+                pkg.personas().stream()
+                        .map(persona -> new TemplatePackage.Persona(
+                                persona.key() + suffix,
+                                persona.labels(), persona.groups(),
+                                persona.roles()))
+                        .toList(),
+                renameModels(pkg, suffix, typeKeys, actionKeys,
+                        reportKeys, printKeys));
     }
 
+
+
+    /** Nhân bản model: mã + tham chiếu loại/hành động trong thân. */
+    private List<TemplatePackage.ModelDefinition> renameModels(
+            TemplatePackage pkg, String suffix, Set<String> typeKeys,
+            Set<String> actionKeys, Set<String> reportKeys,
+            Set<String> printKeys) {
+        Set<String> modelKeys = new TreeSet<>();
+        pkg.models().forEach(m -> modelKeys.add(m.key()));
+        Set<String> screenKeys = new TreeSet<>();
+        pkg.screens().forEach(screen -> screenKeys.add(screen.key()));
+        List<TemplatePackage.ModelDefinition> out = new ArrayList<>();
+        for (TemplatePackage.ModelDefinition model : pkg.models()) {
+            JsonNode tree = mapper.valueToTree(model.definition());
+            renameNode(tree, suffix, typeKeys, actionKeys, reportKeys,
+                    printKeys);
+            renameKeyRefs(tree, suffix, modelKeys, screenKeys);
+            if (tree instanceof ObjectNode object
+                    && object.hasNonNull("key")) {
+                object.put("key", model.key() + suffix);
+            }
+            // XML BPMN/CMMN/DMN chứa id process/case/decision trùng
+            // mã model trong thuộc tính; đổi cả trong chuỗi XML,
+            // không chỉ giá trị JSON bằng đúng mã.
+            if (tree instanceof ObjectNode object
+                    && object.path("xml").isTextual()) {
+                String xml = object.path("xml").asText();
+                for (String modelKey : modelKeys) {
+                    xml = xml.replace("\"" + modelKey + "\"",
+                            "\"" + modelKey + suffix + "\"");
+                }
+                object.put("xml", xml);
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> definition = mapper.convertValue(tree,
+                    Map.class);
+            out.add(new TemplatePackage.ModelDefinition(
+                    model.modelType(), model.key() + suffix,
+                    model.labels(), definition));
+        }
+        return out;
+    }
+
+    /** Nhân bản app.json: page/placeholder/persona/landing theo hậu tố. */
+    private Map<String, Object> renameAppShell(TemplatePackage pkg,
+                                               String suffix) {
+        if (pkg.appShell().isEmpty()) {
+            return pkg.appShell();
+        }
+        Set<String> screenKeys = new TreeSet<>();
+        pkg.screens().forEach(screen -> screenKeys.add(screen.key()));
+        Set<String> personaKeys = new TreeSet<>();
+        pkg.personas().forEach(p -> personaKeys.add(p.key()));
+        JsonNode tree = mapper.valueToTree(pkg.appShell());
+        Set<String> placeholderKeys = new TreeSet<>();
+        for (JsonNode placeholder : tree.path("placeholders")) {
+            placeholderKeys.add(placeholder.path("key").asText());
+        }
+        renameAppNode(tree, suffix, screenKeys, placeholderKeys,
+                personaKeys);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> out = mapper.convertValue(tree, Map.class);
+        return out;
+    }
+
+    private void renameAppNode(JsonNode node, String suffix,
+                               Set<String> screenKeys,
+                               Set<String> placeholderKeys,
+                               Set<String> personaKeys) {
+        if (node.isObject()) {
+            ObjectNode object = (ObjectNode) node;
+            for (String field : List.of("pageKey", "fallbackPageKey",
+                    "landingPageKey")) {
+                String value = object.path(field).asText(null);
+                if (value != null && screenKeys.contains(value)) {
+                    object.put(field, value + suffix);
+                } else if (value != null
+                        && placeholderKeys.contains(value)) {
+                    object.put(field, value + suffix);
+                }
+            }
+            String placeholderKey = object.path("placeholderKey")
+                    .asText(null);
+            if (placeholderKey != null
+                    && placeholderKeys.contains(placeholderKey)) {
+                object.put("placeholderKey", placeholderKey + suffix);
+            }
+            String key = object.path("key").asText(null);
+            if (key != null && placeholderKeys.contains(key)) {
+                object.put("key", key + suffix);
+            }
+            JsonNode personas = object.get("personas");
+            if (personas != null && personas.isArray()) {
+                ArrayNode renamed = mapper.createArrayNode();
+                for (JsonNode persona : personas) {
+                    String value = persona.asText();
+                    renamed.add(personaKeys.contains(value)
+                            ? value + suffix : value);
+                }
+                object.set("personas", renamed);
+            }
+            object.properties().forEach(entry -> renameAppNode(
+                    entry.getValue(), suffix, screenKeys,
+                    placeholderKeys, personaKeys));
+        } else if (node.isArray()) {
+            node.forEach(child -> renameAppNode(child, suffix,
+                    screenKeys, placeholderKeys, personaKeys));
+        }
+    }
+
+    /** Đổi tham chiếu mã model/màn hình trong thân model clone. */
+    private void renameKeyRefs(JsonNode node, String suffix,
+                               Set<String> modelKeys,
+                               Set<String> screenKeys) {
+        if (node.isObject()) {
+            ObjectNode object = (ObjectNode) node;
+            object.properties().forEach(entry -> {
+                JsonNode value = entry.getValue();
+                if (value.isTextual()
+                        && (modelKeys.contains(value.asText())
+                                || screenKeys.contains(
+                                        value.asText()))) {
+                    object.put(entry.getKey(),
+                            value.asText() + suffix);
+                } else {
+                    renameKeyRefs(value, suffix, modelKeys,
+                            screenKeys);
+                }
+            });
+        } else if (node.isArray()) {
+            node.forEach(child -> renameKeyRefs(child, suffix,
+                    modelKeys, screenKeys));
+        }
+    }
 
     private RecordApprovalBinding renameApproval(
             RecordApprovalBinding a, String suffix,
@@ -1798,6 +2102,477 @@ f.required(), f.unique(), f.indexed(), f.searchable(),
                 type.initialStatus(), null, type.safeLabels(),
                 type.safeTransitions(), type.safeConstraints(),
                 type.safeLockedStatuses());
+    }
+
+
+    // ---- Marketplace: model / vỏ ứng dụng / persona / rollback ----
+
+    private TemplateModelPublisher modelPublisher() {
+        return models == null ? null : models.getIfAvailable();
+    }
+
+    private TemplateAppPublisher appPublisher() {
+        return apps == null ? null : apps.getIfAvailable();
+    }
+
+    private TemplateItemLedgerRepository ledgerRepository() {
+        return ledger == null ? null : ledger.getIfAvailable();
+    }
+
+    /** Model theo thứ tự deploy phụ thuộc app-package. */
+    static List<TemplatePackage.ModelDefinition> sortedModels(
+            TemplatePackage pkg) {
+        List<TemplatePackage.ModelDefinition> out =
+                new ArrayList<>(pkg.models());
+        out.sort(java.util.Comparator.comparingInt(model -> {
+            int index = TemplatePackageLoader.MODEL_DEPLOY_ORDER
+                    .indexOf(model.modelType());
+            return index < 0
+                    ? TemplatePackageLoader.MODEL_DEPLOY_ORDER.size()
+                    : index;
+        }));
+        return out;
+    }
+
+    private TemplateModelPublisher.Model modelOf(
+            TemplatePackage pkg,
+            TemplatePackage.ModelDefinition model) {
+        TemplatePackage.WorkspaceApp workspaceApp = pkg.workspaceApp();
+        String definitionJson = mapper.writeValueAsString(
+                model.definition());
+        if (workspaceApp == null) {
+            return new TemplateModelPublisher.Model(model.modelType(),
+                    model.key(), model.labels(), definitionJson,
+                    null, null, null, null);
+        }
+        return new TemplateModelPublisher.Model(model.modelType(),
+                model.key(), model.labels(), definitionJson,
+                workspaceApp.workspaceKey(),
+                workspaceApp.workspaceName(), workspaceApp.appKey(),
+                workspaceApp.appName());
+    }
+
+    private TemplateAppPublisher.AppShell appShellOf(
+            TemplatePackage pkg) {
+        TemplatePackage.WorkspaceApp workspaceApp = pkg.workspaceApp();
+        return new TemplateAppPublisher.AppShell(
+                workspaceApp.workspaceKey(),
+                workspaceApp.workspaceName(), workspaceApp.appKey(),
+                workspaceApp.appName(), workspaceApp.appLabels(),
+                mapper.writeValueAsString(pkg.appShell()),
+                mapper.writeValueAsString(pkg.personas()),
+                pkg.personas().stream()
+                        .map(TemplatePackage.Persona::key).toList());
+    }
+
+    /**
+     * Hạng mục nâng cấp được khi hash hiện tại trong tenant trùng
+     * hash đã ghi lúc cài gói: chưa ai tuỳ biến sau khi cài. Không
+     * có sổ hạng mục (chưa PostgreSQL) thì không nâng cấp tại chỗ.
+     */
+    private boolean upgradeable(ActorContext actor,
+                                TemplatePackage pkg, String suffix,
+                                String kind, String key,
+                                String currentHash) {
+        TemplateItemLedgerRepository repository = ledgerRepository();
+        if (repository == null || currentHash == null) {
+            return false;
+        }
+        return repository.find(actor.tenantId(), pkg.templateKey(),
+                suffix, kind, key)
+                .map(record -> record.contentHash()
+                        .equals(currentHash))
+                .orElse(false);
+    }
+
+    private void recordLedger(ActorContext actor,
+                              TemplatePackage pkg, String suffix,
+                              String kind, String key, String hash,
+                              String contentJson) {
+        TemplateItemLedgerRepository repository = ledgerRepository();
+        if (repository == null || hash == null || contentJson == null) {
+            return;
+        }
+        repository.record(actor.tenantId(), pkg.templateKey(), suffix,
+                kind, key, pkg.version(), hash, contentJson,
+                Instant.now());
+    }
+
+    private TemplateInstallPreview.Item modelItem(
+            ActorContext actor, TemplatePackage pkg,
+            TemplatePackage.ModelDefinition model, String suffix) {
+        String itemKey = model.modelType() + "/" + model.key();
+        TemplateModelPublisher publisher = modelPublisher();
+        if (publisher == null) {
+            return item(TemplateInstallPreview.ItemKind.MODEL, itemKey,
+                    TemplateInstallPreview.ItemAction.DEFERRED,
+                    "Chờ bề mặt Design sẵn sàng");
+        }
+        TemplateModelPublisher.Model wanted = modelOf(pkg, model);
+        return switch (publisher.state(actor.tenantId(), wanted)) {
+            case CREATE -> item(TemplateInstallPreview.ItemKind.MODEL,
+                    itemKey, TemplateInstallPreview.ItemAction.CREATE,
+                    "Tạo mới + deploy qua module sở hữu");
+            case ALREADY_INSTALLED -> item(
+                    TemplateInstallPreview.ItemKind.MODEL, itemKey,
+                    TemplateInstallPreview.ItemAction.ALREADY_INSTALLED,
+                    "Đã có đúng nội dung gói");
+            case CONFLICT -> upgradeable(actor, pkg, suffix, "MODEL",
+                    itemKey,
+                    publisher.currentHash(actor.tenantId(), wanted))
+                    ? item(TemplateInstallPreview.ItemKind.MODEL,
+                            itemKey,
+                            TemplateInstallPreview.ItemAction.UPGRADE,
+                            "Đã cài từ gói, chưa tuỳ biến, nâng cấp")
+                    : item(TemplateInstallPreview.ItemKind.MODEL,
+                            itemKey,
+                            TemplateInstallPreview.ItemAction.CONFLICT,
+                            "Trùng mã khác nội dung hoặc đã tuỳ biến"
+                                    + " sau khi cài, giữ nguyên");
+        };
+    }
+
+    private TemplateInstallPreview.Item appItem(ActorContext actor,
+                                                TemplatePackage pkg,
+                                                String suffix) {
+        String appKey = pkg.workspaceApp().appKey();
+        TemplateAppPublisher publisher = appPublisher();
+        if (publisher == null) {
+            return item(TemplateInstallPreview.ItemKind.APP, appKey,
+                    TemplateInstallPreview.ItemAction.DEFERRED,
+                    "Chờ bề mặt Workspace App sẵn sàng");
+        }
+        TemplateAppPublisher.AppShell wanted = appShellOf(pkg);
+        return switch (publisher.state(actor.tenantId(), wanted)) {
+            case CREATE -> item(TemplateInstallPreview.ItemKind.APP,
+                    appKey, TemplateInstallPreview.ItemAction.CREATE,
+                    "Tạo menu/menu con + placeholder + access");
+            case ALREADY_INSTALLED -> item(
+                    TemplateInstallPreview.ItemKind.APP, appKey,
+                    TemplateInstallPreview.ItemAction.ALREADY_INSTALLED,
+                    "Vỏ ứng dụng đã đúng nội dung gói");
+            case CONFLICT -> upgradeable(actor, pkg, suffix, "APP",
+                    appKey,
+                    publisher.currentHash(actor.tenantId(), wanted))
+                    ? item(TemplateInstallPreview.ItemKind.APP, appKey,
+                            TemplateInstallPreview.ItemAction.UPGRADE,
+                            "Menu của gói chưa tuỳ biến, nâng cấp;"
+                                    + " node tự thêm được giữ nguyên")
+                    : item(TemplateInstallPreview.ItemKind.APP, appKey,
+                            TemplateInstallPreview.ItemAction.CONFLICT,
+                            "Vỏ ứng dụng đã tuỳ biến sau khi cài,"
+                                    + " giữ nguyên, không ghi đè");
+        };
+    }
+
+    private TemplateInstallPreview.Item personaItem(
+            ActorContext actor, TemplatePackage pkg,
+            TemplatePackage.Persona persona, String suffix) {
+        TemplateInstallPreview.Item app = appItem(actor, pkg, suffix);
+        return item(TemplateInstallPreview.ItemKind.PERSONA,
+                persona.key(), app.action(),
+                "Persona theo group " + persona.groups()
+                        + (persona.roles().isEmpty() ? ""
+                                : ", role " + persona.roles()));
+    }
+
+    private TemplateInstallResult.Step installModel(
+            ActorContext actor, TemplatePackage pkg,
+            TemplatePackage.ModelDefinition model, String suffix) {
+        String itemKey = model.modelType() + "/" + model.key();
+        TemplateModelPublisher publisher = modelPublisher();
+        if (publisher == null) {
+            return step("MODEL", itemKey,
+                    TemplateInstallResult.StepOutcome.DEFERRED,
+                    "Chờ bề mặt Design sẵn sàng");
+        }
+        TemplateModelPublisher.Model wanted = modelOf(pkg, model);
+        try {
+            TemplateModelPublisher.State state = publisher.state(
+                    actor.tenantId(), wanted);
+            if (state == TemplateModelPublisher.State.CONFLICT) {
+                if (!upgradeable(actor, pkg, suffix, "MODEL", itemKey,
+                        publisher.currentHash(actor.tenantId(),
+                                wanted))) {
+                    return step("MODEL", itemKey,
+                            TemplateInstallResult.StepOutcome.CONFLICT,
+                            "Trùng mã khác nội dung hoặc đã tuỳ"
+                                    + " biến, giữ nguyên");
+                }
+                publisher.publish(actor.tenantId(), actor.userId(),
+                        wanted, true);
+                recordLedger(actor, pkg, suffix, "MODEL", itemKey,
+                        publisher.hashOf(wanted.definitionJson()),
+                        wanted.definitionJson());
+                return step("MODEL", itemKey,
+                        TemplateInstallResult.StepOutcome.UPGRADED,
+                        "Đã nâng cấp model chưa tuỳ biến");
+            }
+            TemplateModelPublisher.State published = publisher.publish(
+                    actor.tenantId(), actor.userId(), wanted, false);
+            recordLedger(actor, pkg, suffix, "MODEL", itemKey,
+                    publisher.hashOf(wanted.definitionJson()),
+                    wanted.definitionJson());
+            return step("MODEL", itemKey,
+                    published == TemplateModelPublisher.State.CREATE
+                            ? TemplateInstallResult.StepOutcome.CREATED
+                            : TemplateInstallResult.StepOutcome
+                                    .ALREADY_INSTALLED,
+                    published == TemplateModelPublisher.State.CREATE
+                            ? "Đã tạo + deploy qua module sở hữu"
+                            : "Đã có đúng nội dung gói");
+        } catch (RuntimeException e) {
+            return step("MODEL", itemKey,
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    safeMessage(e));
+        }
+    }
+
+    private TemplateInstallResult.Step installApp(ActorContext actor,
+                                                  TemplatePackage pkg,
+                                                  String suffix) {
+        String appKey = pkg.workspaceApp().appKey();
+        TemplateAppPublisher publisher = appPublisher();
+        if (publisher == null) {
+            return step("APP", appKey,
+                    TemplateInstallResult.StepOutcome.DEFERRED,
+                    "Chờ bề mặt Workspace App sẵn sàng");
+        }
+        TemplateAppPublisher.AppShell wanted = appShellOf(pkg);
+        String ledgerContent = appLedgerContent(wanted);
+        try {
+            TemplateAppPublisher.State state = publisher.state(
+                    actor.tenantId(), wanted);
+            if (state == TemplateAppPublisher.State.CONFLICT) {
+                if (!upgradeable(actor, pkg, suffix, "APP", appKey,
+                        publisher.currentHash(actor.tenantId(),
+                                wanted))) {
+                    return step("APP", appKey,
+                            TemplateInstallResult.StepOutcome.CONFLICT,
+                            "Vỏ ứng dụng đã tuỳ biến sau khi cài,"
+                                    + " giữ nguyên");
+                }
+                publisher.publish(actor.tenantId(), actor.userId(),
+                        wanted, true);
+                recordLedger(actor, pkg, suffix, "APP", appKey,
+                        publisher.hashOf(ledgerContent), ledgerContent);
+                return step("APP", appKey,
+                        TemplateInstallResult.StepOutcome.UPGRADED,
+                        "Đã nâng cấp menu của gói, node tự thêm"
+                                + " được giữ nguyên");
+            }
+            TemplateAppPublisher.State published = publisher.publish(
+                    actor.tenantId(), actor.userId(), wanted, false);
+            recordLedger(actor, pkg, suffix, "APP", appKey,
+                    publisher.hashOf(ledgerContent), ledgerContent);
+            return step("APP", appKey,
+                    published == TemplateAppPublisher.State.CREATE
+                            ? TemplateInstallResult.StepOutcome.CREATED
+                            : TemplateInstallResult.StepOutcome
+                                    .ALREADY_INSTALLED,
+                    published == TemplateAppPublisher.State.CREATE
+                            ? "Đã tạo menu/placeholder/access"
+                            : "Vỏ ứng dụng đã đúng nội dung gói");
+        } catch (RuntimeException e) {
+            return step("APP", appKey,
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    safeMessage(e));
+        }
+    }
+
+    private String appLedgerContent(
+            TemplateAppPublisher.AppShell shell) {
+        ObjectNode node = mapper.createObjectNode();
+        node.set("appShell", mapper.readTree(shell.appShellJson()));
+        node.set("personas", mapper.readTree(shell.personasJson()));
+        return mapper.writeValueAsString(node);
+    }
+
+    /**
+     * Rollback định nghĩa model/app/màn hình về revision trước trong
+     * sổ hạng mục. Hạng mục đã tuỳ biến sau nâng cấp thì chặn và giữ
+     * nguyên. Không xoá dữ liệu nghiệp vụ, không hạ cấp loại/hành
+     * động.
+     */
+    public TemplateInstallResult rollback(ActorContext actor,
+                                          TemplatePackage pkg,
+                                          InstallOptions options) {
+        TemplatePackage effective = renamed(pkg, options.suffix());
+        List<TemplateInstallResult.Step> steps = new ArrayList<>();
+        TemplateItemLedgerRepository repository = ledgerRepository();
+        if (repository == null) {
+            steps.add(step("ROLLBACK", pkg.templateKey(),
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    "Rollback cần kho PostgreSQL (sổ hạng mục)"));
+            return result(pkg, options,
+                    TemplateInstallResult.Status.BLOCKED, steps, actor);
+        }
+        List<TemplateItemLedgerRepository.ItemRecord> items =
+                repository.list(actor.tenantId(), pkg.templateKey(),
+                        options.suffix()).stream()
+                        .filter(item -> item.previousJson() != null)
+                        .toList();
+        if (items.isEmpty()) {
+            steps.add(step("ROLLBACK", pkg.templateKey(),
+                    TemplateInstallResult.StepOutcome.SKIPPED,
+                    "Không có revision trước để rollback"));
+            return result(pkg, options,
+                    TemplateInstallResult.Status.ALREADY_INSTALLED,
+                    steps, actor);
+        }
+        for (TemplateItemLedgerRepository.ItemRecord item : items) {
+            TemplateInstallResult.Step step = rollbackItem(actor,
+                    effective, item, options.suffix());
+            steps.add(step);
+            if (step.outcome()
+                    == TemplateInstallResult.StepOutcome.CONFLICT
+                    || step.outcome()
+                            == TemplateInstallResult.StepOutcome
+                                    .FAILED) {
+                return result(pkg, options,
+                        TemplateInstallResult.Status.BLOCKED, steps,
+                        actor);
+            }
+        }
+        return result(pkg, options,
+                TemplateInstallResult.Status.ROLLED_BACK, steps, actor);
+    }
+
+    private TemplateInstallResult.Step rollbackItem(
+            ActorContext actor, TemplatePackage pkg,
+            TemplateItemLedgerRepository.ItemRecord item,
+            String suffix) {
+        try {
+            switch (item.kind()) {
+                case "MODEL" -> {
+                    TemplateModelPublisher publisher =
+                            modelPublisher();
+                    if (publisher == null) {
+                        return step(item.kind(), item.itemKey(),
+                                TemplateInstallResult.StepOutcome
+                                        .FAILED,
+                                "Chờ bề mặt Design sẵn sàng");
+                    }
+                    String[] parts = item.itemKey().split("/", 2);
+                    TemplatePackage.ModelDefinition definition =
+                            new TemplatePackage.ModelDefinition(
+                                    parts[0], parts[1], Map.of(),
+                                    mapper.convertValue(
+                                            mapper.readTree(item
+                                                    .previousJson()),
+                                            new TypeReference<
+                                                    Map<String,
+                                                            Object>>() {
+                                                    }));
+                    TemplateModelPublisher.Model wanted =
+                            modelOf(pkg, definition);
+                    if (!item.contentHash().equals(publisher
+                            .currentHash(actor.tenantId(), wanted))) {
+                        return step(item.kind(), item.itemKey(),
+                                TemplateInstallResult.StepOutcome
+                                        .CONFLICT,
+                                "Đã tuỳ biến sau nâng cấp, giữ"
+                                        + " nguyên, không rollback");
+                    }
+                    publisher.publish(actor.tenantId(), actor.userId(),
+                            wanted, true);
+                    recordLedger(actor, pkg, suffix, item.kind(),
+                            item.itemKey(),
+                            publisher.hashOf(wanted.definitionJson()),
+                            wanted.definitionJson());
+                }
+                case "APP" -> {
+                    TemplateAppPublisher publisher = appPublisher();
+                    if (publisher == null) {
+                        return step(item.kind(), item.itemKey(),
+                                TemplateInstallResult.StepOutcome
+                                        .FAILED,
+                                "Chờ bề mặt Workspace App sẵn sàng");
+                    }
+                    JsonNode previous = mapper.readTree(
+                            item.previousJson());
+                    TemplateAppPublisher.AppShell current =
+                            appShellOf(pkg);
+                    TemplateAppPublisher.AppShell wanted =
+                            new TemplateAppPublisher.AppShell(
+                                    current.workspaceKey(),
+                                    current.workspaceName(),
+                                    current.appKey(), current.appName(),
+                                    current.labels(),
+                                    mapper.writeValueAsString(previous
+                                            .path("appShell")),
+                                    mapper.writeValueAsString(previous
+                                            .path("personas")),
+                                    current.personaKeys());
+                    if (!item.contentHash().equals(publisher
+                            .currentHash(actor.tenantId(), wanted))) {
+                        return step(item.kind(), item.itemKey(),
+                                TemplateInstallResult.StepOutcome
+                                        .CONFLICT,
+                                "Đã tuỳ biến sau nâng cấp, giữ"
+                                        + " nguyên, không rollback");
+                    }
+                    publisher.publish(actor.tenantId(), actor.userId(),
+                            wanted, true);
+                    String content = appLedgerContent(wanted);
+                    recordLedger(actor, pkg, suffix, item.kind(),
+                            item.itemKey(), publisher.hashOf(content),
+                            content);
+                }
+                case "PAGE", "FORM" -> {
+                    TemplateScreenPublisher publisher =
+                            screenPublisher();
+                    if (publisher == null) {
+                        return step(item.kind(), item.itemKey(),
+                                TemplateInstallResult.StepOutcome
+                                        .FAILED,
+                                "Chờ bề mặt Design sẵn sàng");
+                    }
+                    TemplatePackage.ScreenDefinition screen =
+                            new TemplatePackage.ScreenDefinition(
+                                    item.itemKey(),
+                                    "PAGE".equals(item.kind())
+                                            ? "page" : "form",
+                                    Map.of(),
+                                    mapper.convertValue(
+                                            mapper.readTree(item
+                                                    .previousJson()),
+                                            new TypeReference<
+                                                    Map<String,
+                                                            Object>>() {
+                                                    }));
+                    TemplateScreenPublisher.Screen wanted =
+                            screenOf(pkg, screen);
+                    if (!item.contentHash().equals(publisher
+                            .currentHash(actor.tenantId(), wanted))) {
+                        return step(item.kind(), item.itemKey(),
+                                TemplateInstallResult.StepOutcome
+                                        .CONFLICT,
+                                "Đã tuỳ biến sau nâng cấp, giữ"
+                                        + " nguyên, không rollback");
+                    }
+                    publisher.publishUpgrade(actor.tenantId(),
+                            actor.userId(), wanted);
+                    recordLedger(actor, pkg, suffix, item.kind(),
+                            item.itemKey(),
+                            publisher.hashOf(wanted.schemaJson()),
+                            wanted.schemaJson());
+                }
+                default -> {
+                    return step(item.kind(), item.itemKey(),
+                            TemplateInstallResult.StepOutcome.SKIPPED,
+                            "Loại hạng mục không rollback định nghĩa");
+                }
+            }
+            return step(item.kind(), item.itemKey(),
+                    TemplateInstallResult.StepOutcome.UPGRADED,
+                    "Đã rollback về revision trước (gói v"
+                            + item.previousVersion() + ")");
+        } catch (RuntimeException e) {
+            return step(item.kind(), item.itemKey(),
+                    TemplateInstallResult.StepOutcome.FAILED,
+                    safeMessage(e));
+        }
     }
 
     private static TemplateInstallResult.Step step(

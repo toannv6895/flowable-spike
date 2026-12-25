@@ -27,7 +27,10 @@ public final class WorkspaceAppValidator {
             WorkspaceAppFields.APP_KIND, WorkspaceAppFields.HEADER,
             WorkspaceAppFields.NAVIGATION,
             WorkspaceAppFields.LANDING_PAGE_URL,
-            WorkspaceAppFields.SHELL);
+            WorkspaceAppFields.SHELL,
+            WorkspaceAppFields.PLACEHOLDERS,
+            WorkspaceAppFields.PERSONAS,
+            WorkspaceAppFields.TEMPLATE_HASH);
     static final Set<String> HEADER_FIELDS = Set.of(
             WorkspaceAppFields.HEADER_ENABLED,
             WorkspaceAppFields.SHOW_APP_NAME,
@@ -119,7 +122,107 @@ public final class WorkspaceAppValidator {
                 showTitle,
                 boolField(node, WorkspaceAppFields.SHOW_SEARCH,
                         false, "layout"),
-                appKind, header, navigation, landing, shell);
+                appKind, header, navigation, landing, shell,
+                parsePlaceholders(node.get(
+                        WorkspaceAppFields.PLACEHOLDERS)),
+                parsePersonas(node.get(WorkspaceAppFields.PERSONAS)),
+                textField(node, WorkspaceAppFields.TEMPLATE_HASH,
+                        "layout"));
+    }
+
+    /** Placeholder Trang mẫu chi tiết từ layout designer/gói. */
+    static java.util.List<WorkspaceAppLayout.Placeholder>
+            parsePlaceholders(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return java.util.List.of();
+        }
+        if (!node.isArray()) {
+            throw invalid("layout.placeholders must be an array");
+        }
+        java.util.List<WorkspaceAppLayout.Placeholder> out =
+                new java.util.ArrayList<>();
+        for (JsonNode entry : node) {
+            if (!entry.isObject()) {
+                throw invalid("layout.placeholders[] must be object");
+            }
+            String key = textField(entry, WorkspaceAppFields.KEY,
+                    "layout.placeholders");
+            if (key == null || key.isBlank()) {
+                throw invalid("placeholder thiếu key");
+            }
+            JsonNode label = entry.path(WorkspaceAppFields.LABEL);
+            java.util.List<WorkspaceAppLayout.Placeholder.Binding>
+                    bindings = new java.util.ArrayList<>();
+            for (JsonNode binding : entry.path(
+                    WorkspaceAppFields.BINDINGS)) {
+                bindings.add(new WorkspaceAppLayout.Placeholder
+                        .Binding(
+                                stringList(binding,
+                                        WorkspaceAppFields.PERSONAS),
+                                stringList(binding,
+                                        WorkspaceAppFields.GROUPS),
+                                textField(binding,
+                                        WorkspaceAppFields.PAGE_KEY,
+                                        "layout.placeholders")));
+            }
+            out.add(new WorkspaceAppLayout.Placeholder(key,
+                    textField(label, WorkspaceAppFields.VI,
+                            "layout.placeholders.label"),
+                    textField(label, WorkspaceAppFields.EN,
+                            "layout.placeholders.label"),
+                    textField(entry,
+                            WorkspaceAppFields.FALLBACK_PAGE_KEY,
+                            "layout.placeholders"),
+                    bindings));
+        }
+        return out;
+    }
+
+    static java.util.List<WorkspaceAppLayout.Persona> parsePersonas(
+            JsonNode node) {
+        if (node == null || node.isNull()) {
+            return java.util.List.of();
+        }
+        if (!node.isArray()) {
+            throw invalid("layout.personas must be an array");
+        }
+        java.util.List<WorkspaceAppLayout.Persona> out =
+                new java.util.ArrayList<>();
+        for (JsonNode entry : node) {
+            JsonNode label = entry.path(WorkspaceAppFields.LABEL);
+            if (label.isMissingNode()) {
+                label = entry.path("labels");
+            }
+            out.add(new WorkspaceAppLayout.Persona(
+                    textField(entry, WorkspaceAppFields.KEY,
+                            "layout.personas"),
+                    textField(label, WorkspaceAppFields.VI,
+                            "layout.personas.label"),
+                    textField(label, WorkspaceAppFields.EN,
+                            "layout.personas.label"),
+                    stringList(entry, WorkspaceAppFields.GROUPS),
+                    stringList(entry, WorkspaceAppFields.ROLES)));
+        }
+        return out;
+    }
+
+    private static java.util.List<String> stringList(JsonNode node,
+                                                     String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        if (value == null || value.isNull()) {
+            return java.util.List.of();
+        }
+        if (!value.isArray()) {
+            throw invalid(field + " must be an array");
+        }
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (JsonNode item : value) {
+            if (!item.isString() || item.asString().isBlank()) {
+                throw invalid(field + " must contain strings");
+            }
+            out.add(item.asString().trim());
+        }
+        return out;
     }
 
     private static WorkspaceAppLayout.Header parseHeader(JsonNode node,

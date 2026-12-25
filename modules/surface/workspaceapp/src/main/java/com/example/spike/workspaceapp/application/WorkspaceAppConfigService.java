@@ -149,6 +149,19 @@ public class WorkspaceAppConfigService {
         WorkspaceAppLayout layout = WorkspaceAppValidator.parseLayout(
                 body.get(WorkspaceAppFields.LAYOUT),
                 rawPageUrlSegments(body.get(WorkspaceAppFields.PAGES)));
+        // Designer lưu shell không được làm mất placeholder/persona/
+        // hash của gói đã cài khi body không gửi kèm chúng.
+        if (existing != null && layout.placeholders().isEmpty()) {
+            WorkspaceAppLayout stored = codec.decodeLayout(
+                    existing.getLayoutJson());
+            if (!stored.placeholders().isEmpty()
+                    || stored.templateHash() != null) {
+                layout = layout.withTemplate(layout.shell(),
+                        stored.placeholders(), stored.personas(),
+                        stored.templateHash(),
+                        layout.landingPageUrl());
+            }
+        }
         List<WorkspaceAppPageMount> pages;
         if (layout.shell() != null) {
             // Dual-write: shell là nguồn sự thật, pages[] là
@@ -169,6 +182,38 @@ public class WorkspaceAppConfigService {
                                     sent.access()))
                             .orElse(mount))
                     .toList();
+            // Mount Trang mẫu đích của placeholder không nằm trong
+            // projection shell: giữ mount đã gửi/đã lưu cho chúng.
+            if (!layout.placeholders().isEmpty()) {
+                Set<String> placeholderPages = new HashSet<>();
+                WorkspaceAppLayout effectiveLayout = layout;
+                for (WorkspaceAppLayout.Placeholder placeholder
+                        : effectiveLayout.placeholders()) {
+                    if (placeholder.fallbackPageKey() != null) {
+                        placeholderPages.add(
+                                placeholder.fallbackPageKey());
+                    }
+                    placeholder.bindings().forEach(binding ->
+                            placeholderPages.add(binding.pageKey()));
+                }
+                List<WorkspaceAppPageMount> merged =
+                        new ArrayList<>(pages);
+                Set<String> present = new HashSet<>();
+                merged.forEach(mount -> present.add(mount.pageKey()));
+                List<WorkspaceAppPageMount> candidates =
+                        new ArrayList<>(submittedPages);
+                if (existing != null) {
+                    candidates.addAll(codec.decodePages(
+                            existing.getPagesJson()));
+                }
+                for (WorkspaceAppPageMount candidate : candidates) {
+                    if (placeholderPages.contains(candidate.pageKey())
+                            && present.add(candidate.pageKey())) {
+                        merged.add(candidate);
+                    }
+                }
+                pages = codec.sorted(merged);
+            }
             for (WorkspaceAppPageMount mount : pages) {
                 requirePageExists(tenant, mount.pageKey());
             }
@@ -176,9 +221,10 @@ public class WorkspaceAppConfigService {
             pages = submittedPages;
             // Landing kiểm lại trên pages đã parse thật (segment mặc
             // định theo slug đã được rawPageUrlSegments tính trước).
-            if (layout.landingPageUrl() != null && pages.stream()
+            String landingUrl = layout.landingPageUrl();
+            if (landingUrl != null && pages.stream()
                     .noneMatch(m -> m.urlSegment()
-                            .equals(layout.landingPageUrl()))) {
+                            .equals(landingUrl))) {
                 throw invalid("layout.landingPageUrl '"
                         + layout.landingPageUrl()
                         + "' must be the urlSegment of a mounted page");
@@ -368,6 +414,298 @@ public class WorkspaceAppConfigService {
                 layoutJsonWithMountedPage(config.getLayoutJson(),
                         pageKey, urlSegment, labelVi, labelEn), now);
         configs.saveAndFlush(config);
+    }
+
+
+    // ---- Marketplace: vỏ ứng dụng của gói template ----
+
+    private static final String TEMPLATE_NODE_PREFIX = "tpl-";
+
+    /** Hash nội dung vỏ gói (appShell + personas) như sổ hạng mục. */
+    public static String templateContentHash(String appShellJson,
+                                             String personasJson) {
+        tools.jackson.databind.ObjectMapper mapper =
+                new tools.jackson.databind.ObjectMapper();
+        var node = mapper.createObjectNode();
+        node.set("appShell", mapper.readTree(appShellJson));
+        node.set("personas", mapper.readTree(personasJson));
+        return com.example.spike.recordstore.api.TemplateContentHash
+                .of(node);
+    }
+
+    public String templateAppState(String tenantId, String appKey,
+                                   String appShellJson,
+                                   String personasJson) {
+        String tenant = tenant(tenantId);
+        var existing = configs.findByTenantIdAndAppKey(tenant, appKey);
+        if (existing.isEmpty()) {
+            return "CREATE";
+        }
+        WorkspaceAppLayout layout = codec.decodeLayout(
+                existing.get().getLayoutJson());
+        if (layout.templateHash() == null) {
+            return "CREATE";
+        }
+        return layout.templateHash().equals(templateContentHash(
+                appShellJson, personasJson))
+                ? "ALREADY_INSTALLED" : "CONFLICT";
+    }
+
+    public String templateAppHash(String tenantId, String appKey) {
+        String tenant = tenant(tenantId);
+        return configs.findByTenantIdAndAppKey(tenant, appKey)
+                .map(config -> codec.decodeLayout(
+                        config.getLayoutJson()).templateHash())
+                .orElse(null);
+    }
+
+    /**
+     * Hợp nhất vỏ ứng dụng của gói: menu/menu con (lá trỏ Trang mẫu
+     * chi tiết hoặc placeholder), placeholder binding, persona,
+     * access. Node của gói mang id tiền tố {@code tpl-}; node người
+     * dùng tự thêm được giữ nguyên khi nâng cấp. Access gói là
+     * restricted theo group/persona: hợp nhất chủ thể, không mở
+     * inherit khi gói khai restricted.
+     */
+    @Transactional
+    public String applyTemplateApp(String tenantId, String actor,
+                                   String workspaceKey, String appKey,
+                                   String appShellJson,
+                                   String personasJson,
+                                   boolean upgrade) {
+        String tenant = tenant(tenantId);
+        DesignApps.AppRef app = requireApp(tenant, appKey);
+        String state = templateAppState(tenant, appKey, appShellJson,
+                personasJson);
+        if ("CONFLICT".equals(state) && !upgrade) {
+            return state;
+        }
+        tools.jackson.databind.ObjectMapper mapper =
+                new tools.jackson.databind.ObjectMapper();
+        JsonNode shellNode = mapper.readTree(appShellJson);
+        List<WorkspaceAppLayout.Persona> personas =
+                codec.decodePersonas(mapper.readTree(personasJson));
+        List<WorkspaceAppLayout.Placeholder> placeholders =
+                codec.decodePlaceholders(shellNode.get("placeholders"));
+        List<WorkspaceAppShell.NavNode> templateNav = new ArrayList<>();
+        for (JsonNode node : shellNode.path("menu")) {
+            templateNav.add(templateNavNode(node, personas));
+        }
+        String hash = templateContentHash(appShellJson, personasJson);
+        var existing = configs.findByTenantIdAndAppKeyForUpdate(tenant,
+                appKey);
+        Instant now = Instant.now();
+        WorkspaceAppConfigEntity config;
+        List<WorkspaceAppPageMount> pages;
+        WorkspaceAppLayout layout;
+        WorkspaceAppAccess access;
+        if (existing.isEmpty()) {
+            String urlSegment = slug(appKey);
+            requireUrlSegment(urlSegment, "urlSegment");
+            pages = templatePageMounts(shellNode, placeholders,
+                    List.of());
+            layout = WorkspaceAppLayout.DEFAULT.withTemplate(
+                    new WorkspaceAppShell(WorkspaceAppShell.VERSION,
+                            List.of(), templateNav),
+                    placeholders, personas, hash,
+                    landingSegment(shellNode, pages));
+            access = templateAccess(shellNode, personas,
+                    WorkspaceAppAccess.INHERIT);
+            config = new WorkspaceAppConfigEntity(tenant,
+                    workspaceKey, appKey, true, urlSegment,
+                    WorkspaceAppDefaults.DEFAULT_ICON,
+                    WorkspaceAppDefaults.DEFAULT_THEME,
+                    WorkspaceAppDefaults.DEFAULT_ORDER,
+                    codec.encodeStrings(access.legacyUsers()),
+                    codec.encodeStrings(access.legacyGroups()),
+                    codec.encodePages(pages),
+                    codec.encodeLayout(layout),
+                    codec.encodeAccess(access), 1, now);
+            configs.saveAndFlush(config);
+            return "CREATE";
+        }
+        config = existing.get();
+        WorkspaceAppLayout current = codec.decodeLayout(
+                config.getLayoutJson());
+        List<WorkspaceAppShell.NavNode> mergedNav = new ArrayList<>(
+                templateNav);
+        if (current.shell() != null) {
+            for (WorkspaceAppShell.NavNode node
+                    : current.shell().navigation()) {
+                if (!node.id().startsWith(TEMPLATE_NODE_PREFIX)) {
+                    mergedNav.add(node);
+                }
+            }
+        }
+        WorkspaceAppShell shell = new WorkspaceAppShell(
+                WorkspaceAppShell.VERSION,
+                current.shell() == null ? List.of()
+                        : current.shell().header(),
+                mergedNav);
+        pages = templatePageMounts(shellNode, placeholders,
+                codec.decodePages(config.getPagesJson()));
+        layout = current.withTemplate(shell, placeholders, personas,
+                hash, landingSegment(shellNode, pages));
+        WorkspaceAppAccess oldAccess = codec.decodeAccess(
+                config.getAccessJson(),
+                codec.decodeStrings(config.getUsersAccessJson()),
+                codec.decodeStrings(config.getGroupsAccessJson()),
+                tenant, appKey);
+        access = templateAccess(shellNode, personas, oldAccess);
+        permissionSync.sync(tenant, appKey, actor, Set.of("admin"),
+                oldAccess, codec.decodePages(config.getPagesJson()),
+                access, pages);
+        config.update(workspaceKey, true, config.getUrlSegment(),
+                config.getIcon(), config.getTheme(),
+                config.getSortOrder(),
+                codec.encodeStrings(access.legacyUsers()),
+                codec.encodeStrings(access.legacyGroups()),
+                codec.encodePages(pages), codec.encodeLayout(layout),
+                codec.encodeAccess(access), now);
+        configs.saveAndFlush(config);
+        return "ALREADY_INSTALLED".equals(state) ? state : "CREATE";
+    }
+
+    private WorkspaceAppShell.NavNode templateNavNode(
+            JsonNode node,
+            List<WorkspaceAppLayout.Persona> personas) {
+        String id = TEMPLATE_NODE_PREFIX
+                + node.path("id").asText("node");
+        String type = node.path("type").asText("item");
+        JsonNode labels = node.path("labels");
+        if (labels.isMissingNode()) {
+            labels = node.path("label");
+        }
+        WorkspaceAppShell.Label label = new WorkspaceAppShell.Label(
+                codec.text(labels, WorkspaceAppFields.VI),
+                codec.text(labels, WorkspaceAppFields.EN));
+        List<String> accessGroups = new ArrayList<>(
+                codec.strings(node.get("accessGroups"),
+                        "accessGroups"));
+        accessGroups.addAll(codec.strings(node.get("groups"),
+                "groups"));
+        for (JsonNode personaKey : node.path("personas")) {
+            personas.stream()
+                    .filter(persona -> persona.key()
+                            .equals(personaKey.asText()))
+                    .forEach(persona -> persona.groups().stream()
+                            .filter(group -> !accessGroups
+                                    .contains(group))
+                            .forEach(accessGroups::add));
+        }
+        List<WorkspaceAppShell.NavNode> children = new ArrayList<>();
+        for (JsonNode child : node.path("children")) {
+            children.add(templateNavNode(child, personas));
+        }
+        String pageKey = codec.text(node, "pageKey");
+        String placeholderKey = codec.text(node, "placeholderKey");
+        String targetKind = null;
+        String targetKey = null;
+        String path = null;
+        if ("item".equals(type)) {
+            if (placeholderKey != null) {
+                targetKind = "placeholder";
+                targetKey = placeholderKey;
+                path = slug(placeholderKey);
+            } else {
+                targetKind = "page";
+                targetKey = pageKey;
+                path = slug(pageKey);
+            }
+        }
+        return new WorkspaceAppShell.NavNode(id, type, label,
+                codec.text(node, "icon"), path, targetKind, targetKey,
+                WorkspaceAppShell.BADGE_NONE, accessGroups, List.of(),
+                node.path("hidden").asBoolean(false), children);
+    }
+
+    /** Mount mọi Trang mẫu menu/placeholder trỏ tới, giữ mount cũ. */
+    private List<WorkspaceAppPageMount> templatePageMounts(
+            JsonNode shellNode,
+            List<WorkspaceAppLayout.Placeholder> placeholders,
+            List<WorkspaceAppPageMount> existing) {
+        Map<String, WorkspaceAppPageMount> byKey =
+                new LinkedHashMap<>();
+        existing.forEach(mount -> byKey.put(mount.pageKey(), mount));
+        Set<String> wanted = new java.util.LinkedHashSet<>();
+        collectMenuPages(shellNode.path("menu"), wanted);
+        for (WorkspaceAppLayout.Placeholder placeholder
+                : placeholders) {
+            if (placeholder.fallbackPageKey() != null) {
+                wanted.add(placeholder.fallbackPageKey());
+            }
+            placeholder.bindings().forEach(binding -> wanted.add(
+                    binding.pageKey()));
+        }
+        int order = byKey.values().stream()
+                .mapToInt(WorkspaceAppPageMount::order).max()
+                .orElse(0);
+        for (String pageKey : wanted) {
+            if (pageKey == null || byKey.containsKey(pageKey)) {
+                continue;
+            }
+            order += WorkspaceAppDefaults.ORDER_STEP;
+            byKey.put(pageKey, new WorkspaceAppPageMount(pageKey,
+                    slug(pageKey), pageKey, pageKey, order, List.of(),
+                    WorkspaceAppPageMount.DEFAULT_ICON, null, null,
+                    true, null));
+        }
+        return codec.sorted(new ArrayList<>(byKey.values()));
+    }
+
+    private void collectMenuPages(JsonNode nodes, Set<String> wanted) {
+        for (JsonNode node : nodes) {
+            String pageKey = codec.text(node, "pageKey");
+            if (pageKey != null) {
+                wanted.add(pageKey);
+            }
+            collectMenuPages(node.path("children"), wanted);
+        }
+    }
+
+    private String landingSegment(JsonNode shellNode,
+                                  List<WorkspaceAppPageMount> pages) {
+        String landing = codec.text(shellNode, "landingPageKey");
+        if (landing == null) {
+            return null;
+        }
+        return pages.stream()
+                .filter(mount -> mount.pageKey().equals(landing))
+                .map(WorkspaceAppPageMount::urlSegment)
+                .findFirst().orElse(slug(landing));
+    }
+
+    private WorkspaceAppAccess templateAccess(
+            JsonNode shellNode,
+            List<WorkspaceAppLayout.Persona> personas,
+            WorkspaceAppAccess existing) {
+        JsonNode accessNode = shellNode.path("access");
+        String mode = codec.text(accessNode, "mode");
+        if (!WorkspaceAppAccess.MODE_RESTRICTED.equals(mode)) {
+            return existing;
+        }
+        List<WorkspaceAppAccess.Subject> subjects = new ArrayList<>(
+                existing.subjects());
+        Set<String> groups = new java.util.LinkedHashSet<>(
+                codec.strings(accessNode.get("groups"), "groups"));
+        for (JsonNode personaKey : accessNode.path("personas")) {
+            personas.stream()
+                    .filter(persona -> persona.key()
+                            .equals(personaKey.asText()))
+                    .forEach(persona -> groups.addAll(
+                            persona.groups()));
+        }
+        for (String group : groups) {
+            WorkspaceAppAccess.Subject subject =
+                    new WorkspaceAppAccess.Subject(
+                            WorkspaceAppAccess.SUBJECT_GROUP, group);
+            if (!subjects.contains(subject)) {
+                subjects.add(subject);
+            }
+        }
+        return new WorkspaceAppAccess(
+                WorkspaceAppAccess.MODE_RESTRICTED, subjects,
+                existing.scopes(), existing.rowAccess());
     }
 
     /**

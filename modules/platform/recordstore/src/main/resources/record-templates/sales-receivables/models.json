@@ -1,0 +1,643 @@
+[
+  {
+    "modelType": "dataDictionary",
+    "key": "arDictionary",
+    "labels": {
+      "vi": "Từ điển phải thu",
+      "en": "Receivables dictionary"
+    },
+    "definition": {
+      "key": "arDictionary",
+      "name": "Từ điển phải thu",
+      "types": [
+        {
+          "name": "Allocation",
+          "kind": "OBJECT",
+          "fields": [
+            {
+              "name": "code",
+              "typeRef": "string",
+              "required": true,
+              "labels": {
+                "vi": "Mã",
+                "en": "Code"
+              }
+            },
+            {
+              "name": "amount",
+              "typeRef": "decimal",
+              "required": true,
+              "labels": {
+                "vi": "Số tiền",
+                "en": "Amount"
+              }
+            }
+          ]
+        },
+        {
+          "name": "AllocationStatus",
+          "kind": "ENUM",
+          "enumValues": [
+            "DRAFT",
+            "CONFIRMED",
+            "CANCELLED"
+          ]
+        }
+      ],
+      "version": 0
+    }
+  },
+  {
+    "modelType": "dataObject",
+    "key": "arAllocationObject",
+    "labels": {
+      "vi": "Đối tượng phân bổ",
+      "en": "Allocation object"
+    },
+    "definition": {
+      "key": "arAllocationObject",
+      "name": "Đối tượng phân bổ",
+      "dictionaryKey": "arDictionary",
+      "typeName": "Allocation",
+      "storageType": "INTERNAL",
+      "allowedGroups": [
+        "accountant",
+        "manager"
+      ],
+      "version": 0
+    }
+  },
+  {
+    "modelType": "masterData",
+    "key": "arCollectionReason",
+    "labels": {
+      "vi": "Lý do thu nợ",
+      "en": "Collection reasons"
+    },
+    "definition": {
+      "key": "arCollectionReason",
+      "name": "Lý do thu nợ",
+      "items": [
+        {
+          "id": "due",
+          "label": "Đến hạn",
+          "value": "DUE",
+          "sortOrder": 1,
+          "favorite": true,
+          "attributes": {}
+        },
+        {
+          "id": "overdue",
+          "label": "Quá hạn",
+          "value": "OVERDUE",
+          "sortOrder": 2,
+          "favorite": false,
+          "attributes": {}
+        }
+      ],
+      "version": 0
+    }
+  },
+  {
+    "modelType": "service",
+    "key": "arCustomerLookup",
+    "labels": {
+      "vi": "Tra cứu khách hàng",
+      "en": "Customer lookup"
+    },
+    "definition": {
+      "key": "arCustomerLookup",
+      "name": "Tra cứu khách hàng",
+      "type": "REST",
+      "baseUrl": "https://example.invalid/api",
+      "auth": {
+        "type": "NONE",
+        "secretRef": ""
+      },
+      "version": 0,
+      "operations": {
+        "lookup": {
+          "key": "lookup",
+          "type": "lookup",
+          "method": "GET",
+          "pathTemplate": "/customers/{code}",
+          "headers": {},
+          "bodyTemplate": "",
+          "inputParameters": [
+            {
+              "name": "code",
+              "type": "string",
+              "required": true
+            }
+          ],
+          "outputParameters": [
+            {
+              "name": "name",
+              "type": "string",
+              "required": false
+            }
+          ],
+          "errorParameters": [],
+          "script": "",
+          "beanName": "",
+          "sql": ""
+        }
+      },
+      "allowedGroups": [
+        "accountant",
+        "manager"
+      ]
+    }
+  },
+  {
+    "modelType": "notification",
+    "key": "arOverdueNotice",
+    "labels": {
+      "vi": "Nhắc quá hạn",
+      "en": "Overdue notice"
+    },
+    "definition": {
+      "key": "arOverdueNotice",
+      "name": "Nhắc quá hạn",
+      "description": "Nhắc hoá đơn quá hạn cho bán hàng/kế toán",
+      "inputParameters": [
+        {
+          "name": "invoiceCode",
+          "label": "Hoá đơn",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "entries": [
+        {
+          "event": "custom",
+          "customEventKey": "arOverdue",
+          "deliveryMethods": [
+            "email"
+          ],
+          "recipients": [
+            "groups"
+          ],
+          "users": [],
+          "groups": [
+            "sales",
+            "accountant"
+          ],
+          "title": "Hoá đơn quá hạn ${invoiceCode}",
+          "body": "Hoá đơn ${invoiceCode} đã quá hạn thanh toán.",
+          "titleSource": "text",
+          "bodySource": "text"
+        }
+      ]
+    }
+  },
+  {
+    "modelType": "sla",
+    "key": "arCollectionSla",
+    "labels": {
+      "vi": "SLA thu nợ",
+      "en": "Collection SLA"
+    },
+    "definition": {
+      "key": "arCollectionSla",
+      "name": "SLA thu nợ",
+      "description": "Thu nợ trong 5 ngày làm việc",
+      "slaType": "completion",
+      "businessCalendarType": "working_week",
+      "businessCalendarValue": "sunday",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "completionDueDateValue": "5",
+      "completionDueDateTimeUnit": "day",
+      "suspendAllowed": true,
+      "suspendAllowedRoles": [
+        "assignee"
+      ],
+      "initializationDefinitions": [],
+      "assignmentDefinitions": [],
+      "escalationDefinitions": [],
+      "completionDefinitions": []
+    }
+  },
+  {
+    "modelType": "query",
+    "key": "arOpenAllocations",
+    "labels": {
+      "vi": "Phân bổ chưa xác nhận",
+      "en": "Open allocations"
+    },
+    "definition": {
+      "key": "arOpenAllocations",
+      "name": "Phân bổ chưa xác nhận",
+      "type": "template-query",
+      "subType": "safe-query",
+      "sourceIndex": "case-instances",
+      "parameters": {},
+      "sortParameters": {},
+      "templateFilter": "<#ftl output_format=\"JSON\">{\"bool\":{\"must\":[{\"term\":{\"caseDefinitionKey\":\"arCollectionCase\"}}]}}",
+      "aggregations": [
+        {
+          "name": "total",
+          "type": "count"
+        }
+      ]
+    }
+  },
+  {
+    "modelType": "action",
+    "key": "arConfirmAllocation",
+    "labels": {
+      "vi": "Xác nhận phân bổ",
+      "en": "Confirm allocation"
+    },
+    "definition": {
+      "key": "arConfirmAllocation",
+      "name": "Xác nhận phân bổ",
+      "botKey": "cmmn-cancel-case-bot",
+      "icon": "archive/regular",
+      "ignoreConfirmationMessage": false,
+      "config": {},
+      "global": true,
+      "scopeType": "cmmn",
+      "channels": [
+        "quick-menu"
+      ],
+      "mappedTypes": [],
+      "mappedSubTypes": [],
+      "mappedStates": [
+        "ACTIVE"
+      ],
+      "mappedSubStates": [],
+      "permissionGroups": [
+        "accountant",
+        "treasurer"
+      ],
+      "permissionUserIdentityLinkTypes": [],
+      "labels": {
+        "vi": {
+          "name": "Xác nhận phân bổ"
+        },
+        "en": {
+          "name": "Confirm allocation"
+        }
+      }
+    }
+  },
+  {
+    "modelType": "dashboardComponent",
+    "key": "arAllocationKpi",
+    "labels": {
+      "vi": "KPI phân bổ",
+      "en": "Allocation KPI"
+    },
+    "definition": {
+      "key": "arAllocationKpi",
+      "name": "KPI phân bổ",
+      "description": "Phân bổ thu tiền theo trạng thái",
+      "type": "barChart",
+      "subType": null,
+      "category": "case",
+      "inputParameters": [],
+      "configuration": {
+        "source": "cases",
+        "labelField": "status",
+        "aggregate": "count"
+      },
+      "options": {},
+      "queryResultMapping": {
+        "aggregationDefinitions": [
+          {
+            "name": "count"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "modelType": "report",
+    "key": "ar_allocation_statement",
+    "labels": {
+      "vi": "Bảng kê phân bổ thu tiền",
+      "en": "Allocation statement"
+    },
+    "definition": {
+      "schemaVersion": 1,
+      "key": "ar_allocation_statement",
+      "name": "Bảng kê phân bổ thu tiền",
+      "locale": "vi-VN",
+      "page": {
+        "size": "A4",
+        "orientation": "PORTRAIT",
+        "margins": {
+          "top": {
+            "value": 12,
+            "unit": "mm"
+          },
+          "right": {
+            "value": 12,
+            "unit": "mm"
+          },
+          "bottom": {
+            "value": 12,
+            "unit": "mm"
+          },
+          "left": {
+            "value": 12,
+            "unit": "mm"
+          }
+        }
+      },
+      "parameters": [],
+      "dataset": {
+        "sourceType": "RECORD_TYPE",
+        "sourceKey": "fin_ar_allocation",
+        "maxRows": 10000,
+        "fields": [
+          {
+            "key": "code",
+            "label": "Mã",
+            "type": "STRING"
+          },
+          {
+            "key": "partnerCode",
+            "label": "Khách hàng",
+            "type": "STRING"
+          },
+          {
+            "key": "amount",
+            "label": "Số tiền",
+            "type": "MONEY"
+          }
+        ]
+      },
+      "variables": [
+        {
+          "key": "grandTotal",
+          "calculation": "SUM",
+          "resetScope": "REPORT",
+          "evaluationTime": "REPORT",
+          "expression": {
+            "kind": "FIELD",
+            "ref": "amount"
+          }
+        }
+      ],
+      "bands": [
+        {
+          "key": "title",
+          "type": "TITLE",
+          "height": {
+            "value": 18,
+            "unit": "mm"
+          },
+          "elements": [
+            {
+              "key": "titleText",
+              "type": "TEXT",
+              "x": {
+                "value": 0,
+                "unit": "mm"
+              },
+              "y": {
+                "value": 0,
+                "unit": "mm"
+              },
+              "width": {
+                "value": 186,
+                "unit": "mm"
+              },
+              "height": {
+                "value": 8,
+                "unit": "mm"
+              },
+              "text": "Bảng kê phân bổ thu tiền"
+            }
+          ]
+        },
+        {
+          "key": "detail",
+          "type": "DETAIL",
+          "height": {
+            "value": 8,
+            "unit": "mm"
+          },
+          "elements": [
+            {
+              "key": "lines",
+              "type": "TABLE",
+              "x": {
+                "value": 0,
+                "unit": "mm"
+              },
+              "y": {
+                "value": 0,
+                "unit": "mm"
+              },
+              "width": {
+                "value": 186,
+                "unit": "mm"
+              },
+              "height": {
+                "value": 8,
+                "unit": "mm"
+              },
+              "table": {
+                "repeatHeader": true,
+                "columns": [
+                  {
+                    "key": "code",
+                    "label": "Mã",
+                    "width": {
+                      "value": 50,
+                      "unit": "mm"
+                    },
+                    "expression": {
+                      "kind": "FIELD",
+                      "ref": "code"
+                    }
+                  },
+                  {
+                    "key": "partnerCode",
+                    "label": "Khách hàng",
+                    "width": {
+                      "value": 60,
+                      "unit": "mm"
+                    },
+                    "expression": {
+                      "kind": "FIELD",
+                      "ref": "partnerCode"
+                    }
+                  },
+                  {
+                    "key": "amount",
+                    "label": "Số tiền",
+                    "width": {
+                      "value": 76,
+                      "unit": "mm"
+                    },
+                    "format": "#,##0",
+                    "expression": {
+                      "kind": "FIELD",
+                      "ref": "amount"
+                    },
+                    "footerExpression": {
+                      "kind": "VARIABLE",
+                      "ref": "grandTotal"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "key": "pageFooter",
+          "type": "PAGE_FOOTER",
+          "height": {
+            "value": 8,
+            "unit": "mm"
+          },
+          "elements": [
+            {
+              "key": "pageNumber",
+              "type": "PAGE_NUMBER",
+              "x": {
+                "value": 150,
+                "unit": "mm"
+              },
+              "y": {
+                "value": 0,
+                "unit": "mm"
+              },
+              "width": {
+                "value": 36,
+                "unit": "mm"
+              },
+              "height": {
+                "value": 8,
+                "unit": "mm"
+              }
+            }
+          ]
+        }
+      ],
+      "acl": [
+        {
+          "subjectType": "group",
+          "subjectId": "accountant",
+          "action": "view",
+          "effect": "allow"
+        },
+        {
+          "subjectType": "group",
+          "subjectId": "manager",
+          "action": "view",
+          "effect": "allow"
+        }
+      ]
+    }
+  },
+  {
+    "modelType": "dmn",
+    "key": "creditLimitDecision",
+    "labels": {
+      "vi": "Quyết định hạn mức",
+      "en": "Credit limit decision"
+    },
+    "definition": {
+      "name": "Quyết định hạn mức",
+      "content": {
+        "nodes": [
+          {
+            "id": "creditLimitDecision",
+            "type": "decision",
+            "label": "Credit limit",
+            "props": {}
+          }
+        ],
+        "edges": []
+      },
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><definitions xmlns=\"https://www.omg.org/spec/DMN/20191111/MODEL/\" id=\"defs\" name=\"Credit limit\" namespace=\"http://example/sales\"><decision id=\"creditLimitDecision\" name=\"Credit limit\"><decisionTable id=\"table\" hitPolicy=\"FIRST\"><input id=\"in1\" label=\"Requested limit\"><inputExpression id=\"ie\" typeRef=\"number\"><text>requestedLimit</text></inputExpression></input><output id=\"out1\" label=\"Decision\" name=\"decision\" typeRef=\"string\"/><rule id=\"r1\"><inputEntry id=\"ie1\"><text>&lt;= 100000000</text></inputEntry><outputEntry id=\"oe1\"><text>\"AUTO\"</text></outputEntry></rule><rule id=\"r2\"><inputEntry id=\"ie2\"><text>&gt; 100000000</text></inputEntry><outputEntry id=\"oe2\"><text>\"MANAGER\"</text></outputEntry></rule></decisionTable></decision></definitions>"
+    }
+  },
+  {
+    "modelType": "bpmn",
+    "key": "creditLimitApproval",
+    "labels": {
+      "vi": "Duyệt hạn mức tín dụng",
+      "en": "Credit limit approval"
+    },
+    "definition": {
+      "name": "Duyệt hạn mức tín dụng",
+      "content": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "startEvent",
+            "label": "Start",
+            "props": {}
+          },
+          {
+            "id": "review",
+            "type": "userTask",
+            "label": "Review credit limit",
+            "props": {
+              "candidateGroups": "manager"
+            }
+          },
+          {
+            "id": "end",
+            "type": "endEvent",
+            "label": "End",
+            "props": {}
+          }
+        ],
+        "edges": [
+          {
+            "id": "f1",
+            "source": "start",
+            "target": "review"
+          },
+          {
+            "id": "f2",
+            "source": "review",
+            "target": "end"
+          }
+        ]
+      },
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><definitions xmlns=\"http://www.omg.org/spec/BPMN/20100524/MODEL\" xmlns:flowable=\"http://flowable.org/bpmn\" id=\"defs\" targetNamespace=\"http://example/sales\"><process id=\"creditLimitApproval\" name=\"Credit limit approval\" isExecutable=\"true\"><startEvent id=\"start\" name=\"Start\"/><sequenceFlow id=\"f1\" sourceRef=\"start\" targetRef=\"review\"/><userTask id=\"review\" name=\"Review credit limit\" flowable:candidateGroups=\"manager\"/><sequenceFlow id=\"f2\" sourceRef=\"review\" targetRef=\"end\"/><endEvent id=\"end\" name=\"End\"/></process></definitions>"
+    }
+  },
+  {
+    "modelType": "cmmn",
+    "key": "arCollectionCase",
+    "labels": {
+      "vi": "Thu nợ phải thu",
+      "en": "Receivables collection"
+    },
+    "definition": {
+      "name": "Thu nợ phải thu",
+      "content": {
+        "nodes": [
+          {
+            "id": "contactCustomer",
+            "type": "humanTask",
+            "label": "Contact customer",
+            "props": {
+              "candidateGroups": "sales"
+            }
+          },
+          {
+            "id": "reconcile",
+            "type": "humanTask",
+            "label": "Reconcile allocation",
+            "props": {
+              "candidateGroups": "accountant"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><definitions xmlns=\"http://www.omg.org/spec/CMMN/20151109/MODEL\" targetNamespace=\"http://example/sales\"><case id=\"arCollectionCase\" name=\"Receivables collection\"><casePlanModel id=\"plan\"><planItem id=\"pi_contact\" definitionRef=\"contactCustomer\"/><planItem id=\"pi_reconcile\" definitionRef=\"reconcile\"/><humanTask id=\"contactCustomer\" name=\"Contact customer\"/><humanTask id=\"reconcile\" name=\"Reconcile allocation\"/></casePlanModel></case></definitions>"
+    }
+  }
+]

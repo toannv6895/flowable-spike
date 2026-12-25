@@ -1,3 +1,4 @@
+# Marketplace/application template 2026-12-25: design adapters publish model/app/screen cua goi (design->recordstore 1->6), app-package deploy report qua report api port (design->report=2 moi, report api 2->4 ReportAclEntry/ReportDefinitionPort), workspaceapp hash vo ung dung (workspaceapp->recordstore 7->8), recordstore api 52/160->55/170 + framework 7->9 (TemplateModelPublisher/TemplateAppPublisher/TemplateContentHash), cross 1198->1206, moduleEdges 210->211. Exact, no buffer; architect review khi merge.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
 # Branch review merge 2026-12-25: apiSurfaceFormPublicMembers 287->289 exact do 2 hang schema FieldWrapper ACCESSIBILITY_TEXT/HEADING_LEVEL (sailwind-learnings), khong canh/module moi, khong buffer.
 # Grid full integrator 2026-12-25 (ADR-0012): grid backend trong
@@ -587,8 +588,8 @@
 # kernelImports +1 (ApiHeaders), apiSurfaceDesign +1 (model type
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=42
-metric.crossModuleImports=1198
-metric.moduleEdges=210
+metric.crossModuleImports=1206
+metric.moduleEdges=211
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -694,10 +695,10 @@ metric.frameworkApiExpression=0
 metric.apiSurfaceRecordmodelClasses=14
 metric.apiSurfaceRecordmodelPublicMembers=67
 metric.frameworkApiRecordmodel=9
-metric.apiSurfaceRecordstoreClasses=52
-metric.apiSurfaceRecordstorePublicMembers=160
-metric.frameworkApiRecordstore=7
-metric.apiSurfaceReportClasses=2
+metric.apiSurfaceRecordstoreClasses=55
+metric.apiSurfaceRecordstorePublicMembers=170
+metric.frameworkApiRecordstore=9
+metric.apiSurfaceReportClasses=4
 metric.apiSurfaceReportPublicMembers=6
 metric.frameworkApiReport=0
 edge.action->cmmn=2
@@ -766,7 +767,8 @@ edge.design->masterdata=3
 edge.design->notification=3
 edge.design->page=4
 edge.design->query=2
-edge.design->recordstore=1
+edge.design->recordstore=6
+edge.design->report=2
 edge.design->security=6
 edge.design->serviceregistry=3
 edge.design->sla=2
@@ -908,7 +910,7 @@ edge.workspaceapp->design=6
 edge.workspaceapp->engineshared=2
 edge.workspaceapp->governance=1
 edge.workspaceapp->page=3
-edge.workspaceapp->recordstore=7
+edge.workspaceapp->recordstore=8
 edge.workspaceapp->security=7
 internal.businessapimodel->design.application=1
 internal.businessapimodel->design.infrastructure=2

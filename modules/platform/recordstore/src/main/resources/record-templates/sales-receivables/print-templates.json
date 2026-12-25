@@ -1,0 +1,22 @@
+[
+  {
+    "key": "ar_allocation_print",
+    "labels": {
+      "vi": "In phiếu phân bổ",
+      "en": "Print allocation"
+    },
+    "definition": {
+      "typeKey": "fin_ar_allocation",
+      "titleField": "code",
+      "fields": [
+        "code",
+        "partnerCode",
+        "invoiceCode",
+        "receiptCode",
+        "amount",
+        "allocatedOn",
+        "branch"
+      ]
+    }
+  }
+]

@@ -197,6 +197,18 @@ public class WorkspaceAppConfigCodec {
         if (layout.shell() != null) {
             node.set(WorkspaceAppFields.SHELL, encodeShell(layout.shell()));
         }
+        if (!layout.placeholders().isEmpty()) {
+            node.set(WorkspaceAppFields.PLACEHOLDERS,
+                    encodePlaceholders(layout.placeholders()));
+        }
+        if (!layout.personas().isEmpty()) {
+            node.set(WorkspaceAppFields.PERSONAS,
+                    encodePersonas(layout.personas()));
+        }
+        if (layout.templateHash() != null) {
+            node.put(WorkspaceAppFields.TEMPLATE_HASH,
+                    layout.templateHash());
+        }
         return node.toString();
     }
 
@@ -273,7 +285,11 @@ public class WorkspaceAppConfigCodec {
                                 WorkspaceAppFields.SHOW_FAVORITES,
                                 true, "layout.navigation")),
                 text(node, WorkspaceAppFields.LANDING_PAGE_URL),
-                decodeShell(node.get(WorkspaceAppFields.SHELL)));
+                decodeShell(node.get(WorkspaceAppFields.SHELL)),
+                decodePlaceholders(
+                        node.get(WorkspaceAppFields.PLACEHOLDERS)),
+                decodePersonas(node.get(WorkspaceAppFields.PERSONAS)),
+                text(node, WorkspaceAppFields.TEMPLATE_HASH));
     }
 
     public Map<String, Object> layoutView(WorkspaceAppLayout layout) {
@@ -301,6 +317,10 @@ public class WorkspaceAppConfigCodec {
         view.put(WorkspaceAppFields.NAVIGATION, navigation);
         view.put(WorkspaceAppFields.LANDING_PAGE_URL, layout.landingPageUrl());
         view.put(WorkspaceAppFields.SHELL, shellView(layout.shell()));
+        view.put(WorkspaceAppFields.PLACEHOLDERS,
+                placeholderView(layout.placeholders()));
+        view.put(WorkspaceAppFields.PERSONAS,
+                personaView(layout.personas()));
         return view;
     }
 
@@ -723,6 +743,171 @@ public class WorkspaceAppConfigCodec {
                             List<String> values) {
         ArrayNode array = node.putArray(field);
         values.forEach(array::add);
+    }
+
+    public ArrayNode
+            encodePlaceholders(
+                    List<WorkspaceAppLayout.Placeholder> placeholders) {
+        var array = objectMapper.createArrayNode();
+        for (WorkspaceAppLayout.Placeholder placeholder
+                : placeholders) {
+            var entry = array.addObject();
+            entry.put(WorkspaceAppFields.KEY, placeholder.key());
+            var label = entry.putObject(WorkspaceAppFields.LABEL);
+            label.put(WorkspaceAppFields.VI, placeholder.labelVi());
+            label.put(WorkspaceAppFields.EN, placeholder.labelEn());
+            if (placeholder.fallbackPageKey() != null) {
+                entry.put(WorkspaceAppFields.FALLBACK_PAGE_KEY,
+                        placeholder.fallbackPageKey());
+            }
+            var bindings = entry.putArray(
+                    WorkspaceAppFields.BINDINGS);
+            for (WorkspaceAppLayout.Placeholder.Binding binding
+                    : placeholder.bindings()) {
+                var item = bindings.addObject();
+                var personas = item.putArray(
+                        WorkspaceAppFields.PERSONAS);
+                binding.personas().forEach(personas::add);
+                var groups = item.putArray(WorkspaceAppFields.GROUPS);
+                binding.groups().forEach(groups::add);
+                item.put(WorkspaceAppFields.PAGE_KEY,
+                        binding.pageKey());
+            }
+        }
+        return array;
+    }
+
+    public List<WorkspaceAppLayout.Placeholder> decodePlaceholders(
+            JsonNode node) {
+        if (node == null || node.isNull()) {
+            return List.of();
+        }
+        if (!node.isArray()) {
+            throw corrupt("layout.placeholders must be an array");
+        }
+        List<WorkspaceAppLayout.Placeholder> out = new ArrayList<>();
+        for (JsonNode entry : node) {
+            List<WorkspaceAppLayout.Placeholder.Binding> bindings =
+                    new ArrayList<>();
+            for (JsonNode binding : entry.path(
+                    WorkspaceAppFields.BINDINGS)) {
+                bindings.add(new WorkspaceAppLayout.Placeholder
+                        .Binding(
+                                strings(binding.get(
+                                        WorkspaceAppFields.PERSONAS),
+                                        WorkspaceAppFields.PERSONAS),
+                                strings(binding.get(
+                                        WorkspaceAppFields.GROUPS),
+                                        WorkspaceAppFields.GROUPS),
+                                text(binding,
+                                        WorkspaceAppFields.PAGE_KEY)));
+            }
+            JsonNode label = entry.path(WorkspaceAppFields.LABEL);
+            out.add(new WorkspaceAppLayout.Placeholder(
+                    text(entry, WorkspaceAppFields.KEY),
+                    text(label, WorkspaceAppFields.VI),
+                    text(label, WorkspaceAppFields.EN),
+                    text(entry, WorkspaceAppFields.FALLBACK_PAGE_KEY),
+                    bindings));
+        }
+        return out;
+    }
+
+    public ArrayNode
+            encodePersonas(List<WorkspaceAppLayout.Persona> personas) {
+        var array = objectMapper.createArrayNode();
+        for (WorkspaceAppLayout.Persona persona : personas) {
+            var entry = array.addObject();
+            entry.put(WorkspaceAppFields.KEY, persona.key());
+            var label = entry.putObject(WorkspaceAppFields.LABEL);
+            label.put(WorkspaceAppFields.VI, persona.labelVi());
+            label.put(WorkspaceAppFields.EN, persona.labelEn());
+            var groups = entry.putArray(WorkspaceAppFields.GROUPS);
+            persona.groups().forEach(groups::add);
+            var roles = entry.putArray(WorkspaceAppFields.ROLES);
+            persona.roles().forEach(roles::add);
+        }
+        return array;
+    }
+
+    public List<WorkspaceAppLayout.Persona> decodePersonas(
+            JsonNode node) {
+        if (node == null || node.isNull()) {
+            return List.of();
+        }
+        if (!node.isArray()) {
+            throw corrupt("layout.personas must be an array");
+        }
+        List<WorkspaceAppLayout.Persona> out = new ArrayList<>();
+        for (JsonNode entry : node) {
+            JsonNode label = entry.path(WorkspaceAppFields.LABEL);
+            // personas.json của gói dùng labels, layout dùng label.
+            if (label.isMissingNode()) {
+                label = entry.path("labels");
+            }
+            out.add(new WorkspaceAppLayout.Persona(
+                    text(entry, WorkspaceAppFields.KEY),
+                    text(label, WorkspaceAppFields.VI),
+                    text(label, WorkspaceAppFields.EN),
+                    strings(entry.get(WorkspaceAppFields.GROUPS),
+                            WorkspaceAppFields.GROUPS),
+                    strings(entry.get(WorkspaceAppFields.ROLES),
+                            WorkspaceAppFields.ROLES)));
+        }
+        return out;
+    }
+
+    public List<Map<String, Object>> placeholderView(
+            List<WorkspaceAppLayout.Placeholder> placeholders) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (WorkspaceAppLayout.Placeholder placeholder
+                : placeholders) {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put(WorkspaceAppFields.KEY, placeholder.key());
+            view.put(WorkspaceAppFields.LABEL, Map.of(
+                    WorkspaceAppFields.VI,
+                    placeholder.labelVi() == null ? placeholder.key()
+                            : placeholder.labelVi(),
+                    WorkspaceAppFields.EN,
+                    placeholder.labelEn() == null ? placeholder.key()
+                            : placeholder.labelEn()));
+            view.put(WorkspaceAppFields.FALLBACK_PAGE_KEY,
+                    placeholder.fallbackPageKey());
+            view.put(WorkspaceAppFields.BINDINGS,
+                    placeholder.bindings().stream().map(binding -> {
+                        Map<String, Object> item =
+                                new LinkedHashMap<>();
+                        item.put(WorkspaceAppFields.PERSONAS,
+                                binding.personas());
+                        item.put(WorkspaceAppFields.GROUPS,
+                                binding.groups());
+                        item.put(WorkspaceAppFields.PAGE_KEY,
+                                binding.pageKey());
+                        return item;
+                    }).toList());
+            out.add(view);
+        }
+        return out;
+    }
+
+    public List<Map<String, Object>> personaView(
+            List<WorkspaceAppLayout.Persona> personas) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (WorkspaceAppLayout.Persona persona : personas) {
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put(WorkspaceAppFields.KEY, persona.key());
+            view.put(WorkspaceAppFields.LABEL, Map.of(
+                    WorkspaceAppFields.VI,
+                    persona.labelVi() == null ? persona.key()
+                            : persona.labelVi(),
+                    WorkspaceAppFields.EN,
+                    persona.labelEn() == null ? persona.key()
+                            : persona.labelEn()));
+            view.put(WorkspaceAppFields.GROUPS, persona.groups());
+            view.put(WorkspaceAppFields.ROLES, persona.roles());
+            out.add(view);
+        }
+        return out;
     }
 
     /**

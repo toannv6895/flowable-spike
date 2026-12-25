@@ -1,0 +1,70 @@
+[
+  {
+    "group": "sales",
+    "labels": {
+      "vi": "Bán hàng & Phải thu — bán hàng",
+      "en": "Sales & Receivables — sales"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "accountant",
+    "labels": {
+      "vi": "Bán hàng & Phải thu — kế toán",
+      "en": "Sales & Receivables — accountant"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "treasurer",
+    "labels": {
+      "vi": "Bán hàng & Phải thu — thủ quỹ",
+      "en": "Sales & Receivables — treasurer"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  },
+  {
+    "group": "manager",
+    "labels": {
+      "vi": "Bán hàng & Phải thu — quản lý",
+      "en": "Sales & Receivables — manager"
+    },
+    "permissions": [
+      "work:task:view",
+      "work:task:update",
+      "work:case:view",
+      "data:record:view",
+      "data:record:create",
+      "data:record:update",
+      "dashboard:dashboard:view",
+      "identity:org:view"
+    ]
+  }
+]

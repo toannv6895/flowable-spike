@@ -131,6 +131,55 @@ public class TemplateScreenPublisherAdapter
         return current;
     }
 
+    @Override
+    public String currentHash(String tenantId, Screen screen) {
+        String existing = existingJson(tenantId, screen);
+        return existing == null ? null
+                : com.example.spike.recordstore.api.TemplateContentHash
+                        .of(mapper.readTree(existing));
+    }
+
+    @Override
+    public String hashOf(String schemaJson) {
+        return com.example.spike.recordstore.api.TemplateContentHash
+                .of(schemaJson);
+    }
+
+    /**
+     * Nâng cấp/rollback màn hình chưa tuỳ biến: deploy version mới
+     * qua đúng validator form/page, gắn lại app/mount như publish.
+     */
+    @Override
+    public State publishUpgrade(String tenantId, String actor,
+                                Screen screen) {
+        JsonNode content = mapper.readTree(screen.schemaJson());
+        if ("page".equals(screen.modelType())) {
+            pages.deployForKeyInternal(tenantId, screen.key(), content,
+                    actor);
+        } else {
+            forms.deployForKeyInternal(tenantId, screen.key(), content,
+                    actor);
+        }
+        if (screen.hasWorkspaceApp()) {
+            registry.ensureWorkspaceApp(tenantId,
+                    screen.workspaceKey(), screen.workspaceName(),
+                    screen.appKey(), screen.appName(), actor);
+            registry.assignModelToApp(tenantId, screen.modelType(),
+                    screen.key(), screen.workspaceKey(),
+                    screen.appKey(), actor);
+            if ("page".equals(screen.modelType())) {
+                var workspaceApp = workspaceAppProvider == null
+                        ? null : workspaceAppProvider.getIfAvailable();
+                if (workspaceApp != null) {
+                    workspaceApp.ensurePageMount(tenantId,
+                            screen.appKey(), screen.key(),
+                            screen.labels());
+                }
+            }
+        }
+        return State.CREATE;
+    }
+
     /** Bản mới nhất của đúng tenant + mã, null khi chưa có. */
     private String existingJson(String tenantId, Screen screen) {
         if ("page".equals(screen.modelType())) {

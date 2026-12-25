@@ -25,6 +25,13 @@ export interface RecordTemplateSummary {
   sampleRowCount: number;
   screenCount: number;
   typeKeys: string[];
+  kind?: 'application' | 'record';
+  dependsOn?: { templateKey: string; minVersion: number }[];
+  modelCount?: number;
+  personaCount?: number;
+  menuCount?: number;
+  appKey?: string | null;
+  installedVersion?: number | null;
 }
 
 export type TemplateItemAction =
@@ -32,7 +39,8 @@ export type TemplateItemAction =
   | 'ALREADY_INSTALLED'
   | 'MERGE'
   | 'CONFLICT'
-  | 'DEFERRED';
+  | 'DEFERRED'
+  | 'UPGRADE';
 
 export interface TemplateInstallPreview {
   templateKey: string;
@@ -58,7 +66,8 @@ export interface TemplateInstallResult {
     | 'ALREADY_INSTALLED'
     | 'PARTIAL'
     | 'BLOCKED'
-    | 'IN_PROGRESS';
+    | 'IN_PROGRESS'
+    | 'ROLLED_BACK';
   steps: { kind: string; key: string; outcome: string; detail: string }[];
   installedBy: string;
   installedAt: string;
@@ -67,6 +76,7 @@ export interface TemplateInstallResult {
 export interface TemplateInstallRequest {
   cloneSuffix?: string;
   includeSample?: boolean;
+  includeDependencies?: boolean;
 }
 
 async function request<T>(
@@ -149,4 +159,15 @@ export const recordTemplatesApi = {
 
   installs: (identity: Identity) =>
     request<TemplateInstallResult[]>(identity, '/installs'),
+
+  rollback: (
+    identity: Identity,
+    templateKey: string,
+    body: TemplateInstallRequest,
+  ) =>
+    request<TemplateInstallResult>(
+      identity,
+      `/${encodeURIComponent(templateKey)}/rollback`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
 };

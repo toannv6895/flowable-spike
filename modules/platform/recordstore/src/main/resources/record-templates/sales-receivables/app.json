@@ -1,0 +1,123 @@
+{
+  "landingPageKey": "arOverviewPage",
+  "access": {
+    "mode": "restricted",
+    "groups": [
+      "sales",
+      "accountant",
+      "treasurer",
+      "manager"
+    ],
+    "personas": [
+      "salesRep",
+      "accountant",
+      "treasurer",
+      "salesManager"
+    ]
+  },
+  "placeholders": [
+    {
+      "key": "arDetail",
+      "labels": {
+        "vi": "Chi tiết phải thu",
+        "en": "Receivables detail"
+      },
+      "fallbackPageKey": "arAllocationPage",
+      "bindings": [
+        {
+          "personas": [
+            "salesRep"
+          ],
+          "groups": [],
+          "pageKey": "arSalesDetailPage"
+        },
+        {
+          "personas": [
+            "accountant"
+          ],
+          "groups": [],
+          "pageKey": "arAccountantDetailPage"
+        },
+        {
+          "personas": [
+            "treasurer"
+          ],
+          "groups": [],
+          "pageKey": "arTreasurerDetailPage"
+        },
+        {
+          "personas": [
+            "salesManager"
+          ],
+          "groups": [],
+          "pageKey": "arManagerDetailPage"
+        }
+      ]
+    }
+  ],
+  "menu": [
+    {
+      "labels": {
+        "vi": "Tổng quan",
+        "en": "Overview"
+      },
+      "icon": "dashboard",
+      "children": [
+        {
+          "labels": {
+            "vi": "Tổng quan phải thu",
+            "en": "Receivables overview"
+          },
+          "icon": "chart",
+          "pageKey": "arOverviewPage",
+          "id": "overviewHome",
+          "type": "item"
+        }
+      ],
+      "id": "overview",
+      "type": "menu"
+    },
+    {
+      "labels": {
+        "vi": "Bán hàng",
+        "en": "Sales"
+      },
+      "icon": "shopping-cart",
+      "children": [
+        {
+          "labels": {
+            "vi": "Chi tiết phải thu",
+            "en": "Receivables detail"
+          },
+          "icon": "user",
+          "placeholderKey": "arDetail",
+          "id": "salesDetail",
+          "type": "item"
+        }
+      ],
+      "id": "sales",
+      "type": "menu"
+    },
+    {
+      "labels": {
+        "vi": "Công nợ",
+        "en": "Receivables"
+      },
+      "icon": "wallet",
+      "children": [
+        {
+          "labels": {
+            "vi": "Phân bổ thu tiền",
+            "en": "Cash allocations"
+          },
+          "icon": "list",
+          "pageKey": "arAllocationPage",
+          "id": "allocations",
+          "type": "item"
+        }
+      ],
+      "id": "receivables",
+      "type": "menu"
+    }
+  ]
+}

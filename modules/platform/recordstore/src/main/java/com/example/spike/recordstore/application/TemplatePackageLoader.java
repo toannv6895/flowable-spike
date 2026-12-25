@@ -50,6 +50,25 @@ public class TemplatePackageLoader {
     public static final String SURFACE_ACCESS =
             "surface-access.json";
     public static final String APPROVALS = "approvals.json";
+    public static final String APP = "app.json";
+    public static final String PERSONAS = "personas.json";
+    public static final String MODELS = "models.json";
+
+    /** Model type đóng gói được, theo thứ tự deploy app-package. */
+    public static final List<String> MODEL_DEPLOY_ORDER = List.of(
+            "dataDictionary", "dataObject", "masterData", "service",
+            "notification", "sla", "query", "action",
+            "dashboardComponent", "report", "dmn", "bpmn", "cmmn");
+
+    /** Nguồn dữ liệu hệ thống cho field Trang mẫu (valueSource). */
+    public static final Set<String> SYSTEM_SOURCES = Set.of(
+            "currentUser", "currentCase", "currentTask", "orgUnit",
+            "process", "document");
+
+    /** Nguồn dữ liệu custom cho field Trang mẫu (valueSource). */
+    public static final Set<String> CUSTOM_SOURCES = Set.of(
+            "recordType", "dataObject", "dataDictionary",
+            "masterData", "service");
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -98,7 +117,17 @@ public class TemplatePackageLoader {
                 stringMap(manifest.get("domainLabels")),
                 workspaceApp(manifest),
                 topoSort(types), actions, grants, reports, prints,
-                sample, screens, surfaceAccess, approvals);
+                sample, screens, surfaceAccess, approvals,
+                text(manifest, "kind"), dependencies(manifest),
+                appShell(files),
+                convertList(files, PERSONAS,
+                        new TypeReference<
+                                List<TemplatePackage.Persona>>() {
+                        }),
+                convertList(files, MODELS,
+                        new TypeReference<
+                                List<TemplatePackage.ModelDefinition>>() {
+                        }));
         validate(pkg);
         return pkg;
     }
@@ -141,6 +170,42 @@ public class TemplatePackageLoader {
         }
         return new TemplatePackage.WorkspaceApp(workspaceKey,
                 workspaceLabels, appKey, appLabels);
+    }
+
+    /** Phụ thuộc gói khai trong manifest v2 (dependsOn). */
+    private List<TemplatePackage.Dependency> dependencies(
+            JsonNode manifest) {
+        JsonNode node = manifest.get("dependsOn");
+        if (node == null || node.isNull()) {
+            return List.of();
+        }
+        if (!node.isArray()) {
+            throw invalid("dependsOn phải là mảng");
+        }
+        List<TemplatePackage.Dependency> out = new ArrayList<>();
+        for (JsonNode dep : node) {
+            String depKey = text(dep, "templateKey");
+            int minVersion = dep.path("minVersion").asInt(1);
+            if (depKey == null || depKey.isBlank() || minVersion < 1) {
+                throw invalid("dependsOn thiếu templateKey/minVersion");
+            }
+            out.add(new TemplatePackage.Dependency(depKey, minVersion));
+        }
+        return out;
+    }
+
+    /** Vỏ ứng dụng app.json giữ dạng map để đổi tên cloneSuffix. */
+    private Map<String, Object> appShell(Map<String, String> files) {
+        JsonNode root = read(files, APP, false);
+        if (root == null) {
+            return Map.of();
+        }
+        if (!root.isObject()) {
+            throw invalid(APP + " phải là object");
+        }
+        return mapper.convertValue(root,
+                new TypeReference<Map<String, Object>>() {
+                });
     }
 
     private static boolean validDesignKey(String key) {
@@ -435,6 +500,216 @@ public class TemplatePackageLoader {
         }
         validateScreens(pkg, typeKeys, actionKeys);
         validateSurfaceAccess(pkg);
+        validateMarketplace(pkg);
+    }
+
+    /**
+     * Manifest v2 marketplace: kind/dependsOn, app.json chỉ
+     * menu/menu con trỏ Trang mẫu chi tiết hoặc placeholder,
+     * personas, models không secret. Sai hình dạng chặn tại loader
+     * (fail-closed), không để cấu hình chết vào tenant.
+     */
+    private void validateMarketplace(TemplatePackage pkg) {
+        if (!TemplatePackage.KIND_RECORD.equals(pkg.kind())
+                && !TemplatePackage.KIND_APPLICATION.equals(pkg.kind())) {
+            throw invalid("kind gói phải là application hoặc record");
+        }
+        Set<String> depKeys = new HashSet<>();
+        for (TemplatePackage.Dependency dep : pkg.dependsOn()) {
+            if (dep.templateKey().equals(pkg.templateKey())
+                    || !depKeys.add(dep.templateKey())) {
+                throw invalid("dependsOn trùng hoặc tự phụ thuộc: "
+                        + dep.templateKey());
+            }
+        }
+        if (pkg.personas().size()
+                > TemplateLimits.MAX_PERSONAS_PER_PACKAGE
+                || pkg.models().size()
+                        > TemplateLimits.MAX_MODELS_PER_PACKAGE) {
+            throw invalid("Gói vượt trần persona/model cho phép");
+        }
+        Set<String> personaKeys = new HashSet<>();
+        for (TemplatePackage.Persona persona : pkg.personas()) {
+            if (persona.key() == null
+                    || !persona.key().matches("[A-Za-z][A-Za-z0-9_-]*")
+                    || !personaKeys.add(persona.key())
+                    || persona.groups().isEmpty()
+                    || persona.labels().isEmpty()) {
+                throw invalid("Persona thiếu mã/nhãn/group hoặc trùng: "
+                        + persona.key());
+            }
+        }
+        Set<String> modelKeys = new HashSet<>();
+        for (TemplatePackage.ModelDefinition model : pkg.models()) {
+            if (!MODEL_DEPLOY_ORDER.contains(model.modelType())
+                    || model.key() == null
+                    || !model.key().matches("[A-Za-z][A-Za-z0-9_-]*")
+                    || !modelKeys.add(model.modelType() + "/"
+                            + model.key())
+                    || model.definition().isEmpty()) {
+                throw invalid("Model đóng gói không hợp lệ: "
+                        + model.modelType() + "/" + model.key());
+            }
+            rejectSecrets(mapper.valueToTree(model.definition()),
+                    model.modelType() + "/" + model.key());
+        }
+        if (pkg.isApplication()) {
+            if (pkg.workspaceApp() == null || pkg.appShell().isEmpty()) {
+                throw invalid("Gói application phải khai workspace/app"
+                        + " và app.json");
+            }
+            validateAppShell(pkg, personaKeys);
+        } else if (!pkg.appShell().isEmpty()) {
+            validateAppShell(pkg, personaKeys);
+        }
+    }
+
+    /** Cấm secret/credential thật trong gói; chỉ secretRef tham chiếu. */
+    private void rejectSecrets(JsonNode node, String where) {
+        if (node == null) {
+            return;
+        }
+        if (node.isObject()) {
+            node.properties().forEach(entry -> {
+                String field = entry.getKey().toLowerCase();
+                JsonNode value = entry.getValue();
+                boolean secretField = field.contains("password")
+                        || field.contains("credential")
+                        || field.equals("secret")
+                        || field.equals("token")
+                        || field.contains("apikey")
+                        || field.contains("api_key");
+                if (secretField && value.isTextual()
+                        && !value.asText().isBlank()) {
+                    throw invalid("Gói không được chứa secret tại "
+                            + where + "." + entry.getKey());
+                }
+                rejectSecrets(value, where);
+            });
+        } else if (node.isArray()) {
+            node.forEach(child -> rejectSecrets(child, where));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void validateAppShell(TemplatePackage pkg,
+                                  Set<String> personaKeys) {
+        Set<String> pageKeys = new HashSet<>();
+        pkg.screens().stream()
+                .filter(screen -> "page".equals(screen.modelType()))
+                .forEach(screen -> pageKeys.add(screen.key()));
+        JsonNode app = mapper.valueToTree(pkg.appShell());
+        Set<String> placeholderKeys = new HashSet<>();
+        for (JsonNode placeholder : app.path("placeholders")) {
+            String key = text(placeholder, "key");
+            if (key == null || !placeholderKeys.add(key)) {
+                throw invalid("Placeholder thiếu/trùng mã: " + key);
+            }
+            String fallback = text(placeholder, "fallbackPageKey");
+            if (fallback != null && !pageKeys.contains(fallback)) {
+                throw invalid("Placeholder " + key
+                        + " fallback trỏ Trang mẫu ngoài gói: "
+                        + fallback);
+            }
+            for (JsonNode binding : placeholder.path("bindings")) {
+                String pageKey = text(binding, "pageKey");
+                if (pageKey == null || !pageKeys.contains(pageKey)) {
+                    throw invalid("Placeholder " + key
+                            + " binding trỏ Trang mẫu ngoài gói: "
+                            + pageKey);
+                }
+                for (JsonNode persona : binding.path("personas")) {
+                    if (!personaKeys.contains(persona.asText())) {
+                        throw invalid("Placeholder " + key
+                                + " trỏ persona ngoài gói: "
+                                + persona.asText());
+                    }
+                }
+            }
+        }
+        JsonNode menu = app.path("menu");
+        if (!menu.isArray() || menu.isEmpty()) {
+            throw invalid("app.json phải có menu không rỗng");
+        }
+        Set<String> nodeIds = new HashSet<>();
+        for (JsonNode node : menu) {
+            validateMenuNode(node, 1, pageKeys, placeholderKeys,
+                    personaKeys, nodeIds);
+        }
+        String landing = text(app, "landingPageKey");
+        if (landing != null && !pageKeys.contains(landing)
+                && !placeholderKeys.contains(landing)) {
+            throw invalid("landingPageKey ngoài gói: " + landing);
+        }
+        for (JsonNode persona : app.path("access").path("personas")) {
+            if (!personaKeys.contains(persona.asText())) {
+                throw invalid("access trỏ persona ngoài gói: "
+                        + persona.asText());
+            }
+        }
+    }
+
+    private void validateMenuNode(JsonNode node, int depth,
+                                  Set<String> pageKeys,
+                                  Set<String> placeholderKeys,
+                                  Set<String> personaKeys,
+                                  Set<String> nodeIds) {
+        if (depth > 3) {
+            throw invalid("Menu ứng dụng tối đa 3 cấp");
+        }
+        String id = text(node, "id");
+        String type = text(node, "type");
+        if (id == null || !nodeIds.add(id)) {
+            throw invalid("Node menu thiếu/trùng id: " + id);
+        }
+        if (!Set.of("menu", "submenu", "item").contains(type)) {
+            throw invalid("Application chỉ menu/menu con/mục Trang"
+                    + " mẫu, không target loại khác: " + type);
+        }
+        if (node.hasNonNull("targetKind")
+                || node.hasNonNull("targetKey")
+                || node.hasNonNull("path")) {
+            throw invalid("Node menu " + id
+                    + " chỉ được trỏ pageKey/placeholderKey");
+        }
+        for (JsonNode persona : node.path("personas")) {
+            if (!personaKeys.contains(persona.asText())) {
+                throw invalid("Menu " + id + " trỏ persona ngoài gói: "
+                        + persona.asText());
+            }
+        }
+        if ("item".equals(type)) {
+            String pageKey = text(node, "pageKey");
+            String placeholderKey = text(node, "placeholderKey");
+            if ((pageKey == null) == (placeholderKey == null)) {
+                throw invalid("Mục menu " + id
+                        + " phải có đúng một pageKey/placeholderKey");
+            }
+            if (pageKey != null && !pageKeys.contains(pageKey)) {
+                throw invalid("Menu " + id
+                        + " trỏ Trang mẫu ngoài gói: " + pageKey);
+            }
+            if (placeholderKey != null
+                    && !placeholderKeys.contains(placeholderKey)) {
+                throw invalid("Menu " + id
+                        + " trỏ placeholder ngoài gói: "
+                        + placeholderKey);
+            }
+            if (node.path("children").isArray()
+                    && !node.path("children").isEmpty()) {
+                throw invalid("Mục menu lá " + id
+                        + " không có menu con");
+            }
+            return;
+        }
+        JsonNode children = node.path("children");
+        if (!children.isArray() || children.isEmpty()) {
+            throw invalid("Menu " + id + " phải có menu con");
+        }
+        for (JsonNode child : children) {
+            validateMenuNode(child, depth + 1, pageKeys,
+                    placeholderKeys, personaKeys, nodeIds);
+        }
     }
 
     /**
@@ -516,7 +791,45 @@ public class TemplatePackageLoader {
                 if (source != null && source.isObject()) {
                     checkScreenRef(screen, "loại bản ghi",
                             text(source, "typeKey"), typeKeys);
+                    validateValueSource(screen, source, typeKeys);
                 }
+            }
+        }
+    }
+
+    /**
+     * Nguồn dữ liệu field Trang mẫu: hệ thống (currentUser/
+     * currentCase/currentTask/orgUnit/process/document) hoặc
+     * custom (recordType/dataObject/dataDictionary/masterData/
+     * service) khai ngay trên field; không trang nguồn dữ liệu
+     * riêng. Custom recordType phải trỏ loại trong gói.
+     */
+    private void validateValueSource(
+            TemplatePackage.ScreenDefinition screen, JsonNode source,
+            Set<String> typeKeys) {
+        String kind = text(source, "kind");
+        if ("system".equals(kind)) {
+            String systemSource = text(source, "source");
+            if (!SYSTEM_SOURCES.contains(systemSource)
+                    || text(source, "field") == null) {
+                throw invalid("Màn hình " + screen.key()
+                        + " valueSource hệ thống không hợp lệ: "
+                        + systemSource);
+            }
+        } else if ("custom".equals(kind)) {
+            String sourceType = text(source, "sourceType");
+            String sourceKey = text(source, "sourceKey");
+            if (!CUSTOM_SOURCES.contains(sourceType)
+                    || sourceKey == null || sourceKey.isBlank()) {
+                throw invalid("Màn hình " + screen.key()
+                        + " valueSource custom không hợp lệ: "
+                        + sourceType);
+            }
+            if ("recordType".equals(sourceType)
+                    && !typeKeys.contains(sourceKey)) {
+                throw invalid("Màn hình " + screen.key()
+                        + " valueSource custom trỏ loại ngoài gói: "
+                        + sourceKey);
             }
         }
     }

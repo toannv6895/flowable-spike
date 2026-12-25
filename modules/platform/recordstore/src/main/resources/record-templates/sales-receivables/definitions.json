@@ -1,0 +1,673 @@
+{
+  "contractVersion": 1,
+  "definitions": [
+    {
+      "key": "arOverviewPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Tổng quan phải thu",
+        "en": "Receivables overview"
+      },
+      "schema": {
+        "key": "arOverviewPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Tổng quan phải thu",
+          "en": "Receivables overview"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "arBranchChart",
+            "type": "chart",
+            "chartType": "bar",
+            "label": {
+              "vi": "Đã phân bổ theo chi nhánh",
+              "en": "Allocated by branch"
+            },
+            "span": 6,
+            "reportKey": "ar_allocated_by_branch",
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation"
+            }
+          },
+          {
+            "id": "arAllocTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Phân bổ gần đây",
+              "en": "Recent allocations"
+            },
+            "excelMode": "export",
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "partnerCode",
+                  "label": {
+                    "vi": "Khách hàng",
+                    "en": "Customer"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "invoiceCode",
+                  "label": {
+                    "vi": "Hoá đơn",
+                    "en": "Invoice"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "receiptCode",
+                  "label": {
+                    "vi": "Phiếu thu",
+                    "en": "Receipt"
+                  }
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "allocatedOn",
+                  "label": {
+                    "vi": "Ngày",
+                    "en": "Date"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "arAllocationPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Phân bổ thu tiền",
+        "en": "Cash allocations"
+      },
+      "schema": {
+        "key": "arAllocationPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Phân bổ thu tiền",
+          "en": "Cash allocations"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "allocTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Danh sách phân bổ",
+              "en": "Allocations"
+            },
+            "excelMode": "both",
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "partnerCode",
+                  "label": {
+                    "vi": "Khách hàng",
+                    "en": "Customer"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "invoiceCode",
+                  "label": {
+                    "vi": "Hoá đơn",
+                    "en": "Invoice"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "receiptCode",
+                  "label": {
+                    "vi": "Phiếu thu",
+                    "en": "Receipt"
+                  }
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "allocatedOn",
+                  "label": {
+                    "vi": "Ngày",
+                    "en": "Date"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "arAllocationForm",
+      "modelType": "form",
+      "name": {
+        "vi": "Phiếu phân bổ thu tiền",
+        "en": "Cash allocation form"
+      },
+      "schema": {
+        "key": "arAllocationForm",
+        "modelType": "form",
+        "name": {
+          "vi": "Phiếu phân bổ thu tiền",
+          "en": "Cash allocation form"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "preparedBy",
+            "type": "text",
+            "label": {
+              "vi": "Người lập",
+              "en": "Prepared by"
+            },
+            "valueSource": {
+              "kind": "system",
+              "source": "currentUser",
+              "field": "displayName"
+            },
+            "variable": "preparedBy",
+            "span": 6,
+            "disabled": false
+          },
+          {
+            "id": "partnerCode",
+            "type": "text",
+            "label": {
+              "vi": "Mã khách hàng",
+              "en": "Customer code"
+            },
+            "valueSource": {
+              "kind": "custom",
+              "sourceType": "recordType",
+              "sourceKey": "fin_ar_allocation",
+              "field": "partnerCode"
+            },
+            "variable": "partnerCode",
+            "span": 6,
+            "disabled": false
+          },
+          {
+            "id": "amount",
+            "type": "currency",
+            "label": {
+              "vi": "Số tiền phân bổ",
+              "en": "Allocated amount"
+            },
+            "variable": "amount",
+            "span": 6,
+            "disabled": false
+          },
+          {
+            "id": "branch",
+            "type": "text",
+            "label": {
+              "vi": "Chi nhánh",
+              "en": "Branch"
+            },
+            "valueSource": {
+              "kind": "system",
+              "source": "orgUnit",
+              "field": "name"
+            },
+            "variable": "branch",
+            "span": 6,
+            "disabled": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "arSalesDetailPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Khách hàng của tôi",
+        "en": "My customers"
+      },
+      "schema": {
+        "key": "arSalesDetailPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Khách hàng của tôi",
+          "en": "My customers"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "salesTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Phân bổ theo khách",
+              "en": "Allocations by customer"
+            },
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "partnerCode",
+                  "label": {
+                    "vi": "Khách hàng",
+                    "en": "Customer"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "invoiceCode",
+                  "label": {
+                    "vi": "Hoá đơn",
+                    "en": "Invoice"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "receiptCode",
+                  "label": {
+                    "vi": "Phiếu thu",
+                    "en": "Receipt"
+                  }
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "allocatedOn",
+                  "label": {
+                    "vi": "Ngày",
+                    "en": "Date"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "arAccountantDetailPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Đối chiếu công nợ",
+        "en": "Receivables reconciliation"
+      },
+      "schema": {
+        "key": "arAccountantDetailPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Đối chiếu công nợ",
+          "en": "Receivables reconciliation"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "accTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Phân bổ chờ đối chiếu",
+              "en": "Allocations to reconcile"
+            },
+            "excelMode": "export",
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "partnerCode",
+                  "label": {
+                    "vi": "Khách hàng",
+                    "en": "Customer"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "invoiceCode",
+                  "label": {
+                    "vi": "Hoá đơn",
+                    "en": "Invoice"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "receiptCode",
+                  "label": {
+                    "vi": "Phiếu thu",
+                    "en": "Receipt"
+                  }
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "allocatedOn",
+                  "label": {
+                    "vi": "Ngày",
+                    "en": "Date"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "arTreasurerDetailPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Thu tiền hôm nay",
+        "en": "Today's receipts"
+      },
+      "schema": {
+        "key": "arTreasurerDetailPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Thu tiền hôm nay",
+          "en": "Today's receipts"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "treTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Phiếu thu đã phân bổ",
+              "en": "Allocated receipts"
+            },
+            "recordBinding": {
+              "typeKey": "fin_ar_allocation",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "partnerCode",
+                  "label": {
+                    "vi": "Khách hàng",
+                    "en": "Customer"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "invoiceCode",
+                  "label": {
+                    "vi": "Hoá đơn",
+                    "en": "Invoice"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "receiptCode",
+                  "label": {
+                    "vi": "Phiếu thu",
+                    "en": "Receipt"
+                  }
+                },
+                {
+                  "name": "amount",
+                  "label": {
+                    "vi": "Số tiền",
+                    "en": "Amount"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "allocatedOn",
+                  "label": {
+                    "vi": "Ngày",
+                    "en": "Date"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "arManagerDetailPage",
+      "modelType": "page",
+      "name": {
+        "vi": "Hạn mức tín dụng",
+        "en": "Credit limits"
+      },
+      "schema": {
+        "key": "arManagerDetailPage",
+        "modelType": "page",
+        "name": {
+          "vi": "Hạn mức tín dụng",
+          "en": "Credit limits"
+        },
+        "schemaVersion": 2,
+        "expressionSemanticsVersion": 2,
+        "outcomes": [],
+        "components": [
+          {
+            "id": "creditTable",
+            "type": "datatable",
+            "label": {
+              "vi": "Đề nghị hạn mức",
+              "en": "Credit requests"
+            },
+            "recordBinding": {
+              "typeKey": "fin_credit_request",
+              "columns": [
+                {
+                  "name": "code",
+                  "label": {
+                    "vi": "Mã",
+                    "en": "Code"
+                  },
+                  "filterable": true,
+                  "sortable": true
+                },
+                {
+                  "name": "partnerCode",
+                  "label": {
+                    "vi": "Khách hàng",
+                    "en": "Customer"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "requestedLimit",
+                  "label": {
+                    "vi": "Hạn mức đề nghị",
+                    "en": "Requested limit"
+                  },
+                  "sortable": true
+                },
+                {
+                  "name": "branch",
+                  "label": {
+                    "vi": "Chi nhánh",
+                    "en": "Branch"
+                  },
+                  "filterable": true
+                },
+                {
+                  "name": "status",
+                  "label": {
+                    "vi": "Trạng thái",
+                    "en": "Status"
+                  },
+                  "filterable": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

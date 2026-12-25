@@ -240,3 +240,23 @@ export function refreshOnMatches(
   return trigger !== null
     && (source?.refreshOn ?? []).includes(trigger);
 }
+
+/**
+ * Resolve nguồn hệ thống trên field từ ngữ cảnh runtime: người dùng
+ * hiện tại, Hồ sơ/Việc/quy trình/tài liệu đang mở, đơn vị tổ chức.
+ * Thiếu ngữ cảnh trả undefined (trung tính, không bịa giá trị).
+ */
+export function resolveSystemValueSource(
+  source: ValueSource,
+  context: Record<string, unknown>,
+): unknown {
+  if (source.kind !== 'system' || !source.source) return undefined;
+  const root = context[source.source];
+  if (root === undefined || root === null) return undefined;
+  if (!source.field) return root;
+  if (typeof root === 'object') {
+    return (root as Record<string, unknown>)[source.field];
+  }
+  return source.field === 'id' || source.field === 'name'
+    ? root : undefined;
+}

@@ -10,6 +10,7 @@ public final class TemplateApiPaths {
     public static final String PREVIEW = "/{key}/preview";
     public static final String INSTALL = "/{key}/install";
     public static final String INSTALLS = "/installs";
+    public static final String ROLLBACK = "/{key}/rollback";
 
     private TemplateApiPaths() {
     }

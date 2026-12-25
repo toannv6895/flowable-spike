@@ -30,7 +30,8 @@ public record WorkspaceAppShell(int version, List<ShellItem> header,
     public static final Set<String> NAV_TYPES = Set.of(
             "menu", "submenu", "item", "divider");
     public static final Set<String> TARGET_KINDS = Set.of(
-            "page", "form", "report", "dashboard", "caseList", "action");
+            "page", "form", "report", "dashboard", "caseList", "action",
+            "placeholder");
     public static final Set<String> ACTION_KINDS = Set.of(
             "navigate", "createCase", "inbox", "favorites", "customEvent");
     public static final Set<String> BADGES = Set.of(

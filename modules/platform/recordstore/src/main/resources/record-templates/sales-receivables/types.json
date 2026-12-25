@@ -1,0 +1,238 @@
+[
+  {
+    "typeKey": "fin_ar_allocation",
+    "labels": {
+      "vi": "Phân bổ thu tiền",
+      "en": "Cash allocation"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "accountant",
+      "treasurer",
+      "manager"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã phân bổ",
+          "en": "Allocation code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "partnerCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã khách hàng",
+          "en": "Customer code"
+        },
+        "required": true,
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "invoiceCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số hoá đơn",
+          "en": "Invoice number"
+        },
+        "required": true,
+        "indexed": true
+      },
+      {
+        "name": "receiptCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Số phiếu thu",
+          "en": "Receipt number"
+        },
+        "indexed": true
+      },
+      {
+        "name": "amount",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Số tiền phân bổ",
+          "en": "Allocated amount"
+        },
+        "required": true,
+        "aggregatable": true
+      },
+      {
+        "name": "allocatedOn",
+        "typeRef": "date",
+        "labels": {
+          "vi": "Ngày phân bổ",
+          "en": "Allocation date"
+        }
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "confirm",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "CONFIRMED",
+        "guardExpression": "amount > 0",
+        "labels": {
+          "vi": "Xác nhận",
+          "en": "Confirm"
+        },
+        "callerGroups": [
+          "accountant",
+          "treasurer"
+        ]
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "CONFIRMED"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "accountant",
+          "manager"
+        ]
+      }
+    ]
+  },
+  {
+    "typeKey": "fin_credit_request",
+    "labels": {
+      "vi": "Đề nghị hạn mức tín dụng",
+      "en": "Credit limit request"
+    },
+    "initialStatus": "DRAFT",
+    "allowedGroups": [
+      "sales",
+      "manager",
+      "accountant"
+    ],
+    "fields": [
+      {
+        "name": "code",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã đề nghị",
+          "en": "Request code"
+        },
+        "required": true,
+        "unique": true,
+        "indexed": true
+      },
+      {
+        "name": "partnerCode",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Mã khách hàng",
+          "en": "Customer code"
+        },
+        "required": true,
+        "indexed": true,
+        "searchable": true
+      },
+      {
+        "name": "requestedLimit",
+        "typeRef": "decimal",
+        "labels": {
+          "vi": "Hạn mức đề nghị",
+          "en": "Requested limit"
+        },
+        "required": true,
+        "aggregatable": true
+      },
+      {
+        "name": "branch",
+        "typeRef": "string",
+        "labels": {
+          "vi": "Chi nhánh",
+          "en": "Branch"
+        },
+        "indexed": true
+      }
+    ],
+    "transitions": [
+      {
+        "name": "submit",
+        "fromStatuses": [
+          "DRAFT"
+        ],
+        "toStatus": "PENDING",
+        "labels": {
+          "vi": "Gửi duyệt",
+          "en": "Submit"
+        },
+        "callerGroups": [
+          "sales"
+        ]
+      },
+      {
+        "name": "approve",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "APPROVED",
+        "labels": {
+          "vi": "Duyệt",
+          "en": "Approve"
+        },
+        "callerGroups": [
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "reject",
+        "fromStatuses": [
+          "PENDING"
+        ],
+        "toStatus": "REJECTED",
+        "labels": {
+          "vi": "Từ chối",
+          "en": "Reject"
+        },
+        "callerGroups": [
+          "manager"
+        ],
+        "actionOnly": true
+      },
+      {
+        "name": "cancel",
+        "fromStatuses": [
+          "DRAFT",
+          "PENDING"
+        ],
+        "toStatus": "CANCELLED",
+        "labels": {
+          "vi": "Huỷ",
+          "en": "Cancel"
+        },
+        "callerGroups": [
+          "sales",
+          "manager"
+        ]
+      }
+    ]
+  }
+]

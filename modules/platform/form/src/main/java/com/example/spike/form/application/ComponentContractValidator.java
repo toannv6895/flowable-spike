@@ -263,7 +263,15 @@ public class ComponentContractValidator {
 
     private static final java.util.Set<String> VALUE_SOURCE_KINDS =
             java.util.Set.of("static", "variable", "record", "recordField",
-                    "expression");
+                    "expression", "system", "custom");
+    /** Nguồn hệ thống khai ngay trên field (không trang nguồn riêng). */
+    private static final java.util.Set<String> SYSTEM_SOURCES =
+            java.util.Set.of("currentUser", "currentCase", "currentTask",
+                    "orgUnit", "process", "document");
+    /** Nguồn custom khai ngay trên field. */
+    private static final java.util.Set<String> CUSTOM_SOURCE_TYPES =
+            java.util.Set.of("recordType", "dataObject", "dataDictionary",
+                    "masterData", "service");
     private static final java.util.Set<String> RECORD_BINDING_VIEWS =
             java.util.Set.of("list", "detail", "action", "excelExport",
                     "excelImport", "report", "print", "balances", "history",
@@ -302,7 +310,7 @@ public class ComponentContractValidator {
     private static final java.util.Set<String> VALUE_SOURCE_KEYS =
             java.util.Set.of("kind", "value", "variable", "expression",
                     "typeKey", "recordIdVariable", "recordId", "field",
-                    "refreshOn");
+                    "source", "sourceType", "sourceKey", "refreshOn");
     private static final java.util.Set<String> RECORD_BINDING_KEYS =
             java.util.Set.of("view", "typeKey", "recordIdVariable",
                     "recordId", "field", "columns", "searchFields",
@@ -396,7 +404,8 @@ public class ComponentContractValidator {
         if (isBlank(kind) || !VALUE_SOURCE_KINDS.contains(kind)) {
             problems.add(problem(ProblemIds.INVALID_COMPONENT_PROPS,
                     "Component valueSource kind must be one of static, "
-                            + "variable, record, recordField, expression"));
+                            + "variable, record, recordField, expression, "
+                            + "system, custom"));
             return;
         }
         switch (kind) {
@@ -428,6 +437,40 @@ public class ComponentContractValidator {
                                 "Component valueSource recordField "
                                         + "requires a field name"));
                     }
+                }
+            }
+            case "system" -> {
+                String systemSource = text(source, "source");
+                if (isBlank(systemSource)
+                        || !SYSTEM_SOURCES.contains(systemSource)) {
+                    problems.add(problem(
+                            ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component valueSource system requires a "
+                                    + "known system source"));
+                }
+                String field = text(source, FormFields.FIELD);
+                if (!isBlank(field)
+                        && !IDENTIFIER.matcher(field.trim()).matches()) {
+                    problems.add(problem(
+                            ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component valueSource system field must "
+                                    + "be a field name"));
+                }
+            }
+            case "custom" -> {
+                String sourceType = text(source, "sourceType");
+                if (isBlank(sourceType)
+                        || !CUSTOM_SOURCE_TYPES.contains(sourceType)) {
+                    problems.add(problem(
+                            ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component valueSource custom requires a "
+                                    + "known source type"));
+                }
+                if (isBlank(text(source, "sourceKey"))) {
+                    problems.add(problem(
+                            ProblemIds.INVALID_COMPONENT_PROPS,
+                            "Component valueSource custom requires "
+                                    + "sourceKey"));
                 }
             }
             default -> {

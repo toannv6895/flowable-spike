@@ -26,4 +26,34 @@ public interface WorkspaceAppConfigPort {
                                  String pageKey,
                                  Map<String, String> labels) {
     }
+
+    /**
+     * Trạng thái vỏ ứng dụng của gói template trong tenant:
+     * CREATE / ALREADY_INSTALLED / CONFLICT (đã tuỳ biến hoặc khác
+     * nội dung). Mặc định CONFLICT cho fake/test cũ (fail-closed).
+     */
+    default String templateAppState(String tenantId, String appKey,
+                                    String appShellJson,
+                                    String personasJson) {
+        return "CONFLICT";
+    }
+
+    /** Hash vỏ ứng dụng của gói đã cài, null khi chưa cài. */
+    default String templateAppHash(String tenantId, String appKey) {
+        return null;
+    }
+
+    /**
+     * Hợp nhất menu/menu con + placeholder + access + persona của
+     * gói vào cấu hình ứng dụng. Node người dùng tự thêm ngoài gói
+     * được giữ nguyên; chỉ thay node của gói khi {@code upgrade}
+     * (installer đã chứng minh chưa tuỳ biến).
+     */
+    default String applyTemplateApp(String tenantId, String actor,
+                                    String workspaceKey, String appKey,
+                                    String appShellJson,
+                                    String personasJson,
+                                    boolean upgrade) {
+        return "CONFLICT";
+    }
 }
