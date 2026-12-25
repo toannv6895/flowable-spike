@@ -29,6 +29,8 @@ import net.sf.jasperreports.engine.JasperCompileManager;
 import net.sf.jasperreports.engine.JasperFillManager;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.JasperReport;
+import net.sf.jasperreports.engine.JRPrintPage;
+import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.data.JRMapCollectionDataSource;
 import net.sf.jasperreports.engine.design.JasperDesign;
 import net.sf.jasperreports.engine.export.ooxml.JRDocxExporter;
@@ -385,6 +387,7 @@ public final class JasperReportRenderer {
             JasperPrint print = JasperFillManager.fillReport(
                     report, params,
                     new JRMapCollectionDataSource(data));
+            shrinkFormattedTextToFit(print);
             if (format != Format.XLSX
                     && print.getPages().size() > limits.maxPages()) {
                 throw new JRException("Báo cáo vượt giới hạn "
@@ -397,6 +400,105 @@ public final class JasperReportRenderer {
             }
             throw e;
         }
+    }
+
+    /**
+     * Jasper SCALE_FONT stops shrinking once the wrapped text fits the
+     * box height, but its line breaker splits after the minus sign and
+     * underestimates the line count, so a very large negative amount in
+     * a narrow column still loses its tail in PDF. Measure formatted
+     * (number/date) text with real font metrics and shrink it to the
+     * column width so the whole value prints on one line.
+     */
+    private static void shrinkFormattedTextToFit(JasperPrint print) {
+        java.awt.font.FontRenderContext frc =
+                new java.awt.font.FontRenderContext(null, true, true);
+        Map<String, java.awt.Font> fonts = new HashMap<>();
+        for (JRPrintPage page : print.getPages()) {
+            List<net.sf.jasperreports.engine.JRPrintElement> elements =
+                    new ArrayList<>(page.getElements());
+            boolean changed = false;
+            for (int i = 0; i < elements.size(); i++) {
+                var element = elements.get(i);
+                if (!(element instanceof JRPrintText text)
+                        || text.getPattern() == null
+                        || text.getFullText() == null
+                        || text.getFullText().contains(String.valueOf((char) 10))
+                        || (text.getRotation() != null
+                                && text.getRotation()
+                                        != net.sf.jasperreports.engine.type.RotationEnum.NONE)) {
+                    continue;
+                }
+                float size = text.getFontSize();
+                String key = text.getFontName() + "|" + text.isBold()
+                        + "|" + text.isItalic() + "|" + size;
+                java.awt.Font font = fonts.computeIfAbsent(key, k ->
+                        new java.awt.Font(
+                                text.getFontName() == null
+                                        ? JasperDesignCompiler.FONT_FAMILY
+                                        : text.getFontName(),
+                                (text.isBold() ? java.awt.Font.BOLD : 0)
+                                        | (text.isItalic()
+                                                ? java.awt.Font.ITALIC : 0),
+                                Math.round(size)).deriveFont(size));
+                double textWidth = font.getStringBounds(
+                        text.getFullText(), frc).getWidth();
+                double available = text.getWidth() - 2.0;
+                if (textWidth > available && available > 0) {
+                    float shrunk = (float) Math.max(3.5,
+                            size * available / textWidth);
+                    if (shrunk < size) {
+                        // JRTemplatePrintText is immutable (setFontSize is
+                        // a no-op), so swap in a mutable copy.
+                        elements.set(i, copyWithFontSize(print, text,
+                                shrunk));
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) {
+                page.setElements(elements);
+            }
+        }
+    }
+
+    /** Mutable copy of a print text element at a smaller font size. */
+    private static JRPrintText copyWithFontSize(JasperPrint print,
+                                                JRPrintText source,
+                                                float fontSize) {
+        var copy = new net.sf.jasperreports.engine.base.JRBasePrintText(
+                source.getDefaultStyleProvider());
+        for (java.lang.reflect.Method getter
+                : JRPrintText.class.getMethods()) {
+            String name = getter.getName();
+            if (getter.getParameterCount() != 0
+                    || getter.getReturnType() == void.class
+                    || !(name.startsWith("get") || name.startsWith("is"))
+                    || name.equals("getClass")
+                    || name.equals("getFullText")
+                    || name.equals("getPropertiesMap")
+                    || name.equals("getOrigin")) {
+                continue;
+            }
+            String suffix = name.startsWith("get")
+                    ? name.substring(3) : name.substring(2);
+            try {
+                java.lang.reflect.Method setter = copy.getClass()
+                        .getMethod("set" + suffix,
+                                getter.getReturnType());
+                setter.invoke(copy, getter.invoke(source));
+            } catch (ReflectiveOperationException ignored) {
+                // No matching setter (derived/read-only property).
+            }
+        }
+        copy.setText(source.getFullText());
+        for (String name : source.getPropertiesMap().getPropertyNames()) {
+            copy.getPropertiesMap().setProperty(name,
+                    source.getPropertiesMap().getProperty(name));
+        }
+        copy.setFontSize(fontSize);
+        copy.setTextHeight(fontSize * 1.16f);
+        return copy;
     }
 
     /** Tran trang hieu luc: XLSX khong phan trang (0 = tat). */

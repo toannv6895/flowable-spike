@@ -388,11 +388,11 @@ public final class JasperDesignCompiler {
         String style = str(element.get("styleKey")) == null
                 ? "base" : str(element.get("styleKey"));
         switch (type == null ? "" : type) {
-            case "TEXT" -> group.accept(textField(
-                    literal(str(element.get("text")) == null ? ""
-                            : str(element.get("text"))),
-                    x, y, width, height, style, null,
-                    str(element.get("align")), element));
+            case "TEXT" -> group.accept(stretchText(
+                    str(element.get("text")) == null ? ""
+                            : str(element.get("text")),
+                    x, y, width, height, style,
+                    str(element.get("align")), element, false));
             case "SIGNATURE" -> {
                 if (height < 36) {
                     // Khung thap: mot dong nhan/ten, khong cat chu.
@@ -404,23 +404,20 @@ public final class JasperDesignCompiler {
                                 x, y, width, height, style, null, null,
                                 element));
                     } else {
-                        JRDesignStaticText text =
-                                new JRDesignStaticText();
-                        text.setText(str(element.get("text")) == null
-                                ? "Ký tên" : str(element.get("text")));
-                        place(text, x, y, width, height, style,
-                                element);
-                        group.accept(text);
+                        group.accept(stretchText(
+                                str(element.get("text")) == null
+                                        ? "Ký tên" : str(element.get("text")),
+                                x, y, width, height, style, null, element,
+                                false));
                     }
                     break;
                 }
                 // Nhan ky, duong ky, ten nguoi ky ben duoi.
-                JRDesignStaticText label = new JRDesignStaticText();
-                label.setText(str(element.get("text")) == null
-                        ? "Ký tên" : str(element.get("text")));
-                place(label, x, y, width, Math.max(10, height / 3),
-                        style, element);
-                group.accept(label);
+                group.accept(stretchText(
+                        str(element.get("text")) == null
+                                ? "Ký tên" : str(element.get("text")),
+                        x, y, width, Math.max(10, height / 3), style, null,
+                        element, false));
                 JRDesignLine line = new JRDesignLine();
                 place(line, x, y + height * 2 / 3, width, 1, style,
                         element);
@@ -562,14 +559,12 @@ public final class JasperDesignCompiler {
                 for (Map<String, Object> entry : entries) {
                     int level = entry.get("level") instanceof Number n
                             ? Math.max(1, Math.min(3, n.intValue())) : 1;
-                    JRDesignStaticText text = new JRDesignStaticText();
-                    text.setText(str(entry.get("label")) == null
-                            ? "" : str(entry.get("label")));
-                    text.setBold(level == 1);
-                    place(text, x + (level - 1) * 18, lineY,
+                    group.accept(stretchText(
+                            str(entry.get("label")) == null
+                                    ? "" : str(entry.get("label")),
+                            x + (level - 1) * 18, lineY,
                             Math.max(1, width - (level - 1) * 18),
-                            lineHeight, style, element);
-                    group.accept(text);
+                            lineHeight, style, null, element, level == 1));
                     lineY += lineHeight;
                 }
             }
@@ -910,17 +905,28 @@ public final class JasperDesignCompiler {
         return contents;
     }
 
-    private JRDesignStaticText staticText(String text, int width, int height,
+    private JRDesignTextField staticText(String text, int width, int height,
+                                         boolean bold) {
+        return stretchText(text, 0, 0, width, height, "base", null, null,
+                bold);
+    }
+
+    /**
+     * Literal text as a stretch-height text field. JRDesignStaticText has
+     * no text-adjust in JasperReports: a long title/column label in a
+     * short box is silently cut to the first line fragment (fullText
+     * loses the tail, no truncate marker). A literal text field wraps
+     * and grows like a FIELD element instead.
+     */
+    private JRDesignTextField stretchText(String text, int x, int y,
+                                          int width, int height,
+                                          String style, String align,
+                                          Map<String, Object> source,
                                           boolean bold) {
-        JRDesignStaticText label = new JRDesignStaticText();
-        label.setText(text);
-        label.setX(0);
-        label.setY(0);
-        label.setWidth(width);
-        label.setHeight(height);
-        label.setStyleNameReference("base");
-        label.setBold(bold);
-        return label;
+        JRDesignTextField field = textField(literal(text == null ? "" : text),
+                x, y, width, height, style, null, align, source);
+        field.setBold(bold);
+        return field;
     }
 
     private JRDesignFrame containerElement(Ctx ctx, Map<String, Object> element,
@@ -971,13 +977,11 @@ public final class JasperDesignCompiler {
         int x = pt(lengthMm(map(tableElement.get("x"))));
         for (Map<String, Object> column : list(map(tableElement.get("table")).get("columns"))) {
             int width = Math.max(1, pt(lengthMm(map(column.get("width")))));
-            JRDesignTextField label = textField(
-                    literal(str(column.get("label")) == null ? ""
-                            : str(column.get("label"))),
-                    x, 0, width, height, "base", null,
-                    str(column.get("align")), null);
-            label.setBold(true);
-            band.addElement(label);
+            // Long column labels in narrow columns wrap and grow the
+            // header row instead of being cut to a line fragment.
+            band.addElement(stretchText(str(column.get("label")), x, 0,
+                    width, height, "base", str(column.get("align")), null,
+                    true));
             x += width;
         }
         return band;
@@ -1076,13 +1080,15 @@ public final class JasperDesignCompiler {
         }
         JRDesignBand header = tableHeaderBand(table);
         int offset = existing.getHeight();
-        // Tieu de cot nam duoi noi dung page header, khong de len nhau.
+        header.setHeight(offset + header.getHeight());
         for (Object element : header.getElements()) {
             net.sf.jasperreports.engine.design.JRDesignElement el =
                     (net.sf.jasperreports.engine.design.JRDesignElement) element;
+            // Repeated table header prints below the page-header content;
+            // without the offset both print at y=0 and overlap unreadably
+            // (and the XLSX/DOCX exporters drop the header labels).
             el.setY(el.getY() + offset);
         }
-        header.setHeight(offset + header.getHeight());
         for (Object element : existing.getElements()) {
             header.addElement((net.sf.jasperreports.engine.JRElement) element);
         }
@@ -1119,10 +1125,21 @@ public final class JasperDesignCompiler {
         field.setWidth(width);
         field.setHeight(height);
         field.setStyleNameReference(style);
-        field.setTextAdjust(net.sf.jasperreports.engine.type.TextAdjustEnum.STRETCH_HEIGHT);
+        // Formatted values (numbers/dates) shrink to fit their column
+        // instead of wrapping mid-number: Jasper line breaking splits
+        // after the minus sign and underestimates the wrapped height,
+        // silently clipping the tail of very large negative amounts in
+        // narrow columns. Plain text still wraps and stretches.
+        field.setTextAdjust(format != null
+                ? net.sf.jasperreports.engine.type.TextAdjustEnum.SCALE_FONT
+                : net.sf.jasperreports.engine.type.TextAdjustEnum.STRETCH_HEIGHT);
         field.setBlankWhenNull(true);
         if (format != null) {
             field.setPattern(format);
+            // Default scale floor is 50% of the font size, still too wide
+            // for a very large amount in a narrow column (tail clipped).
+            field.getPropertiesMap().setProperty(
+                    "net.sf.jasperreports.scale.font.step.limit", "0.3");
         }
         field.setHorizontalTextAlign(align(align));
         if (source != null && source.get("printWhen") != null) {
