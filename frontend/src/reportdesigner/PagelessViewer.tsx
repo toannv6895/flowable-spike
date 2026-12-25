@@ -1,10 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { expandColumns } from "./columnLayout";
 import { Input } from "antd";
 import {
   BarcodeOutlined, PictureOutlined, QrcodeOutlined, SearchOutlined,
 } from "@ant-design/icons";
 import { derivePagelessSections, sampleValue } from "./designerModel";
+import {
+  computePagelessWindow, filterSampleRows,
+  pagelessFooterValue,
+} from "./pagelessWindow";
 import { ELEMENT_LABEL } from "./designerUi";
 import {
   tableStyleOf,
@@ -16,13 +20,21 @@ import {
  * continuous scroll (sections from `views.pageless`, derived when absent).
  * Bands are read, never mutated. Rows shown are deterministic samples
  * until the server exposes a row feed for this view; the filter below
- * exercises the runtime-filter behaviour on those samples. */
+ * exercises the runtime-filter behaviour on those samples. The detail
+ * table is windowed (see pagelessWindow): at most a viewport of rows
+ * plus overscan is in the DOM, so a large row feed scrolls without a
+ * 600k-node table. */
 
 const SAMPLE_ROWS = 24;
 
 export default function PagelessViewer({ value }: { value: ReportDefinition }) {
   const rowCount = SAMPLE_ROWS;
   const [query, setQuery] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef(0);
+  const [scroll, setScroll] = useState(
+    { top: 0, viewport: 0, tableTop: 0 });
   const sections = value.views?.pageless?.sections?.length
     ? value.views.pageless.sections
     : derivePagelessSections(value);
@@ -30,14 +42,51 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
     () => new Map(value.bands.map((b) => [b.key, b])),
     [value.bands]);
 
-  const rows = useMemo(() => {
-    const all = Array.from({ length: rowCount }, (_, i) => i);
-    const q = query.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter((i) => value.dataset.fields.some((f) =>
-      sv(f, i).toLowerCase().includes(q)
-      || f.label.toLowerCase().includes(q)));
-  }, [rowCount, query, value.dataset.fields]);
+  const rows = useMemo(
+    () => filterSampleRows(rowCount, query, value.dataset.fields,
+      (f, row) => sampleValue(f, row)),
+    [rowCount, query, value.dataset.fields]);
+
+  const win = computePagelessWindow(
+    rows.length, scroll.top, scroll.viewport, scroll.tableTop);
+
+  const measure = () => {
+    const sc = scrollRef.current;
+    if (!sc) return;
+    const wrap = tableWrapRef.current;
+    const tableTop = wrap
+      ? wrap.getBoundingClientRect().top
+        - sc.getBoundingClientRect().top + sc.scrollTop
+      : 0;
+    setScroll((prev) => (
+      prev.top === sc.scrollTop && prev.viewport === sc.clientHeight
+        && Math.abs(prev.tableTop - tableTop) < 1
+        ? prev
+        : { top: sc.scrollTop, viewport: sc.clientHeight, tableTop }));
+  };
+
+  // A new row set starts at the top; measuring after paint also picks
+  // up the table offset once sections above it have laid out.
+  useEffect(() => {
+    const sc = scrollRef.current;
+    if (sc) sc.scrollTop = 0;
+    const raf = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(raf);
+  }, [rowCount, query]);
+
+  useEffect(() => {
+    const onResize = () => measure();
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const onScroll = () => {
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(measure);
+  };
 
   const sv = (field: DatasetField | undefined, row = 0) =>
     field ? sampleValue(field, row) : "—";
@@ -127,24 +176,43 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
     const columns = expanded.length
       ? expanded.map((c) => ({
         key: c.key, label: c.label, align: c.align,
+        widthMm: c.width?.value,
+        footerExpression: c.footerExpression,
         field: fieldOf(c.expression.ref ?? c.key),
       }))
       : value.dataset.fields.slice(0, 5).map((f) => ({
         key: f.key, label: f.label,
         align: f.type === "MONEY" || f.type === "NUMBER"
           ? "RIGHT" as const : "LEFT" as const,
+        widthMm: undefined as number | undefined,
+        footerExpression: undefined,
         field: f,
       }));
+    const totalWidthMm = columns.reduce(
+      (sum, c) => sum + (c.widthMm ?? 0), 0);
+    const hasFooter = columns.some((c) => c.footerExpression);
     if (!columns.length) {
       return <div className="rd-pl-muted">Chưa có trường dữ liệu</div>;
     }
+    const visibleRows = rows.slice(win.start, win.end);
     return (
-      <div className="rd-pl-table-wrap">
+      <div className="rd-pl-table-wrap" ref={tableWrapRef}>
         <table className={`rd-pl-table border-${style.borderPreset.toLowerCase()}`}
+          aria-rowcount={rows.length}
           style={{
             ["--rd-border" as string]:
               `${style.borderWidthPt}px ${style.borderStyle.toLowerCase()} ${style.borderColor}`,
           }}>
+          {totalWidthMm > 0 && (
+            <colgroup>
+              {showStt && <col style={{ width: 56 }} />}
+              {columns.map((c) => (
+                <col key={c.key} style={{
+                  width: `${((c.widthMm ?? 0) / totalWidthMm) * 100}%`,
+                }} />
+              ))}
+            </colgroup>
+          )}
           <thead>
             <tr>
               {showStt && (
@@ -168,11 +236,19 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row} style={style.zebra ? {
-                background: row % 2 === 0
-                  ? style.oddRowColor : style.evenRowColor,
-              } : undefined}>
+            {win.topSpacer > 0 && (
+              <tr data-spacer aria-hidden>
+                <td colSpan={columns.length + (showStt ? 1 : 0)}
+                  className="rd-pl-spacer"
+                  style={{ height: win.topSpacer }} />
+              </tr>
+            )}
+            {visibleRows.map((row, i) => (
+              <tr key={row} aria-rowindex={win.start + i + 1}
+                style={style.zebra ? {
+                  background: row % 2 === 0
+                    ? style.oddRowColor : style.evenRowColor,
+                } : undefined}>
                 {showStt && <td className="center">{row + 1}</td>}
                 {columns.map((c) => (
                   <td key={c.key}
@@ -182,6 +258,12 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
                 ))}
               </tr>
             ))}
+            {win.bottomSpacer > 0 && (
+              <tr data-spacer aria-hidden>
+                <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-spacer"
+                  style={{ height: win.bottomSpacer }} />
+              </tr>
+            )}
             {rows.length === 0 && (
               <tr>
                 <td colSpan={columns.length + (showStt ? 1 : 0)} className="rd-pl-empty-cell">
@@ -190,6 +272,23 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
               </tr>
             )}
           </tbody>
+          {hasFooter && rows.length > 0 && (
+            <tfoot>
+              <tr>
+                {showStt && <td aria-hidden />}
+                {columns.map((c, i) => (
+                  <td key={c.key}
+                    className={c.align === "RIGHT" ? "num" : undefined}>
+                    {c.footerExpression
+                      ? pagelessFooterValue(value.dataset.fields,
+                        c.footerExpression, rows,
+                        (f, row) => sampleValue(f, row))
+                      : i === 0 ? "Tổng cộng" : ""}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     );
@@ -203,10 +302,15 @@ export default function PagelessViewer({ value }: { value: ReportDefinition }) {
           placeholder="Lọc dòng mẫu" aria-label="Lọc dòng mẫu"
           value={query} onChange={(e) => setQuery(e.target.value)} />
         <span className="rd-pl-count">
-          {rows.length}/{rowCount} dòng mẫu
+          {value.dataset.fields.length
+            ? `${rows.length.toLocaleString("vi-VN")}/`
+              + `${rowCount.toLocaleString("vi-VN")} dòng mẫu`
+            : "Chưa có trường dữ liệu"}
         </span>
       </div>
-      <div className="rd-pl-scroll">
+      <div className="rd-pl-scroll" ref={scrollRef} onScroll={onScroll}
+        tabIndex={0} role="region"
+        aria-label="Nội dung báo cáo cuộn dài">
         <div className="rd-pl-sheet">
           {sections.filter((s) => !s.hidden).map((section) => (
             <section key={section.key} className="rd-pl-section"

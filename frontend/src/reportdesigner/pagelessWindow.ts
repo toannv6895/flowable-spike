@@ -1,0 +1,117 @@
+import type { DatasetField, Expression } from "./reportTypes";
+
+/** Pure windowing/filter/footer math for the pageless (continuous scroll)
+ * viewer. Kept free of React/DOM so the large-data behaviour (bounded DOM
+ * at 100k rows, exact filter counts, footer totals over the filtered set)
+ * is unit-testable without a browser.
+ *
+ * Rows may grow taller than PAGELESS_ROW_HEIGHT when long text wraps.
+ * The window therefore uses the height as an estimate plus a generous
+ * overscan: spacer rows stay in normal flow, so a taller rendered row
+ * can shift the scrollbar thumb but can never overlap or blank out the
+ * viewport, and the end window is clamped so the last row is always
+ * reachable. */
+
+export const PAGELESS_ROW_HEIGHT = 33;
+export const PAGELESS_OVERSCAN = 16;
+
+/** Sample-row choices. The ceiling matches the dataset contract
+ * (maxRows <= 100_000); rendering stays windowed at every size. */
+export const PAGELESS_ROW_OPTIONS = [
+  { value: 24, label: "24 dòng" },
+  { value: 1000, label: "1.000 dòng" },
+  { value: 10000, label: "10.000 dòng" },
+  { value: 100000, label: "100.000 dòng" },
+];
+
+export type PagelessWindow = {
+  start: number;
+  end: number;
+  topSpacer: number;
+  bottomSpacer: number;
+};
+
+export function computePagelessWindow(
+  total: number,
+  scrollTop: number,
+  viewportHeight: number,
+  tableTop = 0,
+): PagelessWindow {
+  if (total <= 0) {
+    return { start: 0, end: 0, topSpacer: 0, bottomSpacer: 0 };
+  }
+  const visible = Math.ceil(Math.max(viewportHeight, 0)
+    / PAGELESS_ROW_HEIGHT) + 1;
+  const size = Math.min(total, visible + PAGELESS_OVERSCAN * 2);
+  const relative = Math.max(0, scrollTop - Math.max(0, tableTop));
+  const firstVisible = Math.floor(relative / PAGELESS_ROW_HEIGHT);
+  let start = Math.max(0, firstVisible - PAGELESS_OVERSCAN);
+  start = Math.min(start, total - size);
+  const end = start + size;
+  return {
+    start,
+    end,
+    topSpacer: start * PAGELESS_ROW_HEIGHT,
+    bottomSpacer: (total - end) * PAGELESS_ROW_HEIGHT,
+  };
+}
+
+/** Indices of sample rows matching the runtime filter. Semantics match
+ * the original viewer: a row matches when any field label or any sampled
+ * cell value contains the query (case-insensitive). A label hit matches
+ * every row, which short-circuits the 100k scan. */
+export function filterSampleRows(
+  rowCount: number,
+  query: string,
+  fields: DatasetField[],
+  valueOf: (field: DatasetField, row: number) => string,
+): number[] {
+  const all = Array.from({ length: rowCount }, (_, i) => i);
+  const q = query.trim().toLowerCase();
+  if (!q) return all;
+  if (fields.some((f) => f.label.toLowerCase().includes(q))) return all;
+  return all.filter((row) => fields.some(
+    (f) => valueOf(f, row).toLowerCase().includes(q)));
+}
+
+function sampleNumeric(
+  field: DatasetField,
+  row: number,
+  valueOf: (field: DatasetField, row: number) => string,
+): number {
+  const raw = valueOf(field, row).replace(/\./g, "").replace(",", ".");
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Footer aggregate over the currently filtered sample rows, mirroring
+ * the design-canvas footer sample but over the whole filtered set
+ * instead of three rows. Returns "" when the column has no aggregate. */
+export function pagelessFooterValue(
+  fields: DatasetField[],
+  footerExpression: Expression | undefined,
+  rows: number[],
+  valueOf: (field: DatasetField, row: number) => string,
+): string {
+  const expr = footerExpression;
+  if (!expr?.function) return "";
+  if (expr.function === "COUNT") {
+    return new Intl.NumberFormat("vi-VN").format(rows.length);
+  }
+  const field = fields.find((f) => f.key === expr.args?.[0]?.ref);
+  if (!field || rows.length === 0) return "—";
+  let sum = 0;
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const row of rows) {
+    const n = sampleNumeric(field, row, valueOf);
+    sum += n;
+    if (n < min) min = n;
+    if (n > max) max = n;
+  }
+  const value = expr.function === "SUM" ? sum
+    : expr.function === "AVERAGE" ? sum / rows.length
+      : expr.function === "MIN" ? min : max;
+  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
+    .format(value);
+}

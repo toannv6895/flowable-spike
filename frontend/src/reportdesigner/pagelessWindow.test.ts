@@ -1,0 +1,129 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { sampleValue } from "./designerModel";
+import {
+  computePagelessWindow, filterSampleRows, PAGELESS_ROW_HEIGHT,
+  PAGELESS_ROW_OPTIONS, pagelessFooterValue,
+} from "./pagelessWindow";
+import type { DatasetField } from "./reportTypes";
+
+/** Regression dữ liệu lớn Pageless 2026-12-25: trước fix viewer chỉ có
+ * 12/24/48 dòng mẫu, render toàn bộ DOM (mô phỏng naive 100k = 600.027
+ * node, ~14,5s, heap ~466MB), td nowrap làm bảng ugly rộng 2.811px
+ * trong khung 806px, header sticky không dính khi cuộn giữa
+ * (th top -792px), không có tfoot dù cột có footerExpression SUM. */
+
+const FIELDS: DatasetField[] = [
+  { key: "customer", label: "Khách hàng", type: "STRING" },
+  { key: "code", label: "Mã chứng từ", type: "STRING" },
+  { key: "amount", label: "Số tiền còn phải thu", type: "MONEY" },
+];
+const valueOf = (f: DatasetField, row: number) => sampleValue(f, row);
+const VIEWPORT = 847;
+
+describe("pageless window (dữ liệu lớn)", () => {
+  it("trần lựa chọn khớp contract maxRows 100.000", () => {
+    expect(PAGELESS_ROW_OPTIONS.map((o) => o.value))
+      .toEqual([24, 1000, 10000, 100000]);
+  });
+
+  it.each([1000, 10000, 100000])(
+    "%i dòng: DOM window bị chặn ở đầu/giữa/cuối, spacer khớp tổng",
+    (total) => {
+      const maxScroll = total * PAGELESS_ROW_HEIGHT;
+      for (const top of [0, maxScroll / 2, maxScroll]) {
+        const win = computePagelessWindow(total, top, VIEWPORT, 303);
+        // Viewport 847px / 33px + overscan 2x16 => tối đa 59 dòng DOM.
+        expect(win.end - win.start).toBeLessThanOrEqual(59);
+        expect(win.topSpacer).toBe(win.start * PAGELESS_ROW_HEIGHT);
+        expect(win.bottomSpacer)
+          .toBe((total - win.end) * PAGELESS_ROW_HEIGHT);
+        expect(win.start).toBeGreaterThanOrEqual(0);
+        expect(win.end).toBeLessThanOrEqual(total);
+      }
+      const head = computePagelessWindow(total, 0, VIEWPORT, 303);
+      expect(head.start).toBe(0);
+      const tail = computePagelessWindow(total, maxScroll, VIEWPORT, 303);
+      expect(tail.end).toBe(total);
+      expect(tail.bottomSpacer).toBe(0);
+      const mid = computePagelessWindow(
+        total, maxScroll / 2, VIEWPORT, 303);
+      expect(mid.start).toBeGreaterThan(total / 4);
+      expect(mid.end).toBeLessThan((total * 3) / 4);
+    });
+
+  it("empty/one/many nhỏ không spacer thừa", () => {
+    expect(computePagelessWindow(0, 0, VIEWPORT))
+      .toEqual({ start: 0, end: 0, topSpacer: 0, bottomSpacer: 0 });
+    const one = computePagelessWindow(1, 0, VIEWPORT);
+    expect(one).toEqual(
+      { start: 0, end: 1, topSpacer: 0, bottomSpacer: 0 });
+    const many = computePagelessWindow(24, 0, VIEWPORT);
+    expect(many.end - many.start).toBe(24);
+    expect(many.bottomSpacer).toBe(0);
+  });
+
+  it("cuộn quá cuối vẫn kẹp về window cuối, không blank", () => {
+    const win = computePagelessWindow(100000, 10 ** 9, VIEWPORT, 303);
+    expect(win.end).toBe(100000);
+    expect(win.end - win.start).toBeGreaterThan(0);
+  });
+});
+
+describe("pageless filter + footer trên tập đã lọc", () => {
+  it("100k: lọc đúng 1 dòng cuối, 0 dòng, và nhãn khớp = tất cả", () => {
+    expect(filterSampleRows(100000, "Khách hàng 100000", FIELDS, valueOf))
+      .toEqual([99999]);
+    expect(filterSampleRows(100000, "khong-co-dong-nao", FIELDS, valueOf))
+      .toEqual([]);
+    expect(filterSampleRows(100000, "khách hàng", FIELDS, valueOf))
+      .toHaveLength(100000);
+    expect(filterSampleRows(100000, "", FIELDS, valueOf))
+      .toHaveLength(100000);
+  });
+
+  it("footer SUM/COUNT/AVERAGE tính trên toàn bộ dòng đã lọc", () => {
+    const sum = {
+      kind: "FUNCTION" as const, function: "SUM",
+      args: [{ kind: "FIELD" as const, ref: "amount" }],
+    };
+    // Chu kỳ tiền mẫu 5 giá trị: 1.250.000+860.000+2.400.000+475.000
+    // +990.000 = 5.975.000 mỗi 5 dòng; 100.000 dòng = 20.000 chu kỳ.
+    const all = filterSampleRows(100000, "", FIELDS, valueOf);
+    expect(pagelessFooterValue(FIELDS, sum, all, valueOf))
+      .toBe("119.500.000.000");
+    expect(pagelessFooterValue(FIELDS,
+      { ...sum, function: "COUNT" }, all, valueOf)).toBe("100.000");
+    expect(pagelessFooterValue(FIELDS,
+      { ...sum, function: "AVERAGE" }, [0, 1], valueOf))
+      .toBe("1.055.000");
+    expect(pagelessFooterValue(FIELDS, undefined, all, valueOf)).toBe("");
+    expect(pagelessFooterValue(FIELDS, sum, [], valueOf)).toBe("—");
+  });
+});
+
+describe("pageless CSS wrap/sticky", () => {
+  const css = readFileSync(
+    "src/reportdesigner/reportDesigner.css", "utf8");
+  const viewer = readFileSync(
+    "src/reportdesigner/PagelessViewer.tsx", "utf8");
+
+  it("ô bảng wrap thay vì nowrap + cuộn ngang", () => {
+    const cell = css.slice(css.indexOf(".rd-pl-table th, .rd-pl-table td {"),
+      css.indexOf("}", css.indexOf(".rd-pl-table th, .rd-pl-table td {")));
+    expect(cell).toContain("overflow-wrap: anywhere");
+    expect(cell).not.toContain("white-space: nowrap");
+    // overflow-x:auto trên wrap tạo scroll container riêng, làm
+    // header sticky không dính theo vùng cuộn ngoài.
+    expect(css).not.toContain(".rd-pl-table-wrap { overflow-x: auto; }");
+    expect(css).toContain("table-layout: fixed");
+  });
+
+  it("header sticky, vùng cuộn focus được, rowindex cho window", () => {
+    expect(css).toContain("position: sticky; top: 0; z-index: 3");
+    expect(viewer).toContain('aria-label="Nội dung báo cáo cuộn dài"');
+    expect(viewer).toContain("aria-rowcount={rows.length}");
+    expect(viewer).toContain("aria-rowindex={win.start + i + 1}");
+    expect(viewer).toContain("data-spacer");
+  });
+});
