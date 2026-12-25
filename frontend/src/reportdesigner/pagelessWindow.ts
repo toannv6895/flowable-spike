@@ -1,3 +1,5 @@
+import { formatNumber, intlLocale } from "../i18n";
+import { liveArray, modelT } from "./messages/modelMessages";
 import type { DatasetField, Expression } from "./reportTypes";
 
 /** Pure windowing/filter/footer math for the pageless (continuous scroll)
@@ -12,17 +14,47 @@ import type { DatasetField, Expression } from "./reportTypes";
  * viewport, and the end window is clamped so the last row is always
  * reachable. */
 
+// Cached per locale: cell formatting runs per rendered row.
+const numberFormats = new Map<string, Intl.NumberFormat>();
+function numberFormat(fractionDigits = 0): Intl.NumberFormat {
+  const key = intlLocale() + ":" + fractionDigits;
+  let format = numberFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(intlLocale(),
+      { maximumFractionDigits: fractionDigits });
+    numberFormats.set(key, format);
+  }
+  return format;
+}
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+function dateFormat(): Intl.DateTimeFormat {
+  const locale = intlLocale();
+  let format = dateFormats.get(locale);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, {
+      day: "2-digit", month: "2-digit", year: "numeric",
+      timeZone: "UTC",
+    });
+    dateFormats.set(locale, format);
+  }
+  return format;
+}
+
 export const PAGELESS_ROW_HEIGHT = 33;
 export const PAGELESS_OVERSCAN = 16;
 
 /** Sample-row choices. The ceiling matches the dataset contract
  * (maxRows <= 100_000); rendering stays windowed at every size. */
-export const PAGELESS_ROW_OPTIONS = [
-  { value: 24, label: "24 dòng" },
-  { value: 1000, label: "1.000 dòng" },
-  { value: 10000, label: "10.000 dòng" },
-  { value: 100000, label: "100.000 dòng" },
-];
+export function pagelessRowOptions(): { value: number; label: string }[] {
+  return [24, 1000, 10000, 100000].map((value) => ({
+    value,
+    label: modelT("reportDesigner.pagelessRows", [formatNumber(value)]),
+  }));
+}
+
+/** @deprecated Prefer pagelessRowOptions(); kept as a live array
+ * (labels resolve at read time) for existing direct readers. */
+export const PAGELESS_ROW_OPTIONS = liveArray(pagelessRowOptions);
 
 export type PagelessWindow = {
   start: number;
@@ -96,7 +128,7 @@ export function pagelessFooterValue(
   const expr = footerExpression;
   if (!expr?.function) return "";
   if (expr.function === "COUNT") {
-    return new Intl.NumberFormat("vi-VN").format(rows.length);
+    return numberFormat().format(rows.length);
   }
   const field = fields.find((f) => f.key === expr.args?.[0]?.ref);
   if (!field || rows.length === 0) return "—";
@@ -115,8 +147,7 @@ export function pagelessFooterValue(
   const value = expr.function === "SUM" ? sum
     : expr.function === "AVERAGE" ? sum / rows.length
       : expr.function === "MIN" ? min : max;
-  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 })
-    .format(value);
+  return numberFormat(2).format(value);
 }
 
 /** Server row feed contract (POST /pageless/rows): cursor keyset,
@@ -160,23 +191,27 @@ export function formatPagelessCell(
     case "NUMBER": {
       const n = Number(value);
       return Number.isFinite(n)
-        ? new Intl.NumberFormat("vi-VN",
-          { maximumFractionDigits: 2 }).format(n)
+        ? numberFormat(2).format(n)
         : String(value);
     }
     case "DATE": {
       const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value));
-      return m ? `${m[3]}/${m[2]}/${m[1]}` : String(value);
+      if (!m) return String(value);
+      return dateFormat()
+        .format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
     }
     case "DATETIME": {
       const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/
         .exec(String(value));
-      return m
-        ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`
-        : String(value);
+      if (!m) return String(value);
+      const date = dateFormat()
+        .format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+      return `${date} ${m[4]}:${m[5]}`;
     }
     case "BOOLEAN":
-      return value === true || value === "true" ? "Có" : "Không";
+      return value === true || value === "true"
+        ? modelT("reportDesigner.boolYes")
+        : modelT("reportDesigner.boolNo");
     default:
       return String(value);
   }
@@ -187,7 +222,6 @@ export function formatPagelessTotal(value: unknown): string {
   if (value == null) return "—";
   const n = Number(value);
   return Number.isFinite(n)
-    ? new Intl.NumberFormat("vi-VN",
-      { maximumFractionDigits: 2 }).format(n)
+    ? numberFormat(2).format(n)
     : String(value);
 }

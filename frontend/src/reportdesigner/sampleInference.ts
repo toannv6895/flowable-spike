@@ -5,6 +5,8 @@
  * the server re-validates everything before a sample render.
  */
 
+import { modelT } from "./messages/modelMessages";
+
 export type SampleFieldType =
   | "STRING" | "NUMBER" | "MONEY" | "BOOLEAN" | "DATE" | "DATETIME";
 
@@ -36,14 +38,14 @@ export const MAX_SAMPLE_DEPTH = 8;
 
 function checkShape(node: unknown, depth: number): void {
   if (depth > MAX_SAMPLE_DEPTH) {
-    throw new Error("Dữ liệu mẫu lồng quá sâu");
+    throw new Error(modelT("reportDesigner.sampleTooDeep"));
   }
   if (Array.isArray(node)) {
     node.forEach((item) => checkShape(item, depth + 1));
   } else if (node !== null && typeof node === "object") {
     for (const [key, value] of Object.entries(node)) {
       if (DANGEROUS.has(key)) {
-        throw new Error(`Khoá dữ liệu mẫu không an toàn: ${key}`);
+        throw new Error(modelT("reportDesigner.sampleUnsafeKey", [key]));
       }
       checkShape(value, depth + 1);
     }
@@ -56,7 +58,7 @@ export function resolveSampleRows(
   rowsPath: string,
 ): Record<string, unknown>[] {
   if (!ROWS_PATH.test(rowsPath)) {
-    throw new Error(`Đường dẫn dòng mẫu không hợp lệ: ${rowsPath}`);
+    throw new Error(modelT("reportDesigner.sampleRowsPathInvalid", [rowsPath]));
   }
   checkShape(sample, 0);
   let node: unknown = sample;
@@ -68,18 +70,18 @@ export function resolveSampleRows(
         node === null || typeof node !== "object" || Array.isArray(node)
         || !(segment in (node as Record<string, unknown>))
       ) {
-        throw new Error(`Đường dẫn dòng mẫu không tồn tại: ${rowsPath}`);
+        throw new Error(modelT("reportDesigner.sampleRowsPathMissing", [rowsPath]));
       }
       node = (node as Record<string, unknown>)[segment];
     }
   }
   if (Array.isArray(node)) {
     if (node.length > MAX_SAMPLE_ROWS) {
-      throw new Error(`Dữ liệu mẫu vượt quá ${MAX_SAMPLE_ROWS} dòng`);
+      throw new Error(modelT("reportDesigner.sampleTooManyRows", [MAX_SAMPLE_ROWS]));
     }
     return node.map((item) => {
       if (item === null || typeof item !== "object" || Array.isArray(item)) {
-        throw new Error("Dòng mẫu phải là đối tượng JSON");
+        throw new Error(modelT("reportDesigner.sampleRowMustBeObject"));
       }
       return item as Record<string, unknown>;
     });
@@ -87,7 +89,7 @@ export function resolveSampleRows(
   if (node !== null && typeof node === "object") {
     return [node as Record<string, unknown>];
   }
-  throw new Error("Đường dẫn dòng mẫu phải trỏ tới mảng hoặc đối tượng");
+  throw new Error(modelT("reportDesigner.sampleRowsPathType"));
 }
 
 function typeOf(value: unknown): SampleFieldType {
@@ -119,7 +121,7 @@ export function inferSample(
     prefix: string,
     depth: number,
   ) => {
-    if (depth > MAX_SAMPLE_DEPTH) throw new Error("Dữ liệu mẫu lồng quá sâu");
+    if (depth > MAX_SAMPLE_DEPTH) throw new Error(modelT("reportDesigner.sampleTooDeep"));
     for (const [key, value] of Object.entries(row)) {
       const path = prefix ? `${prefix}__${key}` : key;
       if (value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -136,7 +138,7 @@ export function inferSample(
         if (!acc.childArrayWarned) {
           acc.childArrayWarned = true;
           problems.push(
-            `Trường ${path} là mảng con: cần dataset con riêng`,
+            modelT("reportDesigner.sampleChildArray", [path]),
           );
         }
       } else if (value === null) {
@@ -160,7 +162,7 @@ export function inferSample(
     while (used.has(fieldId)) fieldId = `${base}_${suffix++}`;
     used.add(fieldId);
     if (acc.conflict) {
-      problems.push(`Trường ${path} xung đột kiểu trong dữ liệu mẫu`);
+      problems.push(modelT("reportDesigner.sampleTypeConflict", [path]));
     }
     const last = path.includes("__") ? path.split("__").pop()! : path;
     const label = last
@@ -179,7 +181,7 @@ export function inferSample(
     });
   }
   if (rows.length === 0) {
-    problems.push("Dữ liệu mẫu rỗng: chưa suy ra được trường nào");
+    problems.push(modelT("reportDesigner.sampleEmpty"));
   }
   return { rowsPath, rowCount: rows.length, fields, problems };
 }

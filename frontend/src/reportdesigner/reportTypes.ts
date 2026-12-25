@@ -1,3 +1,7 @@
+import {
+  liveArray, liveRecord, modelT, type ModelMessageKey,
+} from "./messages/modelMessages";
+
 /** Canonical report schema v1 (contracts/report/report-definition.schema.json).
  * The designer edits this shape only; JRXML is a server-side compile output. */
 
@@ -16,8 +20,8 @@ export type BandType =
   | "TITLE" | "PAGE_HEADER" | "GROUP_HEADER" | "DETAIL"
   | "GROUP_FOOTER" | "SUMMARY" | "PAGE_FOOTER" | "NO_DATA";
 
-/** Element catalog (23 canonical types + CROSSTAB lat render), grouped in the palette as
- * Chữ / Dữ liệu / Biểu đồ / Mã / Trang. */
+/** Element catalog (23 canonical types + CROSSTAB), grouped in the
+ * palette as text / data / chart / code / page & layout. */
 export type ElementType =
   | "TEXT" | "RICH_TEXT" | "FIELD" | "IMAGE" | "LINE" | "SHAPE"
   | "CONTAINER" | "TABLE" | "MATRIX" | "CHART" | "SPARKLINE" | "GAUGE"
@@ -32,33 +36,43 @@ export const ELEMENT_TYPES: ElementType[] = [
   "PAGE_NUMBER", "PAGE_BREAK", "TOC", "SUBREPORT", "CROSSTAB",
 ];
 
-/** Short Vietnamese label per element type (palette, status, validation). */
-export const ELEMENT_LABELS: Record<ElementType, string> = {
-  TEXT: "Nhãn",
-  RICH_TEXT: "Đoạn văn",
-  FIELD: "Trường",
-  IMAGE: "Ảnh",
-  LINE: "Đường kẻ",
-  SHAPE: "Hình",
-  CONTAINER: "Khung chứa",
-  TABLE: "Bảng",
-  MATRIX: "Ma trận",
-  CHART: "Biểu đồ",
-  SPARKLINE: "Xu hướng",
-  GAUGE: "Mức đo",
-  MAP: "Bản đồ",
-  BARCODE: "Mã vạch",
-  QR_CODE: "Mã QR",
-  CHECKBOX: "Ô chọn",
-  SIGNATURE: "Chữ ký",
-  HYPERLINK: "Liên kết",
-  DATE_TIME: "Ngày giờ",
-  PAGE_NUMBER: "Số trang",
-  PAGE_BREAK: "Ngắt trang",
-  TOC: "Mục lục",
-  SUBREPORT: "Báo cáo con",
-  CROSSTAB: "Bảng chéo",
+const ELEMENT_SHORT_KEYS: Record<ElementType, ModelMessageKey> = {
+  TEXT: "reportDesigner.elementShortText",
+  RICH_TEXT: "reportDesigner.elementRichText",
+  FIELD: "reportDesigner.elementField",
+  IMAGE: "reportDesigner.elementShortImage",
+  LINE: "reportDesigner.elementLine",
+  SHAPE: "reportDesigner.elementShortShape",
+  CONTAINER: "reportDesigner.elementContainer",
+  TABLE: "reportDesigner.elementTable",
+  MATRIX: "reportDesigner.elementMatrix",
+  CHART: "reportDesigner.elementChart",
+  SPARKLINE: "reportDesigner.elementSparkline",
+  GAUGE: "reportDesigner.elementGauge",
+  MAP: "reportDesigner.elementMap",
+  BARCODE: "reportDesigner.elementBarcode",
+  QR_CODE: "reportDesigner.elementQrCode",
+  CHECKBOX: "reportDesigner.elementCheckbox",
+  SIGNATURE: "reportDesigner.elementSignature",
+  HYPERLINK: "reportDesigner.elementHyperlink",
+  DATE_TIME: "reportDesigner.elementDateTime",
+  PAGE_NUMBER: "reportDesigner.elementPageNumber",
+  PAGE_BREAK: "reportDesigner.elementPageBreak",
+  TOC: "reportDesigner.elementToc",
+  SUBREPORT: "reportDesigner.elementSubreport",
+  CROSSTAB: "reportDesigner.elementCrosstab",
 };
+
+/** Short label per element type (status, validation), resolved in
+ * the current locale at call time. */
+export function elementTypeLabel(type: ElementType): string {
+  return modelT(ELEMENT_SHORT_KEYS[type]);
+}
+
+/** @deprecated Prefer elementTypeLabel(type); kept as a live record
+ * (resolves at read time) for existing direct readers. */
+export const ELEMENT_LABELS: Record<ElementType, string> = liveRecord(
+  Object.keys(ELEMENT_SHORT_KEYS) as ElementType[], elementTypeLabel);
 
 export type ChartType = "BAR" | "COLUMN" | "LINE" | "AREA" | "PIE" | "DONUT";
 export const CHART_TYPES: ChartType[] = [
@@ -143,13 +157,28 @@ export type OverflowPolicy =
   | "DESIGN_ERROR" | "SHRINK_PROPORTIONAL" | "HEADER_WRAP"
   | "LANDSCAPE" | "SPLIT_HORIZONTAL";
 
-export const OVERFLOW_POLICIES: { value: OverflowPolicy; label: string }[] = [
-  { value: "DESIGN_ERROR", label: "Báo lỗi thiết kế" },
-  { value: "SHRINK_PROPORTIONAL", label: "Thu hẹp theo tỉ lệ" },
-  { value: "HEADER_WRAP", label: "Thu hẹp, tiêu đề xuống dòng" },
-  { value: "LANDSCAPE", label: "Xoay ngang trang" },
-  { value: "SPLIT_HORIZONTAL", label: "Tách ngang (chưa hỗ trợ in)" },
-];
+export function overflowPolicies(): {
+  value: OverflowPolicy; label: string;
+}[] {
+  return [
+    { value: "DESIGN_ERROR",
+      label: modelT("reportDesigner.overflowDesignError") },
+    { value: "SHRINK_PROPORTIONAL",
+      label: modelT("reportDesigner.overflowShrinkProportional") },
+    { value: "HEADER_WRAP",
+      label: modelT("reportDesigner.overflowHeaderWrap") },
+    { value: "LANDSCAPE",
+      label: modelT("reportDesigner.overflowLandscape") },
+    { value: "SPLIT_HORIZONTAL",
+      label: modelT("reportDesigner.overflowSplitHorizontal") },
+  ];
+}
+
+/** @deprecated Prefer overflowPolicies(); kept as a live array
+ * (labels resolve at read time) for existing direct readers. */
+export const OVERFLOW_POLICIES: {
+  value: OverflowPolicy; label: string;
+}[] = liveArray(overflowPolicies);
 
 /** Leaf column. `width` is the legacy/preferred width; every sizing
  *  attribute is optional and additive (schema v1 backward compatible). */
