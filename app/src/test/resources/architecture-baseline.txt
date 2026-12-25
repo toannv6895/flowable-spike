@@ -1,3 +1,4 @@
+# Data Source custom providers 2026-12-25 (ADR-0013): 5 edge provider -> datasource.api (recordstore/dataobject/datadictionary/masterdata/serviceregistry), moduleEdges 217->222, recordmodel api +listCurrent. Exact import counts re-measured by ratchet in QA gate.
 # Data Source system providers 2026-12-25 (ADR-0013): 6 edge provider/gate -> datasource.api (work/identity/org/content/audit/security), moduleEdges 211->217. Exact import counts re-measured by ratchet in QA gate.
 # Data Source registry 2026-12-25 (ADR-0013): module platform 43 datasource (kernel+web only), edge datasource->web=1, modules 42->43, moduleEdges 210->211. Exact counts re-measured by ArchitectureRatchetTest in this branch.
 # Application permission sync 2026-12-25 (integrator): workspaceapp->recordstore/security managed grant sync + recordstore->audit, cross 1182->1198, moduleEdges 208->210, recordstore api 51/159->52/160 (ManagedDataGrantSync). Exact, no buffer; removal: move sync behind design port.
@@ -590,7 +591,7 @@
 # Bao cao), apiSurfaceReport tripwire tu dau. Exact, no buffer.
 metric.modules=43
 metric.crossModuleImports=1198
-metric.moduleEdges=217
+metric.moduleEdges=222
 metric.bidirectionalPairs=0
 metric.internalLayerImports=9
 metric.nonApiCrossPairs=9
@@ -928,3 +929,8 @@ edge.identity->datasource=1
 edge.org->datasource=1
 edge.security->datasource=1
 edge.work->datasource=1
+edge.recordstore->datasource=1
+edge.dataobject->datasource=1
+edge.datadictionary->datasource=1
+edge.masterdata->datasource=1
+edge.serviceregistry->datasource=1
