@@ -889,11 +889,13 @@ export default function ReportDesigner({
         )}
         {onPrint && (
           <Button size="small" icon={<PrinterOutlined aria-hidden />}
+            disabled={permissionDenied}
             onClick={() => onPrint(value, paramValues)}>
             In
           </Button>
         )}
         <Button size="small" icon={<DownloadOutlined aria-hidden />}
+          disabled={permissionDenied}
           onClick={() => setExportOpen(true)}>
           Xuất
         </Button>
@@ -2030,7 +2032,7 @@ export default function ReportDesigner({
                 </div>
                 <label className="rd-switch-row">
                   <span>Lặp tiêu đề cột mỗi trang</span>
-                  <Switch size="small" disabled={locked}
+                  <Switch size="small" disabled={locked} aria-label="Lặp tiêu đề cột mỗi trang"
                     checked={primary.table.repeatHeader}
                     onChange={(repeatHeader) => patchPrimary({
                       table: { ...primary.table!, repeatHeader },
@@ -2075,7 +2077,7 @@ export default function ReportDesigner({
                 ))}
                 <label className="rd-switch-row">
                   <span>Hiện chữ dưới mã</span>
-                  <Switch size="small" disabled={locked}
+                  <Switch size="small" disabled={locked} aria-label="Hiện chữ dưới mã"
                     checked={primary.barcode?.showText ?? true}
                     onChange={(showText) => patchPrimary({
                       barcode: {

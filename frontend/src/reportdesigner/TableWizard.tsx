@@ -202,7 +202,7 @@ export function TableWizard({ open, def, onCancel, onOk }: {
             </div>
             <label className="rd-switch-row">
               <span>Lặp tiêu đề cột mỗi trang</span>
-              <Switch size="small" checked={repeatHeader}
+              <Switch size="small" checked={repeatHeader} aria-label="Lặp tiêu đề cột mỗi trang"
                 onChange={setRepeatHeader} />
             </label>
           </div>
