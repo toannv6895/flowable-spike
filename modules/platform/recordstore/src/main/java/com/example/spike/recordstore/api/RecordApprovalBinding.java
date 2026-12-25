@@ -38,7 +38,27 @@ public record RecordApprovalBinding(
         Integer atRiskHours,
         String titleField,
         List<String> detailFields,
-        Boolean enabled) {
+        Boolean enabled,
+        RecordApprovalPolicy policy) {
+
+    /** Constructor tương thích khai báo cũ (chưa có policy). */
+    public RecordApprovalBinding(String bindingKey,
+            Map<String, String> labels, String typeKey,
+            List<String> pendingStatuses, List<String> approverGroups,
+            String approverUserField, String scopeField,
+            String approveActionKey, String approveTransition,
+            String rejectTransition, String cancelTransition,
+            List<String> approvedStatuses, List<String> rejectedStatuses,
+            List<String> cancelledStatuses, Integer dueHours,
+            Integer atRiskHours, String titleField,
+            List<String> detailFields, Boolean enabled) {
+        this(bindingKey, labels, typeKey, pendingStatuses,
+                approverGroups, approverUserField, scopeField,
+                approveActionKey, approveTransition, rejectTransition,
+                cancelTransition, approvedStatuses, rejectedStatuses,
+                cancelledStatuses, dueHours, atRiskHours, titleField,
+                detailFields, enabled, null);
+    }
 
     public RecordApprovalBinding {
         labels = labels == null ? Map.of() : Map.copyOf(labels);
@@ -62,6 +82,16 @@ public record RecordApprovalBinding(
         atRiskHours = atRiskHours == null || atRiskHours < 0
                 ? 4 : atRiskHours;
         enabled = enabled == null || enabled;
+        policy = policy == null ? RecordApprovalPolicy.defaults()
+                : policy;
+    }
+
+    /** Tập trường đóng băng vào snapshot duyệt. */
+    public List<String> snapshotFields() {
+        if (!policy.snapshotFields().isEmpty()) {
+            return policy.snapshotFields();
+        }
+        return detailFields;
     }
 
     public String label(String locale) {
@@ -88,6 +118,9 @@ public record RecordApprovalBinding(
         }
         if (cancelledStatuses.contains(status)) {
             return "CANCELLED";
+        }
+        if (policy.changesRequestedStatuses().contains(status)) {
+            return "CHANGES_REQUESTED";
         }
         return "CLOSED";
     }
