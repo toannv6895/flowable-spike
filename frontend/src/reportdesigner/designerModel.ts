@@ -2,17 +2,32 @@ import {
   mm,
   printableWidthMm,
   type BandType,
+  type DatasetField,
   type ElementType,
+  type Expression,
   type ReportBand,
   type ReportDefinition,
   type ReportElement,
+  type ReportGroup,
+  type ReportStyle,
+  type ReportVariable,
+  type TableColumn,
 } from "./reportTypes";
 
 /** Pure designer state operations. Every edit returns a new definition so
- * the component stays a thin view and undo/history can layer on top. */
+ * the component stays a thin view and undo/history can layer on top.
+ * Semantics mirror the server validator/compiler: aggregates only live in
+ * variables or a table footer (grand total); a group total is a variable
+ * reset by its group, shown in that group's footer band. */
 
 let sequence = 0;
 const nextKey = (prefix: string) => `${prefix}${++sequence}`;
+export const round1 = (n: number) => Math.round(n * 10) / 10;
+
+export function normalizeSearch(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().trim();
+}
 
 export function createEmptyReport(key: string, name: string): ReportDefinition {
   return {
@@ -72,30 +87,18 @@ export function defaultElement(
         height: mm(6),
         expression: { kind: "FIELD", ref: firstFieldKey ?? "" },
       };
-    case "TABLE": {
-      const fields = def.dataset.fields.slice(0, 4);
-      const each = fields.length ? width / fields.length : width;
-      return {
-        ...base,
-        width: mm(width),
-        height: mm(6),
-        table: {
-          repeatHeader: true,
-          columns: fields.map((f) => ({
-            key: f.key,
-            label: f.label,
-            width: mm(Math.round(each * 10) / 10),
-            align: f.type === "MONEY" || f.type === "NUMBER" ? "RIGHT" : "LEFT",
-            format: f.format,
-            expression: { kind: "FIELD", ref: f.key },
-          })),
-        },
-      };
-    }
+    case "TABLE":
+      return buildTableElement(def, def.dataset.fields.slice(0, 4).map((f) => f.key));
     case "LINE":
       return { ...base, width: mm(width), height: mm(1) };
     case "PAGE_NUMBER":
-      return { ...base, x: mm(width - 36), width: mm(36), height: mm(6) };
+      return { ...base, x: mm(Math.max(0, width - 36)), width: mm(36), height: mm(6) };
+    case "SIGNATURE":
+      return { ...base, width: mm(55), height: mm(18), text: "Người ký" };
+    case "IMAGE":
+      return { ...base, width: mm(40), height: mm(24) };
+    case "SHAPE":
+      return { ...base, width: mm(40), height: mm(14) };
     default:
       return { ...base, width: mm(40), height: mm(10) };
   }
@@ -128,6 +131,45 @@ export function removeElement(
   }));
 }
 
+export type ElementRef = { bandKey: string; elementKey: string };
+
+export function removeElements(def: ReportDefinition, refs: ElementRef[]): ReportDefinition {
+  const keys = new Set(refs.map((r) => `${r.bandKey}:${r.elementKey}`));
+  return {
+    ...def,
+    bands: def.bands.map((b) => ({
+      ...b,
+      elements: b.elements.filter((e) => !keys.has(`${b.key}:${e.key}`)),
+    })),
+  };
+}
+
+export function duplicateElements(
+  def: ReportDefinition,
+  refs: ElementRef[],
+): { def: ReportDefinition; refs: ElementRef[] } {
+  let next = def;
+  const created: ElementRef[] = [];
+  for (const ref of refs) {
+    const band = next.bands.find((b) => b.key === ref.bandKey);
+    const source = band?.elements.find((e) => e.key === ref.elementKey);
+    if (!band || !source) continue;
+    const copy: ReportElement = JSON.parse(JSON.stringify(source)) as ReportElement;
+    copy.key = nextKey(source.type.toLowerCase());
+    copy.x = mm(round1(Math.min(
+      source.x.value + 4,
+      Math.max(0, printableWidthMm(next) - source.width.value),
+    )));
+    copy.y = mm(round1(Math.min(
+      source.y.value + 4,
+      Math.max(0, band.height.value - source.height.value),
+    )));
+    next = addElement(next, ref.bandKey, copy);
+    created.push({ bandKey: ref.bandKey, elementKey: copy.key });
+  }
+  return { def: next, refs: created };
+}
+
 /** Drag move in millimetres, clamped inside the printable area and band. */
 export function moveElement(
   def: ReportDefinition,
@@ -148,6 +190,69 @@ export function moveElement(
   }));
 }
 
+export function moveElements(
+  def: ReportDefinition,
+  refs: ElementRef[],
+  dxMm: number,
+  dyMm: number,
+): ReportDefinition {
+  let next = def;
+  for (const ref of refs) {
+    const element = next.bands.find((b) => b.key === ref.bandKey)
+      ?.elements.find((e) => e.key === ref.elementKey);
+    if (element) {
+      next = moveElement(next, ref.bandKey, ref.elementKey,
+        element.x.value + dxMm, element.y.value + dyMm);
+    }
+  }
+  return next;
+}
+
+export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+
+export function resizeElement(
+  def: ReportDefinition,
+  bandKey: string,
+  elementKey: string,
+  handle: ResizeHandle,
+  dxMm: number,
+  dyMm: number,
+): ReportDefinition {
+  const printable = printableWidthMm(def);
+  return mapBand(def, bandKey, (b) => ({
+    ...b,
+    elements: b.elements.map((e) => {
+      if (e.key !== elementKey) return e;
+      let x = e.x.value;
+      let y = e.y.value;
+      let w = e.width.value;
+      let h = e.height.value;
+      if (handle.includes("e")) w += dxMm;
+      if (handle.includes("s")) h += dyMm;
+      if (handle.includes("w")) { x += dxMm; w -= dxMm; }
+      if (handle.includes("n")) { y += dyMm; h -= dyMm; }
+      w = Math.max(4, Math.min(w, printable - Math.max(0, x)));
+      h = Math.max(2, Math.min(h, Math.max(2, b.height.value - Math.max(0, y))));
+      x = Math.max(0, Math.min(x, printable - w));
+      y = Math.max(0, Math.min(y, Math.max(0, b.height.value - h)));
+      const resized = {
+        ...e, x: mm(round1(x)), y: mm(round1(y)),
+        width: mm(round1(w)), height: mm(round1(h)),
+      };
+      if (resized.table && resized.table.columns.length > 0) {
+        const total = resized.table.columns.reduce((s, c) => s + c.width.value, 0) || 1;
+        resized.table = {
+          ...resized.table,
+          columns: resized.table.columns.map((c) => ({
+            ...c, width: mm(round1((c.width.value / total) * resized.width.value)),
+          })),
+        };
+      }
+      return resized;
+    }),
+  }));
+}
+
 export function updateElement(
   def: ReportDefinition,
   bandKey: string,
@@ -160,44 +265,831 @@ export function updateElement(
   }));
 }
 
+export function updateBand(
+  def: ReportDefinition,
+  bandKey: string,
+  patch: Partial<ReportBand>,
+): ReportDefinition {
+  return mapBand(def, bandKey, (b) => ({ ...b, ...patch }));
+}
+
 export function addBand(def: ReportDefinition, type: BandType): ReportDefinition {
+  if (type !== "GROUP_HEADER" && type !== "GROUP_FOOTER"
+    && def.bands.some((b) => b.type === type)) return def;
   const band: ReportBand = {
     key: nextKey(type.toLowerCase()),
     type,
     height: mm(10),
     elements: [],
+    ...(type === "GROUP_HEADER" || type === "GROUP_FOOTER"
+      ? { groupKey: def.groups?.[0]?.key } : {}),
   };
-  return { ...def, bands: [...def.bands, band] };
+  return orderBands({ ...def, bands: [...def.bands, band] });
 }
 
-export type LocalIssue = { code: string; message: string };
+export function removeBand(def: ReportDefinition, bandKey: string): ReportDefinition {
+  const band = def.bands.find((b) => b.key === bandKey);
+  if (!band || band.type === "DETAIL") return def;
+  return { ...def, bands: def.bands.filter((b) => b.key !== bandKey) };
+}
 
-/** Fast client-side checks; the server validator remains authoritative. */
+const BAND_ORDER: Record<BandType, number> = {
+  TITLE: 0, PAGE_HEADER: 1, GROUP_HEADER: 2, DETAIL: 3,
+  GROUP_FOOTER: 4, SUMMARY: 5, PAGE_FOOTER: 6, NO_DATA: 7,
+};
+
+export function orderBands(def: ReportDefinition): ReportDefinition {
+  const groupIndex = new Map((def.groups ?? []).map((g, i) => [g.key, i]));
+  const bands = [...def.bands].sort((a, b) => {
+    const byType = BAND_ORDER[a.type] - BAND_ORDER[b.type];
+    if (byType !== 0) return byType;
+    const ai = groupIndex.get(a.groupKey ?? "") ?? 0;
+    const bi = groupIndex.get(b.groupKey ?? "") ?? 0;
+    return a.type === "GROUP_FOOTER" ? bi - ai : ai - bi;
+  });
+  return { ...def, bands };
+}
+
+/** Per-element style entry (bold/size/colour compile server-side). */
+export function elementStyle(
+  def: ReportDefinition,
+  element: ReportElement,
+): ReportStyle | undefined {
+  return def.styles?.find((s) => s.key === element.styleKey);
+}
+
+export function patchElementStyle(
+  def: ReportDefinition,
+  bandKey: string,
+  elementKey: string,
+  patch: Partial<ReportStyle>,
+): ReportDefinition {
+  const element = def.bands.find((b) => b.key === bandKey)
+    ?.elements.find((e) => e.key === elementKey);
+  if (!element) return def;
+  const styleKey = element.styleKey
+    ?? `el_${elementKey.replace(/[^A-Za-z0-9_]/g, "_")}`;
+  const styles = [...(def.styles ?? [])];
+  const index = styles.findIndex((s) => s.key === styleKey);
+  const merged: ReportStyle = { ...(index >= 0 ? styles[index] : { key: styleKey }), ...patch, key: styleKey };
+  if (index >= 0) styles[index] = merged; else styles.push(merged);
+  const withStyle = { ...def, styles };
+  return updateElement(withStyle, bandKey, elementKey, { styleKey });
+}
+
+export function resetElementStyle(
+  def: ReportDefinition,
+  bandKey: string,
+  elementKey: string,
+): ReportDefinition {
+  const element = def.bands.find((b) => b.key === bandKey)
+    ?.elements.find((e) => e.key === elementKey);
+  if (!element?.styleKey) return def;
+  const usedElsewhere = def.bands.some((b) => b.elements.some(
+    (e) => e.key !== elementKey && e.styleKey === element.styleKey));
+  const styles = usedElsewhere ? def.styles
+    : (def.styles ?? []).filter((s) => s.key !== element.styleKey);
+  return updateElement({ ...def, styles }, bandKey, elementKey,
+    { styleKey: undefined });
+}
+
+/* ------------------------------------------------------------------ */
+/* Expression catalog, labels and sample preview                       */
+/* ------------------------------------------------------------------ */
+
+export const AGGREGATES = ["SUM", "COUNT", "AVERAGE", "MIN", "MAX"] as const;
+export type Aggregate = (typeof AGGREGATES)[number];
+export const AGGREGATE_LABEL: Record<string, string> = {
+  SUM: "Tổng", COUNT: "Đếm", AVERAGE: "Trung bình", MIN: "Nhỏ nhất", MAX: "Lớn nhất",
+};
+
+export const FUNCTION_CATALOG: {
+  key: string; label: string; description: string; type: string; aggregate?: boolean;
+}[] = [
+  { key: "SUM", label: "Tổng", description: "Cộng các giá trị trong phạm vi tổng", type: "Số", aggregate: true },
+  { key: "COUNT", label: "Đếm", description: "Đếm số dòng trong phạm vi tổng", type: "Số", aggregate: true },
+  { key: "AVERAGE", label: "Trung bình", description: "Giá trị trung bình trong phạm vi tổng", type: "Số", aggregate: true },
+  { key: "MIN", label: "Nhỏ nhất", description: "Giá trị nhỏ nhất trong phạm vi tổng", type: "Số", aggregate: true },
+  { key: "MAX", label: "Lớn nhất", description: "Giá trị lớn nhất trong phạm vi tổng", type: "Số", aggregate: true },
+  { key: "ROUND", label: "Làm tròn", description: "Làm tròn số tới số nguyên gần nhất", type: "Số" },
+  { key: "ABS", label: "Trị tuyệt đối", description: "Bỏ dấu âm của số", type: "Số" },
+  { key: "COALESCE", label: "Giá trị dự phòng", description: "Lấy giá trị đầu tiên không trống", type: "Theo trường" },
+  { key: "FORMAT_NUMBER", label: "Định dạng số", description: "Hiển thị số theo mẫu 1.234.567", type: "Chữ" },
+  { key: "FORMAT_DATE", label: "Định dạng ngày", description: "Hiển thị ngày theo mẫu 31/12/2026", type: "Chữ" },
+];
+
+export const OPERATOR_CATALOG: { key: string; label: string; symbol: string }[] = [
+  { key: "ADD", label: "Cộng", symbol: "+" },
+  { key: "SUBTRACT", label: "Trừ", symbol: "−" },
+  { key: "MULTIPLY", label: "Nhân", symbol: "×" },
+  { key: "DIVIDE", label: "Chia", symbol: "÷" },
+  { key: "EQ", label: "Bằng", symbol: "=" },
+  { key: "NE", label: "Khác", symbol: "≠" },
+  { key: "GT", label: "Lớn hơn", symbol: ">" },
+  { key: "GTE", label: "Lớn hơn hoặc bằng", symbol: "≥" },
+  { key: "LT", label: "Nhỏ hơn", symbol: "<" },
+  { key: "LTE", label: "Nhỏ hơn hoặc bằng", symbol: "≤" },
+  { key: "AND", label: "Và", symbol: "và" },
+  { key: "OR", label: "Hoặc", symbol: "hoặc" },
+  { key: "NOT", label: "Phủ định", symbol: "không" },
+];
+
+export function fieldLabel(def: ReportDefinition, key?: string): string {
+  return def.dataset.fields.find((f) => f.key === key)?.label ?? "Trường chưa chọn";
+}
+
+export function variableLabel(def: ReportDefinition, key?: string): string {
+  const variable = def.variables?.find((v) => v.key === key);
+  if (!variable) return "Biến chưa chọn";
+  const inner = variable.expression?.args?.[0] ?? variable.expression;
+  const scope = variable.resetScope === "GROUP"
+    ? `theo nhóm ${def.groups?.find((g) => g.key === variable.resetGroup)?.label
+      ?? fieldLabel(def, def.groups?.find((g) => g.key === variable.resetGroup)?.field)}`
+    : variable.resetScope === "PAGE" ? "theo trang" : "toàn báo cáo";
+  return `${AGGREGATE_LABEL[variable.calculation] ?? variable.calculation} `
+    + `${expressionLabel(def, inner)} · ${scope}`;
+}
+
+export function expressionLabel(
+  def: ReportDefinition,
+  expr?: Expression | null,
+): string {
+  if (!expr) return "Chưa gắn dữ liệu";
+  switch (expr.kind) {
+    case "FIELD": return fieldLabel(def, expr.ref);
+    case "PARAMETER":
+      return def.parameters?.find((p) => p.key === expr.ref)?.label
+        ?? "Tham số chưa chọn";
+    case "VARIABLE": return variableLabel(def, expr.ref);
+    case "LITERAL":
+      return expr.value == null || expr.value === "" ? "Trống" : String(expr.value);
+    case "FUNCTION": {
+      const fn = FUNCTION_CATALOG.find((f) => f.key === expr.function);
+      const args = (expr.args ?? []).map((a) => expressionLabel(def, a)).join(", ");
+      return `${fn?.label ?? "Hàm"}(${args})`;
+    }
+    case "BINARY": {
+      const op = OPERATOR_CATALOG.find((o) => o.key === expr.operator);
+      const args = expr.args ?? [];
+      if (expr.operator === "NOT") return `Không (${expressionLabel(def, args[0])})`;
+      return `${expressionLabel(def, args[0])} ${op?.symbol ?? "?"} ${expressionLabel(def, args[1])}`;
+    }
+    case "CONDITIONAL": {
+      const args = expr.args ?? [];
+      return `Nếu ${expressionLabel(def, args[0])} thì ${expressionLabel(def, args[1])}`
+        + `, không thì ${expressionLabel(def, args[2])}`;
+    }
+    default: return "Biểu thức";
+  }
+}
+
+/** Deterministic sample values for design-time preview only; never sent
+ * to the server and never presented as real data. */
+export function sampleValue(field: DatasetField, row = 0): string {
+  if (field.sensitive) return "•••";
+  switch (field.type) {
+    case "MONEY": return ["1.250.000", "860.000", "2.400.000", "475.000", "990.000"][row % 5];
+    case "NUMBER": return String([12, 8, 25, 4, 16][row % 5]);
+    case "DATE": return ["05/12/2026", "12/12/2026", "19/12/2026"][row % 3];
+    case "DATETIME": return "05/12/2026 09:30";
+    case "BOOLEAN": return row % 2 ? "Không" : "Có";
+    default: return row === 0 ? field.label : `${field.label} ${row + 1}`;
+  }
+}
+
+function sampleNumber(field?: DatasetField, row = 0): number {
+  if (!field) return 0;
+  if (field.type === "MONEY") return [1250000, 860000, 2400000, 475000, 990000][row % 5];
+  return [12, 8, 25, 4, 16][row % 5];
+}
+
+export function previewExpression(
+  def: ReportDefinition,
+  expr?: Expression | null,
+): { text: string; error?: string } {
+  if (!expr) return { text: "—", error: "Chưa chọn trường, tham số hoặc hàm" };
+  const issues: string[] = [];
+  collectExpressionIssues(def, expr, false, issues);
+  if (issues.length > 0) return { text: "—", error: issues[0] };
+  const value = evalSample(def, expr);
+  return { text: value == null ? "—" : formatSample(value) };
+}
+
+function formatSample(value: string | number | boolean): string {
+  if (typeof value === "number") {
+    return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value);
+  }
+  return typeof value === "boolean" ? (value ? "Có" : "Không") : value;
+}
+
+function evalSample(
+  def: ReportDefinition,
+  expr: Expression,
+): string | number | boolean | null {
+  switch (expr.kind) {
+    case "LITERAL": return expr.value ?? null;
+    case "FIELD": {
+      const field = def.dataset.fields.find((f) => f.key === expr.ref);
+      if (!field) return null;
+      return field.type === "NUMBER" || field.type === "MONEY"
+        ? sampleNumber(field) : sampleValue(field);
+    }
+    case "PARAMETER": {
+      const param = def.parameters?.find((p) => p.key === expr.ref);
+      return param?.defaultValue ?? param?.label ?? null;
+    }
+    case "VARIABLE": {
+      const variable = def.variables?.find((v) => v.key === expr.ref);
+      return variable ? evalSample(def, {
+        kind: "FUNCTION", function: variable.calculation,
+        args: [variable.expression],
+      }) : null;
+    }
+    case "FUNCTION": {
+      const arg = expr.args?.[0];
+      if (AGGREGATES.includes(expr.function as Aggregate)) {
+        const field = arg?.kind === "FIELD"
+          ? def.dataset.fields.find((f) => f.key === arg.ref) : undefined;
+        const values = [0, 1, 2].map((row) => sampleNumber(field, row));
+        switch (expr.function) {
+          case "SUM": return values.reduce((a, b) => a + b, 0);
+          case "COUNT": return values.length;
+          case "AVERAGE": return values.reduce((a, b) => a + b, 0) / values.length;
+          case "MIN": return Math.min(...values);
+          case "MAX": return Math.max(...values);
+          default: return null;
+        }
+      }
+      const inner = arg ? evalSample(def, arg) : null;
+      if (expr.function === "ROUND") return Math.round(Number(inner) || 0);
+      if (expr.function === "ABS") return Math.abs(Number(inner) || 0);
+      if (expr.function === "COALESCE") {
+        for (const a of expr.args ?? []) {
+          const v = evalSample(def, a);
+          if (v != null && v !== "") return v;
+        }
+        return null;
+      }
+      if (expr.function === "FORMAT_NUMBER") return formatSample(Number(inner) || 0);
+      return inner;
+    }
+    case "BINARY": {
+      const [a, b] = (expr.args ?? []).map((arg) => evalSample(def, arg));
+      switch (expr.operator) {
+        case "ADD": return (Number(a) || 0) + (Number(b) || 0);
+        case "SUBTRACT": return (Number(a) || 0) - (Number(b) || 0);
+        case "MULTIPLY": return (Number(a) || 0) * (Number(b) || 0);
+        case "DIVIDE": return Number(b) ? (Number(a) || 0) / Number(b) : null;
+        case "EQ": return a === b;
+        case "NE": return a !== b;
+        case "GT": return Number(a) > Number(b);
+        case "GTE": return Number(a) >= Number(b);
+        case "LT": return Number(a) < Number(b);
+        case "LTE": return Number(a) <= Number(b);
+        case "AND": return Boolean(a) && Boolean(b);
+        case "OR": return Boolean(a) || Boolean(b);
+        case "NOT": return !a;
+        default: return null;
+      }
+    }
+    case "CONDITIONAL": {
+      const args = expr.args ?? [];
+      return evalSample(def, args[0]) ? evalSample(def, args[1])
+        : evalSample(def, args[2]);
+    }
+    default: return null;
+  }
+}
+
+function collectExpressionIssues(
+  def: ReportDefinition,
+  expr: Expression,
+  aggregateScope: boolean,
+  issues: string[],
+): void {
+  if (expr.kind === "FIELD"
+    && !def.dataset.fields.some((f) => f.key === expr.ref)) {
+    issues.push("Trường dữ liệu không còn trong nguồn đã chọn");
+  }
+  if (expr.kind === "PARAMETER"
+    && !(def.parameters ?? []).some((p) => p.key === expr.ref)) {
+    issues.push("Tham số không còn tồn tại");
+  }
+  if (expr.kind === "VARIABLE"
+    && !(def.variables ?? []).some((v) => v.key === expr.ref)) {
+    issues.push("Biến tổng không còn tồn tại");
+  }
+  if (expr.kind === "FUNCTION") {
+    if (!FUNCTION_CATALOG.some((f) => f.key === expr.function)) {
+      issues.push("Hàm không thuộc danh sách cho phép");
+    }
+    if (AGGREGATES.includes(expr.function as Aggregate) && !aggregateScope) {
+      issues.push("Hàm tổng chỉ dùng ở chân bảng hoặc biến tổng");
+    }
+    if ((expr.args ?? []).length === 0) issues.push("Hàm chưa có đối số");
+  }
+  if (expr.kind === "BINARY") {
+    const needed = expr.operator === "NOT" ? 1 : 2;
+    if ((expr.args ?? []).length !== needed) {
+      issues.push("Toán tử chưa đủ hai vế");
+    }
+  }
+  for (const arg of expr.args ?? []) {
+    collectExpressionIssues(def, arg, aggregateScope, issues);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Table wizard, groups and totals                                     */
+/* ------------------------------------------------------------------ */
+
+export type TotalSpec = {
+  fieldKey: string;
+  aggregate: Aggregate;
+  scope: "GROUP" | "GRAND";
+  groupKey?: string;
+};
+
+export type TableWizardConfig = {
+  fieldKeys: string[];
+  groupFieldKeys: string[];
+  sortField?: string;
+  sortDirection?: "ASC" | "DESC";
+  totals: TotalSpec[];
+  repeatHeader?: boolean;
+};
+
+function columnWidths(def: ReportDefinition, fields: DatasetField[]): number[] {
+  const printable = printableWidthMm(def);
+  if (fields.length === 0) return [];
+  const weights = fields.map((f) => f.type === "STRING" ? 2
+    : f.type === "MONEY" ? 1.3 : f.type === "DATETIME" ? 1.3 : 1);
+  const total = weights.reduce((a, b) => a + b, 0);
+  const widths = weights.map((w) => round1((w / total) * printable));
+  const drift = round1(printable - widths.reduce((a, b) => a + b, 0));
+  widths[widths.length - 1] = round1(widths[widths.length - 1] + drift);
+  return widths;
+}
+
+export function buildTableElement(
+  def: ReportDefinition,
+  fieldKeys: string[],
+  totals: TotalSpec[] = [],
+  repeatHeader = true,
+): ReportElement {
+  const fields = fieldKeys
+    .map((key) => def.dataset.fields.find((f) => f.key === key))
+    .filter((f): f is DatasetField => Boolean(f));
+  const widths = columnWidths(def, fields);
+  const columns: TableColumn[] = fields.map((field, i) => {
+    const total = totals.find((t) => t.scope === "GRAND" && t.fieldKey === field.key);
+    return {
+      key: field.key,
+      label: field.label,
+      width: mm(widths[i] ?? 20),
+      align: field.type === "MONEY" || field.type === "NUMBER" ? "RIGHT"
+        : field.type === "BOOLEAN" ? "CENTER" : "LEFT",
+      format: field.format ?? (field.type === "MONEY" ? "#,##0"
+        : field.type === "DATE" ? "dd/MM/yyyy" : undefined),
+      expression: { kind: "FIELD", ref: field.key },
+      ...(total ? {
+        footerExpression: {
+          kind: "FUNCTION" as const, function: total.aggregate,
+          args: [{ kind: "FIELD" as const, ref: field.key }],
+        },
+      } : {}),
+    };
+  });
+  return {
+    key: nextKey("table"), type: "TABLE", x: mm(0), y: mm(0),
+    width: mm(printableWidthMm(def)), height: mm(7),
+    table: { repeatHeader, columns },
+  };
+}
+
+function groupKeyFor(fieldKey: string, index: number): string {
+  return `group${index + 1}_${fieldKey.replace(/[^A-Za-z0-9_]/g, "_")}`.slice(0, 64);
+}
+
+function ensureGroupBands(
+  def: ReportDefinition,
+  groups: ReportGroup[],
+  table?: ReportElement,
+): ReportDefinition {
+  let bands = def.bands.filter((b) =>
+    (b.type !== "GROUP_HEADER" && b.type !== "GROUP_FOOTER")
+    || groups.some((g) => g.key === b.groupKey));
+  for (const group of groups) {
+    const field = def.dataset.fields.find((f) => f.key === group.field);
+    if (!bands.some((b) => b.type === "GROUP_HEADER" && b.groupKey === group.key)) {
+      bands = [...bands, {
+        key: nextKey("groupheader"), type: "GROUP_HEADER", groupKey: group.key,
+        height: mm(8),
+        elements: [
+          { key: nextKey("text"), type: "TEXT",
+            text: `${field?.label ?? "Nhóm"}:`, x: mm(0), y: mm(1),
+            width: mm(42), height: mm(6) },
+          { key: nextKey("field"), type: "FIELD",
+            expression: { kind: "FIELD", ref: group.field },
+            x: mm(43), y: mm(1), width: mm(70), height: mm(6) },
+        ],
+      }];
+    }
+    if (!bands.some((b) => b.type === "GROUP_FOOTER" && b.groupKey === group.key)) {
+      bands = [...bands, {
+        key: nextKey("groupfooter"), type: "GROUP_FOOTER", groupKey: group.key,
+        height: mm(8), elements: [],
+      }];
+    }
+  }
+  void table;
+  return orderBands({ ...def, groups, bands });
+}
+
+/** Set/replace the (max 2) report groups; sort must start with group
+ * fields or the server validator rejects the definition. */
+export function setGroups(
+  def: ReportDefinition,
+  groupFieldKeys: string[],
+  sortField?: string,
+  sortDirection: "ASC" | "DESC" = "ASC",
+): ReportDefinition {
+  const fields = [...new Set(groupFieldKeys)].slice(0, 2)
+    .filter((key) => def.dataset.fields.some((f) => f.key === key));
+  const groups: ReportGroup[] = fields.map((fieldKey, i) => {
+    const existing = (def.groups ?? []).find((g) => g.field === fieldKey);
+    return existing ?? {
+      key: groupKeyFor(fieldKey, i), field: fieldKey,
+      label: fieldLabel(def, fieldKey), repeatHeader: true, startNewPage: false,
+    };
+  });
+  const sort = [
+    ...fields.map((field) => ({ field, direction: "ASC" as const })),
+    ...(sortField && !fields.includes(sortField)
+      ? [{ field: sortField, direction: sortDirection }] : []),
+  ];
+  const withSort: ReportDefinition = {
+    ...def,
+    dataset: { ...def.dataset, sort: sort.length ? sort : undefined },
+  };
+  return ensureGroupBands(withSort, groups);
+}
+
+function columnX(table: ReportElement, fieldKey: string): { x: number; width: number } {
+  let x = table.x.value;
+  for (const column of table.table?.columns ?? []) {
+    if (column.key === fieldKey) return { x, width: column.width.value };
+    x += column.width.value;
+  }
+  return { x: table.x.value, width: 40 };
+}
+
+function upsertGroupTotal(
+  def: ReportDefinition,
+  table: ReportElement,
+  total: TotalSpec,
+): ReportDefinition {
+  const group = (def.groups ?? []).find((g) => g.key === total.groupKey)
+    ?? def.groups?.[0];
+  if (!group) return def;
+  const variableKey = `total_${total.aggregate.toLowerCase()}_`
+    + `${total.fieldKey.replace(/[^A-Za-z0-9_]/g, "_")}_${group.key}`.slice(0, 64);
+  const variable: ReportVariable = {
+    key: variableKey, calculation: total.aggregate,
+    resetScope: "GROUP", resetGroup: group.key, evaluationTime: "NOW",
+    expression: { kind: "FIELD", ref: total.fieldKey },
+  };
+  const variables = [
+    ...(def.variables ?? []).filter((v) => v.key !== variableKey), variable,
+  ];
+  let next: ReportDefinition = { ...def, variables };
+  next = ensureGroupBands(next, next.groups ?? [], table);
+  const footer = next.bands.find(
+    (b) => b.type === "GROUP_FOOTER" && b.groupKey === group.key);
+  if (!footer) return next;
+  const pos = columnX(table, total.fieldKey);
+  const existing = footer.elements.find(
+    (e) => e.expression?.kind === "VARIABLE" && e.expression.ref === variableKey);
+  const element: ReportElement = {
+    key: existing?.key ?? nextKey("field"), type: "FIELD",
+    expression: { kind: "VARIABLE", ref: variableKey },
+    format: def.dataset.fields.find((f) => f.key === total.fieldKey)?.format
+      ?? "#,##0",
+    x: mm(round1(pos.x)), y: mm(1), width: mm(round1(pos.width)), height: mm(6),
+  };
+  const labelExists = footer.elements.some(
+    (e) => e.type === "TEXT" && (e.text ?? "").startsWith("Cộng nhóm"));
+  const elements = [
+    ...footer.elements.filter((e) => e.key !== element.key),
+    ...(labelExists ? [] : [{
+      key: nextKey("text"), type: "TEXT" as const, text: "Cộng nhóm",
+      x: mm(0), y: mm(1), width: mm(36), height: mm(6),
+    }]),
+    element,
+  ];
+  return updateBand(next, footer.key, {
+    height: mm(Math.max(footer.height.value, 8)), elements,
+  });
+}
+
+/** Add Total by scope: GRAND writes the table footer expression (summary
+ * band server-side); GROUP writes a reset-by-group variable into the
+ * group footer at the column's x position. */
+export function addTotal(
+  def: ReportDefinition,
+  bandKey: string,
+  tableKey: string,
+  total: TotalSpec,
+): ReportDefinition {
+  const table = def.bands.find((b) => b.key === bandKey)
+    ?.elements.find((e) => e.key === tableKey);
+  if (!table?.table) return def;
+  if (total.scope === "GRAND") {
+    const columns = table.table.columns.map((column) =>
+      column.key === total.fieldKey ? {
+        ...column,
+        footerExpression: {
+          kind: "FUNCTION" as const, function: total.aggregate,
+          args: [{ kind: "FIELD" as const, ref: total.fieldKey }],
+        },
+      } : column);
+    return updateElement(def, bandKey, tableKey,
+      { table: { ...table.table, columns } });
+  }
+  return upsertGroupTotal(def, table, total);
+}
+
+export function removeTotal(
+  def: ReportDefinition,
+  bandKey: string,
+  tableKey: string,
+  fieldKey: string,
+  scope: "GROUP" | "GRAND",
+  groupKey?: string,
+): ReportDefinition {
+  const table = def.bands.find((b) => b.key === bandKey)
+    ?.elements.find((e) => e.key === tableKey);
+  if (!table?.table) return def;
+  if (scope === "GRAND") {
+    const columns = table.table.columns.map((column) =>
+      column.key === fieldKey
+        ? { ...column, footerExpression: undefined } : column);
+    return updateElement(def, bandKey, tableKey,
+      { table: { ...table.table, columns } });
+  }
+  const variableKeys = new Set((def.variables ?? [])
+    .filter((v) => v.resetScope === "GROUP"
+      && (!groupKey || v.resetGroup === groupKey)
+      && v.expression?.ref === fieldKey)
+    .map((v) => v.key));
+  return {
+    ...def,
+    variables: (def.variables ?? []).filter((v) => !variableKeys.has(v.key)),
+    bands: def.bands.map((b) => ({
+      ...b,
+      elements: b.elements.filter((e) =>
+        !(e.expression?.kind === "VARIABLE"
+          && variableKeys.has(e.expression.ref ?? ""))),
+    })),
+  };
+}
+
+/** Table wizard result: table in DETAIL (replacing an existing table),
+ * groups + sort, grand totals in the footer, group totals as variables. */
+export function applyTableWizard(
+  def: ReportDefinition,
+  config: TableWizardConfig,
+): { def: ReportDefinition; ref: ElementRef | null } {
+  const fieldKeys = config.fieldKeys.filter(
+    (key) => def.dataset.fields.some((f) => f.key === key));
+  if (fieldKeys.length === 0) return { def, ref: null };
+  let next = setGroups(def, config.groupFieldKeys,
+    config.sortField, config.sortDirection ?? "ASC");
+  const groupTotals = config.totals
+    .filter((t) => t.scope === "GROUP" && fieldKeys.includes(t.fieldKey))
+    .map((t) => ({
+      ...t,
+      groupKey: t.groupKey ?? next.groups?.[next.groups.length - 1]?.key,
+    }))
+    .filter((t) => t.groupKey);
+  const table = buildTableElement(next, fieldKeys,
+    config.totals.filter((t) => t.scope === "GRAND"),
+    config.repeatHeader ?? true);
+  const detail = next.bands.find((b) => b.type === "DETAIL");
+  if (!detail) return { def, ref: null };
+  const existingTable = detail.elements.find((e) => e.type === "TABLE");
+  if (existingTable) table.key = existingTable.key;
+  next = updateBand(next, detail.key, {
+    height: mm(Math.max(detail.height.value, 9)),
+    elements: [
+      ...detail.elements.filter((e) => e.type !== "TABLE"), table,
+    ],
+  });
+  for (const total of groupTotals) next = upsertGroupTotal(next, table, total);
+  return { def: orderBands(next), ref: { bandKey: detail.key, elementKey: table.key } };
+}
+
+export type TemplateKey = "invoice" | "debt" | "payroll" | "balance";
+
+export const TEMPLATE_LABEL: Record<TemplateKey, string> = {
+  invoice: "Hoá đơn", debt: "Công nợ", payroll: "Bảng lương",
+  balance: "Cân đối",
+};
+
+/** Layout templates over the current dataset fields only — a template
+ * never invents a data source or fields the user has no rights to. */
+export function applyTemplate(
+  def: ReportDefinition,
+  template: TemplateKey,
+): ReportDefinition {
+  const fields = def.dataset.fields.filter((f) => !f.sensitive);
+  if (fields.length === 0) return def;
+  const money = fields.filter((f) => f.type === "MONEY" || f.type === "NUMBER");
+  const groupField = fields.find((f) => f.type === "STRING");
+  const totals: TotalSpec[] = money.slice(0, 2).map((f) => ({
+    fieldKey: f.key, aggregate: "SUM" as const, scope: "GRAND" as const,
+  }));
+  const grouped = template !== "invoice" && groupField;
+  const { def: withTable } = applyTableWizard(def, {
+    fieldKeys: fields.slice(0, 6).map((f) => f.key),
+    groupFieldKeys: grouped ? [groupField.key] : [],
+    totals: grouped && money[0]
+      ? [...totals, { fieldKey: money[0].key, aggregate: "SUM", scope: "GROUP" }]
+      : totals,
+  });
+  const title = withTable.bands.find((b) => b.type === "TITLE");
+  if (!title) return withTable;
+  return updateBand(withTable, title.key, {
+    elements: title.elements.map((e) => e.type === "TEXT"
+      ? { ...e, text: TEMPLATE_LABEL[template].toUpperCase() } : e),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Snap and smart guides                                               */
+/* ------------------------------------------------------------------ */
+
+export type Guide = { axis: "x" | "y"; at: number };
+
+export function snapRect(
+  rect: { x: number; y: number; width: number; height: number },
+  others: { x: number; y: number; width: number; height: number }[],
+  printable: number,
+  thresholdMm = 1.6,
+): { x: number; y: number; guides: Guide[] } {
+  const guides: Guide[] = [];
+  let { x, y } = rect;
+  const xTargets = [0, printable / 2, printable,
+    ...others.flatMap((o) => [o.x, o.x + o.width / 2, o.x + o.width])];
+  const yTargets = others.flatMap((o) => [o.y, o.y + o.height / 2, o.y + o.height]);
+  const snapAxis = (
+    value: number, size: number, targets: number[], axis: "x" | "y",
+  ): number => {
+    let best = value;
+    let bestDelta = thresholdMm;
+    for (const target of targets) {
+      for (const anchor of [0, size / 2, size]) {
+        const candidate = target - anchor;
+        const delta = Math.abs(candidate - value);
+        if (delta < bestDelta) {
+          bestDelta = delta;
+          best = candidate;
+          guides.push({ axis, at: target });
+        }
+      }
+    }
+    return best;
+  };
+  x = snapAxis(x, rect.width, xTargets, "x");
+  y = snapAxis(y, rect.height, yTargets, "y");
+  return { x: round1(x), y: round1(y), guides: guides.slice(-2) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Local validation with click-to-fix locations                        */
+/* ------------------------------------------------------------------ */
+
+export type LocalIssue = {
+  code: string;
+  message: string;
+  severity: "error" | "warning";
+  bandKey?: string;
+  elementKey?: string;
+  property?: string;
+};
+
+/** Fast client-side checks; the server validator remains authoritative.
+ * Messages name the visible label, never a raw key/sourceKey. */
 export function validateLocal(def: ReportDefinition): LocalIssue[] {
   const issues: LocalIssue[] = [];
   const printable = printableWidthMm(def);
   const detailCount = def.bands.filter((b) => b.type === "DETAIL").length;
   if (detailCount !== 1) {
-    issues.push({ code: "DETAIL_COUNT", message: "Cần đúng một dải chi tiết" });
+    issues.push({ code: "DETAIL_COUNT", severity: "error",
+      message: "Cần đúng một dải chi tiết" });
   }
   if (!def.dataset.sourceKey) {
-    issues.push({ code: "DATASET_SOURCE", message: "Chưa chọn nguồn dữ liệu" });
+    issues.push({ code: "DATASET_SOURCE", severity: "error",
+      message: "Chưa chọn nguồn dữ liệu", property: "dataset" });
   }
+  if (def.dataset.fields.length === 0) {
+    issues.push({ code: "DATASET_FIELDS", severity: "error",
+      message: "Nguồn dữ liệu chưa có trường nào", property: "dataset" });
+  }
+  for (const sort of def.dataset.sort ?? []) {
+    if (!def.dataset.fields.some((f) => f.key === sort.field)) {
+      issues.push({ code: "SORT_FIELD", severity: "error", property: "dataset",
+        message: "Trường sắp xếp không còn trong nguồn dữ liệu" });
+    }
+  }
+  const groups = def.groups ?? [];
+  if (groups.length > 2) {
+    issues.push({ code: "GROUP_LIMIT", severity: "error", property: "groups",
+      message: "Chỉ hỗ trợ tối đa 2 cấp nhóm" });
+  }
+  groups.forEach((group, i) => {
+    if (!def.dataset.fields.some((f) => f.key === group.field)) {
+      issues.push({ code: "GROUP_FIELD", severity: "error", property: "groups",
+        message: `Trường nhóm ${i + 1} không còn trong nguồn dữ liệu` });
+    }
+    if (def.dataset.sort?.[i]?.field !== group.field) {
+      issues.push({ code: "GROUP_SORT", severity: "error", property: "groups",
+        message: "Sắp xếp phải bắt đầu bằng trường nhóm" });
+    }
+  });
+  for (const param of def.parameters ?? []) {
+    if (!param.label.trim()) {
+      issues.push({ code: "PARAM_LABEL", severity: "error", property: "parameters",
+        message: "Tham số chưa có nhãn hiển thị" });
+    }
+  }
+  const seenElements = new Set<string>();
   for (const band of def.bands) {
+    if ((band.type === "GROUP_HEADER" || band.type === "GROUP_FOOTER")
+      && !groups.some((g) => g.key === band.groupKey)) {
+      issues.push({ code: "BAND_GROUP", severity: "error", bandKey: band.key,
+        message: "Dải nhóm chưa gắn với nhóm hợp lệ" });
+    }
     for (const element of band.elements) {
-      if (element.x.value + element.width.value > printable + 0.5) {
-        issues.push({
-          code: "ELEMENT_OVERFLOW",
-          message: `Phần tử ${element.key} vượt chiều rộng in được`,
-        });
+      const at = { bandKey: band.key, elementKey: element.key };
+      if (seenElements.has(element.key)) {
+        issues.push({ code: "ELEMENT_KEY", severity: "error", ...at,
+          message: "Có phần tử bị trùng định danh" });
       }
-      if (element.type === "TABLE" && element.table) {
-        const sum = element.table.columns.reduce((s, c) => s + c.width.value, 0);
+      seenElements.add(element.key);
+      if (element.width.value <= 0 || element.height.value <= 0) {
+        issues.push({ code: "ELEMENT_SIZE", severity: "error", ...at,
+          property: "size", message: "Kích thước phần tử phải lớn hơn 0" });
+      }
+      if (element.x.value + element.width.value > printable + 0.5) {
+        issues.push({ code: "ELEMENT_OVERFLOW", severity: "error", ...at,
+          property: "size",
+          message: `“${elementDisplayName(def, element)}” vượt chiều rộng in được` });
+      }
+      if (element.y.value + element.height.value > band.height.value + 0.5) {
+        issues.push({ code: "ELEMENT_BAND_OVERFLOW", severity: "warning", ...at,
+          property: "size",
+          message: `“${elementDisplayName(def, element)}” cao hơn dải chứa nó` });
+      }
+      const exprIssues: string[] = [];
+      if (element.expression) {
+        collectExpressionIssues(def, element.expression, false, exprIssues);
+      }
+      if (element.type === "FIELD" && !element.expression?.ref
+        && element.expression?.kind === "FIELD") {
+        exprIssues.push("Chưa chọn trường dữ liệu");
+      }
+      if (element.printWhen) {
+        collectExpressionIssues(def, element.printWhen, false, exprIssues);
+      }
+      for (const message of [...new Set(exprIssues)]) {
+        issues.push({ code: "BINDING", severity: "error", ...at,
+          property: "expression",
+          message: `“${elementDisplayName(def, element)}”: ${message}` });
+      }
+      if (element.type === "TABLE") {
+        const columns = element.table?.columns ?? [];
+        if (columns.length === 0) {
+          issues.push({ code: "TABLE_COLUMNS", severity: "error", ...at,
+            property: "table", message: "Bảng chưa có cột nào" });
+        }
+        const sum = columns.reduce((s, c) => s + c.width.value, 0);
         if (sum > element.width.value + 0.5) {
-          issues.push({
-            code: "TABLE_WIDTH",
-            message: `Tổng cột bảng ${element.key} vượt chiều rộng bảng`,
-          });
+          issues.push({ code: "TABLE_WIDTH", severity: "error", ...at,
+            property: "table",
+            message: "Tổng cột bảng vượt chiều rộng bảng" });
+        }
+        for (const column of columns) {
+          const columnIssues: string[] = [];
+          collectExpressionIssues(def, column.expression, false, columnIssues);
+          if (column.footerExpression) {
+            collectExpressionIssues(def, column.footerExpression, true, columnIssues);
+          }
+          for (const message of [...new Set(columnIssues)]) {
+            issues.push({ code: "TABLE_BINDING", severity: "error", ...at,
+              property: "table",
+              message: `Cột “${column.label}”: ${message}` });
+          }
         }
       }
     }
@@ -205,4 +1097,18 @@ export function validateLocal(def: ReportDefinition): LocalIssue[] {
   return issues;
 }
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
+export function elementDisplayName(
+  def: ReportDefinition,
+  element: ReportElement,
+): string {
+  if (element.type === "TEXT" || element.type === "SIGNATURE") {
+    return element.text?.trim() || "Nhãn chữ";
+  }
+  if (element.type === "FIELD") return expressionLabel(def, element.expression);
+  if (element.type === "TABLE") return "Bảng dữ liệu";
+  if (element.type === "PAGE_NUMBER") return "Số trang";
+  if (element.type === "LINE") return "Đường kẻ";
+  if (element.type === "IMAGE") return "Hình ảnh";
+  if (element.type === "SHAPE") return "Khung";
+  return "Phần tử";
+}

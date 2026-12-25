@@ -1,13 +1,39 @@
 import { describe, expect, it } from "vitest";
 import {
   addElement,
+  addTotal,
+  applyTableWizard,
+  applyTemplate,
   createEmptyReport,
   defaultElement,
+  duplicateElements,
+  expressionLabel,
   moveElement,
+  normalizeSearch,
+  patchElementStyle,
+  previewExpression,
   removeElement,
+  resizeElement,
+  snapRect,
   validateLocal,
 } from "./designerModel";
-import { mm } from "./reportTypes";
+import { mm, type ReportDefinition } from "./reportTypes";
+
+function invoice(): ReportDefinition {
+  const def = createEmptyReport("invoice", "Hoá đơn");
+  def.dataset = {
+    sourceType: "RECORD_TYPE",
+    sourceKey: "sales_invoice_line",
+    maxRows: 10000,
+    fields: [
+      { key: "customer", label: "Khách hàng", type: "STRING" },
+      { key: "itemName", label: "Tên hàng", type: "STRING" },
+      { key: "quantity", label: "Số lượng", type: "NUMBER" },
+      { key: "amount", label: "Thành tiền", type: "MONEY", format: "#,##0" },
+    ],
+  };
+  return def;
+}
 
 describe("designerModel", () => {
   it("creates a report with exactly one detail band and page number", () => {
@@ -34,24 +60,15 @@ describe("designerModel", () => {
   });
 
   it("builds a table from dataset fields within printable width", () => {
-    const def = createEmptyReport("invoice", "Hoá đơn");
-    def.dataset = {
-      sourceType: "RECORD_TYPE",
-      sourceKey: "sales_invoice_line",
-      maxRows: 10000,
-      fields: [
-        { key: "itemName", label: "Tên hàng", type: "STRING" },
-        { key: "amount", label: "Thành tiền", type: "MONEY", format: "#,##0" },
-      ],
-    };
+    const def = invoice();
     const table = defaultElement("TABLE", def);
-    expect(table.table?.columns).toHaveLength(2);
-    expect(table.table?.columns[1].align).toBe("RIGHT");
+    expect(table.table?.columns).toHaveLength(4);
+    expect(table.table?.columns[3].align).toBe("RIGHT");
     const withTable = addElement(def, "detail", table);
     expect(validateLocal(withTable)).toEqual([]);
   });
 
-  it("flags overflow and missing dataset source", () => {
+  it("flags overflow and missing dataset source with locations, no raw keys", () => {
     const def = createEmptyReport("x", "X");
     const wide = {
       ...defaultElement("TEXT", def),
@@ -61,5 +78,122 @@ describe("designerModel", () => {
     const issues = validateLocal(addElement(def, "title", wide));
     expect(issues.map((i) => i.code)).toContain("ELEMENT_OVERFLOW");
     expect(issues.map((i) => i.code)).toContain("DATASET_SOURCE");
+    const overflow = issues.find((i) => i.code === "ELEMENT_OVERFLOW");
+    expect(overflow?.bandKey).toBe("title");
+    expect(overflow?.elementKey).toBe(wide.key);
+    expect(issues.every((i) => !i.message.includes(wide.key))).toBe(true);
+  });
+
+  it("table wizard creates group bands, sort, grand and group totals", () => {
+    const { def, ref } = applyTableWizard(invoice(), {
+      fieldKeys: ["itemName", "quantity", "amount"],
+      groupFieldKeys: ["customer"],
+      sortField: "itemName",
+      totals: [
+        { fieldKey: "amount", aggregate: "SUM", scope: "GRAND" },
+        { fieldKey: "amount", aggregate: "SUM", scope: "GROUP" },
+      ],
+    });
+    expect(ref).not.toBeNull();
+    expect(def.groups).toHaveLength(1);
+    expect(def.dataset.sort?.map((s) => s.field)).toEqual(["customer", "itemName"]);
+    const types = def.bands.map((b) => b.type);
+    expect(types.indexOf("GROUP_HEADER")).toBeLessThan(types.indexOf("DETAIL"));
+    expect(types.indexOf("GROUP_FOOTER")).toBeGreaterThan(types.indexOf("DETAIL"));
+    const table = def.bands.find((b) => b.type === "DETAIL")
+      ?.elements.find((e) => e.type === "TABLE");
+    const amount = table?.table?.columns.find((c) => c.key === "amount");
+    expect(amount?.footerExpression).toEqual({
+      kind: "FUNCTION", function: "SUM",
+      args: [{ kind: "FIELD", ref: "amount" }],
+    });
+    const variable = def.variables?.[0];
+    expect(variable?.calculation).toBe("SUM");
+    expect(variable?.resetScope).toBe("GROUP");
+    expect(variable?.resetGroup).toBe(def.groups?.[0].key);
+    const footer = def.bands.find((b) => b.type === "GROUP_FOOTER");
+    expect(footer?.elements.some(
+      (e) => e.expression?.kind === "VARIABLE")).toBe(true);
+    expect(validateLocal(def)).toEqual([]);
+  });
+
+  it("addTotal grand writes footer, group writes reset variable", () => {
+    const base = invoice();
+    const table = defaultElement("TABLE", base);
+    let def = addElement(base, "detail", table);
+    def = addTotal(def, "detail", table.key,
+      { fieldKey: "amount", aggregate: "AVERAGE", scope: "GRAND" });
+    const after = def.bands.find((b) => b.key === "detail")
+      ?.elements.find((e) => e.key === table.key);
+    expect(after?.table?.columns.find((c) => c.key === "amount")
+      ?.footerExpression?.function).toBe("AVERAGE");
+  });
+
+  it("expression label and sample preview use labels, aggregates scoped", () => {
+    const def = invoice();
+    expect(expressionLabel(def, { kind: "FIELD", ref: "amount" }))
+      .toBe("Thành tiền");
+    expect(previewExpression(def, {
+      kind: "FUNCTION", function: "SUM",
+      args: [{ kind: "FIELD", ref: "amount" }],
+    }).error).toContain("chân bảng");
+    expect(previewExpression(def, {
+      kind: "BINARY", operator: "MULTIPLY",
+      args: [{ kind: "FIELD", ref: "quantity" },
+        { kind: "LITERAL", value: 2 }],
+    }).text).toBe("24");
+    expect(previewExpression(def, { kind: "FIELD", ref: "missing" }).error)
+      .toContain("không còn");
+  });
+
+  it("validate bindings flags dangling field and group sort mismatch", () => {
+    const def = invoice();
+    def.groups = [{ key: "g1", field: "customer" }];
+    def.dataset.sort = [{ field: "itemName", direction: "ASC" }];
+    const field = { ...defaultElement("FIELD", def, "gone") };
+    const issues = validateLocal(addElement(def, "detail", field));
+    expect(issues.map((i) => i.code)).toContain("BINDING");
+    expect(issues.map((i) => i.code)).toContain("GROUP_SORT");
+  });
+
+  it("resize from west handle keeps east edge, duplicate offsets", () => {
+    const def = invoice();
+    const element = { ...defaultElement("TEXT", def), x: mm(20), width: mm(50) };
+    const added = addElement(def, "title", element);
+    const resized = resizeElement(added, "title", element.key, "w", 10, 0);
+    const after = resized.bands[0].elements.find((e) => e.key === element.key);
+    expect(after?.x.value).toBe(30);
+    expect(after?.width.value).toBe(40);
+    const { def: dup, refs } = duplicateElements(added,
+      [{ bandKey: "title", elementKey: element.key }]);
+    expect(refs).toHaveLength(1);
+    expect(dup.bands[0].elements).toHaveLength(3);
+  });
+
+  it("snap aligns to printable centre and other elements with guides", () => {
+    const snapped = snapRect(
+      { x: 52.4, y: 3.4, width: 80, height: 6 },
+      [{ x: 0, y: 0, width: 40, height: 6 }],
+      186,
+    );
+    expect(snapped.x).toBe(53);
+    expect(snapped.guides.length).toBeGreaterThan(0);
+  });
+
+  it("style patch creates a per-element style entry", () => {
+    const def = invoice();
+    const next = patchElementStyle(def, "title", "titleText",
+      { bold: true, fontSizePt: 16 });
+    const element = next.bands[0].elements[0];
+    expect(element.styleKey).toBeTruthy();
+    expect(next.styles?.find((s) => s.key === element.styleKey)?.bold).toBe(true);
+    expect(validateLocal(next)).toEqual([]);
+  });
+
+  it("template uses current fields only and search ignores diacritics", () => {
+    const def = applyTemplate(invoice(), "debt");
+    expect(def.groups?.[0].field).toBe("customer");
+    expect(def.bands.some((b) => b.type === "GROUP_FOOTER")).toBe(true);
+    expect(normalizeSearch("Thành tiền")).toBe("thanh tien");
   });
 });
